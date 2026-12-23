@@ -695,6 +695,25 @@ test('a shot that carries something leaves it where it shoots a missile down', (
   // A nova bomb goes off when it is hit, and its blast takes the shot with it.
   const caught = at('singularity_frigate', 'secondary', undefined, 'nova_ascendant');
   assert.deepEqual([caught.shot.alive, caught.missile.alive, caught.w.wells.length], [false, false, 0]);
+  // So does a flak shell that can be shot down, which only a mod has.
+  const { w, s, t } = duel('singularity_frigate', 'bastion_carrier', { bCfg: withAbility('bastion_carrier', 'primary', { destroysProjectiles: false, shootable: true }), rules: weightless });
+  w.useAbility(s, 'secondary');
+  w.useAbility(t, 'primary');
+  for (const p of w.projectiles) Object.assign(p, { x: 0, y: 900 });
+  w.collide();
+  assert.deepEqual([w.zones.length, w.wells.length], [1, 0]);
+});
+
+test('a claw or a corroding shot that destroys the ship leaves nothing on the wreck', () => {
+  for (const [id, slot] of [['scrap_krusha', 'secondary'], ['hex_bloom', 'primary']] as const) {
+    const { w, s, t } = duel(id, 'red_marlin', { rules: weightless });
+    w.useAbility(s, slot);
+    t.crew = 1;
+    for (const p of w.projectiles) Object.assign(p, { x: t.x, y: t.y });
+    w.collide();
+    assert.equal(t.alive, false, id);
+    assert.deepEqual([s.tether, t.dots.length], [null, 0]);
+  }
 });
 
 test('a piercing shot goes on through a ship to what is behind it, hitting each once', () => {

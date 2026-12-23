@@ -292,14 +292,14 @@ function detonate(world: World, p: Projectile): void {
     for (const q of world.projectiles) {
       if (q.alive && q !== p && q.owner.player !== owner.player && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
     }
-    // (A rock that another bomb of this step's has set off goes off for this one too, whichever came first.)
-    const setOff = ex.chain ? world.turns?.setOff : null;
-    for (const a of [...world.solidAsteroids(), ...setOff ?? []]) {
-      if (!(a.alive || setOff?.has(a)) || done.has(a.id) || !inBlast(a)) continue;
+    // (A rock that something else has broken in this very step goes off all the same, and its pieces with it: which came first is chance.)
+    const whole = ex.chain ? world.turns?.rocks : null;
+    for (const a of whole ? new Set([...whole, ...world.solidAsteroids()]) : world.solidAsteroids()) {
+      if (!(a.alive || whole?.includes(a)) || done.has(a.id) || !inBlast(a)) continue;
       done.add(a.id);
       if (ex.chain) {
         if (a.alive) destroyAsteroid(world, a, false);
-        setOff?.add(a);
+        if (whole && !whole.includes(a)) continue;
         queue.push({ x: a.x, y: a.y, radius: a.r * ex.chain.radiusPerSize });
       } else {
         shove(a, 0.5);
@@ -353,7 +353,7 @@ export function openWell(world: World, p: Projectile): void {
 
 /** Corrosion and status effects a shot leaves on the ship it hit. */
 export function afflict(world: World, s: Ship, p: Projectile): void {
-  if (!s.alive || s.shield > 0 || s.invuln > 0) return;
+  if (!s.alive || s.crew <= 0 || s.shield > 0 || s.invuln > 0) return;
   if (p.corrode) s.dots.push({ damage: p.corrode.damage * p.mult, left: p.corrode.ticks, interval: p.corrode.interval, next: p.corrode.interval, color: p.color });
   applyStatus(world, s, p.status, p.color);
 }
@@ -376,7 +376,7 @@ export function endShot(world: World, p: Projectile): void {
 export function spendOnShot(world: World, p: Projectile, on: Projectile): void {
   // Piercing shots and flak fly on, and so do a mine and a fused bomb, which go off in their own time.
   if (!p.alive || p.pierces || p.destroysProjectiles || p.triggerRadius || p.fuse) return;
-  if (on.explode && !on.alive && !p.explode && !p.returns) p.alive = false; // the bomb it set off takes it along
+  if (!on.alive && !p.explode && !p.returns && (on.explode || (on.flak && !p.flak))) p.alive = false; // the bomb or shell it set off takes it along
   else if (p.explode || p.flak) goOff(world, p);
   else if (p.returns) p.returning = true;
   else endShot(world, p);

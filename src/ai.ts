@@ -955,13 +955,14 @@ export class AIPilot {
   /** Would this beam, fired now, arc on to us from the first thing it hits? (Of one that sweeps, we judge only where the nose points.) */
   lightningFinds(enemy: Ship, beam: BeamAbility): boolean {
     const w = this.world;
-    let angle = enemy.angle;
+    let angle = enemy.angle, aimed = false;
     if (beam.autoAim && !beam.sweepArc && beam.chargeTime <= 0) {
       const target = w.autoTarget(enemy, beam);
       if (!target) return false;
       angle = w.arena.bearing(enemy, target);
+      aimed = true;
     }
-    return arcsOnTo(w, enemy, beam, angle, beam.width, this.ship);
+    return arcsOnTo(w, enemy, beam, angle, beam.width, this.ship, aimed);
   }
 
   /**

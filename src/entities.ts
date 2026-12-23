@@ -189,8 +189,8 @@ export interface Turns {
   dying: Set<Ship>;
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
-  /** The rocks that bombs have set off (explode.chain). */
-  setOff: Set<Asteroid>;
+  /** The asteroids there were before these turns: a bomb that sets rocks off (explode.chain) does so to one that another shot broke first. */
+  rocks: Asteroid[];
 }
 
 /** A short-lived pocket of gravity (singularity). */

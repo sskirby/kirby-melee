@@ -131,9 +131,9 @@ function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, 
 }
 
 /** Would a chain beam, fired now this way and `width` wide, arc on to `target` from whatever it hits first? */
-export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship): boolean {
+export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship, allShots = false): boolean {
   if (!ab.chain) return false;
-  for (const { t } of beamHits(world, s, ab, fromNose(world, s, angle), width, false)) {
+  for (const { t } of beamHits(world, s, ab, fromNose(world, s, angle), width, allShots)) {
     if (t.kind === 'projectile' && ab.pierces) continue;
     if (t.kind === 'centralBody' || t.kind === 'projectile' || t === target) return false;
     for (const next of arcs(world, s, ab.chain, t, [])) if (next === target) return true;

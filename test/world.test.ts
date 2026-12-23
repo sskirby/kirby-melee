@@ -250,6 +250,23 @@ test('bombs that hit in the same step all go off, on hulls or on each other, and
   }
 });
 
+test('a rock that a shot breaks in the step in which a bomb sets it off goes off whole', () => {
+  for (const r of [40, 15]) {
+    const { w, s, t } = duel('formic_breaker', 'red_marlin', { rules: weightless });
+    w.useAbility(s, 'secondary');
+    w.useAbility(t, 'primary');
+    const [bomb] = w.projectiles, bolt = w.projectiles.find((p) => p.owner === t)!;
+    w.projectiles = [bomb, bolt];
+    Object.assign(w.spawnAsteroid({ x: 0, y: 900, vx: 0, vy: 0, r }), { hp: 0.5 });
+    Object.assign(bomb, { x: -r, y: 900, vx: 0, vy: 0 });
+    Object.assign(bolt, { x: r, y: 900, vx: 0, vy: 0 });
+    w.collide();
+    const { explode } = ability(s.cfg, 'secondary', 'projectile');
+    assert.deepEqual(w.events.flatMap((e) => (e.type === 'explosion' && e.what === 'blast' ? [e.size] : [])), [explode!.radius, r * explode!.chain!.radiusPerSize]);
+    assert.equal(w.asteroids.filter((a) => a.alive).length, 0, 'nor is anything left of it');
+  }
+});
+
 test('flak whose time is up in the same step as a storm or a well beside it leaves it to open, whichever was launched first', () => {
   for (const [foe, list] of [['psion_arbiter', 'zones'], ['singularity_frigate', 'wells']] as const) {
     for (const swap of [false, true]) {

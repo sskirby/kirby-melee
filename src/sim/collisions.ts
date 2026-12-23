@@ -209,7 +209,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       push(s, p);
       damageShip(world, s, p.damage, p.x, p.y, null, shotBy(p));
       if (s !== p.owner) afflict(world, s, p);
-      if (p.tether && s.alive && s !== p.owner) attachTether(world, p.owner, s, p.tether);
+      if (p.tether && s.alive && s.crew > 0 && s !== p.owner) attachTether(world, p.owner, s, p.tether);
       if (p.pierces) { p.hits!.add(s.id); continue; }
       if (p.returns) { p.returning = true; p.hitId = s.id; break; }
       endShot(world, p);
