@@ -3,7 +3,7 @@
   "name": "Fold Navigator",
   "inspiration": "Dune (Spacing Guild)",
   "role": "Ambush folder",
-  "description": "Folds space to appear right behind its prey, matching its course, then cuts through it with a piercing lasgun.",
+  "description": "Folds space to appear behind its prey, still facing and drifting its own way, then cuts through it with a piercing lasgun.",
   "score": 21,
   "crew": 22,
   "crewMax": 22,

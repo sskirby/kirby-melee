@@ -7,7 +7,7 @@ import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
-import { degrees, radians, toRadians } from '../src/angles.ts';
+import { degrees, normAngle, radians, toRadians } from '../src/angles.ts';
 import { speedOf } from '../src/motion.ts';
 import { jump } from '../src/sim/abilities.ts';
 import { makeRng } from '../src/util.ts';
@@ -72,14 +72,20 @@ test('a holo-field lets some shots pass through', () => {
   assert.ok(hits > 0);
 });
 
-test('folding space lands behind the enemy on its course', () => {
-  const { w, s, t } = duel('fold_navigator', 'iron_swarm');
-  t.x = 1200; t.y = -600; t.angle = radians(0); t.vx = 100;
-  w.step([{ secondary: true }]);
+test('folding space lands behind the enemy and keeps the ship\'s own velocity and facing', () => {
+  const { w, s, t } = duel('fold_navigator', 'iron_swarm', { rules: weightless });
   const fold = ability(s.cfg, 'secondary', 'teleport');
-  for (let i = 0; i < fold.spoolTime / w.dt + 2; i++) w.step([{}]);
-  assert.ok(Math.abs(w.arena.dx(s, t) - fold.behindDistance) < 30);
-  assert.ok(Math.abs(s.vx - t.vx) < 20 && Math.abs(s.angle - t.angle) < 0.05);
+  Object.assign(t, { x: 1200, y: -600, angle: toRadians(degrees(90)), vx: 100, vy: 0 });
+  Object.assign(s, { angle: toRadians(degrees(200)), vx: -50, vy: 80 });
+  let landed = false;
+  w.onEvent = (e: SimEvent) => { if (e.type === 'blink') landed = true; };
+  w.step([{ secondary: true }]);
+  for (let i = 0; i < fold.spoolTime / w.dt + 2 && !landed; i++) w.step([{}]);
+  assert.ok(landed);
+  const behind = w.arena.pointFrom(t, t.angle, -fold.behindDistance);
+  assert.ok(w.arena.distance(s, behind) < 5, `${w.arena.distance(s, behind)} from just behind the enemy`);
+  assert.ok(Math.abs(normAngle(s.angle - toRadians(degrees(200)))) < 0.001, 'its own facing');
+  assert.deepEqual([s.vx, s.vy].map(Math.round), [-50, 80], 'its own velocity');
 });
 
 test('folding space does not find a cloaked enemy: the jump goes somewhere random', () => {
