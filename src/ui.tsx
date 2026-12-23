@@ -92,7 +92,8 @@ export function renderFatal(container: HTMLElement, { title, message, store, rel
 
 // ---------------------------------------------------------------- the whole UI
 
-function App({ g }: GameProps) {
+/** Everything on the screen but the 3D view and the config editor. (Exported for the unit tests, which read its words: test/bare-game.ts.) */
+export function App({ g }: GameProps) {
   const ov = g.overlay;
   const hud = ov !== 'menu' && ov !== 'online' && ov !== 'tweaks';
   // A button left with the focus as a fight starts (Leave, the sound button) would take Enter and Space from the players, and the volume slider their arrow keys.
@@ -462,7 +463,7 @@ function leastPickerHeight(g: Game): string {
 const roomQuery = window.matchMedia(`(min-width: ${ROOM_FOR_CARDS}px) and (not ((pointer: coarse) and (max-height: 500px)))`);
 const useRoomForCards = () => useSyncExternalStore(
   (changed) => { roomQuery.addEventListener('change', changed); return () => roomQuery.removeEventListener('change', changed); },
-  () => roomQuery.matches);
+  () => roomQuery.matches, () => roomQuery.matches);
 
 /** On a phone, whose lists take what is left: enough for the switches and two cards (and the lines about the keys). */
 const leastPhonePickerHeight = (g: Game): string => `${160 + (g.touchUi ? 0 : 90)}px`;
@@ -643,7 +644,7 @@ function PauseMenu({ g }: GameProps) {
 
 /** Whether explosions shake the camera. */
 function ShakeSwitch() {
-  const on = useSyncExternalStore(watchCameraShake, cameraShakes);
+  const on = useSyncExternalStore(watchCameraShake, cameraShakes, cameraShakes);
   return (
     <SwitchRow id="camera-shake" label="Camera shake" className="[&_button]:py-1 [&_button]:text-xs">
       <SwitchButton pressed={on} onClick={() => setCameraShake(true)}>On</SwitchButton>

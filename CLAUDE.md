@@ -50,6 +50,8 @@ adding to that file or writing a helper of your own.
 - **Online session test** (`src/online.ts`): `test/online-session.test.ts`, with a
   `room` of players from `test/room.ts`. Only what needs the page (screens, keys,
   sound, the config editor) goes in `e2e/online.spec.ts`.
+- **Test of a menu, a result screen, the keys or the flow of a match:** the real `Game` runs in Node with
+  `openGame` from `test/bare-game.ts`, without a page or an imitation of one, in `test/menu.test.ts`, `test/match-flow.test.ts`, `test/results.test.ts`...
 
 ### Config fields
 
@@ -114,6 +116,12 @@ floating-point operations, or the saved fights change.
 Every bug you fix, whoever found it, needs a test that fails without the fix.
 Changing an existing test is fine as long as it still covers what it did.
 
+Cover all behaviour with tests, each at the lowest level that still covers it: a plain function, then a
+`World`, then the whole game in Node (`test/bare-game.ts`), and a browser (`e2e/`) last, as that costs CI by far the most.
+A browser test is for what only a browser does (layout, styles, pixels, focus, touch, sound, loading the
+page), and for one happy path through each screen, which shows that its buttons are connected. Don't add a DOM
+emulator (jsdom, happy-dom): it is several times slower than testing without a page.
+
 CI runs these on every PR, except where noted. In a new checkout, run `mise run install` first.
 
 - `mise run typecheck`
@@ -145,7 +153,6 @@ their failures and totals. Keep new tools that way. If you don't know how much a
 - **Messages, world snapshots or the simulation's rules** change: raise
   `PROTOCOL_VERSION` (`src/protocol.ts`). Players on different releases are told to reload anyway, but a guest
   who reloads mid-match into a newer one plays on with the host's older copy, unless the version differs. No test notices.
-- **UI behaviour:** add or update a spec in `e2e/`.
 
 ### Random-case tests
 
@@ -229,7 +236,7 @@ which is git-ignored.
 
 ## UI code
 
-Menus, overlays and the HUD frame are React components in `src/ui.tsx`. `Game`
+Menus, overlays and the HUD frame are React components in `src/ui.tsx`. `src/boot.ts` starts the page. `Game`
 in `src/main.ts` owns the state and calls `this.render()` after changing
 anything visible; the UI reads `game` and calls its methods. Don't write to the
 DOM from `main.ts`, except the tab's title and what changes every frame, in `updateHud`: the
