@@ -140,6 +140,15 @@ test('two players and a spectator, by the buttons: ready, pause, a result, a rem
   await expect(s.locator('#btn-take-seat')).toBeVisible();
   await h.click('#btn-online-cancel');
   await expect(s.locator('#toast')).toContainText('The host left');
+
+  // The two play again, and the host leaves in the middle of it.
+  await connect(host, guest);
+  await run(host, guest, 2);
+  for (const p of [h, g]) await p.click('#btn-fight');
+  await reach('playing', host, guest);
+  await h.click('#btn-leave');
+  await g.click('#stopped #btn-parted-menu');
+  await expect(g.locator('#menu')).toBeVisible();
   for (const p of everyone) { expect(p.errors).toEqual([]); await p.context.close(); }
 });
 
@@ -395,7 +404,9 @@ test('the notice about a silent opponent stands on the pause screen where it cov
   const box = async (id: string) => (await h.locator(id).boundingBox())!;
   // It says the most as the opponent has switched away.
   await show(guest, 'hidden');
-  await expect.poll(async () => { await playOne(host, 0.1); return h.evaluate(() => window.kirbyMelee.onlinePaused); }).toBe(true);
+  await h.waitForFunction(() => window.kirbyMelee.online!.theirAway);
+  await playOne(host, 0.5);
+  expect(await h.evaluate(() => window.kirbyMelee.onlinePaused)).toBe(true);
   await playOne(host, 1);
   for (const [width, height] of [[568, 320], [1280, 720], [480, 320]]) {
     await h.setViewportSize({ width, height });

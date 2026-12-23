@@ -2,7 +2,7 @@
 // under rules that are about to change, and a save that takes its time goes where it should, wherever its player is by
 // then. The real Game (test/bare-game.ts) hosts, with the editor's own work (src/config-edits.ts) but not its page:
 // that is in e2e/online.spec.ts.
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
 import { browser, meet, Room } from './room.ts';
@@ -26,10 +26,12 @@ async function hosting({ host = {}, guest }: { host?: TweakFiles; guest?: TweakF
   return { p, r: await meet(p.game, await browser(guest)) as Hosted };
 }
 
+const { fetch } = globalThis;
+let release = () => {};
+afterEach(() => release()); // (a test that failed halfway must not hold up the next)
+
 /** From now on no config file arrives, until the returned function is called. One that is given up on fails, as in a browser. */
 function holdConfig(): () => void {
-  const { fetch } = globalThis;
-  let release!: () => void;
   const released = new Promise<void>((resolve) => { release = () => { globalThis.fetch = fetch; resolve(); }; });
   globalThis.fetch = (async (path: string, init?: RequestInit) => {
     await new Promise<void>((go, fail) => { void released.then(go); init?.signal?.addEventListener('abort', () => fail(new Error('aborted'))); });
@@ -60,7 +62,10 @@ async function saveTalonAndClose(p: BareGame, change: (talon: Talon) => object):
 }
 /** The saves are all done. */
 async function settled(p: BareGame): Promise<void> {
-  while (p.game.editor.saving) await new Promise((r) => setImmediate(r));
+  for (const end = Date.now() + 10_000; p.game.editor.saving;) {
+    assert.ok(Date.now() < end, 'still saving');
+    await new Promise((r) => setImmediate(r));
+  }
 }
 /** Both players ready up while the host's save is under way, and nothing starts. */
 function readyMeanwhile(r: Hosted): void {

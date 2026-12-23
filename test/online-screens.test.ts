@@ -389,7 +389,7 @@ test('when the host leaves, the result stays on the guest\'s screen until the gu
   r.settle();
   assert.match(p.text('over'), /Your opponent left the game\./);
   assert.match(p.text('over'), /You lose/);
-  assert.deepEqual(p.buttons('over').slice(0, 1), ['Back to menu (Enter)']);
+  assert.deepEqual(p.buttons('over'), ['Back to menu (Enter)']);
   assert.equal(p.shows('net-info'), false);
   game.leaveParted();
   assert.equal(p.shows('menu'), true);
@@ -464,7 +464,7 @@ test('the result screen offers no rematch once the other player has changed the 
   r.host.showMenu();
   r.settle();
   assert.match(p.text('over'), /Your opponent is back in the picker\./);
-  assert.deepEqual(p.buttons('over').slice(0, 2), ['Rematch (Enter)', 'Change ships (Esc)']);
+  assert.deepEqual(p.buttons('over'), ['Rematch (Enter)', 'Change ships (Esc)']);
   // The tab of a player who looks elsewhere says that the other is waiting for them, until they look.
   const { document } = p.page, { title } = document;
   p.hide();
@@ -476,7 +476,7 @@ test('the result screen offers no rematch once the other player has changed the 
   p.hide(false);
   assert.equal(document.title, title);
   assert.match(p.text('over'), /has changed the next match/);
-  assert.deepEqual(p.buttons('over').slice(0, 1), ['To the picker (Enter)']);
+  assert.deepEqual(p.buttons('over'), ['To the picker (Enter)']);
   p.press('Enter');
   assert.match(p.html('id="menu"'), /team-list/);
   assert.deepEqual(game.picks.map((x) => !!x.ready), [true, false]);
@@ -684,7 +684,7 @@ test('two players whose releases turn out to differ keep the result: the older s
     } else {
       assert.match(p.text('over'), /The host's copy of the game is older than yours\./);
       assert.doesNotMatch(p.text('over'), /automatically/);
-      assert.deepEqual(p.buttons('over').slice(0, 2), ['Join again (Enter)', 'Back to menu (Esc)']);
+      assert.deepEqual(p.buttons('over'), ['Join again (Enter)', 'Back to menu (Esc)']);
       alone(p, 1.1);
       p.press('Enter');
       assert.match(p.text('online-status'), /You will rejoin automatically/);
@@ -788,8 +788,7 @@ test('the online status line and the match\'s stats note the ping and the input 
   r.pass(2);
   r.ready();
   r.play(3, 60, 0.01);
-  assert.match(p.text('net-info'), /ms ping · 50 ms delay/);
+  assert.match(p.text('net-info'), / 33 ms ping · 50 ms delay/); // (two frames, there and back)
   const { pings, delays, resyncs } = game.matchStats!.net!;
-  assert.ok(pings.length > 0);
-  assert.deepEqual([Math.round(delays[0]), resyncs], [50, 0]);
+  assert.deepEqual([Math.round(pings[0]), Math.round(delays[0]), resyncs], [33, 50, 0]);
 });
