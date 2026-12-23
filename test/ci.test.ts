@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { checkFound, deal } from '../tools/e2e-part.ts';
+import { STAMPS } from '../tools/stamp.ts';
 
 const root = new URL('../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
@@ -79,6 +80,12 @@ test('no workflow uses pull_request_target, which GitHub blocks in public reposi
 
 test('a PR is judged by main\'s copy of the stamps tool', () => {
   assert.match(code('stamps.yml'), /uses: actions\/checkout@\S+\s+with:\s+ref: main\s/);
+});
+
+test('the job that looks for the stamps has the name that tools/pr.ts knows, which is not their check\'s', () => {
+  const name = /^    name: (.*?)\s*$/m.exec(code('stamps.yml'))![1];
+  assert.equal(name, /STAMPS_JOB = '(.*?)'/.exec(read('tools/pr.ts'))![1]);
+  assert.notEqual(name, STAMPS); // or the job, which passes without the stamps, would pass for the check
 });
 
 test('a deploy that is run again finds the site it uploaded, not the first try\'s too', () => {

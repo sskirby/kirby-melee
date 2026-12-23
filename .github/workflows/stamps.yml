@@ -1,8 +1,10 @@
 name: Stamps
 
 # Whether a PR's last commit is stamped as reviewed and verified (tools/stamp.ts, which writes the stamps
-# in the PR's description). It runs when the description, title or base branch is edited, and fails until both
-# stamps are there. A push makes the check go missing, as nobody has looked at that commit yet.
+# in the PR's description). It runs when the description, title or base branch is edited, and sets the check
+# "Reviewed and verified" on that commit: waiting (yellow) until both stamps are there, then passed. The job below is
+# red only if it breaks, or if the PR comes from outside the project. A push makes the check go missing, as nobody
+# has looked at that commit yet.
 #
 # GitHub starts it only on a PR that has no conflict with main.
 #
@@ -17,6 +19,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  statuses: write # the check
 
 concurrency:
   group: stamps-${{ github.event.pull_request.number }}
@@ -24,7 +27,7 @@ concurrency:
 
 jobs:
   stamps:
-    name: Reviewed and verified
+    name: Look for the stamps # (tools/pr.ts knows it by this name. It must not be the check's.)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -32,6 +35,6 @@ jobs:
         with:
           ref: main # (test/ci.test.ts checks)
       - uses: jdx/mise-action@v2 # Node version from mise.toml
-      - run: node tools/stamp.ts check ${{ github.event.pull_request.number }}
+      - run: node tools/stamp.ts check ${{ github.event.pull_request.number }} --report
         env:
           GH_TOKEN: ${{ github.token }}

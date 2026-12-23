@@ -15,7 +15,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
-import { byUs, missing } from './stamp.ts';
+import { byUs, missing, STAMPS } from './stamp.ts';
 import type { Review } from './stamp.ts';
 
 const REPO = 'repos/sskirby/kirby-melee';
@@ -24,11 +24,20 @@ const GIVE_UP_MINUTES = 20;
 /** How many times to look for a check, or a deploy, that GitHub is bound to start, before its absence means something. */
 const LOOKS_FOR_CHECK = 6, LOOKS_FOR_DEPLOY = 30;
 /** The checks a PR needs (CLAUDE.md, Merging). */
-const CI = 'CI passed', STAMPS = 'Reviewed and verified';
+const CI = 'CI passed'; // and STAMPS
+/** The job that sets STAMPS (.github/workflows/stamps.yml). */
+const STAMPS_JOB = 'Look for the stamps';
 
 // ---- Reading GitHub's answers ----
 
 export interface Check { id: number; name: string; status: string; conclusion: string | null; html_url: string }
+export interface Status { id: number; context: string; state: string; target_url: string | null; creator: { login: string } | null }
+
+/** How the stamps stand on a commit, from its statuses (newest first), as a check. Only the workflow's word counts: anyone who can push can set a status. */
+export function stampsCheck(statuses: Status[]): Check | undefined {
+  const s = statuses.find((s) => s.context === STAMPS && s.creator?.login === 'github-actions[bot]');
+  return s && { id: s.id, name: s.context, status: s.state === 'pending' ? 'in_progress' : 'completed', conclusion: s.state === 'pending' ? null : s.state, html_url: s.target_url ?? '' };
+}
 
 /** How a commit's checks stand: which failed, and which haven't finished or, if in `needed`, started. A check that ran twice counts as its newer run. */
 export function standing(checks: Check[], needed: string[]): { failed: Check[]; waiting: string[] } {
@@ -179,7 +188,7 @@ async function until<T>(waitingFor: string, look: () => Promise<T | undefined>):
 
 /** The failed jobs among these, with what went wrong in each. A job that only gathers up the others has nothing of its own to say. */
 async function explain(jobs: { id: number; name: string; html_url: string }[]): Promise<string> {
-  const own = jobs.filter((j) => j.name !== CI && j.name !== STAMPS);
+  const own = jobs.filter((j) => j.name !== CI);
   const parts = await Promise.all(own.map(async (j) => `${j.name}: ${j.html_url}\n${await get(`actions/jobs/${j.id}/logs`).then(whatFailed, (e: Error) => (e.message.includes('HTTP 404') ? '(It has no log, as when it is cancelled before it starts.)' : e.message))}`));
   return parts.join('\n\n') || jobs.map((j) => `${j.name}: ${j.html_url}`).join('\n');
 }
@@ -191,13 +200,14 @@ async function checked(number: string, needed: string[]): Promise<Pull> {
     const pr = await pull(number);
     if (pr.state !== 'open') throw new Stop(`PR ${number} is ${pr.merged ? 'already merged' : 'closed'}.`);
     const { check_runs } = await json<{ check_runs: Check[] }>(`commits/${pr.head.sha}/check-runs?per_page=100`);
-    // The stamps' check says nothing about CI: it is red until the PR has been reviewed and verified.
-    const { failed, waiting } = standing(needed.includes(STAMPS) ? check_runs : check_runs.filter((c) => c.name !== STAMPS), needed);
-    // Right after a stamp, its check may not have started, and the newest is still the one from before it.
-    if (failed.length && failed.every((c) => c.name === STAMPS) && ++looks < LOOKS_FOR_CHECK) return undefined;
+    // The stamps say nothing about CI. (A job of their check's name is from before it was a status, and was red until both were there.)
+    const stamps = needed.includes(STAMPS);
+    const runs = check_runs.filter((c) => c.name !== STAMPS && (stamps || c.name !== STAMPS_JOB));
+    const shown = stamps ? stampsCheck(await json<Status[]>(`commits/${pr.head.sha}/statuses?per_page=100`)) : undefined;
+    const { failed, waiting } = standing(shown ? [...runs, shown] : runs, needed);
     if (!waiting.length) return { pr, failed };
-    // Only a check that hasn't started is missing.
-    if (waiting.every((w) => needed.includes(w) && !check_runs.some((c) => c.name === w))) {
+    // Only a check that hasn't started is missing, or the stamps' is still waiting: right after a stamp, or because its job broke.
+    if (waiting.every((w) => needed.includes(w) && !runs.some((c) => c.name === w))) {
       if (pr.mergeable_state === 'dirty') throw new Stop(`PR ${number} is in conflict with main, so its checks don't start: merge main into it first.`);
       // A cancelled run never gets to `CI passed`.
       if (failed.length && ++looks >= LOOKS_FOR_CHECK) return { pr, failed };

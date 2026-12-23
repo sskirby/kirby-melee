@@ -6,8 +6,8 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { cleanUp, deployFor, standing, whatFailed } from '../tools/pr.ts';
-import type { Check, Run } from '../tools/pr.ts';
+import { cleanUp, deployFor, stampsCheck, standing, whatFailed } from '../tools/pr.ts';
+import type { Check, Run, Status } from '../tools/pr.ts';
 
 const check = (id: number, name: string, conclusion: string | null): Check => ({ id, name, status: conclusion ? 'completed' : 'in_progress', conclusion, html_url: '' });
 
@@ -21,6 +21,15 @@ test('a PR\'s checks are over when all have finished and the needed ones are the
   assert.deepEqual(names([check(1, 'unit', 'success'), check(2, 'CI passed', 'success')]), { failed: [], waiting: [] });
   assert.deepEqual(names([check(9, 'unit', 'success'), check(1, 'unit', 'failure'), check(10, 'CI passed', 'success')]), { failed: [], waiting: [] });
   for (const bad of ['failure', 'cancelled', 'timed_out']) assert.deepEqual(names([check(1, 'CI passed', 'success'), check(2, 'CI passed', bad)]), { failed: ['CI passed'], waiting: [] });
+});
+
+test('the stamps are read from the newest status that the workflow set, and nobody else\'s', () => {
+  const read = (...statuses: Status[]) => { const c = stampsCheck(statuses); return c && [c.status, c.conclusion]; };
+  assert.equal(read(), undefined);
+  assert.equal(read(stamps('success', 'sskirby')), undefined);
+  assert.equal(read({ ...stamps('success'), context: 'Other' }), undefined);
+  assert.deepEqual(read(stamps('success', 'sskirby'), stamps('pending'), stamps('success')), ['in_progress', null]);
+  assert.deepEqual(read(stamps('success'), stamps('pending')), ['completed', 'success']);
 });
 
 /** A job's log as GitHub gives it: a time before each line. */
@@ -84,7 +93,8 @@ test('a commit whose deploy came to nothing goes by the newest one', () => {
 const HEAD = 'a'.repeat(40), MERGED = 'b'.repeat(40);
 const STAMPED = `**Reviewed** at ${HEAD}: fine\n**Verified** at ${HEAD}: fine`;
 const PULL = { number: 7, title: 'Flak', state: 'open', draft: false, merged: false, mergeable_state: 'clean', body: STAMPED, author_association: 'OWNER', head: { sha: HEAD }, base: { ref: 'main' } };
-const GREEN = [check(1, 'unit', 'success'), check(2, 'CI passed', 'success'), check(3, 'Reviewed and verified', 'success')];
+const GREEN = [check(1, 'unit', 'success'), check(2, 'CI passed', 'success'), check(3, 'Look for the stamps', 'success')];
+const stamps = (state: string, login = 'github-actions[bot]'): Status => ({ id: 1, context: 'Reviewed and verified', state, target_url: null, creator: { login } });
 const DEPLOY = { id: 5, head_sha: MERGED, status: 'completed', conclusion: 'success', html_url: '' };
 
 /** GitHub's answers by address (a list is one answer after another, the last for good). An address with none is a 404. */
@@ -93,6 +103,7 @@ const github = (pull: object, checks: Check[][], more: Record<string, unknown[]>
   'pulls/7/reviews?per_page=100': [[{ body: 'Adversarial review: fine', author_association: 'OWNER' }]],
   'pulls/7/files?per_page=100&page=1': [[{ filename: 'src/ai.ts' }]],
   [`commits/${HEAD}/check-runs?per_page=100`]: checks.map((check_runs) => ({ check_runs })),
+  [`commits/${HEAD}/statuses?per_page=100`]: [[stamps('success'), stamps('pending')]],
   'pulls/7/merge': [{ sha: MERGED }],
   [`actions/workflows/pages.yml/runs?head_sha=${MERGED}&per_page=1`]: [{ workflow_runs: [DEPLOY] }],
   'actions/workflows/pages.yml/runs?branch=main&per_page=1': [{ workflow_runs: [DEPLOY] }],
@@ -124,9 +135,9 @@ process.stdout.write(typeof answer === 'string' ? answer : JSON.stringify(answer
 
 test('merge waits for the checks, merges, and says that it is live', async () => {
   const running = [check(1, 'unit', null)];
-  // The first stamp left its check red, and the check of the second is slow to start.
-  const between = [...GREEN.slice(0, 2), check(3, 'Reviewed and verified', 'failure')], after = [...between, check(4, 'Reviewed and verified', 'success')];
-  const { ok, said, merged } = await pr(github({}, [running, between, between, after]), 'merge', '7');
+  // The first stamp left its check waiting, and the job for the second is slow to start. A red job of the check's name is from before it was a status.
+  const statuses = { [`commits/${HEAD}/statuses?per_page=100`]: [[], [stamps('pending')], [stamps('pending')], [stamps('success'), stamps('pending')]] };
+  const { ok, said, merged } = await pr(github({}, [running, [...GREEN, check(4, 'Reviewed and verified', 'failure')]], statuses), 'merge', '7');
   assert.ok(ok && merged, said);
   assert.match(said, /^Merged PR 7 .*\nbbbbbbb is live/);
 });
@@ -138,7 +149,8 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
   const cases: [RegExp, Record<string, unknown[]>][] = [
     [/no "Verified" stamp/, github({ body: STAMPED.split('\n')[0] }, [GREEN])],
     [/^Failed on aaaaaaa/, github({}, [red])],
-    [/^Failed on aaaaaaa.*Reviewed and verified/s, github({}, [[...GREEN.slice(0, 2), check(3, 'Reviewed and verified', 'failure')]])],
+    // The stamps' job broke, so their check goes on waiting.
+    [/^Failed on aaaaaaa.*Look for the stamps/s, github({}, [[...GREEN.slice(0, 2), check(3, 'Look for the stamps', 'failure')]], { [`commits/${HEAD}/statuses?per_page=100`]: [[stamps('pending')]] })],
     [/goes into flak, not main/, github({ base: { ref: 'flak' } }, [GREEN])],
     [/is a draft/, github({ draft: true }, [GREEN])],
     [/outside the project/, github({ author_association: 'NONE' }, [GREEN])],
@@ -160,7 +172,7 @@ test('ci shows every failure, whatever became of the other jobs', async () => {
     // Job 2 never started, so it has no log; and the run was cancelled, so there is no "CI passed".
     [false, /pausing dims the arena\n.*unit: \n\(It has no log/s, github({}, [[check(1, 'ui (1)', 'failure'), check(2, 'unit', 'cancelled')]], failed)],
     [true, /^CI passed on aaaaaaa/, github({ mergeable_state: 'dirty' }, [GREEN])],
-    [true, /^CI passed on aaaaaaa/, github({}, [[...GREEN.slice(0, 2), check(3, 'Reviewed and verified', 'failure')]])],
+    [true, /^CI passed on aaaaaaa/, github({}, [[...GREEN.slice(0, 2), check(3, 'Look for the stamps', 'failure'), check(4, 'Reviewed and verified', 'failure')]])],
   ];
   await Promise.all(results.map(async ([passes, words, answers]) => {
     const { ok, said } = await pr(answers, 'ci', '7');

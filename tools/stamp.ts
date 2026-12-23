@@ -5,16 +5,21 @@
 //   node tools/stamp.ts review 144 "7 findings, 4 stood, all fixed"
 //   node tools/stamp.ts verify 144 "Fired the flak gun on two ships; the shells burst where they should"
 //
-// Changing the description starts .github/workflows/stamps.yml, whose check ("Reviewed and verified")
-// passes when the last commit has both:
+// This says whether the last commit has both:
 //
 //   node tools/stamp.ts check 144
+//
+// Changing the description starts .github/workflows/stamps.yml, which runs that with --report, to show the answer
+// on the commit as the check "Reviewed and verified": passed, or waiting. It is never red. The job itself is, if it breaks.
 //
 // It is a record kept by whoever did the work, not proof. It needs GitHub's `gh`, signed in.
 
 import { execFileSync } from 'node:child_process';
 
-const PULLS = 'repos/sskirby/kirby-melee/pulls';
+const REPO = 'repos/sskirby/kirby-melee', PULLS = `${REPO}/pulls`;
+
+/** The check that shows whether a commit has its stamps. It is a commit status: a job can't end as waiting. */
+export const STAMPS = 'Reviewed and verified';
 
 const WORDS = { review: 'Reviewed', verify: 'Verified' };
 export type Stamp = keyof typeof WORDS;
@@ -42,10 +47,14 @@ export function withStamp(body: string, stamp: Stamp, commit: string, note: stri
 /** What a PR's last commit still lacks, in words (nothing: it is ready). */
 export function missing(body: string, commit: string, reviews: Review[]): string[] {
   const out: string[] = [];
-  if (!reviews.some(isReview)) out.push('no review that starts with "Adversarial review" is posted (/adversarial-review, step 4)');
+  if (!reviews.some(isReview)) out.push('no review that starts "Adversarial review"');
   for (const stamp of ['review', 'verify'] as const) if (!hasStamp(body, stamp, commit)) out.push(`no "${WORDS[stamp]}" stamp for ${commit.slice(0, 7)}`);
   return out;
 }
+
+/** The status that shows this on the commit. GitHub takes at most 140 characters of description. */
+export const statusFor = (lacks: string[]): { state: 'success' | 'pending'; description: string } =>
+  lacks.length ? { state: 'pending', description: `Waiting: ${lacks.join('; ')}` } : { state: 'success', description: 'Both stamps are there' };
 
 /** Something posted on GitHub, and what its author is to the repository. */
 export interface Review { body: string; author_association: string }
@@ -66,7 +75,7 @@ function fail(why: string): never {
 function main([what, number, ...words]: string[]): void {
   const note = words.join(' ').trim();
   if (!/^\d+$/.test(number ?? '') || !(what === 'check' || ((what === 'review' || what === 'verify') && note))) {
-    fail('Usage: node tools/stamp.ts review|verify <PR number> "<what came of it, in a line>"\n       node tools/stamp.ts check <PR number>');
+    fail('Usage: node tools/stamp.ts review|verify <PR number> "<what came of it, in a line>"\n       node tools/stamp.ts check <PR number> [--report]');
   }
   const pr = JSON.parse(run('gh', 'api', `${PULLS}/${number}`)) as { head: { sha: string }; body: string | null; author_association: string };
   const commit = pr.head.sha, body = pr.body ?? '';
@@ -76,6 +85,12 @@ function main([what, number, ...words]: string[]): void {
     // Whoever opened a PR can write anything in its description, stamps included.
     if (!byUs(pr)) fail('This PR comes from outside the project, so its stamps prove nothing: the owner decides about it.');
     const lacks = missing(body, commit, reviews);
+    if (note === '--report') {
+      const { state, description } = statusFor(lacks);
+      run('gh', 'api', '-X', 'POST', `${REPO}/statuses/${commit}`, '-f', `context=${STAMPS}`, '-f', `state=${state}`, '-f', `description=${description}`);
+      console.log(`${commit.slice(0, 7)}: ${state}. ${description}.`);
+      return;
+    }
     if (lacks.length) fail(`Not ready to merge: ${lacks.join('; ')}.`);
     console.log(`${commit.slice(0, 7)} is reviewed and verified.`);
     return;
