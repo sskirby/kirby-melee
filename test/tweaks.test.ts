@@ -5,22 +5,15 @@ import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, Twea
 import { browserReadJson, DownloadError, loadConfig, readJsonWithin } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
-import type { TweakStorage } from '../src/tweaks.ts';
 import type { GameConfig } from '../src/types.ts';
 import { rollTheme } from '../src/theme.ts';
+import { memoryStorage } from './helpers.ts';
 
 const fsRead = async (path: string) => {
   let text: string;
   try { text = await readFile(new URL(`../${path}`, import.meta.url), 'utf8'); } catch { throw new Error(`Could not load ${path} (404)`); }
   try { return JSON.parse(text); } catch (e) { throw new Error(`${path} is not valid JSON: ${(e as Error).message}`); }
 };
-
-/** localStorage stand-in backed by a Map. */
-const memoryStorage = (mem: Map<string, string>): TweakStorage => ({
-  getItem: (k) => mem.get(k) ?? null,
-  setItem: (k, v) => { mem.set(k, v); },
-  removeItem: (k) => { mem.delete(k); },
-});
 
 test('diffPatch keeps only what changed, and mergePatch turns it back into the edit', () => {
   const base = { a: 1, b: { c: 2, d: 3 }, list: [1, 2], gone: true };
@@ -489,6 +482,12 @@ test('a store that held tweaks from a newer build can be saved to once they are 
   mem.clear(); // reset in another tab
   store.load();
   assert.equal(store.newer, false);
+});
+
+test('saved tweaks with a number in place of a section of settings are refused by name', async () => {
+  for (const section of ['match', 'arena', 'centralBody', 'render']) {
+    await assert.rejects(loadConfig(tweakedReadJson(fsRead, { 'config/game.json': { [section]: 5 } })), { message: `config/game.json: ${section} must be an object, not 5` });
+  }
 });
 
 test('the editor gives up on a config file that never comes, and says which', async (t) => {
