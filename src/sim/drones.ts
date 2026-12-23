@@ -29,7 +29,7 @@ export function lureOf(world: World, owner: Ship, from: Point = owner): Target |
   let best: Target | null = world.enemyOf(owner, from);
   let bestD = best && !isCloaked(best) ? world.arena.distance(from, best) : Infinity;
   for (const d of world.drones) {
-    if (!d.alive || d.type !== 'decoy' || d.owner.player === owner.player) continue;
+    if (!d.alive || d.type !== 'decoy' || d.owner.side === owner.side) continue;
     const dd = world.arena.distance(from, d) * 0.5;
     if (dd < bestD) { bestD = dd; best = d; }
   }
@@ -122,7 +122,7 @@ function fly(world: World, d: Drone): void {
       // Circle the target at a short distance rather than ramming it.
       const dist = hypot(tx, ty);
       const orbit = 110 + target.r;
-      if (dist < orbit * 1.5) { const s = d.side; const nx = -ty * s, ny = tx * s; tx = nx; ty = ny; }
+      if (dist < orbit * 1.5) { const s = d.orbitWay; const nx = -ty * s, ny = tx * s; tx = nx; ty = ny; }
     }
     heading = turnToward(heading, angleOf(tx, ty), turnIn(d.ab.turnRate, dt));
 

@@ -726,7 +726,7 @@ function leftUsable(p: BareGame): void {
   assert.equal(p.game.online, null);
 }
 /** A world with nothing in it but ships that are empty: enough for the checks on what arrives. */
-const hollow = (p: BareGame, projectiles: unknown[] = []) => ({ ships: p.game.world!.ships.map((x) => ({ id: x.id, player: x.player })), projectiles, drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null });
+const hollow = (p: BareGame, projectiles: unknown[] = []) => ({ ships: p.game.world!.ships.map((x) => ({ id: x.id, player: x.player, side: x.side })), projectiles, drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null });
 
 for (const [what, world] of [['a broken world', () => ({})], ['a world that turns out to be broken halfway through loading', (p: BareGame) => hollow(p, [null])]] as const) {
   test(`a guest sent ${what} leaves the match and can go on using the page`, async (t) => {

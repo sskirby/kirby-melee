@@ -355,7 +355,7 @@ function happen(world: World, s: Ship, ab: ImprobabilityAbility, kind: Improbabi
     }
     case 'petunias':
       for (const p of world.projectiles) {
-        if (p.alive && p.owner.player !== s.player) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: '#ff7ad8' }); }
+        if (p.alive && p.owner.side !== s.side) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: '#ff7ad8' }); }
       }
       break;
     case 'whale': {
@@ -433,7 +433,7 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
  * An enemy that jumps in the same step, without firing first, is met where it lands.
  */
 function dive(world: World, s: Ship, ab: BlinkAbility, path: Ray, distance: number): void {
-  const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.owner.player !== s.player)];
+  const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.owner.side !== s.side)];
   for (const t of pool) {
     if (!t.alive) continue;
     const entry = path.entry(t, t.r + s.r * 0.7, distance);
@@ -510,13 +510,13 @@ function launchSize(world: World, s: Ship, ab: SummonAbility): number {
 export function summon(world: World, s: Ship, ab: SummonAbility): void {
   const size = launchSize(world, s, ab);
   // Each goes to the side with fewer out, so that fighters circle both ways. (Those on their way home circle no more.)
-  let balance = world.drones.reduce((sum, d) => (d.alive && !d.returning && isOwn(d, s, ab) ? sum + d.side : sum), 0);
+  let balance = world.drones.reduce((sum, d) => (d.alive && !d.returning && isOwn(d, s, ab) ? sum + d.orbitWay : sum), 0);
   for (let i = 0; i < size; i++) {
-    const side = balance > 0 ? -1 : 1;
-    balance += side;
-    const a = radians(s.angle + side * (0.6 + i * 0.2));
+    const orbitWay = balance > 0 ? -1 : 1;
+    balance += orbitWay;
+    const a = radians(s.angle + orbitWay * (0.6 + i * 0.2));
     const d: Drone = {
-      id: world.nextId++, kind: 'drone', type: ab.drone, owner: s, ab, side,
+      id: world.nextId++, kind: 'drone', type: ab.drone, owner: s, ab, orbitWay,
       ...world.arena.pointFrom(s, a, s.r + 12),
       vx: 0, vy: 0, angle: a, r: ab.droneRadius ?? 7, mass: 2,
       crew: ab.droneCrew, life: ab.droneLifetime ?? 30, fireCd: 0.5 + i * 0.2, acc: 0,
@@ -551,9 +551,9 @@ function sweepAway(world: World, s: Ship, ab: AreaAbility): void {
     kick(e, dx / d, dy / d, ab.push * k);
     return true;
   };
-  for (const t of world.ships) if (t !== s && t.alive && push(t) && t.player !== s.player) applyStatus(world, t, ab.status, ab.color);
+  for (const t of world.ships) if (t !== s && t.alive && push(t) && t.side !== s.side) applyStatus(world, t, ab.status, ab.color);
   for (const a of world.solidAsteroids()) push(a, 0.5);
-  const drones = world.drones.filter((d) => d.alive && d.owner.player !== s.player), shots = world.projectiles.filter((p) => p.alive && p.owner.player !== s.player);
+  const drones = world.drones.filter((d) => d.alive && d.owner.side !== s.side), shots = world.projectiles.filter((p) => p.alive && p.owner.side !== s.side);
   if (ab.subvert) {
     // An effector turns them on a ship as it flies on from this step, pushed and all. (Two effectors turn each other's.)
     const caught = { drones: drones.filter(reaches), shots: shots.filter(reaches) };

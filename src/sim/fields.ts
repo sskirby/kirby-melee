@@ -41,7 +41,7 @@ export function flakHits(world: World, z: Zone): void {
   }
   if (z.shredsShots) {
     for (const q of world.projectiles) {
-      if (q.alive && q.owner.player !== z.owner.player && world.arena.distance(z, q) <= z.radius + q.r) shootDown(world, q);
+      if (q.alive && q.owner.side !== z.owner.side && world.arena.distance(z, q) <= z.radius + q.r) shootDown(world, q);
     }
   }
 }
@@ -55,7 +55,7 @@ export function collideWalls(world: World): void {
   for (const w of world.walls) {
     if (!w.alive) continue;
     for (const s of world.ships) {
-      if (!s.alive || s.player === w.owner.player || wallDist(world, w, s) > s.r) continue;
+      if (!s.alive || s.side === w.owner.side || wallDist(world, w, s) > s.r) continue;
       w.alive = false;
       if (s.wallHitCooldown > 0) break;
       s.wallHitCooldown = 0.4;
@@ -65,14 +65,14 @@ export function collideWalls(world: World): void {
     }
     if (!w.alive) continue;
     for (const p of world.projectiles) {
-      if (!p.alive || p.owner.player === w.owner.player || wallDist(world, w, p) > p.r + 2) continue;
+      if (!p.alive || p.owner.side === w.owner.side || wallDist(world, w, p) > p.r + 2) continue;
       w.alive = false;
       shootDown(world, p);
       break;
     }
     if (!w.alive) continue;
     for (const d of world.drones) {
-      if (!d.alive || d.owner.player === w.owner.player || wallDist(world, w, d) > d.r) continue;
+      if (!d.alive || d.owner.side === w.owner.side || wallDist(world, w, d) > d.r) continue;
       w.alive = false;
       damage(world, d, w.damage, d.x, d.y, w.owner);
       break;

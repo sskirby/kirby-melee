@@ -44,7 +44,10 @@ export interface Dot { damage: number; left: number; interval: number; next: num
 
 export interface Ship extends Body {
   kind: 'ship';
+  /** Whose ship it is: its place in World.ships, and its player's colour and keys. */
   player: number;
+  /** Which side it fights for. Ships on one side are allies: their weapons, drones and computer pilots leave each other alone. */
+  side: number;
   cfg: ShipConfig;
   angle: Radians;
   crew: number;
@@ -112,8 +115,8 @@ export interface Drone extends Body {
   ab: SummonAbility;
   /** Who launched it, once an effector has turned it. Until then that is its owner. */
   launcher?: Ship;
-  /** Which way a fighter circles its target. */
-  side: number;
+  /** Which way a fighter circles its target: 1 or -1. */
+  orbitWay: number;
   angle: Radians;
   crew: number;
   life: number;
