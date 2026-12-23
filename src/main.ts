@@ -431,12 +431,13 @@ export class Game extends MatchFlow {
 
   /** Either player moves the pause menu's highlight (or that of the box while waiting) with their up / down keys; Enter presses it. */
   pauseKeys() {
+    const enter = this.keys.consumeEnter(); // first, or it only moves the highlight for a player who flies with it
     let choice = this.pauseChoice;
     for (const k of this.config.controls.players) {
       if (this.keys.consume(k.thrust)) choice = 0;
       if (k.down && this.keys.consume(k.down)) choice = 1;
     }
-    if (this.keys.consume('Enter')) {
+    if (enter) {
       if (choice === 0) this.resume();
       else this.quitMatch();
       return;
@@ -447,13 +448,14 @@ export class Game extends MatchFlow {
   /** The highlight moves with either player's keys, and Enter takes what is under it. Not the fire keys: the last fight may have ended with one held. */
   gauntletKeys(run: GauntletRun): void {
     const last = Math.max(0, run.offers.length - 1);
+    const enter = this.keys.consumeEnter(); // first, as in pauseKeys
     let choice = this.gauntletChoice;
     for (const k of this.config.controls.players) {
       if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
       if (this.keys.consume(k.right) || (k.down && this.keys.consume(k.down))) choice = Math.min(last, choice + 1);
     }
     if (choice !== this.gauntletChoice) { this.gauntletChoice = choice; this.render(); }
-    if (this.keys.consume('Enter')) this.chooseOffer(choice);
+    if (enter) this.chooseOffer(choice);
   }
 
   // ---------------------------------------------------------------- replay
@@ -733,7 +735,7 @@ export class Game extends MatchFlow {
     }
     if (this.howToPlay) {
       // Nor does anything here reach the picker behind it: Esc and Enter go back, and the mute key still mutes.
-      if (this.pausePressed() || this.keys.consume('Enter')) this.showHowToPlay(false);
+      if (this.pausePressed() || this.keys.consumeEnter()) this.showHowToPlay(false);
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
@@ -742,7 +744,7 @@ export class Game extends MatchFlow {
       const shown = this.overlay === 'replay'; // (not still getting ready)
       if (this.keys.consume('Space') && shown) this.pauseReplay();
       if (this.keys.consume('KeyH') && shown) this.slowReplay();
-      this.keys.consume('Enter'); // not a rematch, from here
+      this.keys.consumeEnter(); // not a rematch, from here
     }
     if (this.parted && !this.replay) this.partedKeys(dt); // (in a replay, Esc goes back to the result first)
     if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
@@ -755,10 +757,8 @@ export class Game extends MatchFlow {
     }
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
     if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
-    if (this.keys.consume('Enter')) {
-      if (this.state === 'menu' || this.state === 'over') this.startMatch();
-      else if (this.state === 'between') this.nextDuelPressed();
-    }
+    if (this.state === 'menu' || this.state === 'over') { if (this.keys.consumeEnter()) this.startMatch(); }
+    else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]);
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
     this.holdEsc(dt);
@@ -814,7 +814,7 @@ export class Game extends MatchFlow {
   /** The other side is gone: Enter goes on (for a host whose room is open, to wait for someone else), Esc to the menu. */
   partedKeys(dt: number): void {
     this.dialogGrace -= dt;
-    const esc = this.pausePressed(), enter = this.keys.consume('Enter');
+    const esc = this.pausePressed(), enter = this.keys.consumeEnter();
     if (this.dialogGrace > 0) return;
     if (enter && this.online?.waiting) this.waitForNext();
     else if (enter && this.parted?.rejoin) this.rejoinParted();

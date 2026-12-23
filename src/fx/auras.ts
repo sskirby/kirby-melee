@@ -96,7 +96,7 @@ const FOLD = `
   // Folded space: spiral arms winding tighter (uK), fading at the edge.
   float tw = 5.0 + uK * 10.0;
   float arms = pow(0.5 + 0.5 * cos(3.0 * a + log(r + 0.02) * tw - uTime * (5.0 + 8.0 * uK)), 6.0);
-  float haze = fbm(vec2(a * 2.0, r * 4.0 - uTime));
+  float haze = fbmRound(a, 2.0, vec2(0.0, r * 4.0 - uTime));
   float mask = smoothstep(1.0, 0.25, r) * smoothstep(0.0, 0.08, r);
   float core = exp(-r * r * 40.0) * (0.3 + uK);
   c = vec4(mix(uColor, vec3(1.4, 1.6, 2.0), core), (arms * (0.6 + 0.8 * haze) * mask + core) * (0.5 + uK));`;
@@ -117,7 +117,7 @@ const RIFT = `
   float b = o * (0.85 + 0.35 * (fbm(vec2(p.y * 5.0, uTime * 4.0)) - 0.5));
   float rim = exp(-sq((e - b) * 9.0)) * o;
   float inside = smoothstep(b, b - 0.2, e);
-  float swirl = fbm(vec2(a * 3.0 + uTime * 2.0, r * 6.0 - uTime * 3.0));
+  float swirl = fbmRound(a, 3.0, vec2(uTime * 2.0, r * 6.0 - uTime * 3.0));
   c = vec4(mix(uColor * 0.5, uColor * 1.6, rim), rim * 1.6 + inside * swirl * 0.45);`;
 
 const STREAK = `

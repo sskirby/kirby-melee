@@ -112,6 +112,33 @@ test('a player who typed a name and left the box as it was picks a ship with the
   expect(after.name).toBe('Sean');
 });
 
+test('the READY tags leave room for both names, however wide the window', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await goOnline(page, 'Alexandra');
+  await page.evaluate(() => {
+    const g = window.kirbyMelee;
+    g.online!.receive({ type: 'away', who: 1, away: true } as Received);
+    for (const pick of g.picks) pick.ready = true;
+    g.render();
+  });
+  for (const width of [568, 700, 800, 900, 960, 1000, 1110, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    const seen = await page.evaluate(() => {
+      const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+      const left = (i: number) => { const t = $(`[data-player="${i}"] .ready-tag`); return t.parentElement!.getBoundingClientRect().right - parseFloat(getComputedStyle(t).right) - t.offsetWidth; }; // (it grows in)
+      const name = $('[data-player="1"] h2 .name'), box = $('#picker-name'), style = getComputedStyle(box);
+      return {
+        clear: [box, $('[data-player="1"] h2')].map((e, i) => e.getBoundingClientRect().right <= left(i)),
+        cut: name.scrollWidth - name.clientWidth,
+        box: box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      };
+    });
+    expect(seen, `at ${width}`).toMatchObject({ clear: [true, true], cut: 0 });
+    expect(seen.box, `at ${width}`).toBeGreaterThan(40);
+  }
+});
+
 test('online, both columns fit a narrow window, whatever the players are called', async ({ page }) => {
   await noPixels(page);
   await openGame(page);
@@ -147,6 +174,13 @@ for (const [what, use] of [['phone', { viewport: { width: 568, height: 320 }, ha
       const lists = await page.locator('#players .ships').evaluateAll((all) => all.map((l) => l.getBoundingClientRect().top));
       expect(Math.abs(lists[0] - lists[1]), 'both lists start level').toBeLessThan(1);
       await expect(page.locator('#picker-name')).toBeInViewport({ ratio: 1 });
+      // The READY tags cover neither.
+      await page.evaluate(() => { const g = window.kirbyMelee; for (const pick of g.picks) pick.ready = true; g.render(); });
+      const readyTag = (i: number) => page.locator(`[data-player="${i}"] .ready-tag[aria-hidden="false"]`);
+      for (const [i, beside] of [[0, page.locator('#picker-name')], [1, heading]] as const) {
+        const box = (await beside.boundingBox())!, left = await readyTag(i).evaluate((t) => t.parentElement!.getBoundingClientRect().right - parseFloat(getComputedStyle(t).right) - (t as HTMLElement).offsetWidth); // (it grows in)
+        expect(box.x + box.width).toBeLessThanOrEqual(left);
+      }
 
       await page.evaluate(fight, false);
       const [left, right] = await Promise.all([0, 1].map(async (i) => (await page.locator(`#hud .p${i}`).boundingBox())!));

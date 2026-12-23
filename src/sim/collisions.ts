@@ -3,10 +3,10 @@
 import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { LATCHING } from './common.ts';
 import { attachTether } from './ships.ts';
-import { shootDown, detonate, burstFlak, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
+import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
-import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy } from './damage.ts';
+import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
@@ -65,9 +65,11 @@ export function collide(world: World): void {
   rocksBump(world, ships, rocks);
   dronesBumpRocks(world, rocks);
   dronesLatchOn(world, ships);
-  shotsHitShots(world);
-  for (const p of world.projectiles) if (p.alive) shotHits(world, p, ships);
-  collideWalls(world);
+  together(world, () => {
+    shotsHitShots(world);
+    for (const p of world.projectiles) if (p.alive) shotHits(world, p, ships);
+    collideWalls(world);
+  });
 }
 
 /** Ships bounce off the central body (and get hurt); asteroids and drones that touch it are destroyed. */
@@ -178,8 +180,8 @@ function shotsHitShots(world: World): void {
         world.emit({ type: 'impact', x: a.x, y: a.y, color: '#ffffff' });
         if (killB) shootDown(world, b);
         if (killA) shootDown(world, a);
-        else spendOnShot(world, a);
-        if (!killB) spendOnShot(world, b);
+        else spendOnShot(world, a, b);
+        if (!killB) spendOnShot(world, b, a);
         if (!a.alive) break;
       }
     }
@@ -203,12 +205,11 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       // A holo-field can let a shot pass straight through (one roll per shot).
       if (p.missed === s.id) continue;
       if (s.player !== p.owner.player && evades(world, s, p.x, p.y)) { p.missed = s.id; continue; }
-      if (p.explode) { detonate(world, p); break; }
-      if (p.flak) { burstFlak(world, p); break; }
+      if (p.explode || p.flak) { goOff(world, p); break; }
       push(s, p);
       damageShip(world, s, p.damage, p.x, p.y, null, shotBy(p));
       if (s !== p.owner) afflict(world, s, p);
-      if (p.tether && s.alive && s !== p.owner) attachTether(world, p.owner, s, p.tether);
+      if (p.tether && s.alive && s.crew > 0 && s !== p.owner) attachTether(world, p.owner, s, p.tether);
       if (p.pierces) { p.hits!.add(s.id); continue; }
       if (p.returns) { p.returning = true; p.hitId = s.id; break; }
       endShot(world, p);
@@ -219,8 +220,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   for (const d of world.drones) {
     if (!d.alive || d.owner.player === p.owner.player || p.hits?.has(d.id)) continue;
     if (world.arena.touching(p, d)) {
-      if (p.explode) { detonate(world, p); break; }
-      if (p.flak) { burstFlak(world, p); break; }
+      if (p.explode || p.flak) { goOff(world, p); break; }
       damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
       if (p.pierces) { p.hits!.add(d.id); continue; }
       if (p.returns) { p.returning = true; break; }
@@ -232,8 +232,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   for (const a of world.solidAsteroids()) {
     if (!a.alive || p.hits?.has(a.id)) continue;
     if (world.arena.touching(p, a)) {
-      if (p.explode) { detonate(world, p); break; }
-      if (p.flak) { burstFlak(world, p); break; }
+      if (p.explode || p.flak) { goOff(world, p); break; }
       if (p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }
       push(a, p);
       world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });

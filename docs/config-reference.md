@@ -424,6 +424,8 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `powerUps.radius` | Its size: a ship takes it by touching it. |
 | `powerUps.orbitRadii` | How far from the central body's centre it orbits, in central-body radii: [min, max]. The nearer, the more dangerous to fetch. |
 | `powerUps.orbitSpeedMultiplier` | How fast it circles, next to anything else in orbit there: 1 is as fast as gravity asks, 0.5 half as fast. The slower, the easier to catch. |
+| `powerUps.pullRange` | How near a ship has to come, from hull to power-up, for the power-up to move toward it. If both ships are that near, it goes to the nearer. 0: it never does. |
+| `powerUps.pullSpeed` | How fast it then moves toward the ship: this much as they touch, less the further off, down to nothing at pullRange. |
 | `powerUps.kinds` | The kinds of power-up. One is picked at random each time. |
 | `powerUps.kinds[].name` | Shown under the energy bar of a ship it is still working for. |
 | `powerUps.kinds[].weight` | How often it comes up, next to the others. 0: never. |

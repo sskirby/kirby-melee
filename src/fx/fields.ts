@@ -16,7 +16,7 @@
 // has `update(time, life)`, where life runs 0..1 from creation to the end.
 
 import * as THREE from 'three';
-import { SQ } from './glsl.ts';
+import { FBM_ROUND, SQ } from './glsl.ts';
 import { makeRng, type Rng } from '../util.ts';
 import { boltGeometry, boltMaterial } from './lightning.ts';
 import { freeMaterial, freeTree } from '../dispose.ts';
@@ -39,6 +39,7 @@ const NOISE = /* glsl */ `
     for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
     return v;
   }
+  ${FBM_ROUND}
 `;
 
 const VERTEX = /* glsl */ `
@@ -76,9 +77,9 @@ const WELL_DISC = /* glsl */ `
     if (r > 1.0) discard;
     float th = atan(vUv.y, vUv.x);
     // Inner matter orbits faster (roughly Keplerian), so the arms wind up.
-    float swirl = th + time * 1.6 / (r + 0.12);
+    float wound = time * 1.6 / (r + 0.12), swirl = th + wound;
     float arms = 0.5 + 0.5 * sin(3.0 * swirl + 4.0 * log(r + 0.02));
-    float grain = fbm(vec2(swirl * 2.0, r * 14.0 - time * 0.8));
+    float grain = fbmRound(th, 2.0, vec2(wound * 2.0, r * 14.0 - time * 0.8));
     float disc = smoothstep(horizon * 1.05, horizon * 1.6, r) * pow(1.0 - smoothstep(horizon, 0.62, r), 1.6);
     float streaks = smoothstep(0.55, 0.95, grain) * (1.0 - smoothstep(0.35, 1.0, r)) * 0.6;
     float lum = disc * (0.08 + 1.1 * arms * arms * grain) + streaks * 0.5;
@@ -145,7 +146,7 @@ const STORM = /* glsl */ `
     float body = smoothstep(0.38, 0.85, n) * (1.0 - smoothstep(0.75, 1.0, r));
     // A crackling rim, broken up along its length.
     float th = atan(vUv.y, vUv.x);
-    float crack = fbm(vec2(th * 6.0, time * 4.0));
+    float crack = fbmRound(th, 6.0, vec2(0.0, time * 4.0));
     float rim = exp(-sq((r - 0.95) / 0.035)) * (0.35 + 1.2 * smoothstep(0.45, 0.75, crack));
     // Lightning lights up the clouds around where it struck.
     float lit = flash * exp(-dot(vUv - flashAt, vUv - flashAt) * 6.0);
@@ -328,7 +329,7 @@ const PULSE = /* glsl */ `
       c = color * (edge * 2.6 + wake * (0.12 + cells * 1.3));
     } else if (look == 1) {
       // EMP: a ragged, flickering front with static crawling behind it.
-      float jitter = (fbm(vec2(th * 8.0, time * 20.0)) - 0.5) * 0.06;
+      float jitter = (fbmRound(th, 8.0, vec2(0.0, time * 20.0)) - 0.5) * 0.06;
       float e2 = exp(-sq((r - front - jitter) / 0.025));
       float stat = smoothstep(0.62, 0.9, noise(vec2(th * 40.0, r * 40.0 - time * 30.0)));
       c = mix(color, vec3(1.0), 0.25) * (e2 * 2.2 + wake * (0.05 + stat * 0.7));
