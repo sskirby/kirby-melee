@@ -158,6 +158,16 @@ test('settings that contradict each other are pointed out, but can be played wit
   assert.match(await harmless({ 'config/net.json': { minInputDelayMs: 400 } }), /minInputDelayMs \(400\) must not be more than maxInputDelayMs \(300\)/);
   assert.match(await harmless({ [GAME]: { centralBody: { solarFlares: { interval: [9, 2] } } } }), /solarFlares\.interval\[0\] \(9\) must not be more than/);
   assert.equal(await harmless({ [GAME]: { hazardMultipliers: { _why: 0 } } }), '');
+  for (const field of ['interval', 'firstInterval']) assert.match(await harmless({ [GAME]: { powerUps: { [field]: [9, 2] } } }), new RegExp(`powerUps\\.${field}\\[0\\] \\(9\\) must not be more than`));
+  assert.match(await harmless({ [GAME]: { powerUps: { orbitRadii: [4, 3] } } }), /powerUps\.orbitRadii\[0\] \(4\) must not be more than/);
+  // Power-ups that would be gone as they arrive, and one that does nothing.
+  assert.match(await harmless({ [GAME]: { powerUps: { orbitRadii: [1, 3] } } }), /powerUps\.orbitRadii\[0\] \(1\) is so near the central body that a power-up can touch it/);
+  assert.match(await harmless({ [GAME]: { powerUps: { radius: 400 } } }), /powerUps\.orbitRadii\[0\] .* can touch it/);
+  assert.equal(await harmless({ [GAME]: { powerUps: { enabled: false, radius: 400 } } }), '');
+  assert.match(await harmless({ [GAME]: { centralBody: { radius: 0, mass: 0 } } }), /can touch it/, 'there is nowhere near a body of no size');
+  const kinds = [{ name: 'Rage', weight: 1, color: '#ff0000', damageMultiplier: 3 }];
+  assert.equal(await harmless({ [GAME]: { powerUps: { kinds } } }), `${GAME}: powerUps.kinds[0] ("Rage") has multipliers that do nothing: they need seconds, how long they last`);
+  assert.equal(await harmless({ [GAME]: { powerUps: { kinds: [{ ...kinds[0], seconds: 5 }, { name: 'Ward', weight: 1, color: '#ff0000', shieldSeconds: 3, thrustMultiplier: 2 }] } } }), '');
   assert.equal(await harmless({ 'config/teams.json': { minBudget: 400 } }), 'config/teams.json: minBudget (400) must not be more than maxBudget (300)\nconfig/teams.json: minBudget (400) must not be more than defaultBudget (100)');
 });
 

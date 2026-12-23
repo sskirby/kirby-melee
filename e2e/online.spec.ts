@@ -1181,7 +1181,7 @@ test('a guest sent a broken ending, or a world that only breaks once it is drawn
     k.setRendering(true);
     k.updateAbilityLabels = () => {}; // the HUD's labels would meet the empty ships as the result comes up, before any drawing
     // Everything the checks look at is there, but the ships themselves are empty.
-    const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+    const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null };
     k.online!.receive({ type: 'over', n: 0, s });
     const onlineBeforeDrawing = !!k.online;
     k.acc = 0;
@@ -1202,7 +1202,7 @@ test('a world that turns out to be broken halfway through loading leaves the pag
   await guest.page.evaluate(async () => {
     const k = window.kirbyMelee, o = k.online!;
     const { ships } = k.world!;
-    const s = { ships: ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [null], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+    const s = { ships: ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [null], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null };
     o.lock!.awaitingSnapshot = true;
     o.receive({ type: 'snap', n: o.lock!.tick, s, p: false });
     for (let i = 0; i < 3; i++) k.tick(1 / 60);
@@ -1218,7 +1218,7 @@ test('an ending that cannot be shown leaves the page usable', async ({ browser }
   await guest.page.evaluate(() => {
     const k = window.kirbyMelee, o = k.online!;
     k.showResult = () => { throw new Error('no such ship'); };
-    o.final = { n: o.lock!.tick, s: { ships: k.world!.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null } };
+    o.final = { n: o.lock!.tick, s: { ships: k.world!.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null } };
     k.tick(0.001); // reached from a step, not from a message
   });
   expect((await state(guest)).state).toBe('menu');

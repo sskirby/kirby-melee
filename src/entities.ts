@@ -5,7 +5,7 @@
 import type { Radians } from './angles.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, ProjectileAbility, ShipConfig, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PulseLook,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -56,6 +56,8 @@ export interface Ship extends Body {
   invuln: number;
   cloak: number;
   buff: { ab: BuffAbility; t: number } | null;
+  /** The power-up that is still working for it, for `t` more seconds of `duration`. */
+  boost: { what: PowerUpKind; t: number; duration: number } | null;
   /** A beam charging up. */
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
   /** A sweeping beam: each target is hit once. */
@@ -254,6 +256,21 @@ export interface Hazard extends Point {
   alive: boolean;
 }
 
+/** Something for the ships to fight over: whichever touches it first has it (src/sim/power-ups.ts). */
+export interface PowerUp extends Moving {
+  id: number;
+  kind: 'powerUp';
+  /** Its settings: one of game.json powerUps.kinds. */
+  what: PowerUpKind;
+  r: number;
+  /** How much of it is there while it arrives, 0 to 1 (missing = all of it). Nobody can take it until it is whole. */
+  presence?: number;
+  /** Seconds until it goes, once it is whole, and how many that was to begin with. */
+  t: number;
+  duration: number;
+  alive: boolean;
+}
+
 /** One segment of a light wall, from (x, y) along (dx, dy). */
 export interface Wall extends Point {
   id: number;
@@ -292,6 +309,9 @@ export type SimEvent =
   | ({ type: 'status'; kind: StatusKind } & ShipAt)
   /** A star's flare or a black hole's jets start to build (warning) or let go (firing); `time` is how long that lasts. */
   | ({ type: 'hazard'; hazard: 'flare' | 'jets'; phase: 'warning' | 'firing'; angle: Radians; time: number } & At)
+  /** A power-up starts to arrive, a ship (`id`) has taken it, or nobody did in time. */
+  | ({ type: 'powerUp'; phase: 'arriving' | 'gone' } & At)
+  | ({ type: 'powerUp'; phase: 'taken' } & ShipAt)
   | ({ type: 'dock'; crew: number } & ShipAt)
   | ({ type: 'transform'; mode: number } & ShipAt)
   | ({ type: 'spool'; time: number } & ShipAt)
