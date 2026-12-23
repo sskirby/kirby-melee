@@ -161,12 +161,12 @@ function contradictions({ game, net, teams }: Config): Problem[] {
     ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []));
   // A power-up that touches the central body is gone. The smallest body has its orbit nearest.
   const nearest = powerUps.orbitRadii[0], smallest = centralBody.radius * (variety.centralBodyRadiusMultiplier?.[0] ?? 1);
-  if (powerUps.enabled && smallest > 0 && (nearest - 1) * smallest <= powerUps.radius) {
+  if (powerUps.enabled && (nearest - 1) * smallest <= powerUps.radius) {
     problems.push({ where: 'config/game.json: powerUps.orbitRadii[0]', message: `(${nearest}) is so near the central body that a power-up can touch it, and is gone as it arrives`, harmless: true });
   }
   powerUps.kinds.forEach((k, i) => {
     if (k.seconds || k.shieldSeconds || !POWER_UP_MULTIPLIERS.some((key) => k[key] !== undefined)) return;
-    problems.push({ where: `config/game.json: powerUps.kinds[${i}]`, message: `("${k.name.slice(0, 40)}") does nothing: its multipliers need seconds, how long they last`, harmless: true });
+    problems.push({ where: `config/game.json: powerUps.kinds[${i}]`, message: `("${k.name.slice(0, 40)}") has multipliers that do nothing: they need seconds, how long they last`, harmless: true });
   });
   return problems;
 }

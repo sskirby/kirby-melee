@@ -24,6 +24,14 @@ test('a power-up out of view is pointed to, and one at work on a ship is named w
   await place(1500);
   await expect(pointer).toBeVisible();
   await expect(pointer).toContainText(name);
+  // Not over the pause menu.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.kirbyMelee.tick(1 / 60); });
+  await expect(page.locator('#pause')).toBeVisible();
+  await expect(pointer).toBeHidden();
+  await page.keyboard.press('Escape');
+  await place(1500);
+  await expect(pointer).toBeVisible();
   const box = (await pointer.boundingBox())!, { width } = page.viewportSize()!;
   expect(box.x, 'at the left edge, and all on the screen').toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThan(width / 2);

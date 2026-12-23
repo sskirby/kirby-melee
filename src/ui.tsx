@@ -101,7 +101,8 @@ function App({ g }: GameProps) {
     <>
       <Announcer g={g} />
       <Hud g={g} hidden={!hud} />
-      {hud && <PowerUpPointer />}
+      {/* (It would lie over the pause menu and the result.) */}
+      {((ov === null && !g.onlinePaused) || ov === 'replay') && <PowerUpPointer />}
       {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
       {ov === 'over' && <Over g={g} />}
