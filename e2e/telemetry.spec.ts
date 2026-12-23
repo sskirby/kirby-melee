@@ -83,7 +83,7 @@ test('on the live site, a test browser\'s reports are filed apart from the playe
   });
   // This build, at the live site's address.
   await page.route('https://sskirby.github.io/**', async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace('https://sskirby.github.io/', baseURL!) }) }));
-  await page.goto('https://sskirby.github.io/?telemetry');
+  await openGame(page, { site: 'https://sskirby.github.io/', query: '?telemetry' });
   await page.waitForFunction(() => '__SENTRY__' in window);
   await sendNow(page);
   await expect.poll(() => bodies.join('\n'), { timeout: 15000 }).toContain('live-check');

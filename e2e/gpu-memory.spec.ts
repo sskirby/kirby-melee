@@ -2,6 +2,7 @@
 // fight, the renderer's count of geometries and textures stays where it was.
 import type { Page } from '@playwright/test';
 import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { plainPictures } from './fakes/painter.ts';
 
 // Tiny: this counts what is built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
@@ -118,7 +119,7 @@ async function drawnMatch(page: Page, seed: number, { rocks = true } = {}): Prom
 }
 
 test('a new sky and central body take the place of the last ones on the GPU', async ({ page }) => {
-  test.setTimeout(120_000);
+  await plainPictures(page);
   await openGame(page);
   const seeds = await lookSeeds(page);
   const rounds: Awaited<ReturnType<typeof drawnMatch>>[][] = [];
@@ -131,7 +132,7 @@ test('a new sky and central body take the place of the last ones on the GPU', as
 });
 
 test('a renderer that hands its canvas on leaves nothing of its own on the GPU', async ({ page }) => {
-  test.setTimeout(120_000);
+  await plainPictures(page);
   // three.js doesn't count the buffers that hold where a batch's copies are, so count them all here.
   await page.addInitScript(() => {
     const w = window as Window & { buffers?: number }, { createBuffer, deleteBuffer } = WebGL2RenderingContext.prototype;
@@ -167,6 +168,7 @@ test('a renderer that hands its canvas on leaves nothing of its own on the GPU',
 });
 
 test('a planet whose picture arrives after the next match has begun is never shown', async ({ page }) => {
+  await plainPictures(page);
   await openGame(page);
   const [planet, star] = await lookSeeds(page);
   const late = await page.evaluateHandle(([planet, star]) => {

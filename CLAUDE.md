@@ -183,6 +183,9 @@ A rule about one situation is better as one from the start.
   checks state.
 - Call `noPixels(page)` before `openGame` when a test counts or measures what is drawn but reads
   no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
+- Call `plainPictures(page)` (`e2e/fakes/painter.ts`) before `openGame` when a test waits for the sky, a planet or the hulls' pictures
+  but doesn't look at what is painted: the workers take 5 to 10 seconds of a CI machine over them.
+- CI deals the tests out to its machines one by one, so tests that share a slow `beforeAll` each pay for it. Make them steps of one test.
 - Don't step the game inside `expect.poll`: it waits up to a second between tries. Loop until it is so, as
   `runUntil` in `e2e/online.spec.ts` does.
 - Keep a test that draws under about 30 seconds on CI (its log lists each one),

@@ -1,5 +1,6 @@
 // The pause screen leaves each ship clear, so players who lost track of theirs can find it (Pause in src/ui.tsx).
 import { test, expect, openGame } from './fixtures.ts';
+import { plainPictures } from './fakes/painter.ts';
 import type { Page } from '@playwright/test';
 
 // Small: this test reads the screen's pixels, and software GL pays per pixel.
@@ -24,6 +25,7 @@ async function pixels(page: Page, png: Buffer): Promise<Buffer> {
 }
 
 test('pausing leaves both ships clear of the dimming, under the pause menu\'s buttons and words', async ({ page }) => {
+  await plainPictures(page);
   await openGame(page);
   await page.evaluate(() => {
     const k = window.kirbyMelee;
