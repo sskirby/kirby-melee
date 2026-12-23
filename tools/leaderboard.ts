@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { asSentRun, type SentRun } from '../src/sent-run.ts';
 import type { PlayedRun } from '../src/gauntlet-replay.ts';
+import { balanceOf } from './balance.ts';
 import type { Verdict } from './replay-run.ts';
 
 const DATABASE = 'kirby-melee-leaderboard';
@@ -36,14 +37,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run that waits to be checked: without its name, as the file is open to anyone who can see the repository's jobs. */
 export interface Waiting extends SentRun { id: number; sentAt: number }
-/** What came of a run. `broken`: its replay broke down, which says nothing about the run. `late`: there was no time for it. */
-export type Checked = { id: number } & (Verdict | { problem: string; broken: true } | { late: true });
+/**
+ * What came of a run. `balance`: the balance version of its release, if that can be told. `broken`: its replay broke down,
+ * which says nothing about the run. `late`: there was no time for it.
+ */
+export type Checked = { id: number } & ({ played: PlayedRun; balance: number | null } | { problem: string; broken?: true } | { late: true });
 
 // ---------------------------------------------------------------- the database
 
 type Row = Record<string, string | number | null>;
 /** Asks the database something. */
-export type Query = (sql: string, ...params: (string | number)[]) => Promise<Row[]>;
+export type Query = (sql: string, ...params: (string | number | null)[]) => Promise<Row[]>;
 
 /** The account's part of the service's web address (<service>.<this>.workers.dev), if it has none yet. */
 const SUBDOMAIN = 'kirby-melee-game';
@@ -113,8 +117,8 @@ export function readVerdicts(text: string): Checked[] {
     if ('late' in v) return { id: v.id, late: true };
     if ('problem' in v) return { id: v.id, problem: String(v.problem).slice(0, 300), ...('broken' in v ? { broken: true } : {}) };
     const { season, points, won, of, upgrades, repairs } = v.played;
-    if (![season, points, won, of, repairs].every(count) || !Array.isArray(upgrades) || !upgrades.every((u) => typeof u === 'string')) throw new Error(`a verdict that makes no sense, on run ${v.id}`);
-    return { id: v.id, played: { season, points, won, of, upgrades, repairs } };
+    if (![season, points, won, of, repairs].every(count) || !Array.isArray(upgrades) || !upgrades.every((u) => typeof u === 'string') || !(v.balance === null || count(v.balance))) throw new Error(`a verdict that makes no sense, on run ${v.id}`);
+    return { id: v.id, played: { season, points, won, of, upgrades, repairs }, balance: v.balance };
   });
 }
 
@@ -134,8 +138,8 @@ export async function save(query: Query, verdicts: Checked[]): Promise<void> {
     const { season, points, won, of, upgrades, repairs } = v.played;
     await query(
       `UPDATE runs SET status = CASE WHEN points = ? THEN 'shown' ELSE 'failed' END, problem = CASE WHEN points = ? THEN NULL ELSE 'said ' || points || ' points' END,
-        keys = CASE WHEN points = ? THEN keys ELSE '' END, points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ? WHERE id = ? AND status = 'unchecked'`,
-      points, points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.id);
+        keys = CASE WHEN points = ? THEN keys ELSE '' END, points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ? WHERE id = ? AND status = 'unchecked'`,
+      points, points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.balance, v.id);
   }
 }
 
@@ -164,8 +168,8 @@ export function releaseProblem(repo: string, release: string, sentAt: number, ma
 }
 
 /** Play each run again, each release in a checkout of its own. */
-export function check(repo: string, runs: Waiting[], { main, replaySeconds = REPLAY_SECONDS, minutes = CHECK_MINUTES }: { main?: string; replaySeconds?: number; minutes?: number } = {}): Checked[] {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'releases-'));
+export function check(repo: string, runs: Waiting[], { main, first, replaySeconds = REPLAY_SECONDS, minutes = CHECK_MINUTES }: { main?: string; first?: string; replaySeconds?: number; minutes?: number } = {}): Checked[] {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'releases-')), balances = new Map<string, number | null>();
   const verdict = ({ id, sentAt, ...sent }: Waiting): Checked => {
     const run = asSentRun(sent);
     if (!run) return { id, problem: 'not a run' };
@@ -187,7 +191,10 @@ export function check(repo: string, runs: Waiting[], { main, replaySeconds = REP
       console.error(`run ${id} on ${run.release}:\n${played.stderr || played.error}`);
       return { id, problem: 'its replay breaks down', broken: true };
     }
-    return { id, ...JSON.parse(played.stdout) as { played: PlayedRun } | { problem: string } };
+    const said = JSON.parse(played.stdout) as Verdict;
+    if ('problem' in said) return { id, ...said };
+    if (!balances.has(run.release)) balances.set(run.release, balanceOf(repo, run.release, first));
+    return { id, ...said, balance: balances.get(run.release) ?? null };
   };
   try {
     const end = performance.now() + minutes * 60_000;

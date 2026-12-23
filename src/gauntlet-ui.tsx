@@ -11,7 +11,7 @@ import { scrollToShow } from './ui-layout.ts';
 import { combined, type GauntletRun, type Offer, type RunRecord } from './gauntlet.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
 import type { Sending } from './leaderboard.ts';
-import type { ShownRun } from './sent-run.ts';
+import { LISTED, type ShownRun } from './sent-run.ts';
 import type { GauntletUpgrade, UpgradeStats } from './types.ts';
 import type { Game } from './main.ts';
 import type { Result } from './ui.tsx';
@@ -78,21 +78,39 @@ function BestRuns({ g, className }: GameProps & { className: string }) {
   return <RunList g={g} className={cx('best-runs', className)} runs={bestRuns.map((r) => ({ ...r, id: r.at }))} marked={(r) => r.id === latest} first={latest} />;
 }
 
-/** Every player's best runs, those from this browser marked. */
+/** Every player's best runs, those from this browser marked, each with the balance version it was flown on. */
 export function SharedRuns({ g, className }: GameProps & { className: string }) {
   const { leaderboard } = g, { runs, down, loading } = leaderboard;
+  const [only, setOnly] = useState(false);
   useEffect(() => { void leaderboard.load(); }, [leaderboard]);
   // (The button stays while it tries, and keeps the focus: the next Enter would start a run.)
   if (!runs) return down ? <NoRuns>The leaderboard can't be reached right now. <Button className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={loading} onClick={() => void leaderboard.load()}>Try again</Button></NoRuns> : <NoRuns>Loading…</NoRuns>;
   if (!runs.length) return <NoRuns>Nobody is on it yet. Finish a run with a win or more, and send it.</NoRuns>;
   const own = (r: ShownRun) => r.name === g.myName && g.bestRuns.some((b) => b.ship === r.ship && b.points === r.points && b.won === r.won && b.repairs === r.repairs && b.upgrades.join() === r.upgrades.join());
-  return <RunList g={g} className={cx('shared-runs', className)} runs={runs} marked={own} />;
+  // (A page left open for long may be behind the newest runs.)
+  const now = leaderboard.balance && Math.max(leaderboard.balance, ...runs.map((r) => r.balance ?? 0));
+  const older = runs.some((r) => isOlder(r, now)), listed = only && older ? runs.filter((r) => r.balance === now) : runs;
+  return (
+    <>
+      {now !== null && (
+        <div className="balance mb-1.5 flex flex-none items-center justify-between text-xs">
+          <span title="It goes up when the ships, the rules or the points change." className="opacity-75">Balance is now <b className="text-gold">v{now}</b></span>
+          {older && <Button aria-pressed={only} className="px-2 py-0.5 text-xs aria-pressed:border-gold aria-pressed:bg-gold aria-pressed:font-semibold aria-pressed:text-black" onClick={() => setOnly(!only)}>Only v{now} runs</Button>}
+        </div>)}
+      {listed.length ? <RunList g={g} className={cx('shared-runs', className)} runs={listed.slice(0, LISTED)} marked={own} now={now} /> : <NoRuns>Nobody has a run on v{now} yet.</NoRuns>}
+    </>);
 }
+
+/** Was this run flown on an older balance version than `now`, so that it can't quite be compared with a new one? */
+const isOlder = ({ balance }: { balance?: number | null }, now: number | null): boolean => now !== null && !!balance && balance < now;
 
 const NoRuns = ({ children }: { children: ReactNode }) => <p className="none m-0 text-sm opacity-70 phone:text-xs">{children}</p>;
 
-/** A list of runs, best first. A run pressed shows what was picked in it; `first`: the one that does from the start. */
-function RunList<R extends Omit<ShownRun, 'name'> & { name?: string }>({ g, runs, marked, first, className }: GameProps & { runs: readonly R[]; marked: (run: R) => boolean; first?: number; className: string }) {
+/**
+ * A list of runs, best first. A run pressed shows what was picked in it; `first`: the one that does from the start.
+ * `now`: the balance version of this game, which dims the runs flown on older ones.
+ */
+function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<ShownRun, 'name' | 'balance'>>>({ g, runs, marked, first, now = null, className }: GameProps & { runs: readonly R[]; marked: (run: R) => boolean; first?: number; now?: number | null; className: string }) {
   const [open, setOpen] = useState(first);
   const list = useRef<HTMLUListElement>(null), shown = useRef<HTMLLIElement>(null);
   // Low in the list, what a press opens would be out of sight. (On a phone it is the whole panel that scrolls.)
@@ -103,20 +121,25 @@ function RunList<R extends Omit<ShownRun, 'name'> & { name?: string }>({ g, runs
   }, [open]);
   return (
     <CardList ref={list} className={cx('m-0 pl-0', className)}>
-      {runs.map((r, i) => (
-        <li key={r.id} ref={open === r.id ? shown : null} aria-current={marked(r) || undefined} className="flex-none">
+      {runs.map((r, i) => {
+        const old = isOlder(r, now);
+        const version = (where: string) => r.balance && <span title={`Flown on balance version ${r.balance}`} className={cx('version rounded border px-1 text-xs leading-tight whitespace-nowrap', where, old ? 'border-line' : 'border-gold text-gold')}>v{r.balance}</span>;
+        return (
+        <li key={r.id} ref={open === r.id ? shown : null} aria-current={marked(r) || undefined} className="@container flex-none">
           <Button aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? undefined : r.id)}
                   className={cx('block w-full px-2.5 py-1 text-left text-sm phone:py-0.5 phone:text-xs', marked(r) ? 'border-gold bg-white/6' : 'border-line bg-transparent')}>
-            <span className="flex items-baseline gap-2 tabular-nums">
-              <span className="w-5 flex-none text-right opacity-60 phone:w-3.5">{i + 1}</span>
-              <span className="min-w-0 flex-1 wrap-anywhere">{r.name && <><bdi className="by font-bold">{r.name}</bdi> </>}<span className={cx(r.name && 'text-xs opacity-70')}>{g.shipById(r.ship)?.name ?? (r.name ? 'A ship you don\'t have' : 'A ship you no longer have')}</span></span>
-              <span className={cx('flex-none text-xs', r.won >= r.of ? 'text-gold' : 'opacity-70')}>{r.won >= r.of ? 'Cleared' : `${r.won} of ${r.of}`}</span>
+            <span className={cx('flex items-baseline gap-2 tabular-nums', old && 'older opacity-55' /* (alone: what is faint in the others would be too faint to read) */)}>
+              <span className={cx('w-5 flex-none text-right phone:w-3.5', !old && 'opacity-60')}>{i + 1}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere">{r.name && <><bdi className="by font-bold">{r.name}</bdi> </>}<span className={cx(r.name && 'text-xs', r.name && !old && 'opacity-70')}>{g.shipById(r.ship)?.name ?? (r.name ? 'A ship you don\'t have' : 'A ship you no longer have')}</span>{version('ml-1 [display:none] @max-[300px]:[display:inline]' /* (in a narrow list it has no column of its own: that would break the ships' names) */)}</span>
+              {version('flex-none @max-[300px]:[display:none]')}
+              <span className={cx('flex-none text-xs', r.won >= r.of ? 'text-gold' : !old && 'opacity-70')}>{r.won >= r.of ? 'Cleared' : `${r.won} of ${r.of}`}</span>
               <b className="w-12 flex-none text-right phone:w-9">{r.points.toLocaleString('en')}</b>
               <span aria-hidden="true" className="flex-none text-xs opacity-60">{open === r.id ? '▾' : '▸'}</span>
             </span>
             {open === r.id && <Picks g={g} run={r} unknown={r.name ? 'An upgrade you don\'t have' : 'An upgrade you no longer have'} />}
           </Button>
-        </li>))}
+        </li>);
+      })}
     </CardList>);
 }
 
@@ -253,7 +276,7 @@ export const runScoreNews = (g: Game): string => (g.gauntlet?.over ? `${pointsTe
 /** How sending the run went. */
 const SENT: Record<NonNullable<Sending>, string> = {
   sending: 'Sending…',
-  taken: 'Sent! It is played again to check the points, and joins the leaderboard within about half an hour if it makes the best 100.',
+  taken: 'Sent! It is played again to check the points, and joins the leaderboard within about half an hour if it makes the best 100, of all or on this balance version.',
   'sent-before': 'This run has been sent already.',
   nameless: 'Type a name first, one of your own: "You" and "Player 1" don\'t count.',
   name: 'That name can\'t go on the leaderboard. Try another.',

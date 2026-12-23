@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
+import { balanceOf } from './tools/balance.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -55,7 +56,7 @@ export default defineConfig({
     headers: { 'Cache-Control': 'no-store' },
   },
   // The commit this build is made from, and when: which release a page runs (src/release.ts).
-  define: { __RELEASE__: JSON.stringify(process.env.GITHUB_SHA ?? 'dev'), __BUILT__: String(Date.now()), __RULES__: JSON.stringify(await releaseRules()) },
+  define: { __RELEASE__: JSON.stringify(process.env.GITHUB_SHA ?? 'dev'), __BUILT__: String(Date.now()), __RULES__: JSON.stringify(await releaseRules()), __BALANCE__: JSON.stringify(balanceOf(root)) },
   // Tailwind writes the CSS for the utility classes the UI uses (styles.css imports it).
   plugins: [tailwindcss(), copyConfig()],
 });

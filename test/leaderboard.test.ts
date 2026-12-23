@@ -35,7 +35,7 @@ function service(limit = Infinity, token?: string) {
   const settled = () => Promise.all(work);
   return { query, ask, post, list, timer, settled };
 }
-const passes = (id: number, points = RUN.points, season = SEASON): Checked => ({ id, played: { season, points, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 } });
+const passes = (id: number, points = RUN.points, season = SEASON, balance: number | null = 1): Checked => ({ id, played: { season, points, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 }, balance });
 
 test('a run is on the list once its replay came to the same points, the best first', async () => {
   const s = service();
@@ -44,17 +44,31 @@ test('a run is on the list once its replay came to the same points, the best fir
   assert.deepEqual(await s.list(), [], 'nobody sees a run that is not checked');
   const runs = await take(s.query, NOW);
   assert.deepEqual(runs.map(({ sentAt, ...run }) => run), [{ ...RUN, id: 1 }, { ...RUN, seed: 8, points: 300, id: 2 }], 'without the names');
-  await save(s.query, [passes(1), passes(2, 300)]);
+  await save(s.query, [passes(1, RUN.points, SEASON, null), passes(2, 300, SEASON, 3)]);
   assert.deepEqual(await take(s.query, NOW), []);
   assert.deepEqual((await s.list()).map(({ at, ...r }) => r), [
-    { id: 2, name: 'Ann', ship: RUN.ship, points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 },
-    { id: 1, name: 'Sean', ship: RUN.ship, points: 120, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 },
+    { id: 2, name: 'Ann', ship: RUN.ship, points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, balance: 3 },
+    { id: 1, name: 'Sean', ship: RUN.ship, points: 120, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, balance: null },
   ]);
   // A minute goes by before a Worker looks again, and it knows no season that is yet to come.
   await s.query(`UPDATE runs SET season = ${SEASON + 1} WHERE id = 1`);
   assert.equal((await s.ask(`/runs?season=${SEASON}`)).body.runs!.length, 2);
   assert.equal((await s.list()).length, 1, 'each season has a list of its own');
   assert.equal((await s.ask(`/runs?season=${SEASON + 1}`)).status, 400);
+});
+
+test('the list has the best runs of all, and the best on the newest balance version even if older ones fill it', async () => {
+  const s = service();
+  const add = (from: number, count: number, points: number, balance: number, season = SEASON) => s.query(`WITH RECURSIVE n(i) AS (SELECT ${from} UNION ALL SELECT i + 1 FROM n WHERE i < ${from + count - 1})
+    INSERT INTO runs (status, name, release, ship, seed, picks, keys, points, sent_at, season, won, of, upgrades, repairs, balance) SELECT 'shown', 'x', '', 's', i, '[]', '', ${points} + i, 0, ${season}, 1, 8, '[]', 0, ${balance} FROM n`);
+  await add(1, 120, 1000, 1);
+  await add(201, 110, 100, 2);
+  await add(401, 1, 9000, 3, SEASON + 1); // another season's versions don't count
+  const runs = await s.list(), of = (balance: number) => runs.filter((r) => r.balance === balance).map((r) => r.points);
+  assert.deepEqual([runs.length, of(1).length, of(1).at(-1), of(2).length, of(2)[0], of(2).at(-1)], [200, 100, 1021, 100, 410, 311]);
+  assert.deepEqual(runs.map((r) => r.points), runs.map((r) => r.points).sort((a, b) => b - a), 'best first');
+  await add(501, 5, 5000, 2);
+  assert.equal((await s.list()).length, 195, 'each run once');
 });
 
 test('a run whose replay comes to something else is kept off the list, and why is noted', async () => {
@@ -272,9 +286,9 @@ test('names are made fit to show, and rude ones are refused', () => {
 });
 
 test('the verdicts of the job that replays runs are not taken on trust', () => {
-  const good: Checked[] = [passes(1), { id: 2, problem: 'x' }, { id: 3, problem: 'y', broken: true }, { id: 4, late: true }];
+  const good: Checked[] = [passes(1), passes(4, 5, 1, null), { id: 2, problem: 'x' }, { id: 3, problem: 'y', broken: true }, { id: 5, late: true }];
   assert.deepEqual(readVerdicts(JSON.stringify(good)), good);
-  for (const bad of [{ problem: 'x' }, { id: 1, played: { points: 5 } }, { ...passes(1), id: 'x' }, { id: 1, played: { season: 1, points: 1, won: 1, of: 8, repairs: 0, upgrades: [5] } }]) {
+  for (const bad of [{ problem: 'x' }, { id: 1, played: { points: 5 } }, { ...passes(1), id: 'x' }, { id: 1, played: { season: 1, points: 1, won: 1, of: 8, repairs: 0, upgrades: [5] }, balance: 1 }, { ...passes(1), balance: 'x' }, { ...passes(1), balance: undefined }]) {
     assert.throws(() => readVerdicts(JSON.stringify([bad])));
   }
 });
@@ -323,6 +337,9 @@ const first = commit(1, 'first release');
 git('switch', '-qc', 'branch');
 const branch = commit(2, 'on a branch');
 git('switch', '-q', 'main');
+const FIGHTS = path.join(repo, 'config/gauntlet.json'), rules = readFileSync(FIGHTS, 'utf8');
+writeFileSync(FIGHTS, rules.replace('"choices"', '"unused": 1, "choices"'));
+const second = commit(3, 'the next balance');
 writeFileSync(path.join(repo, 'src/gauntlet-replay.ts'), 'import "nowhere";');
 const broken = commit(3, 'a release that does not load');
 git('merge', '-q', '--no-ff', '-m', 'merge', 'branch');
@@ -350,9 +367,10 @@ test('each run is played again with the release it was played on, which needs no
     { ...sent, id: 4, sentAt: at, release: 'b'.repeat(40) },
     { ...sent, id: 5, sentAt: at, keys: '?' },
     { ...sent, id: 6, sentAt: at, picks: [] },
-  ], { main: 'main' });
+    { ...sent, id: 7, sentAt: at, release: second },
+  ], { main: 'main', first: bare });
   // (What goes wrong around a replay says nothing about the run either.)
-  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'nowhere' }), [{ id: 1, problem: 'its check breaks down', broken: true }]);
+  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'nowhere', first: bare }), [{ id: 1, problem: 'its check breaks down', broken: true }]);
   // Nor does a git that is killed. (While it adds a worktree, it leaves half a release and a lock behind.) It works again for the next run.
   const bin = path.join(repo, '.git', 'bin'), { PATH } = process.env;
   mkdirSync(bin);
@@ -360,14 +378,16 @@ test('each run is played again with the release it was played on, which needs no
     const once = path.join(bin, command);
     writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nPATH='${PATH}'\nif [ "$1" = ${command} ] && [ ! -e '${once}' ]; then\n  touch '${once}'\n  [ "$2" = add ] && git "$@" --lock && rm -r "$6/src"\n  kill -9 $$\nfi\nexec git "$@"\n`, { mode: 0o755 });
     process.env.PATH = `${bin}:${PATH}`;
-    const both = check(repo, [1, 2].map((id) => ({ ...sent, id, sentAt: at })), { main: 'main' });
+    const both = check(repo, [1, 2].map((id) => ({ ...sent, id, sentAt: at })), { main: 'main', first: bare });
     process.env.PATH = PATH;
     assert.deepEqual(both[0], { id: 1, problem: 'its check breaks down', broken: true }, command);
     assert.ok('played' in both[1], `${command}: ${JSON.stringify(both[1])}`);
   }
   console.error = error;
   const { points, won } = game.gauntlet!;
-  assert.ok('played' in verdicts[0] && verdicts[0].played.points === points && verdicts[0].played.won === won, JSON.stringify(verdicts[0]));
+  assert.ok('played' in verdicts[0] && verdicts[0].played.points === points && verdicts[0].played.won === won && verdicts[0].balance === 1, JSON.stringify(verdicts[0]));
+  const { balance } = verdicts.pop() as { balance?: number };
+  assert.equal(balance, 2, 'the version of its own release');
   assert.deepEqual(verdicts.slice(1), [
     { id: 2, problem: 'its replay breaks down', broken: true },
     { id: 3, problem: 'a release from before there was a leaderboard' },
