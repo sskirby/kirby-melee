@@ -1,0 +1,80 @@
+// A gauntlet run played in the real game and played again from what is sent of it (src/gauntlet-replay.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { flyRun, goodRun, openReleased } from './gauntlet-player.ts';
+import { playRun } from '../src/gauntlet-replay.ts';
+import { KeyLog, readKeys } from '../src/run-keys.ts';
+import type { SentRun } from '../src/sent-run.ts';
+
+test('a run comes to the same when it is played again from what is sent', async () => {
+  for (const rate of [60, 7]) { // (seven frames a second: many steps to a frame, so some fights end in the middle of one)
+    const { game } = await goodRun(rate), run = game.gauntlet!, sent = game.runToSend!;
+    assert.equal(sent.points, run.points);
+    const played = playRun(game.config, JSON.parse(JSON.stringify(sent)) as SentRun);
+    assert.deepEqual(played, { season: 1, points: run.points, won: run.won, of: 8, upgrades: run.upgrades.map((u) => u.id), repairs: run.repairs });
+    assert.ok(sent.keys.length < 8000, 'and is small to send');
+  }
+});
+
+test('each run of a page has its own keys, up to its end', async () => {
+  const p = await openReleased(), { game } = p;
+  for (let seed = 1, sent = 0; sent < 2; seed++) {
+    flyRun(p, seed);
+    const run = game.runToSend;
+    if (!run) continue; // (nothing won)
+    sent++;
+    p.tick(60); // (the ships drift on behind the result)
+    assert.deepEqual(game.runToSend, run);
+    assert.equal(playRun(game.config, run).points, run.points);
+  }
+});
+
+test('a frame that fails as a fight ends adds no key', async () => {
+  const p = await openReleased(), { game } = p, { tick, duelOver } = game;
+  game.tick = (dt) => { try { tick.call(game, dt); } catch { /* as Game.frame does: the next one goes on */ } };
+  for (let seed = 1; !game.runToSend; seed++) {
+    game.duelOver = () => { game.duelOver = duelOver; throw new Error('a sound that does not play'); };
+    flyRun(p, seed);
+    assert.equal(game.duelOver, duelOver, 'it failed');
+  }
+  assert.equal(playRun(game.config, game.runToSend).points, game.runToSend.points);
+});
+
+test('a run that was not played like that does not count', async () => {
+  const { game } = await goodRun(), sent = game.runToSend!, keys = [...readKeys(sent.keys, 1e6)];
+  const text = (list: number[]) => { const log = new KeyLog(); for (const k of list) log.add(k); return log.text(); };
+  const play = (change: Partial<SentRun>) => playRun(game.config, { ...sent, ...change });
+  assert.throws(() => play({ keys: text(keys.slice(0, -1)) }), /the keys end before/);
+  assert.throws(() => play({ keys: text([...keys, 0]) }), /the run ends before/);
+  assert.throws(() => play({ picks: [...sent.picks, 0] }), /the run ends before/);
+  assert.throws(() => play({ picks: [] }), /not offered/);
+  assert.throws(() => play({ picks: [9, ...sent.picks.slice(1)] }), /not offered/);
+  assert.throws(() => play({ ship: 'death_star' }), /no such ship/);
+  assert.throws(() => play({ keys: 'AAAA' }), /the keys end before/);
+  // Points are what the keys win, whatever is claimed.
+  assert.equal(play({ points: 999_999 }).points, sent.points);
+});
+
+test('only a finished run of the game as released, with a win in it, can be sent', async () => {
+  const p = await goodRun(), { game } = p;
+  assert.ok(game.runToSend);
+  const { release } = game;
+  game.release = { ...release, id: 'dev' };
+  assert.equal(game.runToSend, null, 'nobody could tell what it was played on');
+  game.release = { ...release, rules: 'other' };
+  assert.equal(game.runToSend, null, 'the page had another release\'s config');
+  game.release = release;
+  game.tweaksInUse = 1;
+  assert.equal(game.runToSend, null, 'tweaked');
+  game.tweaksInUse = 0;
+  const log = game['runKeys'], { steps } = log;
+  log.steps = 400_001;
+  assert.equal(game.runToSend, null, 'longer than the leaderboard plays');
+  log.steps = steps;
+  assert.ok(game.runToSend);
+  game.startMatch({ seed: 3 });
+  assert.equal(game.runToSend, null, 'still being flown');
+  p.destroy(0);
+  assert.equal(game.state, 'over');
+  assert.equal(game.runToSend, null, 'nothing won');
+});

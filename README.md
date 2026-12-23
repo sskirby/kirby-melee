@@ -434,6 +434,7 @@ The comment at the top of each file in `src/` says what it is for.
 | `docs/` | The config reference (`mise run docs` writes it) |
 | `test/` | Unit tests (`mise run test`), grouped by what they test |
 | `e2e/`, `live/` | Browser tests of the built game, and of the live site |
+| `leaderboard/` | The service behind the shared gauntlet leaderboard ([how it works](leaderboard/README.md)) |
 | `tools/` | Dev server, balance simulator, ship gallery (`/tools/ship-gallery.html`), sound board and other scripts |
 | `tla/` | TLA+ models of online play (see `tla/README.md`) |
 | `public/` | Files copied into the build as they are |

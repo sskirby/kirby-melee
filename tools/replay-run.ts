@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+// Plays one gauntlet run again with the game in another folder (tools/leaderboard.ts starts it, in a process of its
+// own that it can stop): node tools/replay-run.ts <the game's folder> < run.json
+// `playRun` and `loadConfig` are that game's own: while an older release still counts, they have to keep their names and shape.
+// Prints { played } (PlayedRun, src/gauntlet-replay.ts) or { problem }.
+
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { text } from 'node:stream/consumers';
+import { pathToFileURL } from 'node:url';
+import type { PlayedRun } from '../src/gauntlet-replay.ts';
+import type { SentRun } from '../src/sent-run.ts';
+
+/** What a run's replay says. */
+export type Verdict = { played: PlayedRun } | { problem: string };
+
+const root = path.resolve(process.argv[2]);
+const load = <T>(file: string): Promise<T> => import(pathToFileURL(path.join(root, file)).href) as Promise<T>;
+
+const run = JSON.parse(await text(process.stdin)) as SentRun;
+// (Outside the `try`: if the game itself can't be loaded, that says nothing about the run.)
+const { loadConfig } = await load<typeof import('../src/config.ts')>('src/config.ts');
+const { playRun } = await load<typeof import('../src/gauntlet-replay.ts')>('src/gauntlet-replay.ts');
+const config = await loadConfig(async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8')));
+let verdict: Verdict;
+try { verdict = { played: playRun(config, run) }; } catch (e) { verdict = { problem: (e as Error).message }; }
+console.log(JSON.stringify(verdict));
