@@ -26,6 +26,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.again.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build counts the balance version in main's history (tools/balance.ts)
       - uses: jdx/mise-action@v2 # Node version from mise.toml
       - run: npm ci && node -e 'import("vite"); import("@tailwindcss/vite")' || npm ci # (why: test.yml)
       - run: npx vite build

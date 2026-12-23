@@ -9,7 +9,7 @@ import { goodRun } from './gauntlet-player.ts';
 import { Leaderboard, LEADERBOARD_URL, shownRuns } from '../src/leaderboard.ts';
 import { asSentRun, SEASON, type ShownRun } from '../src/sent-run.ts';
 
-const RUN: ShownRun = { id: 3, name: 'Ann', ship: 'talon_interceptor', points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, at: 5 };
+const RUN: ShownRun = { id: 3, name: 'Ann', ship: 'talon_interceptor', points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, at: 5, balance: 3 };
 
 /** What the service was asked, and the answer it gives next (an Error: it can't be reached). */
 let asked: { url: string; method: string; type: string | null; body: any }[] = [];
@@ -140,7 +140,26 @@ test('the menu shows the list, which entries are the player\'s own, and why ther
   assert.match(entries[3].says, /Ann A ship you don't have/);
 });
 
+test('each run says which balance version it was flown on, and those on older ones are dimmed', async () => {
+  const { game } = await openGame(), { SharedRuns } = await import('../src/gauntlet-ui.tsx');
+  const html = () => renderToStaticMarkup(createElement(SharedRuns, { g: game, className: '' })), board = game.leaderboard;
+  const entries = () => [...html().matchAll(/<li.*?<\/li>/gs)].map(([li]) => [/ class="version[^>]*>(.*?)</.exec(li)?.[1] ?? null, / older /.test(li)]);
+  board.runs = [RUN, { ...RUN, id: 4, balance: 4 }, { ...RUN, id: 5, balance: null }, { ...RUN, id: 6, balance: 5 }];
+  board.balance = 4;
+  assert.deepEqual(entries(), [['v3', true], ['v4', true], [null, false], ['v5', false]]);
+  assert.match(words(html()), /^Balance is now v5Only v5 runs/, 'this copy of the game is behind');
+  board.runs = board.runs.slice(0, 3);
+  assert.deepEqual(entries(), [['v3', true], ['v4', false], [null, false]]);
+  assert.match(words(html()), /^Balance is now v4Only v4 runs/);
+  board.runs = board.runs.slice(1);
+  assert.doesNotMatch(html(), /Only v4/, 'with nothing older there is nothing to leave out');
+  board.balance = null; // a copy that can't tell its own
+  assert.doesNotMatch(html(), /Balance is now| older /);
+  board.runs = Array.from({ length: 150 }, (_, id) => ({ ...RUN, id }));
+  assert.equal(entries().length, 100, 'the service sends more, for the newest version\'s own list');
+});
+
 test('entries that make no sense are left out of the list', () => {
-  assert.deepEqual(shownRuns({ runs: [null, 4, { ...RUN, name: 5 }, { ...RUN, points: -1 }, { ...RUN, upgrades: [{}] }, { ...RUN, id: '3' }, RUN] }), [RUN]);
+  assert.deepEqual(shownRuns({ runs: [null, 4, { ...RUN, name: 5 }, { ...RUN, points: -1 }, { ...RUN, upgrades: [{}] }, { ...RUN, id: '3' }, RUN, { ...RUN, balance: 'x' }] }), [RUN, { ...RUN, balance: null }]);
   for (const junk of [null, 'x', {}, { runs: 5 }]) assert.throws(() => shownRuns(junk));
 });

@@ -4,7 +4,8 @@
 //   - the world's fingerprint at the end, which replays.test.ts compares with the
 //     recorded ones in test/golden/replays.json (see there).
 // Each worker also flies the AI-vs-AI matchups it is given, so the AI's decisions
-// are covered by the recording too. The test spreads every matchup over one worker
+// are covered by the recording too, and whole gauntlet runs, whose pilots have other skills and whose crew and
+// points carry over (the leaderboard's balance version goes up with them: tools/balance.ts). The test spreads every matchup over one worker
 // per core. Matchups take turns at each hazard level (low, normal, high), so all
 // three are recorded. Not a test file itself (`node --test` runs *.test.ts).
 import { parentPort, workerData } from 'node:worker_threads';
@@ -13,8 +14,11 @@ import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
+import { hashText } from '../src/net.ts';
 import { HAZARD_LEVELS } from '../src/hazard-level.ts';
 import { readJson, randomInputs } from './helpers.ts';
+import { GauntletRun } from '../src/gauntlet.ts';
+import { TeamMatch } from '../src/teams.ts';
 import type { Input } from '../src/types.ts';
 
 /** Ticks before the save (most random-input fights are still on), and after it. */
@@ -28,8 +32,8 @@ export interface ReplayResult {
   hashes: Record<string, number>;
 }
 
-const { game, ships } = await loadConfig(readJson);
-const { pairs, aiPairs } = workerData as { pairs: [number, number][]; aiPairs: [number, number][] };
+const { game, ships, gauntlet } = await loadConfig(readJson);
+const { pairs, aiPairs, runs } = workerData as { pairs: [number, number][]; aiPairs: [number, number][]; runs: number[] };
 const out: ReplayResult = { failures: [], hashes: {} };
 for (const [i, j] of pairs) {
   const hazardLevel = HAZARD_LEVELS[(i + j) % HAZARD_LEVELS.length];
@@ -50,5 +54,18 @@ for (const [i, j] of aiPairs) {
   const pilots = world.ships.map((s) => new AIPilot(world, s));
   for (let t = 0; t < AI_TICKS; t++) { world.step(pilots.map((p) => p.update())); world.events.length = 0; }
   out.hashes[`ai: ${ships[i].id} vs ${ships[j].id}`] = hashWorld(world);
+}
+for (const i of runs) {
+  const run = new GauntletRun(ships[i], ships, gauntlet, 9000 + i), ends: number[] = [];
+  while (!run.over) {
+    const { ships: pair, seed, crew, skills, hazards } = run.start;
+    const world = new World(game, pair, { crew, hazardLevel: hazards, seed });
+    const pilots = [new AIPilot(world, world.ships[0], 'hard'), new AIPilot(world, world.ships[1], skills[1])];
+    while (!world.over) { world.step(pilots.map((p) => p.update())); world.events.length = 0; }
+    ends.push(hashWorld(world));
+    run.record(TeamMatch.resultOf(world).crew[0]);
+    if (!run.over) run.take((i + run.won) % run.offers.length);
+  }
+  out.hashes[`gauntlet: ${ships[i].id}`] = Number.parseInt(hashText(JSON.stringify([ends, run.points, run.crew])), 16);
 }
 parentPort!.postMessage(out);
