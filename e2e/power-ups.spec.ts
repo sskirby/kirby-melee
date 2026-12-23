@@ -1,0 +1,44 @@
+// What a player is shown of power-ups: a pointer to one out of view, and what is at work on each ship.
+import { test, expect, openGame } from './fixtures.ts';
+
+test('a power-up out of view is pointed to, and one at work on a ship is named with its seconds left', async ({ page }) => {
+  await openGame(page);
+  /** Both ships at rest side by side, `x` along, with a power-up all there at the middle of the arena's top half. */
+  const place = (x: number) => page.evaluate((x) => {
+    const k = window.kirbyMelee, w = k.world!;
+    w.ships.forEach((s, i) => Object.assign(s, { x: x + i * 300, y: 700, vx: 0, vy: 0 }));
+    Object.assign(w.powerUps[0], { x: 0, y: 700, vx: 0, vy: 0, presence: undefined });
+    k.renderer.updateCamera(w, 0, true);
+    k.tick(1 / 60);
+  }, x);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 5 });
+    k.world!.powerUpTimer = 0;
+    k.tick(1 / 60);
+  });
+  const pointer = page.locator('#power-up-pointer');
+  const name = await page.evaluate(() => window.kirbyMelee.world!.powerUps[0].what.name);
+
+  await place(1500);
+  await expect(pointer).toBeVisible();
+  await expect(pointer).toContainText(name);
+  const box = (await pointer.boundingBox())!, { width } = page.viewportSize()!;
+  expect(box.x, 'at the left edge, and all on the screen').toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThan(width / 2);
+  await place(-150 - 200);
+  await expect(pointer).toBeHidden();
+
+  const boosts = page.locator('#hud .boost');
+  await expect(boosts.nth(0)).toBeHidden();
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, w = k.world!;
+    w.ships[1].boost = { what: w.game.powerUps.kinds.find((x) => x.damageMultiplier)!, t: 3.5, duration: 6 };
+    k.tick(1 / 60);
+  });
+  await expect(boosts.nth(1)).toHaveText('Double damage 4');
+  await expect(boosts.nth(0)).toBeHidden();
+  await page.evaluate(() => { for (let i = 0; i < 4 * 60; i++) window.kirbyMelee.tick(1 / 60); });
+  await expect(boosts.nth(1)).toBeHidden();
+});

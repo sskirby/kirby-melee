@@ -21,11 +21,12 @@ import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } 
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
+import { powerUpWait, updatePowerUps } from './sim/power-ups.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { updateShip, updateTether } from './sim/ships.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, PowerUp, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -57,9 +58,9 @@ export class WorldFullError extends Error {}
 const WALLS_PER_BODY = 10;
 
 /** How many things there are in a world, or a saved one. */
-export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'asteroidRespawnTimers', unknown[]>): number {
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'asteroidRespawnTimers', unknown[]>): number {
   return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
-    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.asteroidRespawnTimers.length;
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.asteroidRespawnTimers.length;
 }
 
 export class World {
@@ -93,6 +94,10 @@ export class World {
   walls: Wall[] = [];
   /** A star's flares or a black hole's jets (none round a planet). */
   hazards: Hazard[] = [];
+  /** The power-up that is here or arriving, if any. */
+  powerUps: PowerUp[] = [];
+  /** Seconds until the next one starts to arrive, while there is none. */
+  powerUpTimer: number;
   asteroidRespawnTimers: number[] = [];
   /** Where the players' cameras are looking, followed here so shower rocks leave only out of sight (src/framing.ts). */
   sight: Sight;
@@ -150,6 +155,7 @@ export class World {
     this.camera = game.render.camera;
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
+    this.powerUpTimer = powerUpWait(this);
   }
 
   /** A ship pays for an ability. */
@@ -181,7 +187,7 @@ export class World {
       crew: cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,
       cd: { primary: 0, secondary: 0 },
       shield: 0, invuln: 0, cloak: 0,
-      buff: null, charging: null, sweep: null, spool: null,
+      buff: null, boost: null, charging: null, sweep: null, spool: null,
       channel: null, tractorTarget: null, ranDry: { primary: false, secondary: false }, channelAcc: 0, channelLength: 0,
       tether: null,
       // Invert swaps left and right, freeze locks the helm, shutdown kills every system.
@@ -343,6 +349,7 @@ export class World {
     for (const d of this.drones) if (d.alive) updateDrone(this, d);
     followSight(this.sight, this.arena, framedShips(this), this.camera, this.dt);
     moveAsteroids(this);
+    updatePowerUps(this);
     for (const s of this.ships) if (s.tether) updateTether(this, s);
 
     collide(this);

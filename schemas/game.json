@@ -237,6 +237,49 @@
     "^_": {}
    }
   },
+  "powerUps": {
+   "type": "object",
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    },
+    "interval": {
+     "$ref": "#/definitions/NonNegativeRange"
+    },
+    "arrivalSeconds": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "lifetime": {
+     "$ref": "#/definitions/Positive"
+    },
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "orbitRadii": {
+     "$ref": "#/definitions/NonNegativeRange"
+    },
+    "kinds": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/PowerUpKind"
+     }
+    }
+   },
+   "required": [
+    "enabled",
+    "interval",
+    "arrivalSeconds",
+    "lifetime",
+    "radius",
+    "orbitRadii",
+    "kinds"
+   ],
+   "additionalProperties": false,
+   "description": "Things that drift in near the central body for the ships to fight over (src/sim/power-ups.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "hazardMultipliers": {
    "type": "object",
    "properties": {
@@ -567,6 +610,7 @@
   "centralBody",
   "asteroids",
   "variety",
+  "powerUps",
   "hazardMultipliers",
   "collisions",
   "roasts",
@@ -884,6 +928,63 @@
    },
    "description": "A central body's colours (what each one is for depends on its kind).",
    "minItems": 4
+  },
+  "PowerUpKind": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "weight": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "How often it comes up, next to the others."
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "crewShare": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "Crew it gives, as a share of the ship's full crew."
+    },
+    "energyShare": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "Energy it gives, as a share of a full battery."
+    },
+    "shieldSeconds": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "Seconds of shield."
+    },
+    "seconds": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "How long the multipliers below last."
+    },
+    "regenMultiplier": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "While it lasts, the battery fills this many times as fast."
+    },
+    "thrustMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "maxSpeedMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "turnMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "damageMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "name",
+    "weight",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "game.json powerUps.kinds[]: one kind of power-up. Each of its effects is left out if it doesn't have it.",
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "RoastsConfig": {
    "type": "object",

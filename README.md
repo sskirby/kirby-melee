@@ -24,6 +24,12 @@ fight around a planet in a frictionless arena that wraps at the edges.
   solar flare swells on its surface, then erupts and disables every ship its front catches
   (a shield keeps it out). A black hole's ion jets point both ways along a slowly turning axis,
   and push ships, asteroids and kinetic shots away along them.
+- **Power-ups** drift in close to the planet every 10 seconds or so, about as far from one ship as from
+  the other, and the first ship to touch one has it: a quarter of its crew back, a full battery that
+  refills twice as fast, a shield, double damage or a burst of speed. A closing ring shows where one is
+  about to be, and an arrow at the edge of the screen points to one that is out of view. Computer pilots go
+  for them too. `powerUps` in `config/game.json` sets how often they come, how long they last and what
+  each kind does; set `enabled` to `false` for a fight without them.
 - **Every match looks different**: a new planet (rocky, ocean, ice, magma or gas giant), star or black hole,
   up to 25% bigger or smaller with gravity to match, a different asteroid field and a
   new sky. It all comes from the match seed, so a replay or an online match shows the
@@ -184,7 +190,7 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 file does (the config editor shows the same note for the field under the cursor):
 
 - `config/game.json`: the arena, physics and gravity, the central body (a planet, star or
-  black hole) and its hazards, asteroids, collision damage, start positions, the computer
+  black hole) and its hazards, asteroids, power-ups, collision damage, start positions, the computer
   pilot, the roasts on the result screen, and how it all looks (`render`). `variety` rolls
   each match's central body, asteroid colours and sky from its seed, and `hazardMultipliers`
   sets what the menu's Hazards switch (low, normal, high) multiplies.

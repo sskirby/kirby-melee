@@ -403,6 +403,21 @@
       }
     ]
   },
+  "powerUps": {
+    "enabled": true,
+    "interval": [8, 12],
+    "arrivalSeconds": 2,
+    "lifetime": 12,
+    "radius": 20,
+    "orbitRadii": [2.8, 3.6],
+    "kinds": [
+      { "name": "Repair crate", "weight": 1, "color": "#5fd68a", "crewShare": 0.25 },
+      { "name": "Power cell", "weight": 1, "color": "#5fa8ff", "energyShare": 1, "seconds": 8, "regenMultiplier": 2 },
+      { "name": "Shield", "weight": 1, "color": "#c9a0ff", "shieldSeconds": 5 },
+      { "name": "Double damage", "weight": 1, "color": "#ff5a4a", "seconds": 6, "damageMultiplier": 2 },
+      { "name": "Overdrive", "weight": 1, "color": "#ffc247", "seconds": 8, "thrustMultiplier": 2, "maxSpeedMultiplier": 1.5, "turnMultiplier": 1.5 }
+    ]
+  },
   "hazardMultipliers": {
     "low": 0.5,
     "normal": 1,

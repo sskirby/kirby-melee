@@ -1129,8 +1129,12 @@ export class Game {
       part('.crew .label').textContent = `Crew ${s.crew}`;
       part('.energy .fill').style.width = `${(100 * s.energy) / s.cfg.energy.max}%`;
       part('.energy .label').textContent = `Energy ${Math.floor(s.energy)}`;
+      const boost = part('.boost');
+      boost.hidden = !s.alive || !s.boost;
+      if (s.boost) { boost.textContent = `${s.boost.what.name} ${Math.ceil(s.boost.t)}`; boost.style.color = s.boost.what.color; }
       p.classList.toggle('dead', !s.alive);
     });
+    this.updatePowerUpPointer();
     const timeline = this.replay && document.querySelector<HTMLInputElement>('#replay-timeline');
     if (timeline) {
       const { position, length } = this.replay!;
@@ -1139,6 +1143,19 @@ export class Game {
       document.getElementById('replay-time')!.textContent = at;
       timeline.ariaValueText = `${at} of ${clock(length)}`;
     }
+  }
+
+  /** Show which way a power-up is that is out of view (PowerUpPointer in ui.tsx). */
+  updatePowerUpPointer() {
+    const el = document.getElementById('power-up-pointer'), p = this.world?.powerUps[0];
+    if (!el) return;
+    const spot = p ? this.renderer.powerUpPointer(p) : null;
+    el.hidden = !spot;
+    if (!p || !spot) return;
+    el.style.transform = `translate(${spot.x}px, ${spot.y}px) translate(-50%, -50%)`;
+    el.style.color = p.what.color;
+    el.querySelector('.name')!.textContent = p.what.name;
+    el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${spot.angle}rad)`;
   }
 
   /** Dim the HUD's label of each ability there isn't the energy for (AbilityLabel in ui.tsx). */

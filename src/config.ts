@@ -136,7 +136,7 @@ function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {
 
 /** Settings that are fine on their own but not together, which a schema can't say. None stops the game. */
 function contradictions({ game, net, teams }: Config): Problem[] {
-  const { asteroids, centralBody, variety } = game;
+  const { asteroids, centralBody, powerUps, variety } = game;
   const pairs: [file: string, low: string, high: string, range: readonly (number | undefined)[] | undefined][] = [
     ['config/game.json', 'asteroids.minRadius', 'asteroids.maxRadius', [asteroids.minRadius, asteroids.maxRadius]],
     ['config/teams.json', 'minBudget', 'maxBudget', [teams.minBudget, teams.maxBudget]],
@@ -150,6 +150,8 @@ function contradictions({ game, net, teams }: Config): Problem[] {
       ['asteroids.layouts.shower.speed', asteroids.layouts.shower?.speed],
       ['centralBody.solarFlares.interval', centralBody.solarFlares?.interval],
       ['centralBody.ionJets.interval', centralBody.ionJets?.interval],
+      ['powerUps.interval', powerUps.interval],
+      ['powerUps.orbitRadii', powerUps.orbitRadii],
       ['variety.centralBodyRadiusMultiplier', variety.centralBodyRadiusMultiplier],
     ] as const).map(([field, range]): [string, string, string, typeof range] => ['config/game.json', `${field}[0]`, `${field}[1]`, range]),
   ];

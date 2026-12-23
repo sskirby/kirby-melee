@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { Arena } from '../src/arena.ts';
-import { follow, followSight, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
+import { edgeSpot, follow, followSight, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
 import { config, ships, weightless } from './arena.ts';
 import type { Point } from '../src/entities.ts';
 import type { CameraConfig } from '../src/types.ts';
@@ -25,6 +25,19 @@ test('screen spots: where things show on a window, the arena\'s y up the screen,
   const wide = { x: 0, y: 0, h: 500 };
   const both = screenSpots(arena, wide, 1600, 500, [{ x: 790, y: 0, r: 20 }]).map((s) => s.x).sort((a, b) => a - b);
   assert.deepEqual(both, [-10, 1590]);
+});
+
+test('a pointer to what is out of view sits at the edge of the window, on the line to it the short way round', () => {
+  const arena = new Arena(4800, 2700), view = { x: 2000, y: 0, h: 800 };
+  const at = (x: number, y: number) => edgeSpot(arena, view, 1600, 800, { x, y, r: 20 });
+  assert.equal(at(2700, 300), null, 'in view');
+  // Each as [across, down, the way it points: along x, along y (down)].
+  const pointer = (x: number, y: number) => { const s = at(x, y)!; return [s.x, s.y, Math.cos(s.angle), Math.sin(s.angle)].map((v) => Math.round(v) + 0); };
+  // Off to the right, across the arena's edge: it is nearer that way.
+  assert.deepEqual(pointer(-1600, 0), [1520, 400, 1, 0]);
+  assert.deepEqual(pointer(600, 0), [80, 400, -1, 0]);
+  // Above, it stays clear of the players' panels.
+  assert.deepEqual(pointer(2000, 900), [800, 120, 0, -1]);
 });
 
 /** One ship just destroyed at `wreck`, the other at `from` flying off at `vx`, `vy`, and the players' cameras on them. */
