@@ -9,7 +9,7 @@ import { takeRoomToReopen } from './choices.ts';
 import { NoWebGLError } from './render.ts';
 import { normalizeCode } from './net.ts';
 import { forgetInvite, invitedTo } from './online.ts';
-import { asReported, loadErrorReporting, reportError, setOwnShips, startTelemetry } from './telemetry.ts';
+import { asReported, loadErrorReporting, reportError, reportPlayerProblem, setOwnShips, startTelemetry } from './telemetry.ts';
 import { renderFatal } from './ui.tsx';
 import { Game } from './main.ts';
 import { $ } from './element.ts';
@@ -62,9 +62,12 @@ async function boot() {
     // The player's own tweaks are only to blame if they are in use, and not the host's.
     game.start((err) => showFatal(err, game.tweaks.tweaked && game.config.game === game.ownConfig.game ? store : null, { title: 'The game stopped' }), clearStarting);
   } catch (err) {
-    const noWebGL = err instanceof NoWebGLError;
-    showFatal(err, tweaked && !noWebGL && !(err instanceof DownloadError) ? store : null); // (those two are no fault of the tweaks)
-    reportError(err, { where: noWebGL ? 'webgl' : where, tweaked: tweaked ? 'yes' : 'no' });
+    // The browser's settings or the connection: for the player to mend, and no fault of the tweaks.
+    const noWebGL = err instanceof NoWebGLError, theirs = noWebGL || err instanceof DownloadError;
+    showFatal(err, tweaked && !theirs ? store : null);
+    // (Tweaks that stop the game are an error: they are checked when saved, so an update of ours broke them.)
+    const report = theirs ? reportPlayerProblem : reportError;
+    report(err as Error, { where: noWebGL ? 'webgl' : where, tweaked: tweaked ? 'yes' : 'no' });
     return;
   }
   window.kirbyMelee = game; // handy for console tinkering and automated tests

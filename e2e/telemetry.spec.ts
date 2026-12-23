@@ -1,6 +1,7 @@
 // What really reaches GoatCounter and Sentry (src/telemetry.ts): off in tests unless ?telemetry turns it on.
 // What the game reports, and when, is in test/reports.test.ts.
 import { test, expect, openGame } from './fixtures.ts';
+import { errorsSent, logsSent } from './sentry-reports.ts';
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 
@@ -90,19 +91,6 @@ test('on the live site, a test browser\'s reports are filed apart from the playe
   expect(bodies.join('\n')).not.toContain('"production"');
 });
 
-/** The error messages in what was sent to Sentry: one per error event (envelope lines: header, then item header + payload pairs). */
-function errorsSent(bodies: string[]): string[] {
-  const out: string[] = [];
-  for (const body of bodies) {
-    const lines = body.split('\n');
-    for (let i = 1; i + 1 < lines.length; i += 2) {
-      if (JSON.parse(lines[i]).type !== 'event') continue;
-      for (const ex of JSON.parse(lines[i + 1]).exception?.values ?? []) out.push(ex.value);
-    }
-  }
-  return out;
-}
-
 // Sentry's library arrives after the menu (so the first paint doesn't wait
 // for it). Errors in between must still reach Sentry, once each.
 test.describe('errors before error reporting has loaded', () => {
@@ -146,7 +134,36 @@ test('a config file that fails to load is reported', async ({ page }) => {
   });
   await page.route('**/config/game.json', (route) => route.fulfill({ status: 404, body: '' }));
   await openGame(page, { query: '?telemetry', wait: false });
-  await expect.poll(() => bodies.some((b) => b.includes('game.json')), { timeout: 15000 }).toBe(true);
+  await expect.poll(() => errorsSent(bodies), { timeout: 15000 }).toEqual(['Could not load config/game.json (404)']);
+});
+
+test('a dropped connection or a browser without WebGL, which the player can mend, is logged and is no error', async ({ page }) => {
+  const bodies: string[] = [];
+  await page.route('https://*.sentry.io/**', (route) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  const logged = (words: RegExp) => logsSent(bodies).filter((l) => words.test(l.body)).map((l) => [l.level, l.attributes.where.value, l.attributes.tweaked.value]);
+  const list = JSON.parse(await readFile('config/ships/index.json', 'utf8'));
+  await page.route('**/config/ships/my_secret_ship.json', (route) => route.abort());
+  await openGame(page, { query: '?telemetry', tweaks: { 'config/ships/index.json': { ships: [...list.ships, 'my_secret_ship'] } }, wait: false });
+  await expect.poll(() => logged(/^Could not download config\/ships\/custom\.json/), { timeout: 15000 }).toEqual([['warn', 'config', 'yes']]);
+  await page.addInitScript(() => {
+    const { getContext } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return type.startsWith('webgl') ? null : getContext.call(this, type as '2d', ...rest as []);
+    } as typeof getContext;
+  });
+  await page.unroute('**/config/ships/my_secret_ship.json');
+  await page.route('**/config/ships/my_secret_ship.json', async (route) => route.fulfill({ json: { ...JSON.parse(await readFile('config/ships/talon_interceptor.json', 'utf8')), id: 'my_secret_ship' } }));
+  await page.reload();
+  await expect.poll(() => logged(/WebGL 2/), { timeout: 15000 }).toEqual([['warn', 'webgl', 'yes']]);
+  const { attributes } = logsSent(bodies).find((l) => l.body.includes('WebGL 2'))!;
+  expect(attributes.user_agent.value).toBe(await page.evaluate(() => navigator.userAgent));
+  expect([attributes.quality.value, attributes.touch.value]).toEqual(['high', 'no']);
+  expect(attributes.cause.value).toMatch(/^Error: .*WebGL/);
+  expect(errorsSent(bodies)).toEqual([]);
+  expect(bodies.join('\n')).not.toContain('my_secret_ship');
 });
 
 test.describe('an error while the game starts, after the config has loaded', () => {
