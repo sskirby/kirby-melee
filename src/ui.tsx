@@ -136,8 +136,8 @@ export function App({ g }: GameProps) {
 }
 
 /**
- * What a screen reader reads out as it changes: messages, results, and on the menu each player's pick and whether
- * they are ready. It is always on the page, out of sight, as text that arrives along with its box often goes unread.
+ * What a screen reader reads out as it changes: messages, results, and on the menu each player's pick and, online,
+ * whether they are ready. It is always on the page, out of sight, as text that arrives along with its box often goes unread.
  * Text that goes away isn't read, nor text that is the same as before. Leave countdowns out, or every second is read.
  */
 function Announcer({ g }: GameProps) {
@@ -293,7 +293,7 @@ function Menu({ g }: GameProps) {
       {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the sound button to their right. */}
       <div id="menu-bar" className="flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3">
         <div className="flex items-center gap-3 phone:col-start-2">
-          {!g.spectating && <Button id="btn-fight" big className={BAR_BUTTON} onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
+          {!g.spectating && <Button id="btn-fight" big className={BAR_BUTTON} onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
           <TakeSeat g={g} className={BAR_BUTTON} />
           {!g.online && <Button id="btn-online" className="phone:py-2" onClick={() => g.lobby.open()}>Play online</Button>}
           {/* Online, the host's tweaks are everyone's: only the host changes them. A phone has no room for the editor. */}
@@ -423,7 +423,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
           {!o && <SkillPicker g={g} i={i} hidden={human} />}
         </div>
       </div>
-      <ReadyTag shown={!!pick.ready} low={!o} />
+      {o && <ReadyTag shown={!!pick.ready} />}
       {g.mode === 'team' ? <TeamPick g={g} i={i} /> : <ShipList g={g} i={i} />}
     </Panel>);
 }
@@ -446,14 +446,14 @@ function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
       {mode === 'team'
         ? <>Budget: <Key code={k.thrust} />/<Key code={down} /> · <Key code={k.left} />/<Key code={k.right} /> new team</>
         : <>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down</>}
-      {mode !== 'gauntlet' && <> · <Key code={k.secondary} /> human/CPU</>} · <Key code={k.primary} /> {mode === 'gauntlet' ? 'start' : 'ready'}
+      {mode !== 'gauntlet' && <> · <Key code={k.secondary} /> human/CPU</>}
     </>);
 }
 
-/** Pops up in the corner of a player's column once they're ready. `low`: on a phone the switches are in that corner, so in the one below. */
-function ReadyTag({ shown, low }: { shown: boolean; low: boolean }) {
+/** Online, pops up in the corner of a player's column once they're ready. */
+function ReadyTag({ shown }: { shown: boolean }) {
   return (
-    <div aria-hidden={!shown} className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150', low ? 'phone:top-auto phone:bottom-1.5' : 'phone:top-1',
+    <div aria-hidden={!shown} className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 phone:top-1 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150',
                        shown ? 'scale-100 opacity-100' : 'scale-80 opacity-0')}>
       READY
     </div>);

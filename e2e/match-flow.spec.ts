@@ -13,7 +13,6 @@ const tick = (page: Page, n = 1) => page.evaluate((n) => {
 }, n);
 const press = async (page: Page, key: string) => { await page.keyboard.press(key); await tick(page); };
 const state = (page: Page) => page.evaluate(() => window.kirbyMelee.state);
-const ready = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p) => !!p.ready));
 const humans = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p) => p.human));
 const teams = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p) => p.team.join()));
 const column = (page: Page, i: number) => page.locator('#players .player').nth(i);
@@ -29,7 +28,6 @@ test('Space does not press Computer again after a click on it', async ({ page })
   await clickPilot(page, 1, 'Human');
   await clickPilot(page, 1, 'Computer');
   await press(page, 'Slash');
-  await press(page, 'KeyF');
   await press(page, 'Space');
   expect(await humans(page)).toEqual([true, true]);
   expect(await state(page)).toBe('menu');
@@ -201,14 +199,11 @@ test('the pause screen has one highlight, which Tab and the flight keys both mov
 test('Space does not press the last clicked budget or team button again', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => window.kirbyMelee.setMode('team'));
-  await clickPilot(page, 1, 'Human'); // or being ready would start the match
   for (const name of ['+', '−', 'New team']) {
     await column(page, 0).getByRole('button', { name, exact: true }).click();
-    await press(page, 'KeyF');
     const before = await teams(page);
     await press(page, 'Space');
     expect(await teams(page), name).toEqual(before);
-    expect(await ready(page), name).toEqual([true, false]);
   }
 });
 

@@ -582,11 +582,7 @@ test('on a phone with a keyboard the menu fits too, and picking by key keeps the
   await page.keyboard.press('KeyS');
   await tick(page);
   expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), 'scrolls sideways').toBe(0);
-  await page.keyboard.press('KeyF'); // ready
-  await tick(page);
   const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
-  const tag = await box('#players .ready-tag'), computer = await box('#players button:has-text("Computer")');
-  expect(tag.y, 'READY is clear of the switches').toBeGreaterThan(computer.y + computer.height);
   await page.setViewportSize({ width: 568, height: 320 });
   await page.evaluate(() => window.kirbyMelee.setMode('team'));
   expect((await box('#players .team-list')).height, 'the team list').toBeGreaterThan(60);
@@ -628,9 +624,9 @@ test('on a tablet the full-screen button of the pause screen is clear of the shi
 
 test('on a phone a toast leaves the switches free, and the invisible READY tag lets taps through', async ({ page }) => {
   await openGame(page);
-  await expect(page.locator('#players .ready-tag').first()).toHaveCSS('pointer-events', 'none');
   for (const online of [false, true]) {
     if (online) await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
+    if (online) await expect(page.locator('#players .ready-tag').first()).toHaveCSS('pointer-events', 'none');
     await page.evaluate(() => window.kirbyMelee.toast('The other player left. The host is waiting for someone to join, and you are still watching.'));
     for (const [width, height] of [[844, 390], [667, 331]]) {
       await page.setViewportSize({ width, height });
