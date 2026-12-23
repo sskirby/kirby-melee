@@ -41,7 +41,7 @@ export function GauntletPanel({ g }: GameProps) {
         <SwitchButton pressed={everyone} onClick={() => setEveryone(true)}>Leaderboard</SwitchButton>
       </div>
       <UnsentNote g={g} className="mb-1.5 flex-none" />
-      {everyone ? <><SharedRuns g={g} className={LIST_IN_PANEL} /><DeleteRuns g={g} /></> : <BestRuns g={g} className={LIST_IN_PANEL} />}
+      {everyone ? <><SendAs g={g} /><SharedRuns g={g} className={LIST_IN_PANEL} /><DeleteRuns g={g} /></> : <BestRuns g={g} className={LIST_IN_PANEL} />}
     </Panel>);
 }
 
@@ -79,6 +79,10 @@ function BestRuns({ g, className }: GameProps & { className: string }) {
   if (!bestRuns.length) return <NoRuns>{g.keepsRuns ? 'None yet. Win a fight to get on the list.' : NOT_KEPT}</NoRuns>;
   return <RunList g={g} className={cx('best-runs', className)} runs={bestRuns.map((r) => ({ ...r, id: r.at }))} marked={(r) => r.id === latest} first={latest} />;
 }
+
+/** The name that finished runs are sent under, to change it or to clear it: without one the result screen asks. (Not beside the box for a refused name.) */
+export const SendAs = ({ g }: GameProps) => (g.leaderboard.unsent.waiting.some((u) => u.badName) ? null : (
+  <label id="send-as" className="mb-1.5 flex flex-none items-center gap-2 text-sm phone:text-xs">Send my runs as <PlayerNameBox g={g} id="board-name" className="min-w-0 flex-1 py-0.5" /></label>));
 
 /** Every player's best runs, those from this browser marked, each with the balance version it was flown on. */
 export function SharedRuns({ g, className }: GameProps & { className: string }) {
@@ -402,13 +406,13 @@ function UnsentNote({ g, className }: GameProps & { className?: string }) {
     </div>);
 }
 
-/** Send the run to the shared leaderboard, under the player's name. */
+/** Send the run to the shared leaderboard, under the player's name. With one, it went by itself, and there is only how that goes. */
 function SendRun({ g }: GameProps) {
-  const { sending } = g.leaderboard, { button, ref, left } = useFocusAfter();
+  const { sending, byItself } = g.leaderboard, { button, ref, left } = useFocusAfter();
   if (!g.runToSend) return null;
   return (
     <div id="send-run" className="flex max-w-[92vw] flex-col items-center gap-1.5 text-sm phone:text-xs">
-      {mayPress(sending) && (
+      {mayPress(sending) && !(byItself && sending === 'sending') && (
         <div className="flex items-center gap-2">
           {/* (Not while it sends: the answer may take the box away, and whoever types in it would press the game's keys.) */}
           {sending !== 'sending' && <PlayerNameBox g={g} id="run-name" className="w-44" next={() => button.current} />}

@@ -59,6 +59,8 @@ export class Leaderboard {
   /** The list couldn't be loaded the last time. (An older one may still be in `runs`.) */
   down = false;
   sending: Sending = null;
+  /** That run went without the player pressing anything. */
+  byItself = false;
   /** The run that `sending` is about: an answer about an earlier one says nothing about the one on screen. */
   private onScreen: SentRun | null = null;
   readonly unsent = new UnsentRuns();
@@ -119,9 +121,10 @@ export class Leaderboard {
     if (this.deleting !== 'deleting') this.deleting = null;
   }
 
-  /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. */
-  async send(run: SentRun, name: string): Promise<void> {
+  /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. `byItself`: nobody pressed the button. */
+  async send(run: SentRun, name: string, byItself = false): Promise<void> {
     if (this.sending === 'sending' || this.sending === 'taken') return;
+    this.byItself = byItself;
     this.onScreen = run;
     this.sending = name ? 'sending' : 'nameless';
     const unsent = name && this.unsent.add(run, name); // (first of all: the page may close at any time)

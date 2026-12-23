@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { openGame, words } from './bare-game.ts';
-import { goodRun } from './gauntlet-player.ts';
+import { flyRun, goodRun, openReleased } from './gauntlet-player.ts';
 import { Leaderboard, LEADERBOARD_URL, shownRuns } from '../src/leaderboard.ts';
 import { asSentRun, SEASON, type ShownRun } from '../src/sent-run.ts';
 
@@ -69,6 +69,32 @@ test('a finished run is sent once, under the name typed on the result screen', a
   assert.equal(game.leaderboard.sending, null);
   p.destroy(0);
   assert.ok(!p.shows('send-run'), 'nothing won, nothing to send');
+});
+
+test('with a name, a finished run is sent by itself, and nothing asks the player to', async () => {
+  const p = await openReleased(), { game } = p;
+  game.setMyName('Sean');
+  answer = { status: 202, body: { taken: true } };
+  for (let seed = 1; !asked.length && seed < 12; seed++) flyRun(p, seed);
+  assert.ok(game.gauntlet!.won, 'a run without a win stays here');
+  assert.deepEqual([asked.length, asked[0].body.name], [1, 'Sean']);
+  assert.deepEqual(asSentRun(asked[0].body), game.runToSend);
+  assert.equal(p.text('send-run'), 'Sending…');
+  await answered(() => game.leaderboard.sending === 'sending');
+  assert.match(p.text('send-run'), /^Sent! /);
+  assert.ok(!p.shows('btn-send-run') && !p.shows('run-name'));
+  // A name the leaderboard refuses: there is the box for another, and the button.
+  game.leaderboard.nextRun();
+  answer = { status: 400, body: { error: 'name' } };
+  game.sendRun(true);
+  await answered(() => game.leaderboard.sending === 'sending');
+  assert.ok(p.shows('btn-send-run') && p.shows('run-name'));
+  answer = { status: 202, body: { taken: true } };
+  game.setMyName('Bob');
+  game.sendRun();
+  assert.ok(p.shows('btn-send-run'), 'pressed, it keeps the focus');
+  await answered(() => game.leaderboard.sending === 'sending');
+  assert.equal(asked.at(-1)!.body.name, 'Bob');
 });
 
 test('a run that was not taken says why, and can be sent again if that takes the player', async () => {
@@ -139,6 +165,17 @@ test('the menu shows the list, which entries are the player\'s own, and why ther
   assert.deepEqual(entries.map((e) => e.own), [true, false, false, false]);
   assert.match(entries[0].says, /Ann Talon Interceptor/);
   assert.match(entries[3].says, /Ann A ship you don't have/);
+});
+
+test('above the list is the name runs are sent under, unless a refused one is asked for already', async () => {
+  const { game } = await openGame(), { SendAs } = await import('../src/gauntlet-ui.tsx');
+  const html = () => renderToStaticMarkup(createElement(SendAs, { g: game })), { unsent } = game.leaderboard;
+  const run = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [0], keys: 'AAAA', points: 9 };
+  game.setMyName('Sean');
+  unsent.add(run, 'Sean');
+  assert.match(html(), /Send my runs as <input[^>]*value="Sean"/);
+  unsent.change(run, { badName: true });
+  assert.equal(html(), '');
 });
 
 test('each run says which balance version it was flown on, and those on older ones are dimmed', async () => {

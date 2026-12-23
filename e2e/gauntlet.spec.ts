@@ -86,6 +86,11 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   await page.getByRole('button', { name: 'Leaderboard' }).click();
   const runs = page.locator('.shared-runs li');
   await expect(runs).toHaveCount(30);
+  // The name to send runs under can be changed there, and cleared.
+  for (const name of ['Zoe', '']) {
+    await page.locator('#board-name').fill(name);
+    expect(await page.evaluate(() => window.kirbyMelee.myName)).toBe(name);
+  }
   await runs.last().getByRole('button').click();
   await expect(page.locator('.shared-runs .picks')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('.shared-runs .picks')).toHaveText('Gyros, 1 repair');
