@@ -121,9 +121,10 @@ floating-point operations, or the saved fights change.
 
 ## Show options before building
 
-Before building a new feature, or a change to look, sound, feel or how something plays, show the owner two to four options first,
+Before building a new feature, or a change to look, sound, feel or how something plays, show the owner two or three options first,
 as quick mockups, clips, sound samples or a short comparison, with one recommended, and build the one they pick.
-Skip this when they have already said exactly what they want, and for bug fixes, routine tooling, docs and tests.
+Skip this when they have already said exactly what they want, and for routine tooling, docs, tests and bug fixes,
+unless the fix itself needs such a choice.
 
 ## Tests
 
