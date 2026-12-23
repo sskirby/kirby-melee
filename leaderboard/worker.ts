@@ -6,7 +6,7 @@
 // Cloudflare refuses a Worker that exports anything but its default (types are fine).
 //
 // It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), which this starts
-// for each run it takes. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
+// when a run comes in and none were waiting. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
 import { asSentRun, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { nameToShow } from './names.ts';
@@ -82,7 +82,7 @@ async function bodyOf(request: Request): Promise<string | null> {
 /** The workflow that checks runs. */
 const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml/dispatches';
 
-/** Have the waiting runs checked now. (GitHub runs one check at a time and keeps one more waiting, however often it is asked.) */
+/** Have the waiting runs checked now. (GitHub runs one check at a time, and keeps at most one more waiting: `concurrency` in the workflow.) */
 async function startCheck({ GITHUB_TOKEN }: Env): Promise<void> {
   if (!GITHUB_TOKEN) return;
   const res = await fetch(CHECK, {
@@ -107,12 +107,14 @@ async function take(request: Request, env: Env, context: Context): Promise<Respo
   if (!run) return refuse(400, 'not-a-run');
   const name = nameToShow((sent as { name?: unknown }).name);
   if (!name) return refuse(400, 'name');
-  if (await countWaiting(env) >= MAX_WAITING) return refuse(503, 'full');
+  const before = await countWaiting(env);
+  if (before >= MAX_WAITING) return refuse(503, 'full');
   const { meta } = await env.DB.prepare(
     'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
   ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).run();
   if (!meta.changes) return refuse(409, 'sent-before');
-  context.waitUntil(startCheck(env));
+  // (One check takes all that wait, so a flood of runs asks GitHub for no more than the first of them does.)
+  if (!before) context.waitUntil(startCheck(env));
   return answer(202, { taken: true });
 }
 
@@ -128,7 +130,7 @@ export default {
     if (request.method === 'POST') return take(request, env, context);
     return answer(405, { error: 'method' });
   },
-  /** Every ten minutes (wrangler.json): runs still waiting had their check fail to start, or come too late for the one under way. */
+  /** Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the one under way. */
   async scheduled(_event: unknown, env: Env): Promise<void> {
     if (await countWaiting(env)) await startCheck(env);
   },

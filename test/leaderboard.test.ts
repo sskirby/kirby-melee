@@ -97,7 +97,7 @@ test('what is no run, has no fit name, was sent before, or comes too often or to
   assert.deepEqual(await refused({ ...RUN, name: 'Sean', seed: 9 }), [503, 'full']);
 });
 
-test('a run that was taken has GitHub start the check, and the timer asks again while any wait', async (t) => {
+test('the first run to wait has GitHub start the check, and the timer asks again while any wait', async (t) => {
   const asked: { url: string; ref: string; auth: string | null }[] = [];
   let status = 204;
   t.mock.method(console, 'error', () => {});
@@ -115,14 +115,18 @@ test('a run that was taken has GitHub start the check, and the timer asks again 
   await s.post('junk');
   await s.settled();
   assert.deepEqual(asked, [{ url: 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml/dispatches', ref: 'main', auth: 'Bearer secret' }]);
+  await s.post({ ...RUN, seed: 9, name: 'Ann' });
+  await s.settled();
+  assert.equal(asked.length, 1, 'a check is on its way already');
   await s.timer();
   assert.equal(asked.length, 2);
-  await save(s.query, [passes(1)]);
+  await save(s.query, [passes(1), passes(2)]);
   await s.timer();
   assert.equal(asked.length, 2, 'all are checked');
   status = 401; // the token has run out: runs are taken all the same
   assert.equal((await s.post({ ...RUN, seed: 8, name: 'Sean' })).status, 202);
   await s.settled();
+  assert.equal(asked.length, 3);
   const without = service();
   assert.equal((await without.post({ ...RUN, name: 'Sean' })).status, 202);
   await without.settled();

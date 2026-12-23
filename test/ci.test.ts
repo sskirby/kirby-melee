@@ -48,6 +48,14 @@ test('a new push stops the tests of the PR\'s last one, but never those of anoth
   assert.match(workflow, /^concurrency:\n  group: tests-\$\{\{ github\.event\.pull_request\.number \|\| github\.sha \}\}\n  cancel-in-progress: true$/m);
 });
 
+test('one check of the leaderboard runs at a time, on one machine, however many runs are sent', () => {
+  const checking = read('.github/workflows/leaderboard-check.yml');
+  assert.match(checking, /^concurrency:\n  group: leaderboard-check\b[^\n]*\n\n/m); // the whole workflow's, the same for every run of it, and stopping none
+  assert.match(checking, /^  replay:\n    needs: fetch$/m);
+  assert.match(checking, /^  save:\n    needs: replay$/m);
+  assert.doesNotMatch(checking, /matrix:/);
+});
+
 const LISTING = `Listing tests:
   [chromium] › a.spec.ts:1:1 › one
   [chromium] › a.spec.ts:2:1 › two

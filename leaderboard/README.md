@@ -17,9 +17,11 @@ pressed, and came to the points it shows.
 
 1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
    is fit to show and it wasn't sent before.
-2. It starts the job `leaderboard-check.yml`, which takes the unchecked runs. If that didn't work, the service tries again
-   every ten minutes. GitHub has a timer for the job too, but that can be hours late. The job plays each with the code and
-   config of the commit it was played on, which has to be on `main` and not have been replaced more than 7 days before.
+2. If no other run was waiting, it starts the job `leaderboard-check.yml`, which takes all the unchecked runs. Every
+   five minutes it starts the job again if any still wait. Only one check runs at a time, on one machine, however many
+   runs are sent. GitHub has a timer for the job too, but that can be hours late. The job plays each with the code and
+   config of the commit it was played on, which has to be on `main` and not have been replaced more than 7 days
+   before.
 3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
    without its keys, and deleted after 90 days. The keys are in the job's file `runs` for a week.
 
