@@ -14,18 +14,17 @@ concurrency:
 jobs:
   # Jobs side by side, so the wait is the slowest of them rather than all.
   unit:
-    # Both kinds of processor, since the saved fights must come out the same on each (src/trig.ts). The files that
-    # fight the most, and so keep every core busy, get a machine of their own.
+    # Everything on x64, where the files that fight the most, and so keep every core busy, get a machine of their own. On
+    # ARM only what tells whether fights come out the same on both: the saved fights and the maths they use (src/trig.ts).
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        include: # (test/ci.test.ts checks that each kind runs every file)
+        include: # (test/ci.test.ts checks that no file is left out)
           - { os: ubuntu-latest, files: 'test/!(replays|simulate).test.ts' }
           - { os: ubuntu-latest, files: 'test/@(replays|simulate).test.ts' }
-          - { os: ubuntu-24.04-arm, files: 'test/!(replays|simulate).test.ts' }
-          - { os: ubuntu-24.04-arm, files: 'test/@(replays|simulate).test.ts' }
+          - { os: ubuntu-24.04-arm, files: 'test/@(replays|trig).test.ts' }
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
