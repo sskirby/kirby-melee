@@ -191,10 +191,18 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
   }));
 });
 
+test('a run that was stopped for a second one of the same commit is not taken for the answer', async () => {
+  const stopped = [check(1, 'unit', 'cancelled'), check(2, 'CI passed', 'failure')], begun = [...stopped, check(4, 'unit', null)];
+  const { ok, said } = await pr(github({}, [stopped, stopped, begun, [...stopped, check(4, 'unit', 'success')], [...stopped, check(4, 'unit', 'success'), check(5, 'CI passed', 'success')]]), 'ci', '7');
+  assert.ok(ok, said);
+  const red = await pr(github({}, [stopped]), 'ci', '7'); // no second run comes
+  assert.match(red.said, /^Failed on aaaaaaa/);
+});
+
 test('ci shows every failure, whatever became of the other jobs', async () => {
   const failed = { 'actions/jobs/1/logs': [log(`${'x'.repeat(2 << 20)}\n${BROWSER}  1 failed\n`)] };
   const results: [boolean, RegExp, Record<string, unknown[]>][] = [
-    // Job 2 never started, so it has no log; and the run was cancelled, so there is no "CI passed".
+    // Job 2 never started, so it has no log; and there is no "CI passed", as when the whole run is cancelled before it begins.
     [false, /pausing dims the arena\n.*unit: \n\(It has no log/s, github({}, [[check(1, 'ui (1)', 'failure'), check(2, 'unit', 'cancelled')]], failed)],
     [true, /^CI passed on aaaaaaa/, github({ mergeable_state: 'dirty' }, [GREEN])],
     [true, /^CI passed on aaaaaaa/, github({}, [[...GREEN.slice(0, 2), check(3, 'Look for the stamps', 'failure'), check(4, 'Reviewed and verified', 'failure')]])],
