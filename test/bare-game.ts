@@ -4,7 +4,8 @@
 //
 // - Keys go to the game as from a keyboard: `press`, `down`, `up`.
 // - A button's job is a call of the game's own method, as in its onClick (src/ui.tsx).
-// - `text` and `html` are what React draws of the game as it is now. React's effects don't run.
+// - `text` and `html` read the screen as the game last drew it: a change that it forgets to draw
+//   (Game.render) isn't there. React's effects don't run.
 //
 // The HUD's numbers aren't there: the game writes those to the page itself (updateHud). They,
 // what a button is connected to, focus, layout, styles, sound and touch need a browser: e2e/.
@@ -53,6 +54,7 @@ function elements(html: string, attribute: string): string[] {
   const found: string[] = [];
   for (const open of html.matchAll(/<(\w+)[^>]*>/g)) {
     if (!open[0].includes(` ${attribute}`)) continue;
+    if (open[0].endsWith('/>')) { found.push(open[0]); continue; } // (an <input>, say)
     let depth = 0;
     for (const tag of html.slice(open.index).matchAll(new RegExp(`<(/?)${open[1]}\\b[^>]*>`, 'g'))) {
       depth += tag[1] ? -1 : 1;
@@ -62,14 +64,22 @@ function elements(html: string, attribute: string): string[] {
   return found;
 }
 
+/** What the game drew last. */
+class Screen {
+  html = '';
+  game: RealGame | null = null;
+  render(): void { if (this.game) this.html = renderToStaticMarkup(createElement(App, { g: this.game })); }
+}
+
 /** The game, and the players at it. */
 export class BareGame {
   readonly game: RealGame;
   readonly page: Page;
+  private readonly screen: Screen;
   /** The keys held down, by `code`. */
   held = new Set<string>();
 
-  constructor(game: RealGame, page: Page) { this.game = game; this.page = page; }
+  constructor(game: RealGame, page: Page, screen: Screen) { this.game = game; this.page = page; this.screen = screen; }
 
   /** Play this many frames of 1/60 s. */
   tick(frames = 1): void { for (let i = 0; i < frames; i++) this.game.tick(1 / 60); }
@@ -110,7 +120,7 @@ export class BareGame {
   blur(): void { this.page.window.send('blur'); }
 
   /** The HTML of every element with this attribute, such as `id="over"`. */
-  all(attribute: string): string[] { return elements(renderToStaticMarkup(createElement(App, { g: this.game })), attribute); }
+  all(attribute: string): string[] { return elements(this.screen.html, attribute); }
 
   /** The HTML of the one element with this attribute. */
   html(attribute: string): string {
@@ -150,10 +160,12 @@ export async function openGame({ tweaks: files = {}, saved = {} }: { tweaks?: Tw
   close();
   const page = newPage(saved), tweaked = Object.keys(files).length;
   const config = tweaked ? await loadConfig(tweakedReadJson(readJson, files)) : structuredClone(shipped);
-  const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: { render() {} }, editor: { isOpen: false, saving: false } as ConfigEditor });
+  const screen = new Screen();
+  const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: { isOpen: false, saving: false } as ConfigEditor });
   game.setManual();
   game.setRendering(false);
   game.startDemo();
-  open = game;
-  return new BareGame(game, page);
+  screen.game = open = game;
+  screen.render();
+  return new BareGame(game, page, screen);
 }

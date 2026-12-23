@@ -173,7 +173,7 @@ test('T switches between duel and team battle', async () => {
   const p = await openGame();
   p.press('KeyT');
   assert.equal(modeShown(p), 'Team battle');
-  assert.match(p.text('players'), /pts spent/);
+  assert.equal(p.text('players').match(/pts spent/g)?.length, 2, 'both teams');
   p.press('KeyT');
   assert.equal(modeShown(p), 'Duel');
   assert.doesNotMatch(p.text('players'), /pts spent/);

@@ -55,8 +55,8 @@ test('the result screen keeps score over rematches, and speaks to the only human
   const score = /Score: You 2, The computer 1, 1 draw\./;
   assert.match(announced(p), score);
   game.watchReplay();
-  p.tickUntil(() => game.overlay === 'replay', 500);
-  assert.match(announced(p), score, 'it never went away');
+  p.tickUntil(() => { assert.match(announced(p), score, 'it never goes away'); return game.overlay === 'replay'; }, 500);
+  assert.match(announced(p), score);
   game.endReplay();
   assert.equal(tally(), 'You 2 – 1 The computer, 1 draw');
   assert.match(announced(p), score);

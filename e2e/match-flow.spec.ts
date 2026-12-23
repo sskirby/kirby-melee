@@ -101,6 +101,13 @@ test('a team battle goes from the picker through its duels to the result', async
   await destroy(page, 1);
   await expect(page.locator('#over h1')).toHaveText('Your team wins!');
 
+  await page.locator('#btn-replay').click();
+  await expect.poll(async () => { await tick(page, 5); return page.locator('#btn-replay-pause').count(); }).toBe(1);
+  await page.locator('#btn-replay-pause').click();
+  await expect(page.locator('#btn-replay-pause')).toHaveText(/Play/);
+  await page.locator('#btn-replay-back').click();
+  await expect(page.locator('#over')).toBeVisible();
+
   await page.locator('#btn-rematch').click();
   await destroy(page, 1);
   await page.locator('#btn-between-quit').click();
