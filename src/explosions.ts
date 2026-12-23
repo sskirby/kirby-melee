@@ -18,6 +18,7 @@ import { partsOf } from './hull-merge.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { lerp, rampUp, rampDown, wave } from './curves.ts';
 import { Emission } from './emission.ts';
+import type { Ground } from './fx/ground.ts';
 
 /** render.explosion in config/game.json. */
 export interface ExplosionConfig {
@@ -156,6 +157,7 @@ export class Explosions {
   root: THREE.Object3D;
   cfg: ExplosionConfig;
   spawnParticles: SpawnParticles;
+  ground: Ground;
   rng = makeRng(4242);
   pictures = explosionPictures();
   /** Flame and smoke puffs. */
@@ -178,8 +180,9 @@ export class Explosions {
   smokePoints!: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   smoke!: ParticlePool<Mote>;
 
-  constructor(root: THREE.Object3D, game: GameConfig, spawnParticles: SpawnParticles) {
+  constructor(root: THREE.Object3D, game: GameConfig, spawnParticles: SpawnParticles, ground: Ground) {
     this.root = root;
+    this.ground = ground;
     this.cfg = { ...game.render.explosion };
     for (const k of Object.keys(MOST) as (keyof typeof MOST)[]) this.cfg[k] = Math.min(this.cfg[k], MOST[k]);
     this.spawnParticles = spawnParticles;
@@ -377,6 +380,7 @@ export class Explosions {
     this.pending = this.pending.filter((b) => {
       b.t -= dt;
       b.x += b.vx * dt; b.y += b.vy * dt;
+      this.ground.keepOut(b, b);
       if (b.t > 0) return true;
       this.fireball(b.x, b.y, b.size, 5, b.vx * 0.5, b.vy * 0.5, 0);
       this.sparkBurst(b.x, b.y, 25, b.size * 8, b.vx, b.vy);
@@ -393,6 +397,7 @@ export class Explosions {
       const slow = Math.pow(0.35, dt);
       p.vx *= slow; p.vy *= slow;
       s.position.x += p.vx * dt; s.position.y += p.vy * dt;
+      this.ground.keepOut(s.position, p);
       s.scale.setScalar(lerp(p.s0, p.s1, easeOut(k)));
       s.material.rotation += p.spin * dt;
       if (p.flame) {
@@ -412,6 +417,7 @@ export class Explosions {
       if (k >= 1) { this.freeDebris(d); return false; }
       const o = d.obj;
       o.position.x += d.vx * dt; o.position.y += d.vy * dt; o.position.z += d.vz * dt;
+      this.ground.keepOut(o.position, d);
       o.rotateOnWorldAxis(d.axis, d.spin * dt);
       const mat = o.material;
       const flicker = 0.75 + 0.25 * wave(d.t, 23, d.spin * 7) * wave(d.t, 11);
@@ -455,6 +461,7 @@ export class Explosions {
       const k = d.life / d.max;
       d.vx *= slow; d.vy *= slow;
       d.x += d.vx * dt; d.y += d.vy * dt;
+      this.ground.keepOut(d, d);
       const tailX = d.vx * SPARK_TAIL, tailY = d.vy * SPARK_TAIL;
       longest = Math.max(longest, Math.abs(tailX), Math.abs(tailY));
       const o = i * 6;
@@ -473,6 +480,7 @@ export class Explosions {
       const k = d.life / d.max;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
+      this.ground.keepOut(d, d);
       pos[i * 3] = d.x; pos[i * 3 + 1] = d.y; pos[i * 3 + 2] = 4;
       const o = i * 4;
       col[o] = 0.12; col[o + 1] = 0.11; col[o + 2] = 0.1; col[o + 3] = 0.5 * k;
