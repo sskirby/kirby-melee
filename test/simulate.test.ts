@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { calm, byId, ships, still } from './arena.ts';
 import { degrees } from '../src/angles.ts';
-import { fightSeed, fitScores, fly, flyPairing, recordOf, scoreAt, standardError, type Killer, type Side } from '../tools/fights.ts';
+import { fightSeed, fitScores, fly, flyPairing, loadRoster, recordOf, scoreAt, standardError, type Killer, type Side } from '../tools/fights.ts';
 import type { ShipConfig } from '../src/types.ts';
 
 const simulate = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL('../tools/simulate.ts', import.meta.url)), ...args], { encoding: 'utf8' });
@@ -31,23 +31,23 @@ for (const [name, count, played] of [['with', ['1'], 1], ['without', [], 20]] as
   assert.match(r.stdout, /iron_swarm\s+vs talon_interceptor|talon_interceptor\s+vs iron_swarm/);
 });
 
-test('simulate given one ship flies it against every other', () => {
-  const r = simulate('1', 'fold_navigator');
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.match(/^fold_navigator vs /gm)?.length, ships.length - 1);
-  assert.equal(r.stdout.match(/^fold_navigator  /gm)?.length, 1, 'one row in the table');
-});
-
-test('simulate flies every fight once, and the same ones, however they are dealt out to threads', () => {
-  // 11 is not a whole number of batches. Two of the ships are evenly matched, so both win some
-  // whatever the rules do to single fights.
-  const [one, three] = ['1', '3'].map((threads) => simulate('11', 'talon_interceptor', 'concord_explorer', 'iron_swarm', '--threads', threads));
+test('simulate given one ship flies it against every other, the same fights on any number of threads', () => {
+  const [one, three] = ['1', '3'].map((threads) => simulate('1', 'fold_navigator', '--threads', threads));
   assert.equal(one.status, 0, one.stderr);
   assert.equal(one.stdout, three.stdout);
-  const pairings = [...one.stdout.matchAll(/^(\w+ vs \w+) +(\d+) +(\d+) +(\d+)/gm)].map(([, pairing, ...counts]) => ({ pairing, counts: counts.map(Number) }));
-  assert.deepEqual(pairings.map(({ counts }) => counts.reduce((a, b) => a + b)), [11, 11, 11]);
-  const [wins, losses] = pairings.find(({ pairing }) => !pairing.includes('iron_swarm'))!.counts;
-  assert.ok(wins > 0 && losses > 0, one.stdout);
+  assert.equal(one.stdout.match(/^fold_navigator vs /gm)?.length, ships.length - 1);
+  assert.equal(one.stdout.match(/^fold_navigator  /gm)?.length, 1, 'one row in the table');
+});
+
+test('simulate flies every fight once, however they are dealt out to threads', async () => {
+  // 25 is not a whole number of batches.
+  const { stdout } = simulate('25', 'talon_interceptor', 'concord_explorer', '--threads', '3');
+  const [a, b, wins, losses, draws, seconds] = stdout.match(/^(\w+) vs (\w+) +(\d+) +(\d+) +(\d+) +([\d.]+)$/m)!.slice(1);
+  const { game } = await loadRoster(), all = flyPairing(game, byId(a), byId(b), 1000, 0, 25);
+  const won = (id: string) => all.filter((f) => f.sides.some((s) => s.ship === id && s.won)).length;
+  assert.deepEqual([wins, losses].map(Number), [won(a), won(b)]);
+  assert.equal(seconds, (all.reduce((t, f) => t + f.seconds, 0) / 25).toFixed(1)); // (a fight left out would count as a draw)
+  assert.equal(Number(draws), 25 - Number(wins) - Number(losses));
 });
 
 test('simulate --against-all flies each ship against every other', () => {

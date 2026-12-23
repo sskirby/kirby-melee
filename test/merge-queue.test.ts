@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { bringIn, Conflict, nextVersion } from '../tools/bring-in-main.ts';
 import { LOST_AFTER_SECONDS, Place, sorted, ticketFor, ticketText } from '../tools/merge-queue.ts';
 import type { Ask, Ticket } from '../tools/merge-queue.ts';
@@ -289,7 +290,7 @@ test('the fights are recorded by the PR\'s own tests with main in it, and what g
   delete process.env.NODE_TEST_CONTEXT;
   t.after(() => { process.env.NODE_TEST_CONTEXT = inside; });
   const tool = { 'tools/test.ts': readFileSync(new URL('../tools/test.ts', import.meta.url), 'utf8') };
-  const recorder = (body: string) => ({ 'test/replays.test.ts': `import { after, test } from 'node:test';\nimport { writeFileSync } from 'node:fs';\ntest('every fight', () => { ${body} });\n` });
+  const recorder = (body: string) => ({ 'test/replays.test.ts': `import { test } from 'node:test';\nimport { writeFileSync } from 'node:fs';\ntest('every fight', () => { ${body} });\n` });
   const fights = (n: number) => ({ [FIGHTS]: `{ "a": ${n} }` });
   const good = repo(t, { ...tool, ...fights(2) }, { ...recorder(`if (process.env.RECORD_REPLAYS) writeFileSync('${FIGHTS}', 'recorded');`), ...fights(3) });
   const { commit } = await bringIn(good.root, good.head, good.main);
@@ -323,12 +324,13 @@ test('stamps move along with main brought in, and say where the work was done', 
 // ---- The whole of it, with git for real and a stand-in for GitHub ----
 
 /** Runs `pr merge 7` in the clone. `more` is added to the stand-in, which knows the PR by what is on `origin`. Returns what it did. */
-async function merge(r: ReturnType<typeof repo>, { ci = 'success', hook = '', more = {} as object } = {}) {
+async function merge(r: ReturnType<typeof repo>, { ci = 'success', hook = '', more = {} as object, slow = 0 } = {}) {
   // `hook` runs before each answer, and can return one of its own. `s` is kept from one to the next.
   const at = path.join(r.root, '..'), state = path.join(at, 'state.json');
   const stamped = withStamp(withStamp('', 'review', r.head, 'fine'), 'verify', r.head, 'played');
   writeFileSync(state, JSON.stringify({ body: stamped, comments: [], merged: null, ...more }));
-  const { ok, said } = await runPr(at, `import fs from 'node:fs';
+  const answers = path.join(at, 'answers.mjs');
+  writeFileSync(answers, `import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const state = ${JSON.stringify(state)}, git = (...a) => execFileSync('git', ['--git-dir', ${JSON.stringify(r.origin)}, ...a], { encoding: 'utf8' }).trim();
 export default (args) => {
@@ -337,7 +339,7 @@ export default (args) => {
   const fields = Object.fromEntries(args.flatMap((a, i) => args[i - 1] === '-f' ? [[a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]] : []));
   const head = git('rev-parse', 'flak'), first = ${JSON.stringify(r.head)}, now = new Date().toISOString(), us = 'OWNER';
   const check = (id, name, conclusion) => ({ id, name, status: 'completed', conclusion, html_url: '' });
-  const fail = (why) => { throw Object.assign(new Error(why), { stderr: 'gh: ' + why }); };
+  const fail = (why) => { throw new Error('gh: ' + why); };
   const answer = () => {
     let pull = {};
     ${hook}
@@ -364,12 +366,15 @@ export default (args) => {
     return typeof a === 'string' ? a : JSON.stringify(a);
   } finally { fs.writeFileSync(state, JSON.stringify(s)); }
 };
-`, ['merge', '7'], { cwd: r.root, env: r.env });
+`);
+  // (It is another file each time, or the module of the last one would be used again.)
+  const { default: answer } = await import(`${pathToFileURL(answers).href}?${Math.random()}`) as { default: (args: string[]) => string };
+  const { ok, said } = await runPr(at, answer, ['merge', '7'], { cwd: r.root, env: r.env, slow });
   return { ok, said, head: execFileSync('git', ['rev-parse', 'flak'], { cwd: r.origin, encoding: 'utf8' }).trim(), ...JSON.parse(readFileSync(state, 'utf8')) as { body: string; comments: unknown[]; merged: string | null } };
 }
 
 test('merge brings main into a PR that lacks it, moves its stamps, and merges what was tested', async (t) => {
-  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), done = await merge(r);
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), done = await merge(r, { slow: 500 });
   assert.ok(done.ok, done.said);
   assert.match(done.said, /^Brought main into PR 7 .*\nMerged PR 7 /);
   assert.notEqual(done.merged, r.head);
@@ -484,7 +489,7 @@ test('a merge that was cut off after it brought in main can be run again', async
   r.git('push', '--quiet', '--force', 'origin', 'HEAD:flak');
   assert.match((await merge(r, { more: { body: cut.body } })).said, /Not ready to merge: no "Reviewed" stamp/);
   r.git('push', '--quiet', '--force', 'origin', `${cut.head}:flak`);
-  const again = await merge(r, { more: { body: cut.body } });
+  const again = await merge(r, { more: { body: cut.body }, slow: 500 });
   assert.ok(again.ok, again.said);
   assert.equal(again.merged, cut.head);
   assert.match(again.body, /played \(Done at/);

@@ -174,7 +174,7 @@ test('a decoy draws its ship’s own shapes, moves as it does and leaves out eff
 const once = <T>(make: () => T) => { let made: { it: T } | undefined; return () => (made ??= { it: make() }).it; };
 
 for (const cfg of ships) {
-  // Shared by the tests that only look at the shapes, as building a ship takes longer than looking.
+  // Shared, as building a ship takes longer than looking at it. So the last test of each is the one that changes it.
   const wholeShip = once(() => buildShipModel(cfg)), hullAlone = once(() => buildHull(cfg));
 
   test(`${cfg.name}: its hull is detailed, cheap to draw and inside its ring`, () => {
@@ -192,6 +192,35 @@ for (const cfg of ships) {
       for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); assert.ok(!Number.isNaN(v.x + v.y + v.z), 'a corner is nowhere'); reach = Math.max(reach, Math.hypot(v.x, v.y)); }
     }
     assert.ok(reach / cfg.radius <= MAX_REACH, `reaches ${(reach / cfg.radius).toFixed(2)} radii`);
+  });
+
+  test(`${cfg.name}: no closed part is inside out`, () => {
+    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], cross = new THREE.Vector3();
+    for (const m of meshesIn(hullAlone().group)) {
+      const p = m.geometry.attributes.position, index = m.geometry.index;
+      // Corners in the same place count as one, by number: `at[i]` is that of corner `i`.
+      const numbers = new Map<string, number>();
+      const at = Array.from({ length: p.count }, (_, i) => {
+        const place = `${Math.round(p.getX(i) * 1e5)},${Math.round(p.getY(i) * 1e5)},${Math.round(p.getZ(i) * 1e5)}`;
+        let n = numbers.get(place);
+        if (n === undefined) numbers.set(place, n = numbers.size);
+        return n;
+      });
+      const edges = new Map<number, number>();
+      let volume = 0;
+      for (let i = 0; i < (index?.count ?? p.count); i += 3) {
+        const corners = [0, 1, 2].map((j) => (index ? index.getX(i + j) : i + j));
+        v.forEach((c, j) => c.fromBufferAttribute(p, corners[j]));
+        volume += v[0].dot(cross.crossVectors(v[1], v[2])) / 6;
+        for (let j = 0; j < 3; j++) {
+          const a = at[corners[j]], b = at[corners[(j + 1) % 3]], edge = Math.min(a, b) * p.count + Math.max(a, b);
+          if (a !== b) edges.set(edge, (edges.get(edge) ?? 0) + (a < b ? 1 : -1));
+        }
+      }
+      // (Every edge of a closed shape is walked once each way.)
+      if ([...edges.values()].some((n) => n !== 0)) continue;
+      assert.ok(volume > -1e-7, `a part at ${m.getWorldPosition(new THREE.Vector3()).toArray().map((n) => n.toFixed(2))} is inside out`);
+    }
   });
 
   test(`${cfg.name}: everything its animation changes is marked as moving or live`, () => {
@@ -226,34 +255,5 @@ for (const cfg of ships) {
     assert.ok(own > 5, `only ${own} of its parts`);
     // (A material that asks for corner colours draws a shape without any in black.)
     for (const m of wreckage) assert.ok(!m.material.vertexColors || m.geometry.attributes.color, 'a piece is drawn black');
-  });
-
-  test(`${cfg.name}: no closed part is inside out`, () => {
-    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], cross = new THREE.Vector3();
-    for (const m of meshesIn(hullAlone().group)) {
-      const p = m.geometry.attributes.position, index = m.geometry.index;
-      // Corners in the same place count as one, by number: `at[i]` is that of corner `i`.
-      const numbers = new Map<string, number>();
-      const at = Array.from({ length: p.count }, (_, i) => {
-        const place = `${Math.round(p.getX(i) * 1e5)},${Math.round(p.getY(i) * 1e5)},${Math.round(p.getZ(i) * 1e5)}`;
-        let n = numbers.get(place);
-        if (n === undefined) numbers.set(place, n = numbers.size);
-        return n;
-      });
-      const edges = new Map<number, number>();
-      let volume = 0;
-      for (let i = 0; i < (index?.count ?? p.count); i += 3) {
-        const corners = [0, 1, 2].map((j) => (index ? index.getX(i + j) : i + j));
-        v.forEach((c, j) => c.fromBufferAttribute(p, corners[j]));
-        volume += v[0].dot(cross.crossVectors(v[1], v[2])) / 6;
-        for (let j = 0; j < 3; j++) {
-          const a = at[corners[j]], b = at[corners[(j + 1) % 3]], edge = Math.min(a, b) * p.count + Math.max(a, b);
-          if (a !== b) edges.set(edge, (edges.get(edge) ?? 0) + (a < b ? 1 : -1));
-        }
-      }
-      // (Every edge of a closed shape is walked once each way.)
-      if ([...edges.values()].some((n) => n !== 0)) continue;
-      assert.ok(volume > -1e-7, `a part at ${m.getWorldPosition(new THREE.Vector3()).toArray().map((n) => n.toFixed(2))} is inside out`);
-    }
   });
 }

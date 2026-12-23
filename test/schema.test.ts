@@ -294,7 +294,8 @@ test('whatever the checks let through can be fought with', async () => {
     const config = await loadConfig(async (p) => (p === file ? changed : p === 'config/ships/index.json' ? { ...index, ships: [id] } : fsRead(p))).catch((e) => { assert.equal(e.name === 'Error' && /^config\//.test(e.message), true, `${what}: ${e.stack}`); return null; });
     if (!config) continue;
     fights++;
-    const world = new World(config.game, [config.ships[0], any(ships)], { seed: i });
+    const [ship] = config.ships, foe = any(ships);
+    const world = new World(config.game, [ship, foe.id === id ? ship : foe], { seed: i });
     const pilots = world.ships.map((s) => new AIPilot(world, s));
     for (let i = 0; i < 2000 && world.time < 6; i++) world.step(pilots.map((p) => p.update()));
     assert.ok(world.time >= 6, `${what}: the clock stands still`);

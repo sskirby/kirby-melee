@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cleanUp, deployFor, stampsCheck, standing, whatFailed } from '../tools/pr.ts';
@@ -118,25 +118,18 @@ const github = (pull: object, checks: Check[][], more: Record<string, unknown[]>
   ...more,
 });
 
-/** Runs tools/pr.ts with these answers. Returns what it printed, whether it succeeded, and what it asked GitHub. */
-async function pr(answers: Record<string, unknown[]>, args: string[], asCommand = false) {
-  const folder = mkdtempSync(path.join(tmpdir(), 'kirby-gh-'));
+/** Runs tools/pr.ts with these answers. Returns what it printed, whether it succeeded, and whether it merged. */
+async function pr(answers: Record<string, unknown[]>, ...args: string[]) {
+  const folder = mkdtempSync(path.join(tmpdir(), 'kirby-gh-')), asked: string[] = [];
   try {
-    writeFileSync(path.join(folder, 'answers.json'), JSON.stringify(answers));
-    writeFileSync(path.join(folder, 'asked'), '');
-    const { ok, said } = await runPr(folder, `import { appendFileSync, readFileSync } from 'node:fs';
-const read = (file) => readFileSync(${JSON.stringify(folder)} + '/' + file, 'utf8');
-export default (args) => {
-  const url = args.find((a) => a.startsWith('repos/')).replace('repos/sskirby/kirby-melee/', '');
-  const asked = read('asked').split('\\n');
-  appendFileSync(${JSON.stringify(folder)} + '/asked', url + '\\n');
-  const answers = JSON.parse(read('answers.json'))[url];
-  if (!answers) throw Object.assign(new Error(), { stderr: 'gh: Not Found (HTTP 404)' });
-  const answer = answers[Math.min(answers.length - 1, asked.filter((a) => a === url).length)];
-  return typeof answer === 'string' ? answer : JSON.stringify(answer);
-};
-`, args, { asCommand });
-    return { ok, said, merged: readFileSync(path.join(folder, 'asked'), 'utf8').split('\n').includes('pulls/7/merge') };
+    const { ok, said } = await runPr(folder, (gh) => {
+      const url = gh.find((a) => a.startsWith('repos/'))!.replace('repos/sskirby/kirby-melee/', ''), list = answers[url];
+      asked.push(url);
+      if (!list) throw new Error('gh: Not Found (HTTP 404)');
+      const answer = list[Math.min(list.length, asked.filter((a) => a === url).length) - 1];
+      return typeof answer === 'string' ? answer : JSON.stringify(answer);
+    }, args);
+    return { ok, said, merged: asked.includes('pulls/7/merge') };
   } finally { rmSync(folder, { recursive: true, force: true }); }
 }
 
@@ -144,7 +137,7 @@ test('merge waits for the checks, merges, and says that it is live', async () =>
   const running = [check(1, 'unit', null)];
   // The first stamp left its check waiting, and the job for the second is slow to start. A red job of the check's name is from before it was a status.
   const statuses = { [`commits/${HEAD}/statuses?per_page=100`]: [[], [stamps('pending')], [stamps('pending')], [stamps('success'), stamps('pending')]] };
-  const { ok, said, merged } = await pr(github({}, [running, [...GREEN, check(4, 'Reviewed and verified', 'failure')]], statuses), ['merge', '7'], true);
+  const { ok, said, merged } = await pr(github({}, [running, [...GREEN, check(4, 'Reviewed and verified', 'failure')]], statuses), 'merge', '7');
   assert.ok(ok && merged, said);
   assert.match(said, /^Merged PR 7 .*\nbbbbbbb is live/);
 });
@@ -152,10 +145,10 @@ test('merge waits for the checks, merges, and says that it is live', async () =>
 test('merge waits a little for the stamps\' job to start again, then says what is wrong with their check', async () => {
   const statuses = (...list: Status[]) => ({ [`commits/${HEAD}/statuses?per_page=100`]: [list] });
   const cancelled = [...GREEN.slice(0, 2), check(3, 'Look for the stamps', 'cancelled')], old = check(4, 'Reviewed and verified', 'failure');
-  const again = await pr(github({}, [cancelled, cancelled, [...cancelled, check(5, 'Look for the stamps', 'success')]]), ['merge', '7']);
+  const again = await pr(github({}, [cancelled, cancelled, [...cancelled, check(5, 'Look for the stamps', 'success')]]), 'merge', '7');
   assert.ok(again.ok && again.merged, again.said);
   // CI is slow to be listed, for longer than the stamps' check gets once CI has passed.
-  const slow = await pr(github({}, [...Array.from({ length: 9 }, () => GREEN.slice(0, 1)), GREEN], { [`commits/${HEAD}/statuses?per_page=100`]: [...Array.from({ length: 9 }, () => [stamps('pending')]), [stamps('success')]] }), ['merge', '7']);
+  const slow = await pr(github({}, [...Array.from({ length: 9 }, () => GREEN.slice(0, 1)), GREEN], { [`commits/${HEAD}/statuses?per_page=100`]: [...Array.from({ length: 9 }, () => [stamps('pending')]), [stamps('success')]] }), 'merge', '7');
   assert.ok(slow.ok && slow.merged, slow.said);
   const pushed = github({}, [[check(1, 'unit', null)]]);
   pushed['pulls/7'].push({ ...PULL, head: { sha: 'c'.repeat(40) } });
@@ -168,7 +161,7 @@ test('merge waits a little for the stamps\' job to start again, then says what i
     [/got a new commit meanwhile/, pushed],
   ];
   await Promise.all(cases.map(async ([why, answers]) => {
-    const { ok, said, merged } = await pr(answers, ['merge', '7']);
+    const { ok, said, merged } = await pr(answers, 'merge', '7');
     assert.match(said, why);
     assert.ok(!ok && !merged, said);
   }));
@@ -194,7 +187,7 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
     [/changes tools\/bring-in-main\.ts/, github({}, [GREEN], files({ filename: 'tools/bring-in-main.ts' }))],
   ];
   await Promise.all(cases.map(async ([why, answers]) => {
-    const { ok, said, merged } = await pr(answers, ['merge', '7']);
+    const { ok, said, merged } = await pr(answers, 'merge', '7');
     assert.match(said, why);
     assert.ok(!ok && !merged, said);
   }));
@@ -202,16 +195,16 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
 
 test('a run that was stopped for a second one of the same commit is not taken for the answer', async () => {
   const stopped = [check(1, 'unit', 'cancelled'), check(2, 'CI passed', 'failure')], begun = [...stopped, check(4, 'unit', null)];
-  const { ok, said } = await pr(github({}, [stopped, stopped, begun, [...stopped, check(4, 'unit', 'success')], [...stopped, check(4, 'unit', 'success'), check(5, 'CI passed', 'success')]]), ['ci', '7']);
+  const { ok, said } = await pr(github({}, [stopped, stopped, begun, [...stopped, check(4, 'unit', 'success')], [...stopped, check(4, 'unit', 'success'), check(5, 'CI passed', 'success')]]), 'ci', '7');
   assert.ok(ok, said);
   // However long either run is at work before.
   const winding = [stopped[0], check(2, 'CI passed', null)], passed = [...stopped, check(4, 'unit', 'success'), check(5, 'CI passed', 'success')];
   const slow = await Promise.all([1, 2, 3, 4, 5, 6].flatMap((n) => [
     [...Array<Check[]>(n).fill(winding), stopped, begun, passed],
     [stopped, ...Array<Check[]>(n).fill(begun), [...stopped, check(4, 'unit', 'success')], passed],
-  ]).map((answers) => pr(github({}, answers), ['ci', '7'])));
+  ]).map((answers) => pr(github({}, answers), 'ci', '7')));
   assert.deepEqual(slow.filter((r) => !r.ok).map((r) => r.said), []);
-  const red = await pr(github({}, [stopped]), ['ci', '7']); // no second run comes
+  const red = await pr(github({}, [stopped]), 'ci', '7'); // no second run comes
   assert.match(red.said, /^Failed on aaaaaaa/);
 });
 
@@ -225,19 +218,19 @@ test('ci shows every failure, whatever became of the other jobs', async () => {
     [true, /^CI passed on aaaaaaa/, github({}, [[...GREEN.slice(0, 2), check(3, 'Look for the stamps', 'failure'), check(4, 'Reviewed and verified', 'failure')]])],
   ];
   await Promise.all(results.map(async ([passes, words, answers]) => {
-    const { ok, said } = await pr(answers, ['ci', '7']);
+    const { ok, said } = await pr(answers, 'ci', '7');
     assert.match(said, words);
     assert.equal(ok, passes);
   }));
 });
 
 test('live says at once that a commit has no deploy, and how to repeat one that failed', async () => {
-  assert.match((await pr({ [`actions/workflows/pages.yml/runs?head_sha=${HEAD}&per_page=1`]: [{ workflow_runs: [] }] }, ['live', HEAD])).said, /aaaaaaa has no deploy/);
+  assert.match((await pr({ [`actions/workflows/pages.yml/runs?head_sha=${HEAD}&per_page=1`]: [{ workflow_runs: [] }] }, 'live', HEAD)).said, /aaaaaaa has no deploy/);
   const run = { workflow_runs: [{ ...DEPLOY, conclusion: 'failure' }] };
   const { ok, said } = await pr(github({}, [], {
     [`actions/workflows/pages.yml/runs?head_sha=${MERGED}&per_page=1`]: [run], 'actions/workflows/pages.yml/runs?branch=main&per_page=1': [run],
     'actions/runs/5/jobs?per_page=100': [{ jobs: [check(1, 'deploy', 'failure')] }],
-  }), ['live', MERGED]);
+  }), 'live', MERGED);
   assert.ok(!ok);
   assert.match(said, /ended in failure.*runs\/5\/rerun-failed-jobs/s);
 });
