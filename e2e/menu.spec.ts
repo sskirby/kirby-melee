@@ -85,7 +85,7 @@ test('the ship lists stay where they are between modes, side by side, however lo
   await page.setViewportSize({ width: 1400, height: 900 });
   await openGame(page, { tweaks: { 'config/controls.json': { players: [
     { thrust: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', primary: 'KeyF', secondary: 'KeyG' },
-    { thrust: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', primary: 'ShiftRight', secondary: 'Slash' }] } } });
+    { thrust: 'ArrowUp', down: 'MediaTrackNext', left: 'PageUp', right: 'Home', primary: 'KeyL', secondary: 'Slash' } /* long enough to wrap in a team battle only */] } } });
   await page.evaluate(() => window.kirbyMelee.setHuman(1, true));
   const tops = async (sel: string) => (await page.locator(sel).all()).reduce(async (all, l) => [...await all, (await l.boundingBox())!.y], Promise.resolve([] as number[]));
   const duel = await tops('#players .player > :last-child');

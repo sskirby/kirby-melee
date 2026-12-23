@@ -87,6 +87,15 @@ test('online there is no computer player, so no skill to choose', async () => {
   assert.equal(p.game.picks[1].skill, 'normal');
 });
 
+test('picks made by key are remembered', async () => {
+  const p = await openGame(), before = shown(p).picks;
+  for (const key of ['KeyS', 'Slash']) p.press(key);
+  const { picks } = shown(p);
+  assert.notEqual(picks[0].ship, before[0].ship);
+  assert.notEqual(picks[1].human, before[1].human);
+  assert.deepEqual(p.game.localChoices.players.map((c) => ({ ship: c?.ship, human: c?.human })), picks.map(({ ship, human }) => ({ ship, human })));
+});
+
 test('what is picked online is neither kept nor remembered', async () => {
   const p = await openGame(), { game } = p;
   const playOnline = () => {
@@ -120,20 +129,14 @@ test('Cancel in Play online leaves the picks as they were', async () => {
   assert.deepEqual({ ship, human }, { ship: 'red_marlin', human: true });
 });
 
-test('on the menu a screen reader is told each player\'s ship and who is ready', async () => {
+test('on the menu a screen reader is told each player\'s ship and who flies it', async () => {
   const p = await openGame(), { game } = p, { id, name } = game.config.ships[3];
   const hears = (words: string, why?: string) => assert.ok(p.text('announcer').includes(words), `${why ?? 'heard'}: ${words}\nin: ${p.text('announcer')}`);
-  const readyShown = () => [...p.html('id="players"').matchAll(/<[^>]*class="[^"]*\bready-tag\b[^>]*>/g)].map(([tag]) => tag.includes('aria-hidden="false"'));
   game.choose(1, id);
   assert.ok(p.all('aria-current="true"')[1].includes(`data-id="${id}"`));
   hears(`Player 2: ${name}, computer (Normal).`);
   p.press('Slash');
   hears(`Player 2: ${name}, human.`, 'who flies it, too');
-
-  assert.deepEqual(readyShown(), [false, false]);
-  p.press('Period');
-  assert.deepEqual(readyShown(), [false, true]);
-  hears(`Player 2: ${name}, human, ready.`);
 
   // A team battle: the budget and the team.
   const team = () => `Player 1: ${game.picks[0].budget} points, ${game.picks[0].team.map((id) => game.ship(id).name).join(', ')}, human`;
@@ -143,8 +146,6 @@ test('on the menu a screen reader is told each player\'s ship and who is ready',
   game.stepBudget(0, 1);
   assert.ok(game.picks[0].budget > budget);
   hears(`${team()}.`);
-  p.press('KeyF');
-  hears(`${team()}, ready.`);
 });
 
 test('a note among a player\'s keys does not take the mode key', async () => {

@@ -8,7 +8,7 @@
 // It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), and reads and
 // writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
-import { asSentRun, MAX_KEYS_LENGTH, SEASON } from '../src/sent-run.ts';
+import { asSentRun, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { nameToShow } from './names.ts';
 import { senderOf } from './sender.ts';
 
@@ -34,12 +34,6 @@ const SHOWN = 100;
 const MAX_WAITING = 500;
 /** More than any run takes with its name around it. */
 const MAX_BODY = MAX_KEYS_LENGTH + 2000;
-
-/** One line of the list. */
-export interface ShownRun { id: number; name: string; ship: string; points: number; won: number; of: number; upgrades: string[]; repairs: number; at: number }
-
-/** Why a run was not taken: the game has the words for each. */
-export type Refusal = 'too-often' | 'not-a-run' | 'name' | 'sent-before' | 'full';
 
 const answer = (status: number, body: unknown, cache = 'no-store') => new Response(JSON.stringify(body), {
   status,

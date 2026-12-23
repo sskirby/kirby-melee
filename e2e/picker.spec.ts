@@ -129,7 +129,7 @@ test('typing in a filter box picks nothing by itself; Enter picks the first ship
   await openGame(page);
   await choose(page, 'talon_interceptor', 'talon_interceptor');
   const box = column(page, 0).getByPlaceholder('Find a ship');
-  const state = () => page.evaluate(() => { const k = window.kirbyMelee; return { ships: k.picks.map((p) => p.ship), human: k.picks[0].human, ready: k.picks.some((p) => p.ready), mode: k.mode, muted: k.sound.muted, state: k.state, overlay: k.overlay }; });
+  const state = () => page.evaluate(() => { const k = window.kirbyMelee; return { ships: k.picks.map((p) => p.ship), human: k.picks[0].human, mode: k.mode, muted: k.sound.muted, state: k.state, overlay: k.overlay }; });
   const before = await state();
   await box.click();
   await page.keyboard.type('swadfgtm/.'); // every player's keys, the mode key and mute

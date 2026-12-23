@@ -10,6 +10,7 @@ import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveHazardLevel, saveLocalChoices, saveName, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
+import { Leaderboard } from './leaderboard.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isMode, MODES, type Mode } from './modes.ts';
 import { DIALOG_GRACE_SECONDS, OnlineSession, type OnlineLobby } from './online.ts';
@@ -45,6 +46,7 @@ export interface PlayerPick {
   skill: Skill;          // how well the computer flies, when it does
   budget: number;
   team: string[];
+  /** Online: this player waits for the match to start. (A local one starts at once, for everyone.) */
   ready?: boolean;
   /** How this column's ship list is sorted, and what was typed to filter it. Only this browser's view of it: never sent online. */
   sort: ShipSort;
@@ -91,8 +93,6 @@ export abstract class MatchFlow {
   picks: PlayerPick[];
   /** What the menu was last set to for local play: remembered in this browser, and put back after playing online. */
   localChoices: LocalChoices = loadLocalChoices();
-  /** Human or Computer was clicked since the last tick: `menuKeys` checks whether that starts the match, once it has read the keys pressed before the click. */
-  pilotClicked = false;
   /** The ship each player gets next if they picked Random, drawn ahead so that it can be built ahead too. */
   drawn: string[];
   mode: Mode = 'duel';
@@ -108,6 +108,10 @@ export abstract class MatchFlow {
   private runKeys = new KeyLog();
   /** This browser's best runs, best first. */
   bestRuns: RunRecord[] = loadBestRuns();
+  /** The finished run on screen, as the shared leaderboard takes it, or null if it can't (sendable). */
+  runToSend: SentRun | null = null;
+  /** The best runs of every player, and how sending one goes. */
+  readonly leaderboard = new Leaderboard(() => this.render());
   /** The highlighted choice between two fights of a gauntlet. */
   gauntletChoice = 0;
   /** The screen that is up. */
@@ -164,7 +168,7 @@ export abstract class MatchFlow {
   /** The host / join dialog. */
   abstract readonly lobby: Pick<OnlineLobby, 'open' | 'comeBack' | 'cancel' | 'reopen' | 'askReload' | 'waitForHost'>;
   /** The keys held down, and those pressed since the last frame. */
-  abstract readonly keys: Pick<Keyboard, 'player' | 'consume' | 'consumeRepeating' | 'ignoreUntilReleased' | 'clearPressed'>;
+  abstract readonly keys: Pick<Keyboard, 'player' | 'consume' | 'consumeRepeating' | 'clearPressed'>;
   /** The config editor: whether what it saved is still loading. */
   abstract readonly editor: { readonly saving: boolean };
   /** The page is out of sight: another tab or app is in front, or the phone sleeps. */
@@ -332,18 +336,17 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- picker actions (mouse, keys or the network)
 
-  /** A player clicked a ship in the duel picker. (Their own again too: online by touch, that is how to take a ready back.) */
+  /** A player clicked a ship in the duel picker. (Their own again too: online that takes a ready back.) */
   choose(i: number, id: string): void {
     if (this.online && i !== this.online.me) return; // the other player picks their own ship
     this.picks[i].ship = id;
     this.pickChanged(this.picks[i]);
   }
 
-  /** Human or Computer was clicked. As with the key, if everyone else is ready a switch to Computer starts the match, on the next tick. */
+  /** Human or Computer was clicked. */
   setHuman(i: number, human: boolean): void {
     if (human === this.picks[i].human) return;
     this.picks[i].human = human;
-    this.pilotClicked = true;
     this.pickChanged(this.picks[i]);
   }
 
@@ -402,7 +405,7 @@ export abstract class MatchFlow {
     return true;
   }
 
-  /** A player changed their pick in the menu: they are no longer ready, and the other side hears about it online. */
+  /** A player changed their pick in the menu. Online they are no longer ready, and the other side hears about it. */
   pickChanged(pick: PlayerPick): void {
     pick.ready = false;
     this.online?.sendPick();
@@ -413,26 +416,20 @@ export abstract class MatchFlow {
   /** Each player drives their own column of the picker with their own flight keys. */
   menuKeys() {
     const { controls } = this.config;
-    let changed = this.pilotClicked;
-    this.pilotClicked = false;
+    let changed = false;
     this.picks.forEach((pick, i) => {
       if (this.mode === 'gauntlet' && i) return; // one player's
       // Online, this browser drives only its own column, with either set of keys.
-      if (this.online) { if (i === this.online.me) changed = this.online.menuKeys(pick) || changed; return; }
+      if (this.online) { if (i === this.online.me) changed = this.online.menuKeys(pick); return; }
       const k = controls.players[i];
       changed = this.pickKeys(pick, k) || changed;
-      if (this.mode !== 'gauntlet' && this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
-      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; this.keys.ignoreUntilReleased(k.primary); changed = true; }
+      if (this.mode !== 'gauntlet' && this.keys.consume(k.secondary)) { pick.human = !pick.human; changed = true; }
     });
-    if (changed) { this.rememberChoices(); this.render(); }
-    if (this.mode === 'gauntlet') { if (changed) this.startGauntletIfReady(); return; }
-    if (this.online) { if (changed) { this.online.sendPick(); this.online.maybeStart(); } return; }
-    // Start once every human is ready (computer players are always ready), and at least one human pressed ready.
-    const humans = this.picks.filter((p) => p.human);
-    if (changed && humans.length && humans.every((p) => p.ready)) this.startMatch();
+    if (!changed) return;
+    this.rememberChoices();
+    this.render();
+    this.online?.sendPick();
   }
-
-  private startGauntletIfReady(): void { if (this.picks[0].ready) this.startMatch(); }
 
   /** The keys that change a pick, in any mode, locally and online. Returns whether they changed anything. */
   pickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
@@ -551,10 +548,11 @@ export abstract class MatchFlow {
 
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
   startMatch({ ships, teams, humans, skills, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; skills?: Skill[]; seed?: number } = {}): void {
-    // Online, Fight / Rematch / Enter means "I'm ready"; the host starts once both are.
+    // Online, Ready! / Rematch / Enter means "I'm ready"; the host starts once both are. In the picker, a second press takes it back.
     if (this.online && !ships && !teams) {
       // From the result screen it is for the same match again. If the other player has changed something, go and see.
       if (this.state === 'over' && !this.online.watching && !this.online.sameAgain) this.showMenu();
+      else if (this.state === 'menu' && this.picks[this.online.me]?.ready) this.pickChanged(this.picks[this.online.me]);
       else this.online.setReady();
       return;
     }
@@ -615,6 +613,8 @@ export abstract class MatchFlow {
     this.trackMatch();
     this.gauntletStart = Date.now();
     this.runKeys = new KeyLog();
+    this.runToSend = null;
+    this.leaderboard.nextRun();
     this.gauntlet = new GauntletRun(this.ship(ship), this.config.ships, this.config.gauntlet, seed);
     this.startGauntletFight(this.gauntlet);
   }
@@ -629,6 +629,7 @@ export abstract class MatchFlow {
   endGauntletFight(run: GauntletRun, { crew }: DuelResult): void {
     run.record(crew[0]);
     this.saveRun(run); // after every win, or closing the page would lose it
+    if (run.over) this.runToSend = this.sendable(run);
     if (run.over) { countEvent(`gauntlet/won-${run.won}`); this.showResult(); return; }
     this.state = 'between';
     this.gauntletChoice = 0;
@@ -648,13 +649,17 @@ export abstract class MatchFlow {
   get runRank(): number { return this.bestRuns.findIndex((r) => r.at === this.gauntletStart); }
 
   /**
-   * The finished run on screen, as the shared leaderboard takes it. Null if it can't: a tweaked one, a copy of the game that no release
+   * This finished run, as the shared leaderboard takes it. Null if it can't: a tweaked one, a copy of the game that no release
    * is known of or that didn't load that release's own config, no win, or too long.
    */
-  get runToSend(): SentRun | null {
-    const run = this.gauntlet;
-    if (!run?.over || !run.won || !this.keepsRuns || this.release.rules !== rulesHash(this.config) || this.runKeys.steps > MAX_RUN_STEPS) return null;
+  private sendable(run: GauntletRun): SentRun | null {
+    if (!run.won || !this.keepsRuns || this.release.rules !== rulesHash(this.config) || this.runKeys.steps > MAX_RUN_STEPS) return null;
     return asSentRun({ release: this.release.id, ship: run.base.id, seed: run.seed, picks: run.picks, keys: this.runKeys.text(), points: run.points });
+  }
+
+  /** Send the finished run to the shared leaderboard, under this player's name. */
+  sendRun(): void {
+    if (this.runToSend) void this.leaderboard.send(this.runToSend, this.myName);
   }
 
   /** Take what a win offered, and on to the next fight. (With nothing left to take, that fight failed to start: try again.) */

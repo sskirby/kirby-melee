@@ -40,7 +40,7 @@ test('it says which keys fly, and no key reaches the menu behind it', async ({ p
   await openGame(page, { tweaks: { 'config/controls.json': { pause: 'KeyP', players: [
     { thrust: 'KeyI', down: 'KeyK', left: 'KeyJ', right: 'KeyL', primary: 'KeyF', secondary: 'KeyG' },
     { thrust: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', primary: 'Period', secondary: 'Slash' }] } } });
-  const menu = () => page.evaluate(() => { const { state, mode, picks } = window.kirbyMelee; return { state, mode, picks: picks.map(({ ship, human, ready }) => ({ ship, human, ready })) }; });
+  const menu = () => page.evaluate(() => { const { state, mode, picks } = window.kirbyMelee; return { state, mode, picks: picks.map(({ ship, human }) => ({ ship, human })) }; });
   const before = await menu();
   await page.locator('#btn-how').click();
   await expect(page.locator('#menu')).toHaveCount(0);
