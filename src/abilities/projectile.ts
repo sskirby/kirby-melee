@@ -130,7 +130,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (z) => [['Leaves a storm', `${z.damagePerSecond}/s for ${z.duration}s`]],
     },
     orbit: {
-      doc: 'Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime at most, and never past its `lifetime`, which counts from when it was thrown.',
+      doc: 'Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again.',
       card: (o) => [['Circles until', `enemy within ${o.strikeRange}`]],
     },
     returns: {

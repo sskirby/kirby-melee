@@ -740,6 +740,24 @@ test('a knife missile lives no longer than its lifetime from when it was thrown,
   assert.equal(knife.alive, false);
 });
 
+test('a knife missile with no lifetime still has only its strike time once it breaks off', () => {
+  const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: withAbility('polite_disagreement', 'primary', { lifetime: 0 }) });
+  const { strikeTime } = ability(s.cfg, 'primary', 'projectile').orbit!;
+  t.x = 2300; t.y = -1200; // far off
+  w.useAbility(s, 'primary');
+  const knife = w.projectiles[0];
+  run(w, 20);
+  assert.ok(knife.alive && !knife.launched, 'still circling');
+  t.x = 300; t.y = s.y;
+  w.step([{}]);
+  assert.ok(knife.launched);
+  t.x = 2300; t.y = -1200;
+  run(w, strikeTime! - 0.1);
+  assert.ok(knife.alive);
+  run(w, 0.2);
+  assert.equal(knife.alive, false);
+});
+
 test('a knife missile is used up on a rock or a shot that can be shot down, circling or striking', () => {
   for (const launched of [false, true]) for (const what of ['rock', 'missile', 'mine'] as const) {
     const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless });
