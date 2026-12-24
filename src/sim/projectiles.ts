@@ -265,11 +265,15 @@ export function goOff(world: World, p: Projectile): void {
   afterTurns(world, () => { if (p.explode) detonate(world, p); else burstFlak(world, p); });
 }
 
+/** A shot with something to it, which a chain reaction can set off: a slug, a shell, or a missile (some of those weigh nothing in their config). Not a bolt of energy. */
+const isSolid = (p: Projectile): boolean => p.mass > 0 || p.shootable;
+
 /**
  * An explosion (explode {radius, damage, push, hurtsOwner, chain}) where the shot is.
  * Hurts enemy ships and drones in the blast, cracks rocks and wipes out enemy shots.
- * With chain {radiusPerSize}, every asteroid caught in it disintegrates and
- * explodes in turn, its blast as big as the rock times radiusPerSize.
+ * With chain {radiusPerSize}, every rock, missile, solid shot, drone or ship that it destroys goes off in turn with a blast like
+ * its own (a rock's as big as the rock times radiusPerSize, if that is bigger). However many of them reach a ship or drone, one
+ * shot hurts it once.
  */
 function detonate(world: World, p: Projectile): void {
   p.alive = false;
@@ -277,8 +281,12 @@ function detonate(world: World, p: Projectile): void {
   const dmg = ex.damage * p.mult;
   const queue = [{ x: p.x, y: p.y, radius: ex.radius }];
   const done = new Set<number>();
-  // A rock that something else has broken in this very step goes off all the same: which came first is chance.
+  // What something else has destroyed in this very step goes off all the same: which came first is chance.
   const broken = ex.chain ? (world.turns?.rocks ?? []).filter((a) => !a.alive) : [];
+  const blasted = world.turns?.blasted;
+  const shots = [...world.projectiles.filter((q) => q.alive), ...ex.chain ? blasted?.shots ?? [] : []];
+  const drones = [...world.drones.filter((d) => d.alive), ...ex.chain ? blasted?.drones ?? [] : []];
+  const goesOffToo = (e: Body, radius = 0) => { if (ex.chain) queue.push({ x: e.x, y: e.y, radius: Math.max(ex.radius, radius) }); };
   while (queue.length) {
     const b = queue.shift()!;
     world.emit({ type: 'explosion', x: b.x, y: b.y, size: b.radius, color: p.color, debris: true, what: 'blast' });
@@ -296,19 +304,33 @@ function detonate(world: World, p: Projectile): void {
       done.add(t.id);
       shove(t);
       damageShip(world, t, dmg, t.x, t.y, null, BLAST);
+      if (t.crew <= 0 && !world.spares) goesOffToo(t); // (a guess leaves it flying)
     }
-    for (const d of world.drones) {
-      if (d.alive && !done.has(d.id) && d.owner.side !== owner.side && inBlast(d)) { done.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
+    for (const d of drones) {
+      if (done.has(d.id) || d.owner.side === owner.side || !inBlast(d)) continue;
+      done.add(d.id);
+      if (d.alive) {
+        damage(world, d, dmg, d.x, d.y, owner, BLAST);
+        if (!d.alive) blasted?.drones.push(d);
+      }
+      if (!d.alive) goesOffToo(d);
     }
-    for (const q of world.projectiles) {
-      if (q.alive && q !== p && q.owner.side !== owner.side && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
+    for (const q of shots) {
+      if (q === p || done.has(q.id) || q.owner.side === owner.side || !inBlast(q)) continue;
+      done.add(q.id);
+      if (q.alive) {
+        q.alive = false;
+        blasted?.shots.push(q);
+        world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color });
+      }
+      if (isSolid(q)) goesOffToo(q);
     }
     for (const a of [...world.solidAsteroids(), ...broken]) {
       if (done.has(a.id) || !inBlast(a)) continue;
       done.add(a.id);
       if (ex.chain) {
         if (a.alive) destroyAsteroid(world, a, false);
-        queue.push({ x: a.x, y: a.y, radius: a.r * ex.chain.radiusPerSize });
+        goesOffToo(a, a.r * ex.chain.radiusPerSize);
       } else {
         shove(a, 0.5);
         damageAsteroid(world, a, dmg);

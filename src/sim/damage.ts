@@ -70,7 +70,7 @@ export function settle(world: World, turns: Turns): void {
  * they destroy still counts as there until all have had their go, as in the ships' own turns.
  */
 export function together(world: World, act: () => void): void {
-  const turns: Turns = { after: [], strikes: null, dying: new Set(), firstNew: world.nextId, rocks: world.solidAsteroids() };
+  const turns: Turns = { after: [], strikes: null, dying: new Set(), firstNew: world.nextId, rocks: world.solidAsteroids(), blasted: { shots: [], drones: [] } };
   world.turns = turns;
   act();
   settle(world, turns);

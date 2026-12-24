@@ -229,24 +229,24 @@ test('bombs that hit in the same step all go off, on hulls or on each other, and
     return { blasts: w.events.filter((e) => e.type === 'explosion' && e.what === 'blast').length, alive: [s.alive, t.alive] };
   };
   for (const swap of [false, true]) {
-    // Each on the other's hull, in the other's blast.
+    // Each on the other's hull, in the other's blast: both ships go off too.
     assert.deepEqual(pair('formic_breaker', 'secondary', (_, [mine, theirs], s, t) => {
       t.x = s.x + s.r + t.r + 20;
       mine.x = t.x - t.r; theirs.x = s.x + s.r;
-    }, swap), { blasts: 2, alive: [false, false] });
+    }, swap), { blasts: 4, alive: [false, false] });
     // Two that meet halfway, too far off to hurt.
     assert.deepEqual(pair('nova_ascendant', 'secondary', (_, shots, s, t) => {
       t.x = s.x + 1200;
       for (const p of shots) p.x = s.x + 600;
     }, swap), { blasts: 2, alive: [true, true] });
-    // A rock between two whose time is up: its own blast is the one that reaches the ships.
+    // A rock between two whose time is up: its own blast is the one that reaches the ships, which then go off.
     const rock = pair('formic_breaker', 'secondary', (w, [mine, theirs], s, t) => {
       t.x = s.x + 300;
       w.spawnAsteroid({ x: s.x + 150, y: s.y, vx: 0, vy: 0, r: 40 });
       mine.x = s.x + 90; theirs.x = t.x - 90;
       for (const p of [mine, theirs]) p.age = p.lifetime - w.dt / 2;
     }, swap);
-    assert.deepEqual(rock, { blasts: 4, alive: [false, false] });
+    assert.deepEqual(rock, { blasts: 6, alive: [false, false] });
   }
 });
 

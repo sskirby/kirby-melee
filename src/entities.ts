@@ -207,6 +207,8 @@ export interface Turns {
   firstNew: number;
   /** The asteroids there were before these turns: a bomb that sets rocks off (explode.chain) does so to one that another shot broke first. */
   rocks: Asteroid[];
+  /** The shots and drones that blasts have destroyed in these turns: another bomb's chain reaction sets them off too. */
+  blasted: { shots: Projectile[]; drones: Drone[] };
 }
 
 /** A short-lived pocket of gravity (singularity). */
