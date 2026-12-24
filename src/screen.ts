@@ -22,13 +22,17 @@ export function goFullScreen(): void {
  */
 export function stopZoom(): void {
   const view = window.visualViewport;
-  const zoomed = () => !!view && view.scale > 1.01; // (a little more than 1 is rounding)
-  // A Mac's trackpad sends this event too, and may zoom.
-  document.addEventListener('gesturestart', (e) => {
-    if (!zoomed() && window.matchMedia('(pointer: coarse)').matches) e.preventDefault();
-  }, { passive: false });
+  // How much of the page is in view, and not `view.scale`: with Safari's Page Zoom set, that isn't 1 for a page nobody pinched.
+  const zoomed = () => !!view && document.documentElement.clientWidth > view.width * 1.01; // (a little is rounding)
+  // Both: a pinch that brings the page back must not go on to zoom it in again. A Mac's trackpad sends these events too, and may zoom.
+  for (const type of ['gesturestart', 'gesturechange']) {
+    document.addEventListener(type, (e) => {
+      if (!zoomed() && window.matchMedia('(pointer: coarse)').matches) e.preventDefault();
+    }, { passive: false });
+  }
   const mark = () => { document.documentElement.classList.toggle('zoomed', zoomed()); };
   view?.addEventListener('resize', mark);
+  window.addEventListener('resize', mark); // (a turned phone may tell of the page's new width last)
   mark(); // (a page that was reloaded can start zoomed in)
 }
 

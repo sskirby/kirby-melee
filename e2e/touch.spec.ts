@@ -853,17 +853,33 @@ test('fingers can not zoom the page, on the menu, in a fight or on the pause scr
   expect(await zoomInSafari()).toEqual([]);
 
   // Safari also tells the page of a pinch, which is refused, but not once the page is zoomed in: that pinch may be the way out.
-  const pinchRefused = () => page.evaluate(() => !document.body.dispatchEvent(new Event('gesturestart', { bubbles: true, cancelable: true })));
+  const pinchRefused = () => page.evaluate(() => ['gesturestart', 'gesturechange'].every((type) => !document.body.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))));
   expect(await pinchRefused()).toBe(true);
   await page.evaluate(() => window.kirbyMelee.pauseOrWait());
   await expect(page.locator('#pause')).toBeHidden();
   await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }); // however it got there
   await expect(page.locator('html')).toHaveClass(/zoomed/);
   expect(await pinchRefused()).toBe(false);
+  const pannedTo = () => page.evaluate(() => [visualViewport!.pageLeft, visualViewport!.pageTop]), before = await pannedTo();
+  await drag({ x: 211, y: 150 }, 1);
+  expect(await pannedTo(), 'one finger still steers, and does not move the page').toEqual(before);
   await drag({ x: 211, y: 100 }, 2, 'together');
   await expect.poll(() => page.evaluate(() => visualViewport!.scale), 'a pinch in the fight zooms back out').toBe(1);
   await expect(page.locator('html')).not.toHaveClass(/zoomed/);
   expect(await zoomAfterPinch('#view')).toBe(1);
+});
+
+test("with Safari's Page Zoom set, a page nobody pinched does not count as zoomed in", async ({ page }) => {
+  await noPixels(page);
+  // (Page Zoom shows as a scale other than 1, which only a viewport like this gives Chromium.)
+  await page.route((url) => url.pathname === '/', async (route) => {
+    const response = await route.fetch(), html = await response.text();
+    await route.fulfill({ response, body: html.replace(/(?<=name="viewport" content=")[^"]*/, 'width=563, initial-scale=1.5, minimum-scale=1.5') });
+  });
+  await openGame(page);
+  expect(await page.evaluate(() => visualViewport!.scale)).toBeCloseTo(1.5, 1);
+  await expect(page.locator('html')).not.toHaveClass(/zoomed/);
+  expect(await page.evaluate(() => document.body.dispatchEvent(new Event('gesturestart', { bubbles: true, cancelable: true })))).toBe(false);
 });
 
 test.describe('with a mouse or trackpad', () => {
