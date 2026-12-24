@@ -67,6 +67,7 @@ export class Daily {
     const day = this.day! + step;
     this.looking = day === this.today ? null : day;
     this.failed.delete(this.looking); // (that was some time ago)
+    this.changed(); // (nothing may be left to load)
     void this.load();
   }
 
@@ -105,17 +106,18 @@ export class Daily {
       this.days.set(mine.day ?? today, { run, runs });
       // (An answer about another day may be older than the one that said when today ends.)
       if (this.today === null || today >= this.today) {
-        if (mine.day === null && today !== this.today) this.looking = null; // a new day has begun
+        if (this.underWay === mine && mine.day === null && today !== this.today) this.looking = null; // a new day has begun
         this.today = today;
         this.ends = Date.now() + left;
       }
     } catch (e) { failed = true; this.report(e, answered); }
+    if (!failed) this.failed.delete(mine.day);
     if (this.underWay !== mine) return; // the player went on to another day
     this.underWay = null;
-    if (!failed) this.failed.delete(mine.day);
-    else this.failed.add(mine.day);
-    if (failed) this.waitUntil = Date.now() + RETRY_MS[Math.min(this.failures++, RETRY_MS.length - 1)];
-    else this.failures = 0;
+    if (failed) {
+      this.failed.add(mine.day);
+      this.waitUntil = Date.now() + RETRY_MS[Math.min(this.failures++, RETRY_MS.length - 1)];
+    } else this.failures = 0;
     this.changed();
   }
 

@@ -254,6 +254,36 @@ test('an answer that comes late changes nothing about the day on show, or about 
   assert.equal(daily.today, DAY, 'it does not become yesterday again');
 });
 
+test('an arrow pressed while the new day loads in the background is obeyed at once', async (t) => {
+  const p = await openToday(), { daily } = p.game, answers = new Map<number, () => void>();
+  daily.go(-1);
+  await loaded(p);
+  const ended = daily.ends + 1;
+  t.mock.method(Date, 'now', () => ended);
+  days = () => new Error('offline');
+  p.tick();
+  await loaded(p);
+  assert.equal(daily.down, true);
+  t.mock.method(Date, 'now', () => ended + HOUR);
+  globalThis.fetch = async (at) => {
+    const day = Number(new URL(String(at)).searchParams.get('day') ?? DAY + 1);
+    await new Promise<void>((resolve) => { answers.set(day, resolve); });
+    return new Response(JSON.stringify({ today: DAY + 1, left: HOUR, run: { ...RUN, day }, runs: [] }));
+  };
+  p.tick();
+  await sleep(1);
+  daily.go(1);
+  assert.match(p.text('gauntlet'), new RegExp(dayName(DAY)), 'to today, which is loading already');
+  daily.go(-2);
+  await sleep(1);
+  answers.get(DAY + 1)!();
+  await sleep(5);
+  assert.deepEqual([daily.day, daily.down, daily.run?.day], [DAY - 2, false, DAY + 1]);
+  answers.get(DAY - 2)!();
+  await loaded(p);
+  assert.match(p.text('gauntlet'), new RegExp(dayName(DAY - 2)));
+});
+
 test('deleted runs leave the day\'s list at once, and it is loaded again', async () => {
   const p = await openToday(), { game } = p;
   assert.match(p.text('gauntlet'), /Ann/);
