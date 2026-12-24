@@ -246,7 +246,7 @@ test('a team battle says what each team costs and how many ships it has, with le
   await openGame(page);
   await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); k.setHuman(1, true); });
   await page.addStyleTag({ content: '.room-line { letter-spacing: 0.6px }' }); // as wide as in a wider font, or with a cost such as 99.6
-  for (const [width, spent] of [[640, false], [700, false], [800, false], [960, false], [1000, false], [1024, false], [1280, true]] as const) {
+  for (const [width, spent] of [[640, false], [700, false], [800, false], [960, false], [1000, false], [1024, false], [1060, true], [1280, false]] as const) {
     await page.setViewportSize({ width, height: 768 });
     // The words that show, each of them whole.
     const lines = await page.locator('#players .budget').evaluateAll((budgets) => budgets.map((b) => [...b.querySelectorAll('.room-line')].map((line) => {
