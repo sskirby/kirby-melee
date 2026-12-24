@@ -13,7 +13,7 @@ import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { circleMeetsBox } from './ui-layout.ts';
-import { shipsToCome } from './sim/gates.ts';
+import { shipAfter, shipsToCome } from './sim/gates.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { isPowered } from './sim/abilities.ts';
 import { times, turnIn } from './angles.ts';
@@ -149,13 +149,18 @@ export class Game extends MatchFlow {
     if (fighting && !moreToCome) { shipYard.stop(); return; }
     if (!world || this.manual || !this.rendering) return; // (the demo comes first)
     // In a fight, each player's next ship: it has to be there the moment its gate lets it out. And those that the first frame is still to take.
-    const inFight = () => world.ships.flatMap((s) => [...(this.renderer.views.has(s.id) ? [] : [s.cfg]), ...world.fleets[s.player].slice(s.nth + 1, s.nth + 2)]);
+    // On the practice range also those a key away.
+    const inFight = () => [
+      ...world.ships.flatMap((s) => [...(this.renderer.views.has(s.id) ? [] : [s.cfg]), shipAfter(world, s) ?? []].flat()),
+      ...(this.practice ? [this.shipBeside(1), this.shipBeside(-1)] : []),
+    ];
     shipYard.order(fighting ? inFight() : this.nextShips());
   }
 
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
   nextShips(): ShipConfig[] {
     if (this.gauntlet && this.state === 'between') return [this.gauntlet.ship, this.gauntlet.fight.ship];
+    if (this.mode === 'gauntlet' && this.today) return this.todaysShips ? [this.todaysShips.ship, this.todaysShips.opponents[0]] : [];
     if (this.mode === 'gauntlet') return [this.ship(this.upcoming(0))]; // (who comes is drawn as the run starts)
     // (On the way back to the menu, the battle is gone before the state changes.)
     if (this.state === 'between' && this.teamMatch) return this.teamMatch.nextDuel().ids.map((id) => this.ship(id));
@@ -188,6 +193,13 @@ export class Game extends MatchFlow {
   /** The key, unless a player has it for one of their own uses, `except` these. */
   private unlessFlown(key: string | undefined, except: string[] = []): string | undefined {
     return this.config.controls.players.some((keys) => boundKeys(keys).some(([use, flown]) => flown === key && !except.includes(use))) ? undefined : key;
+  }
+
+  /** The keys on the practice range for the ship before and the next one: none for one that player 1 flies with, or that does something else. */
+  get stepKeys(): { before?: string; next?: string } {
+    const { pause, mute, mode, players: [one] } = this.config.controls, taken = [pause, mute, mode, ...boundKeys(one).map(([, key]) => key)];
+    const free = (key: string) => (taken.includes(key) ? undefined : key);
+    return { before: free('KeyB'), next: free('KeyN') };
   }
 
   closeHomeHint(): void {
@@ -296,7 +308,7 @@ export class Game extends MatchFlow {
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
     const humans = this.mode === 'gauntlet' ? 1 : this.picks.filter((p) => p.human).length;
-    const who = this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
+    const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
     countEvent(`match/${this.mode}/${who}`);
     this.matchStats = new MatchStats({
@@ -304,7 +316,7 @@ export class Game extends MatchFlow {
       players: who,
       quality,
       tweaked: this.fightTweaked,
-      ...(this.mode === 'duel' ? { ships: this.picks.map((p) => reportedShip(p.ship)).join(' vs ') } : {}),
+      ...(this.mode === 'duel' && !this.practising /* where they change */ ? { ships: this.picks.map((p) => reportedShip(p.ship)).join(' vs ') } : {}),
     }, who === 'online' ? new NetStats() : undefined);
   }
 
@@ -466,6 +478,13 @@ export class Game extends MatchFlow {
     }
     if (choice !== this.gauntletChoice) { this.gauntletChoice = choice; this.render(); }
     if (enter) this.chooseOffer(choice);
+  }
+
+  /** On the practice range a key changes ships. */
+  practiceKeys(): void {
+    const { before, next } = this.stepKeys;
+    if (next && this.keys.consume(next)) this.stepShip(1);
+    if (before && this.keys.consume(before)) this.stepShip(-1);
   }
 
   // ---------------------------------------------------------------- replay
@@ -806,6 +825,8 @@ export class Game extends MatchFlow {
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]);
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
+    if (this.practice) this.practiceKeys();
+    if (this.state === 'menu' && this.mode === 'gauntlet' && this.today) this.daily.keepUp();
     this.holdOn(dt);
     this.countDown(dt);
     const muteKey = this.config.controls.mute;

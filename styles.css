@@ -7,6 +7,7 @@
 @source "./src/touch-ui.tsx";
 @source "./src/how-to-play.tsx";
 @source "./src/gauntlet-ui.tsx";
+@source "./src/melee-ui.tsx";
 @source "./src/player-name-box.tsx";
 @source "./index.html";
 /* Words in the code that only look like class names. */

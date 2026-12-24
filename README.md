@@ -92,14 +92,16 @@ sticks to syntax that can simply be erased (no `enum` or `namespace`).
 | Player 2 | ← / → | ↑ | . | / |
 
 In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
-the list, down (S / ↓) or right moves down, and special toggles human/computer. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
+the list, down (S / ↓) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target). Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
 T switches the menu between a single **Duel**, a **Team battle** and the **Gauntlet** (online, a **Melee** in its place; `mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
-The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, skill, and how their ship list is sorted.
+The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human, computer or target, skill, and how their ship list is sorted.
+**Target**, beside Human and Computer for player 2 in a duel, is for practising: it drifts and never shoots, and when it is destroyed
+another comes through a gate, as you do if you lose your own ship. N and B, or the buttons on the screen, change to the next ship of your list and the one before. Quit to menu on the pause screen (Esc) leaves.
 **How to play** on the menu opens a screen with the basics; it is pointed out on a browser's first visit.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. A local match that someone is flying in also pauses by itself when you
@@ -340,6 +342,9 @@ run is over, even if it takes the other one along.
 A win is worth 100 points against an easy pilot, 200 against a normal one and 300 against a hard one, times the
 opponent's balance score over your ship's (without its upgrades), and up to half as much again for the crew you
 have left. The menu lists the best ten runs played in this browser; press one to see the upgrades and repairs picked in it. Runs with tweaked rules or ships are not kept.
+
+**Today's run**, above the ship list, is the same for everyone: the ship, the opponents and the upgrades on offer. A new one comes every day at midnight in Toronto
+(05:00 UTC). Fly it as often as you like. It has a leaderboard of its own with each player's best run, and the arrows above it lead to the six days before.
 
 **Leaderboard**, next to that list, has the best hundred runs of all players. When a run with at least one win ends, it is
 sent by itself under your name, which everyone sees. Without a name, the result screen asks for one first: type it and press **Send to the leaderboard**.

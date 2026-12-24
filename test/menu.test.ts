@@ -23,10 +23,11 @@ test('the team battle tab shows teams', async () => {
 });
 
 test('in a team battle the keys move over the ships, keep them, draw the others anew and set the budget', async () => {
-  const p = await openGame(), { game } = p, [one, two] = game.picks;
+  const p = await openGame(), { game } = p;
   game.setMode('team');
   for (const [i, [up, down, left, right, fire]] of [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyF'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']].entries()) {
     const pick = game.picks[i], { team, budget } = pick;
+    const other = game.picks[1 - i], others = () => [other.team, other.budget, game.teamRow(other), game.keptOf(other)], before = others(), theirs = other.team;
     const hears = (words: string) => assert.ok(p.text('announcer').includes(`Player ${i + 1} is on ${words}.`), p.text('announcer'));
     assert.ok(!p.text('announcer').includes(`Player ${i + 1} is on`), 'before any key');
     p.press(down);
@@ -35,8 +36,9 @@ test('in a team battle the keys move over the ships, keep them, draw the others 
     p.press(fire);
     assert.deepEqual(game.keptOf(pick), [1]);
     assert.ok(p.text('announcer').includes(`${game.ship(team[1]).name} (kept)`));
-    for (let n = 0; n < 5; n++) { p.press(n % 2 ? left : right); assert.equal(pick.team[1], team[1]); }
-    assert.notDeepEqual(pick.team, team);
+    const drawn: string[] = [];
+    for (let n = 0; n < 5; n++) { p.press(n % 2 ? left : right); assert.equal(pick.team[1], team[1]); drawn.push(pick.team.join()); }
+    assert.ok(drawn.some((ships) => ships !== team.join()), 'the others are drawn anew'); // (one draw can repeat the team by chance)
     p.press(fire);
     assert.deepEqual(game.keptOf(pick), [], 'let go of again');
     // Up past the first ship is the budget.
@@ -52,8 +54,10 @@ test('in a team battle the keys move over the ships, keep them, draw the others 
     assert.equal(game.teamRow(pick), pick.team.length, 'the last ship');
     while (pick.budget > game.config.teams.minBudget) game.stepBudget(i, -1);
     hears(game.ship(pick.team.at(-1)!).name);
+    // (Not that the two teams differ: at the smallest budget both can draw the same one ship.)
+    assert.deepEqual(others(), before, 'the other player\'s team is left alone');
+    assert.equal(other.team, theirs, 'and not drawn again, even to the same ships');
   }
-  assert.notDeepEqual(one.team, two.team);
 });
 
 test('what is kept counts for the team it was said of', async () => {

@@ -16,6 +16,9 @@ export const gauntletHelp = (fights: number): string =>
   (fights === 1 ? 'One computer ship. ' : `${fights} ever harder computer ships, until you lose yours. Crew carries over, and each win brings a repair or a lasting upgrade. `) +
   'Stronger opponents, a weaker ship and more crew left earn more points.';
 
+/** How the daily run differs (src/day.ts). */
+export const DAILY_HELP = 'Everyone flies the same ship today, against the same opponents and with the same upgrades to pick from. Fly it as often as you like: your best run counts.';
+
 /** One subject: a heading and a few short sentences. */
 const Topic = ({ title, className, children }: { title: string; className?: string; children: ReactNode }) => (
   <section className={cx('rounded-lg border border-line bg-panel/85 px-3.5 py-2.5 phone:px-3 phone:py-2 [&_p]:m-0 [&_p+p]:mt-1.5', className)}>
@@ -48,7 +51,7 @@ export function HowToPlay({ g }: { g: Game }) {
       <Title>How to play</Title>
       {/* No cell is left empty: ten in two columns, nine in three (and on a phone one more row), where Hazards is beside Flying, the other tall one. */}
       <div className="grid w-[1000px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 phone:gap-2">
-        <Topic title="Goal" className="min-[560px]:max-[899px]:col-span-2"><p>Take the other ship's crew down to zero, and it explodes. Crew doesn't grow back by itself. Alone? Try the <b>Gauntlet</b>. With friends? <b>Play online</b>, up to four of you at once in a <b>Melee</b>.</p></Topic>
+        <Topic title="Goal" className="min-[560px]:max-[899px]:col-span-2"><p>Take the other ship's crew down to zero, and it explodes. Crew doesn't grow back by itself. Alone? Try the <b>Gauntlet</b>. To get to know a ship, make Player 2 a <b>Target</b>. With friends? <b>Play online</b>, up to four of you in a <b>Melee</b>.</p></Topic>
         <Topic title="Energy"><p>Both of your ship's abilities use energy. It refills by itself, faster on some ships than on others.</p></Topic>
         <Topic title="Power-ups"><p>Now and then one drifts in close to the planet. It moves to a ship that comes near, and gives crew, energy, a shield, double damage or speed.</p></Topic>
         <Topic title="Flying" className="min-[560px]:col-span-2">
@@ -63,6 +66,7 @@ export function HowToPlay({ g }: { g: Game }) {
         {/* The menu says this over the ship list, except on a phone, which has no room for it there. */}
         <Topic title="Gauntlet" className="[display:none] phone:block min-[560px]:col-span-2 min-[900px]:order-3 min-[900px]:col-span-3">
           <p>{gauntletHelp(g.config.gauntlet.fights.length)}</p>
+          <p><b>Today's run</b>: {DAILY_HELP}</p>
         </Topic>
         <Topic title="Hazards" className="min-[560px]:max-[899px]:col-span-2 min-[900px]:order-1">
           <p>Stars throw flares that shut ships down. Black holes fire jets that fling them away. Both burn up missiles, mines and drones. The area is marked first.</p>
