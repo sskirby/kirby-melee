@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
-import { drawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult, teamFits } from '../src/teams.ts';
+import { drawTeam, redrawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult, teamFits } from '../src/teams.ts';
 import { makeRng } from '../src/util.ts';
 import { cpuTime, readJson, shipById } from './helpers.ts';
 import type { Slot } from '../src/types.ts';
@@ -53,6 +53,25 @@ test('a team just within the slack counts, with decimal scores too', () => {
   const two = [{ id: 'a', score: 14.1 }, { id: 'b', score: 16.1 }];
   const drawn = new Set(Array.from({ length: 50 }, (_, k) => drawTeam(two, 17, { ...rules, drawSlack: 2 }, makeRng(k))[0]));
   assert.deepEqual([...drawn].sort(), ['a', 'b']);
+});
+
+test('the ships kept stay in their places while the others are drawn anew', () => {
+  const team = drawTeam(ships, 100, rules, makeRng(3)), others = new Set<string>();
+  for (let seed = 0; seed < 100; seed++) {
+    const next = redrawTeam(ships, 100, rules, { team, kept: [1, 3] }, makeRng(seed));
+    assert.deepEqual([next.kept, next.team[1], next.team[3]], [[1, 3], team[1], team[3]]);
+    assert.ok(teamFits(next.team, 100, ships, rules) && 100 - teamScore(next.team, byId) < 14, `${next.team}`);
+    others.add(next.team[0]);
+  }
+  assert.ok(others.size > 10, `${others.size} ships came first`);
+});
+
+test('a budget too small for the ships kept lets go of the last of them', () => {
+  const team = ['talon_interceptor', 'red_marlin', 'basilica_dreadnought'], [first, second] = team.map((id) => byId(id).score);
+  const next = redrawTeam(ships, first + second, rules, { team, kept: [0, 1, 2] }, makeRng(1));
+  assert.deepEqual(next, { team: team.slice(0, 2), kept: [0, 1] });
+  assert.deepEqual(redrawTeam(ships, 5, rules, { team, kept: [0] }, makeRng(1)).kept, [], 'nor the only one');
+  assert.deepEqual(redrawTeam(ships.filter((s) => s.id !== team[0]), 60, rules, { team, kept: [0] }, makeRng(1)).kept, [], 'nor one that is no longer there');
 });
 
 test('draws are random but repeatable from a seed', () => {

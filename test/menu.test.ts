@@ -22,6 +22,45 @@ test('the team battle tab shows teams', async () => {
   assert.doesNotMatch(p.text('players'), /surprise me/, 'no ship lists');
 });
 
+test('in a team battle the keys move over the ships, keep them, draw the others anew and set the budget', async () => {
+  const p = await openGame(), { game } = p, [one, two] = game.picks;
+  game.setMode('team');
+  for (const [i, [up, down, left, right, fire]] of [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyF'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']].entries()) {
+    const pick = game.picks[i], { team, budget } = pick;
+    p.press(down); p.press(fire);
+    assert.deepEqual(game.keptOf(pick), [1]);
+    assert.ok(p.text('announcer').includes(`${game.ship(team[1]).name} (kept)`));
+    for (let n = 0; n < 5; n++) { p.press(n % 2 ? left : right); assert.equal(pick.team[1], team[1]); }
+    assert.notDeepEqual(pick.team, team);
+    p.press(fire);
+    assert.deepEqual(game.keptOf(pick), [], 'let go of again');
+    // Up past the first ship is the budget.
+    for (let n = 0; n < 3; n++) p.press(up);
+    p.press(fire);
+    assert.deepEqual([game.teamRow(pick), pick.budget, game.keptOf(pick)], [0, budget, []]);
+    p.press(right);
+    assert.equal(pick.budget, budget + game.config.teams.budgetStep);
+    p.press(left); p.press(left);
+    assert.equal(pick.budget, budget - game.config.teams.budgetStep);
+    for (let n = 0; n < 20; n++) p.press(down);
+    assert.equal(game.teamRow(pick), pick.team.length, 'the last ship');
+  }
+  assert.notDeepEqual(one.team, two.team);
+});
+
+test('what is kept counts for the team it was said of', async () => {
+  const { game } = await openGame(), [pick] = game.picks;
+  game.setMode('team');
+  game.toggleKeep(0, 0);
+  game.toggleKeep(0, 99); // (no such ship)
+  assert.deepEqual(game.keptOf(pick), [0]);
+  const [first] = pick.team;
+  game.stepBudget(0, 1);
+  assert.deepEqual([pick.team[0], game.keptOf(pick)], [first, [0]], 'a new budget redraws around it, too');
+  pick.team = [...pick.team].reverse();
+  assert.deepEqual(game.keptOf(pick), []);
+});
+
 test('how to fly and how a gauntlet goes are told once, not all over the menu', async () => {
   const p = await openGame(), rules = /8 ever harder computer ships.*Crew carries over/;
   for (const mode of ['duel', 'team', 'gauntlet'] as const) {

@@ -41,6 +41,16 @@ test('the team picker changes budget and shows the stat card on hover', async ({
   const name = await page.evaluate(() => { const k = window.kirbyMelee; return k.ship(k.picks[0].team[0]).name; });
   await first.hover();
   await expect(page.locator('#ship-tip h3')).toContainText(name);
+  // A click keeps the ship, and so does its button; New team leaves it.
+  await first.click();
+  const keep = first.getByRole('button', { name: `Keep ${name}` });
+  await expect(keep).toHaveText('Kept');
+  await keep.click();
+  await expect(keep).toHaveText('Keep');
+  await keep.click();
+  await p1.getByRole('button', { name: 'New team' }).click();
+  await expect(first).toContainText(name);
+  await expect(keep).toHaveText('Kept');
   await page.mouse.move(700, 5);
   await expect(page.locator('#ship-tip')).toHaveCount(0);
 });

@@ -27,31 +27,54 @@ const MAX_DRAW_ATTEMPTS = 1000;
  * Returns ship ids.
  */
 export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsConfig>, rng: () => number = Math.random): string[] {
+  return redrawTeam(ships, budget, rules, { team: [], kept: [] }, rng).team;
+}
+
+/** A team, and the places in it, lowest first, of the ships that its player keeps when they draw a new one. */
+export interface KeptTeam { team: string[]; kept: number[] }
+
+/**
+ * Draw a new team as drawTeam does, around the ships kept from the last one. Those stay in their places as long as there are
+ * enough others to fill the ones before them. Under a smaller budget or other rules they may not all fit: then the last ones go.
+ */
+export function redrawTeam(ships: Scored[], budget: number, rules: Partial<TeamsConfig>, from: KeptTeam, rng: () => number = Math.random): KeptTeam {
+  const gap = rules.duplicateGap ?? 0, scoreOf = new Map(ships.map((s) => [s.id, s.score]));
+  const keep = from.kept.map((at) => ({ at, id: from.team[at] })).filter((k) => scoreOf.has(k.id));
+  const ids = keep.map((k) => k.id), keptScore = ids.reduce((sum, id) => sum + scoreOf.get(id)!, 0);
   const attempts = Math.min(MAX_DRAW_ATTEMPTS, Math.max(1, rules.drawAttempts ?? 1));
-  const tried: { team: string[]; total: number }[] = [];
+  const tried: (KeptTeam & { total: number })[] = [];
   for (let a = 0; a < attempts; a++) {
-    let pool = ships.slice();
-    const team: string[] = [];
-    let total = 0;
+    let pool = rules.allowDuplicates ? ships.slice() : ships.filter((s) => !ids.includes(s.id));
+    const team: string[] = [], kept: number[] = [];
+    let total = keptScore;
     while (team.length < MAX_TEAM_SHIPS) {
-      // With duplicates allowed, a ship can't come back until `duplicateGap` other ships have fought.
-      const recent = new Set(team.slice(Math.max(0, team.length - (rules.duplicateGap ?? 0))));
+      const next = keep[kept.length];
+      // With duplicates allowed, a ship can't come back until `duplicateGap` other ships have fought, and can't come that shortly before one that is kept.
+      const near = new Set(team.slice(Math.max(0, team.length - gap)));
+      for (const k of keep.slice(kept.length)) if (k.at - team.length <= gap) near.add(k.id);
       // Added up in the same order as teamFits does it: scores in tenths round differently any other way.
-      const fits = pool.filter((s) => total + s.score <= budget && !recent.has(s.id));
-      if (!fits.length) break;
+      const fits = next && next.at <= team.length ? [] : pool.filter((s) => total + s.score <= budget && !near.has(s.id));
+      if (!fits.length) {
+        if (!next) break;
+        kept.push(team.length);
+        team.push(next.id);
+        continue;
+      }
       const s = fits[Math.floor(rng() * fits.length)];
       team.push(s.id);
       total += s.score;
       if (!rules.allowDuplicates) pool = pool.filter((x) => x !== s);
     }
-    tried.push({ team, total });
+    // (Kept ships can end up nearer to each other than two of a kind may be.)
+    if (!keep.length || teamFits(team, budget, ships, rules)) tried.push({ team, kept, total });
   }
+  if (!tried.length) return redrawTeam(ships, budget, rules, { team: from.team, kept: from.kept.slice(0, -1) }, rng);
   // (The 1e-9 is for decimal scores: 16.1 - 14.1 comes out a hair over 2.)
   const fullest = Math.max(...tried.map((t) => t.total));
-  const best = tried.find((t) => fullest - t.total <= (rules.drawSlack ?? 0) + 1e-9)!.team;
+  const { team, kept } = tried.find((t) => fullest - t.total <= (rules.drawSlack ?? 0) + 1e-9)!;
   // A budget below the cheapest ship still gets one ship: a team can't be empty.
-  if (!best.length && ships.length) return [ships.reduce((a, b) => (b.score < a.score ? b : a)).id];
-  return best;
+  if (!team.length && ships.length) return { team: [ships.reduce((a, b) => (b.score < a.score ? b : a)).id], kept: [] };
+  return { team, kept };
 }
 
 /** Sum of the scores of a team of ship ids. */
