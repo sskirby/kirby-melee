@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './input.ts';
+import { hasHazard, MINIATURE, type MiniatureHazard } from './miniature.ts';
 import { PowerUpIcon } from './power-up-ui.tsx';
 import { powerUpEffect } from './power-up-words.ts';
 import { BAR_BUTTON, Button, cx, Overlay, playerColor, Title } from './ui-kit.tsx';
@@ -28,24 +29,18 @@ const Topic = ({ title, className, children }: { title: string; className?: stri
     {children}
   </section>);
 
-/** What a hazard does, beside a small picture of one catching a ship. */
-const Hazard = ({ picture, children }: { picture: keyof typeof PICTURES; children: ReactNode }) => (
-  <div className="flex items-center gap-2.5" data-hazard={picture}>
-    <HazardPicture of={picture} />
+/** What a hazard does, beside a small fight in which one catches a ship. */
+const Hazard = ({ g, of, children }: { g: Game; of: MiniatureHazard; children: ReactNode }) => (
+  <div className="flex items-center gap-2.5" data-hazard={of}>
+    {hasHazard(g.config, of) && <HazardPicture g={g} of={of} />}
     <p className="min-w-0 flex-1">{children}</p>
   </div>);
 
-/** Short loops of the real game, at about twice the size they are shown at. `still` is for who wants no motion. (Vite finds and bundles files named this way, and Node can read it too.) */
-const PICTURES = {
-  flare: { moving: new URL('./pictures/flare.webp', import.meta.url).href, still: new URL('./pictures/flare-still.webp', import.meta.url).href },
-  jets: { moving: new URL('./pictures/jets.webp', import.meta.url).href, still: new URL('./pictures/jets-still.webp', import.meta.url).href },
-} as const;
-
-const HazardPicture = ({ of }: { of: keyof typeof PICTURES }) => (
-  <picture className="flex-none">
-    <source media="(prefers-reduced-motion: reduce)" srcSet={PICTURES[of].still} />
-    <img src={PICTURES[of].moving} alt="" width="108" height="72" className="block rounded-md border border-line" />
-  </picture>);
+function HazardPicture({ g, of }: { g: Game; of: MiniatureHazard }) {
+  const canvas = useRef<HTMLCanvasElement>(null), { config } = g;
+  useEffect(() => g.addMiniature(canvas.current!, of), [g, config, of]);
+  return <canvas ref={canvas} aria-hidden="true" style={MINIATURE} className="flex-none rounded-md border border-line bg-space" />;
+}
 
 export function HowToPlay({ g }: { g: Game }) {
   // For the keyboard. (Not autoFocus, which would scroll a small window down to where the button belongs.)
@@ -70,29 +65,29 @@ export function HowToPlay({ g }: { g: Game }) {
   return (
     <Overlay id="how-to-play" dim="dark" bar={!!g.online} dense>
       <Title>How to play</Title>
-      {/* No cell is left empty, in two columns, three or four. In four, the power-ups fill the last one from top to bottom. */}
-      <div className="grid w-[1310px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 min-[1000px]:grid-cols-4 phone:gap-2">
+      {/* No cell is left empty, in two columns or four. In four, the power-ups fill the last one from top to bottom. */}
+      <div className="grid w-[1310px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[900px]:grid-cols-4 phone:gap-2">
         <Topic title="Goal" className="min-[900px]:col-span-2"><p>Take the other ship's crew down to zero, and it explodes. Crew doesn't grow back by itself. Alone? Try the <b>Gauntlet</b>. To get to know a ship, make Player 2 a <b>Target</b>.</p></Topic>
         <Topic title="Energy"><p>Both of your ship's abilities use energy. It refills by itself, faster on some ships.</p></Topic>
         <Topic title="Flying" className="min-[560px]:col-span-2">
           {g.touchUi ? <TouchHelp /> : <KeysHelp g={g} />}
           <p>Let go of thrust and you keep drifting. To stop, turn round and thrust the other way.</p>
-          <p>The arena has no walls. Fly off one edge and you come back on the opposite one.</p>
+          <p>Fly off one edge of the arena and you come back on the opposite one.</p>
         </Topic>
         <Topic title="Gravity">
-          <p>The planet in the middle pulls in ships, asteroids and solid shots, and crashing into it costs crew: more, the faster you hit. If you are in too deep to climb straight out, an arrow by your ship shows which way to thrust.</p>
+          <p>The planet in the middle pulls in ships, asteroids and solid shots, and crashing into it costs crew: more, the faster you hit. In too deep to climb straight out? An arrow by your ship shows which way to thrust.</p>
         </Topic>
-        <Topic title="Hazards" className="min-[560px]:col-span-2 min-[560px]:max-[899px]:order-1">
+        <Topic title="Hazards" className="min-[560px]:col-span-2 min-[560px]:max-[900px]:order-1">
           <div className="grid gap-x-4 gap-y-2 min-[560px]:grid-cols-2">
-            <Hazard picture="flare"><b>Stars</b> throw flares that shut ships down.</Hazard>
-            <Hazard picture="jets"><b>Black holes</b> fire jets that fling ships away.</Hazard>
+            <Hazard g={g} of="flare"><b>Stars</b> throw flares that shut ships down.</Hazard>
+            <Hazard g={g} of="jets"><b>Black holes</b> fire jets that fling ships away.</Hazard>
           </div>
           <p className="mt-1.5!">The area is marked first. Both burn up missiles, mines and drones. <b>Hazards</b> on the menu: {HAZARDS_HELP}</p>
         </Topic>
         <Topic title="Slingshot"><p>Inside the dashed ring around the planet, your engine is stronger and can push you past your top speed. Dive in, thrust, and shoot out the other side.</p></Topic>
         <PowerUps g={g} />
         {/* The menu says this over the ship list, except on a phone, which has no room for it there. */}
-        <Topic title="Gauntlet" className="order-3 [display:none] phone:block min-[560px]:col-span-2 min-[900px]:col-span-3 min-[1000px]:col-span-4">
+        <Topic title="Gauntlet" className="order-3 [display:none] phone:block min-[560px]:col-span-2 min-[900px]:col-span-4">
           <p>{gauntletHelp(g.config.gauntlet.fights.length)}</p>
           <p><b>Today's run</b>: {DAILY_HELP}</p>
         </Topic>
@@ -108,10 +103,10 @@ export function HowToPlay({ g }: { g: Game }) {
 function PowerUps({ g }: { g: Game }) {
   const { enabled, kinds } = g.config.game.powerUps, some = enabled ? kinds.filter((k) => k.weight > 0) : [];
   return (
-    <Topic title="Power-ups" className="order-2 min-[560px]:col-span-2 min-[900px]:col-span-3 min-[1000px]:order-none min-[1000px]:col-span-1 min-[1000px]:col-start-4 min-[1000px]:row-span-3 min-[1000px]:row-start-1">
-      {some.length === 0 ? <p>Your config tweaks turn them off.</p> : <>
+    <Topic title="Power-ups" className="order-2 min-[560px]:col-span-2 min-[900px]:order-none min-[900px]:col-span-1 min-[900px]:col-start-4 min-[900px]:row-span-3 min-[900px]:row-start-1">
+      {some.length === 0 ? <p>The game's settings have them turned off.</p> : <>
         <p>Now and then one drifts in close to the planet. It moves to a ship that comes near, and the first to touch it has it.</p>
-        <ul className="m-0 mt-2.5 grid list-none gap-x-4 gap-y-2.5 p-0 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 min-[1000px]:grid-cols-1 phone:mt-2 phone:gap-y-2">
+        <ul className="m-0 mt-2.5 grid list-none gap-x-4 gap-y-2.5 p-0 min-[560px]:grid-cols-2 min-[900px]:grid-cols-1 phone:mt-2 phone:gap-y-2">
           {some.map((what, i) => (
             <li key={i} className="flex items-start gap-2.5">
               <PowerUpIcon what={what} className="size-9 flex-none" />
@@ -136,7 +131,7 @@ function KeysHelp({ g }: { g: Game }) {
             </tr>))}
         </tbody>
       </table>
-      <p>{g.online && 'Online, you can use either set. '}Most abilities repeat while their key is held. {pause && pause !== 'Escape' ? `Esc or ${keyLabel(pause)}` : 'Esc'} pauses.</p>
+      <p>{g.online && 'Online, use either set. '}Most abilities repeat while held. {pause && pause !== 'Escape' ? `Esc or ${keyLabel(pause)}` : 'Esc'} pauses.</p>
     </>);
 }
 

@@ -1,5 +1,6 @@
 // The How to play screen, and the button on the menu that opens it.
-import { test, expect, openGame, waitForGame } from './fixtures.ts';
+import { test, expect, noReflections, openGame, waitForGame } from './fixtures.ts';
+import { plainPictures } from './fakes/painter.ts';
 import type { Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 
@@ -74,29 +75,114 @@ test('it says which keys fly, and no key reaches the menu behind it', async ({ p
   }
 });
 
-test('the pictures of a flare and of jets load, and hold still for who wants less motion', async ({ page }) => {
-  await openGame(page);
-  await page.locator('#btn-how').click();
-  for (const [reducedMotion, file] of [['reduce', /-still|^data:/], ['no-preference', /\/(flare|jets)-(?!still)/]] as const) {
-    await page.emulateMedia({ reducedMotion });
-    for (const hazard of ['flare', 'jets']) {
-      const picture = screen(page).locator(`[data-hazard=${hazard}] img`);
-      // (The build puts a very small file into the code, as a data: address. The loops are never that small.)
-      await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth === 216 && el.currentSrc), `${hazard}, ${reducedMotion}`).toMatch(file);
+/** Plays `seconds`, and says what each little fight shows then: its pixels as a string, or '' if it shows nothing. */
+const fights = (page: Page, seconds: number) => page.evaluate((seconds) => {
+  const k = window.kirbyMelee;
+  for (let t = 0; t < seconds; t += 1 / 10) k.tick(1 / 10);
+  return [...document.querySelectorAll<HTMLCanvasElement>('[data-hazard] canvas')].map((c) => {
+    const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+    return data.some((v, i) => i % 4 < 3 && v > 128) ? data.join() : '';
+  });
+}, seconds);
+
+test.describe('the little fights with a flare and with jets', () => {
+  test.use({ viewport: { width: 1000, height: 300 } }); // (small: software GL draws the whole window too)
+  test.beforeEach(async ({ page }) => { await plainPictures(page); await noReflections(page); });
+
+  test('play on the page, stand still for who wants less motion, and leave nothing on the GPU', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await openGame(page, { query: '?quality=low' });
+    const open = async () => {
+      await page.locator('#btn-how').click();
+      await screen(page).locator('[data-hazard=flare]').scrollIntoViewIfNeeded();
+      await expect.poll(async () => (await fights(page, 0.1)).filter(Boolean).length, 'both show something').toBe(2);
+    };
+    const close = async () => {
+      await page.locator('#btn-how-close').click();
+      return page.evaluate(() => { const k = window.kirbyMelee; k.tick(0); return { running: k.miniatures.size, ...k.renderer.gl.info.memory }; });
+    };
+    await open();
+    const [flare, jets] = await fights(page, 0.1), [flareLater, jetsLater] = await fights(page, 0.5);
+    expect(flareLater !== flare && jetsLater !== jets, 'they move').toBe(true);
+    await close();
+    await open();
+    const before = await close();
+    expect(before.running).toBe(0);
+    for (let i = 0; i < 3; i++) { await open(); await close(); }
+    await open();
+    expect(await close()).toEqual(before);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open();
+    await fights(page, 0.3); // (a shader may still have been building)
+    const still = await fights(page, 0.1);
+    expect((await fights(page, 0.5)).every((pixels, i) => pixels === still[i]), 'they stand still').toBe(true);
+  });
+});
+
+test('the icons of the power-ups are those they have in a fight', async ({ page }) => {
+  await plainPictures(page);
+  await noReflections(page);
+  await page.setViewportSize({ width: 400, height: 300 });
+  await openGame(page, { query: '?quality=low' });
+  await page.evaluate(() => window.kirbyMelee.showHowToPlay(true));
+  const icons = await screen(page).locator('svg[data-emblem]').evaluateAll((all) => all.map((svg) => [svg.getAttribute('data-emblem')!, svg.querySelector('path')!.getAttribute('d')!] as const));
+  expect(new Set(icons.map(([name]) => name)).size).toBe(5);
+  const wrong = await page.evaluate(async (icons) => {
+    const k = window.kirbyMelee, { powerUps } = k.config.game;
+    k.showHowToPlay(false);
+    k.startMatch({ humans: [true, true], seed: 5 });
+    const w = k.world!, copy = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!, out: string[] = [];
+    // One by one in the middle of the screen, and 60 units of the arena from top to bottom.
+    for (const [i, [name, d]] of icons.entries()) {
+      const at = { x: 1500, y: 900 };
+      w.powerUps = [{ id: 9000 + i, kind: 'powerUp', what: powerUps.kinds[i], ...at, vx: 0, vy: 0, r: 20, t: 20, duration: 20, alive: true }];
+      let read = 0;
+      for (let tries = 0; tries < 100 && !read; tries++) {
+        Object.assign(k.renderer.view, { ...at, h: 60 });
+        k.tick(0);
+        const { canvas } = k.renderer, { width, height } = canvas;
+        Object.assign(copy.canvas, { width, height });
+        copy.drawImage(canvas, 0, 0);
+        const lit = (x: number, y: number) => Math.max(...copy.getImageData(width / 2 + x * height / 3, height / 2 + y * height / 3, 1, 1).data.slice(0, 3)) > 128;
+        if (!lit(0.93, 0)) { await new Promise((r) => setTimeout(r, 20)); continue; } // its shader is still being built
+        const path = new Path2D(d), inside = (x: number, y: number) => copy.isPointInPath(path, x, y);
+        for (let x = -0.7; x <= 0.7; x += 0.05) for (let y = -0.7; y <= 0.7; y += 0.05) {
+          if (Math.hypot(x, y) > 0.6) continue;
+          const is = inside(x, y), near = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]].every(([dx, dy]) => inside(x + dx * 0.05, y + dy * 0.05) === is);
+          if (!near) continue; // on the edge
+          read++;
+          if (lit(x, y) !== is) out.push(`${name} at ${x.toFixed(2)}, ${y.toFixed(2)}`);
+        }
+      }
+      if (read < 100) out.push(`${name}: only ${read} places looked at`);
     }
-  }
+    return out;
+  }, icons);
+  expect(wrong).toEqual([]);
 });
 
 test('it fits a laptop\'s window, and in a small one opens at its top with the way back in view', async ({ page }) => {
   await openGame(page);
   await page.locator('#btn-how').click();
-  for (const [width, height] of [[1366, 650], [1280, 720], [1024, 768], [800, 600], [640, 400]]) {
+  for (const [width, height] of [[1366, 650], [1280, 720], [1024, 768], [900, 800], [999, 768], [800, 600], [640, 400]]) {
     await page.setViewportSize({ width, height });
     const over = await screen(page).evaluate((el) => [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth]);
-    if (width >= 1024) expect(over[0], `${width}x${height}: scrolls`).toBe(0);
+    if (width >= 900) expect(over[0], `${width}x${height}: scrolls`).toBe(0);
     expect(over[1], `${width}x${height}: scrolls sideways`).toBe(0);
     await expect(page.locator('#btn-how-close')).toBeInViewport({ ratio: 1 });
   }
+  // The boxes fill the grid, whatever its number of columns: none leaves an empty cell.
+  for (const width of [600, 899, 900, 999, 1366]) {
+    await page.setViewportSize({ width, height: 700 });
+    const empty = await screen(page).locator('.grid').first().evaluate((grid) => {
+      const { left, right, top, bottom } = grid.getBoundingClientRect(), gap = parseFloat(getComputedStyle(grid).columnGap);
+      const boxes = [...grid.children].map((el) => el.getBoundingClientRect()).filter((b) => b.width);
+      return (right - left + gap) * (bottom - top + gap) - boxes.reduce((sum, b) => sum + (b.width + gap) * (b.height + gap), 0);
+    });
+    expect(Math.abs(empty), `${width} px wide: empty space`).toBeLessThan(1500);
+  }
+  await page.setViewportSize({ width: 640, height: 400 });
   await page.keyboard.press('ArrowDown');
   await expect.poll(() => screen(page).evaluate((el) => el.scrollTop), 'the arrow keys scroll').toBeGreaterThan(0);
   await page.locator('#btn-how-close').click();
