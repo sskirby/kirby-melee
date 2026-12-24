@@ -133,6 +133,8 @@ test('the practice range\'s buttons are clear of the panels on a small tablet to
   await openGame(page);
   await page.evaluate(() => { window.kirbyMelee.setTarget(); window.kirbyMelee.startMatch(); });
   await tick(page);
+  // (The line that a power-up adds to a panel.)
+  await page.locator('#hud .boost').evaluateAll((lines) => { for (const line of lines) { (line as HTMLElement).hidden = false; line.textContent = 'Overdrive 5'; } });
   const bar = (await page.locator('#practice-bar').boundingBox())!;
   for (const sel of ['#touch-pause', '#hud .p0', '#hud .p1']) {
     const b = (await page.locator(sel).boundingBox())!;

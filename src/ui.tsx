@@ -1072,7 +1072,7 @@ const practiceName = (g: Game, i: number): string => (g.practice ? ['You', 'Targ
 const PracticeBar = ({ g }: GameProps) => {
   const { before, next } = g.stepKeys, look = 'bg-space/60 px-3 py-1.5';
   return (
-    <div id="practice-bar" role="group" aria-label="Ship" className={cx('absolute left-1/2 z-11 flex -translate-x-1/2 items-center gap-2', g.touchUi ? 'top-22 phone:top-16' /* under the panels, which are small on a phone */ : 'bottom-3')}
+    <div id="practice-bar" role="group" aria-label="Ship" className={cx('absolute left-1/2 z-11 flex -translate-x-1/2 items-center gap-2', g.touchUi ? 'top-26 phone:top-16' /* under the panels, with a power-up's line, which are small on a phone */ : 'bottom-3')}
          // (A click leaves no focus on them, or Space and Enter would press them in the fight.)
          onMouseDown={(e) => e.preventDefault()}>
       <Button id="btn-ship-before" className={look} aria-label="Previous ship" onClick={() => g.stepShip(-1)}>‹{!g.touchUi && <> Previous ship {before && <small>({keyLabel(before)})</small>}</>}</Button>

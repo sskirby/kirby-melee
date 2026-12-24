@@ -194,6 +194,10 @@ test('changing ships while the own one is lost brings the new one', async () => 
   assert.notEqual(ship, 'red_marlin');
   const { name, primary } = game.ship(ship);
   assert.ok(p.text('hud').includes(`You ${name}`) && p.text('hud').includes(primary!.name!), p.text('hud'));
+  game.touchUi = true;
+  game.render();
+  assert.ok(p.text('touch-controls').includes(primary!.name!), p.text('touch-controls'));
+  game.touchUi = false;
   p.press('Escape');
   assert.ok(p.text('pause').includes(name) && !p.text('pause').includes('Red Marlin'));
   p.press('Escape');
