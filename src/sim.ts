@@ -46,6 +46,8 @@ export interface WorldOptions {
   sides?: readonly number[];
   /** The ships each player has after the first, which come through a gate one by one as they lose them (default: none). */
   reserves?: readonly (readonly ShipConfig[])[];
+  /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
+  endless?: boolean;
   /** The most things there may be in it: creating more throws (default: no limit). */
   maxBodies?: number;
 }
@@ -90,7 +92,9 @@ export class World {
   /** Each player's ship: the one that is flying, or the wreck of the last. */
   ships: Ship[] = [];
   /** All the ships each player brought, in the order they fly. */
-  readonly fleets: readonly (readonly ShipConfig[])[];
+  readonly fleets: (readonly ShipConfig[])[];
+  /** Whether the last of them comes again and again. */
+  readonly endless: boolean;
   projectiles: Projectile[] = [];
   drones: Drone[] = [];
   asteroids: Asteroid[] = [];
@@ -159,6 +163,7 @@ export class World {
     const hazard = makeHazard(this);
     if (hazard) this.add(this.hazards, hazard);
 
+    this.endless = opts.endless ?? false;
     this.fleets = ships.map((cfg, i) => [cfg, ...(opts.reserves?.[i] ?? [])]);
     // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
     const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
@@ -223,17 +228,21 @@ export class World {
     if (cfg.gear) ship.gear = { mine: 0, fire: 0, shots: 0 };
     const rewind = abilityOfType(cfg, 'rewind');
     if (rewind) { ship.trail = []; ship.trailMax = Math.ceil(rewind.seconds / TRAIL_STEP) + 1; }
-    if (this.game.match.startOrbiting) {
-      // Start on a circular counter-clockwise orbit so nobody falls straight in.
-      const dx = ship.x - this.centralBody.x, dy = ship.y - this.centralBody.y;
-      const r = hypot(dx, dy);
-      if (r > 0) {
-        const v = Math.sqrt(this.GM / r);
-        ship.vx = (-dy / r) * v;
-        ship.vy = (dx / r) * v;
-      }
-    }
+    this.setOff(ship);
     return ship;
+  }
+
+  /** Have a new ship move as ships start: on a circular counter-clockwise orbit so nobody falls straight in, or at rest. */
+  setOff(ship: Ship): void {
+    ship.vx = ship.vy = 0;
+    if (!this.game.match.startOrbiting) return;
+    const dx = ship.x - this.centralBody.x, dy = ship.y - this.centralBody.y;
+    const r = hypot(dx, dy);
+    if (r > 0) {
+      const v = Math.sqrt(this.GM / r);
+      ship.vx = (-dy / r) * v;
+      ship.vy = (dx / r) * v;
+    }
   }
 
   /**

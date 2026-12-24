@@ -1,5 +1,5 @@
 // The menu choices this browser remembers between visits: the hazard level, and for local play the
-// mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
+// mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it or it is a target, and how well the computer does. Read and written
 // here; the MatchFlow (match-flow.ts) and the Game (main.ts) say when, and check them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
 // Also the player's name, the best runs of the gauntlet and of the last days' daily runs, whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
@@ -30,7 +30,7 @@ const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
 const SEAT_KEY = 'kirbyMelee.seat';
 
 /** What is remembered of one player's column of the menu. */
-export type PlayerChoice = Pick<PlayerPick, 'ship' | 'human' | 'skill' | 'budget' | 'sort'>;
+export type PlayerChoice = Pick<PlayerPick, 'ship' | 'human' | 'target' | 'skill' | 'budget' | 'sort'>;
 /** The local choices: all of them as the menu has them, but perhaps only some as read back. */
 export interface LocalChoices { mode?: Mode; /** In the gauntlet, today's run rather than a ship of the player's own. */ today?: boolean; players: Partial<PlayerChoice>[] }
 
@@ -124,6 +124,7 @@ export function parseLocalChoices(text: string | null): LocalChoices {
     players: players.map((p: any) => ({
       ...(typeof p?.ship === 'string' ? { ship: p.ship } : {}),
       ...(typeof p?.human === 'boolean' ? { human: p.human } : {}),
+      ...(p?.target === true ? { target: true } : {}),
       ...(isSkill(p?.skill) ? { skill: p.skill } : {}),
       ...(Number.isFinite(p?.budget) ? { budget: p.budget } : {}),
       ...(isShipSort(p?.sort) ? { sort: p.sort } : {}),
