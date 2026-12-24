@@ -198,7 +198,7 @@ test('an invite link pasted in the code box leaves its code there, and a code of
   await expect(status(page)).toHaveText('A room code has 5 letters and digits.');
   await expect(status(page)).toHaveClass(/text-error/);
   expect(await page.evaluate(() => window.__peers?.length ?? 0), 'nobody was asked').toBe(0);
-  await page.fill('#join-code', 'https://sskirby.github.io/kirby-melee/?join=QWXYZ');
+  await page.fill('#join-code', 'https://sskirby.github.io/star-melee/?join=QWXYZ');
   await expect(page.locator('#join-code')).toHaveValue('QWXYZ');
   await page.click('#online-join button[type=submit]');
   await expect(status(page)).toHaveText('Connecting to the host...');

@@ -40,7 +40,7 @@ async function releaseRules(): Promise<string> {
 
 export default defineConfig({
   // Relative URLs, so the same build works at a site root and at
-  // https://sskirby.github.io/kirby-melee/.
+  // https://sskirby.github.io/star-melee/.
   base: './',
   // A missing file is a 404, as on GitHub Pages, not index.html: the game
   // tells a missing config file apart from a bad one.

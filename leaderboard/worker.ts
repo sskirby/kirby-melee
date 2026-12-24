@@ -154,7 +154,7 @@ const tidy = async (env: Env, now: number) => env.DB.prepare(
 ).bind(now - KEPT_DAYS * DAY_MS).all();
 
 /** The workflow that checks runs. */
-const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml';
+const CHECK = 'https://api.github.com/repos/sskirby/star-melee/actions/workflows/leaderboard-check.yml';
 
 /**
  * Have the waiting runs checked now, unless a check is on its way or at work. Not after one that failed either, until
