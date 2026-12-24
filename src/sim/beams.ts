@@ -6,7 +6,7 @@ import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
-import { angleOf, type Radians } from '../angles.ts';
+import { angleOf, normAngle, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -36,14 +36,14 @@ function shine(
   let stopped: Asteroid | CentralBody | null = null; // the body it ended on, which a bank shot bounces off
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
-  let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from
+  let first: ArcSource | null = null; // the first thing the beam hit, where a chain beam arcs on from
   const dodged = new Set<number>(); // ships that dodged this beam, which its arcs can't hit either
   const met = hitSet ?? new Set<number>(); // what it has hit or been dodged by, which it doesn't hit again once it has bounced
   const dmg = ab.damage * mult;
   for (const h of beamHits(world, s, ab, ray, drawn, allShots)) {
     if (h.at > stopT) break;
     if (h.t === off) continue;
-    if (h.t.kind === 'centralBody') { stopT = h.at; stopped = h.t; break; }
+    if (h.t.kind === 'centralBody') { stopT = h.at; stopped = h.t; first ??= offSurface(ray, h.t, h.at); break; }
     const t = h.t;
     if (met.has(t.id)) {
       if (ab.pierces) continue;
@@ -58,7 +58,7 @@ function shine(
     met.add(h.t.id);
     // (A held beam does no damage between its ticks.)
     if (t.kind === 'projectile' || dmg > 0) afterTurns(world, () => beamHit(world, s, ab, t, dmg, mult, hx, hy));
-    if (t.kind !== 'projectile' && dmg > 0) first ??= t;
+    first ??= t;
     if (!ab.pierces) break;
   }
   if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look, ...(off ? { arc: true } : {}) });
@@ -109,12 +109,24 @@ function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, 
   return hits.sort((a, b) => a.at - b.at);
 }
 
+/** What an arc leaves from: a thing that lightning struck, or the place where it struck the central body, which faces `out`. */
+type ArcSource = Point & { id?: number; r: number; out?: Radians };
+
+/** Where a beam struck the central body. */
+function offSurface(ray: Ray, body: CentralBody, at: number): ArcSource {
+  const { x, y } = ray.pointAt(at);
+  return { x, y, r: 0, out: ray.arena.bearing(body, { x, y }) };
+}
+
+/** How far lightning leaps from one thing to another: from hull to hull. */
+export const arcGap = (world: World, from: Point & { r: number }, to: Point & { r: number }): number => world.arena.distance(from, to) - from.r - to.r;
+
 /**
- * A chain beam (chain {jumps, range}) arcs on from the first thing it hit to the
+ * A chain beam (chain {jumps, range, rangeFactor}) arcs on from the first thing it hit to the
  * nearest other enemy ship, drone, shootable shot or asteroid, `jumps` times,
  * passing over the ships that `dodged` the beam itself.
  */
-export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Asteroid, dmg: number, hitSet: Set<number> | null, dodged: ReadonlySet<number>): void {
+export function chainArc(world: World, s: Ship, ab: BeamSpec, from: ArcSource, dmg: number, hitSet: Set<number> | null, dodged: ReadonlySet<number>): void {
   let last: Point = from;
   for (const next of arcs(world, s, ab.chain!, from, [...dodged, ...hitSet ?? []])) {
     hitSet?.add(next.id);
@@ -134,33 +146,34 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
 }
 
 /** What a chain beam that hit `from` arcs on to, in turn: each time the nearest thing it hasn't hit yet, passing over these ids. */
-function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, from: Point & { id: number }, passOver: Iterable<number>): Generator<Target | Asteroid | Projectile> {
-  const done = new Set([from.id, ...passOver]);
-  let last: Point = from;
+function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, from: ArcSource, passOver: Iterable<number>): Generator<Target | Asteroid | Projectile> {
+  const done = new Set<number | undefined>([from.id, ...passOver]);
+  let last = from, reach = chain.range;
   for (let j = 0; j < chain.jumps; j++) {
     let next: Target | Asteroid | Projectile | null = null, nd = Infinity;
     const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.shootable && !isNew(world, p) && p.owner.side !== s.side)];
     for (const t of pool) {
       if (!t.alive || done.has(t.id) || isCloaked(t)) continue;
-      const d = world.arena.distance(last, t) - t.r;
-      if (d < chain.range && d < nd) { nd = d; next = t; }
+      // (Not through the central body to what is behind it.)
+      if (last.out !== undefined && cos(normAngle(world.arena.bearing(last, t) - last.out)) <= 0) continue;
+      const d = arcGap(world, last, t);
+      if (d < reach && d < nd) { nd = d; next = t; }
     }
     if (!next) return;
     done.add(next.id);
     yield next;
     last = next;
+    reach *= chain.rangeFactor ?? 1;
   }
 }
 
 /** Would a chain beam, fired now this way and `width` wide, arc on to `target` from whatever it hits first? */
 export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship, allShots = false): boolean {
   if (!ab.chain) return false;
-  for (const { t } of beamHits(world, s, ab, fromNose(world, s, angle), width, allShots)) {
-    if (t.kind === 'projectile' && ab.pierces) continue;
-    if (t.kind === 'centralBody' || t.kind === 'projectile' || t === target) return false;
-    for (const next of arcs(world, s, ab.chain, t, [])) if (next === target) return true;
-    return false;
-  }
+  const ray = fromNose(world, s, angle), hit = beamHits(world, s, ab, ray, width, allShots)[0];
+  if (!hit || hit.t === target) return false;
+  const from = hit.t.kind === 'centralBody' ? offSurface(ray, hit.t, hit.at) : hit.t;
+  for (const next of arcs(world, s, ab.chain, from, [])) if (next === target) return true;
   return false;
 }
 

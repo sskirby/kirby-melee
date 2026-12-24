@@ -203,7 +203,7 @@ const rows: Row[] = [
   { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'rams once its prow is on the enemy', press: enemyAt(400), leave: enemyAt(400, 30) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a shot about to hit', press: shotAt(100), leave: shotAt(500) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning that would arc to it from an asteroid', press: lightningAt(180), leave: lightningAt(500) },
-  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against lightning that is spent on other asteroids first', press: lightningAt(180, 2), leave: lightningAt(180, 3) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against lightning that is spent on another asteroid first', press: lightningAt(180), leave: lightningAt(180, 1) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a plain beam that hits an asteroid beside it', press: lightningAt(180), leave: both(lightningAt(180), ({ t }) => { t.cfg = byId('concord_explorer'); }) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against lightning from a beam that will aim itself elsewhere', press: lightningAt(180), leave: both(lightningAt(180), ({ w, s, t }) => {
     t.cfg = withAbility('psion_arbiter', 'primary', { autoAim: true });
@@ -268,6 +268,9 @@ const rows: Row[] = [
   { ship: 'bastion_carrier', slot: 'secondary', type: 'summon', decision: 'launches fighters at a decoy though the enemy is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
   { ship: 'teardrop_probe', slot: 'secondary', type: 'blink', decision: 'dives through a decoy though the enemy is shielded', press: both(enemyAt(700), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(250), enemyShield(5)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a shielded enemy when it would arc on to a drone', press: both(enemyAt(300), droneAt(200, 'fighter'), enemyShield(3)), leave: both(enemyAt(300), enemyShield(3)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'knows how far lightning arcs on from a shielded enemy, from hull to hull', press: both(enemyAt(300), besideEnemy(179), enemyShield(3)), leave: both(enemyAt(300), besideEnemy(181), enemyShield(3)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at an asteroid that it would arc on to the enemy from', press: both(enemyAt(330, 40), rockAt(250)), leave: enemyAt(330, 40) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'does not fire its lightning at an asteroid when it would only arc on to a shield', press: both(enemyAt(330, 40), rockAt(250)), leave: both(enemyAt(330, 40), rockAt(250), enemyShield(3)) },
   { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires its beam at a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches its decoy near a shielded enemy too', press: both(enemyAt(200), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
@@ -409,6 +412,10 @@ function chargesFirst(degreesOff: number): Setup {
 /** A Mire Leech's mine this far from us, coming at us at 250. */
 function mineAt(distance: number): Setup {
   return shotAt(distance, { ...ability(byId('mire_leech'), 'secondary', 'projectile'), speed: 250 });
+}
+/** One of the enemy's drones beyond it, with this much room between their hulls. */
+function besideEnemy(gap: number): Setup {
+  return (at) => { droneAt(0, 'fighter')(at); const { w, t } = at, [d] = w.drones; w.arena.placeFrom(d, t, radians(0), t.r + gap + d.r); };
 }
 /** One of the enemy's drones this far off, on its way to us or home. */
 function droneAt(distance: number, type: DroneType, returning = false): Setup {

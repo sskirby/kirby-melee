@@ -163,7 +163,7 @@ test('beams hit enemy drones and stop on them', () => {
 
 test('a psionic arc leaps from the enemy to nearby targets', () => {
   const { w, s, t } = duel('psion_arbiter', 'dominion_wedge');
-  const rocks = [w.spawnAsteroid({ r: 15, x: 250, y: 520, vx: 0, vy: 0 }), w.spawnAsteroid({ r: 15, x: 330, y: 620, vx: 0, vy: 0 })];
+  const rocks = [w.spawnAsteroid({ r: 15, x: 250, y: 520, vx: 0, vy: 0 }), w.spawnAsteroid({ r: 15, x: 320, y: 600, vx: 0, vy: 0 })];
   const hp = rocks.map((a) => a.hp);
   let arcs = 0;
   w.onEvent = (e: SimEvent) => { if (e.type === 'beam' && e.arc) arcs++; };
@@ -171,6 +171,65 @@ test('a psionic arc leaps from the enemy to nearby targets', () => {
   assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'primary', 'beam').damage);
   assert.equal(arcs, 2);
   rocks.forEach((a, i) => assert.ok(!a.alive || a.hp < hp[i]));
+});
+
+/** A Psion Arbiter's beam fired at a line-up: `gaps` apart from hull to hull, going up from a rock that it hits first, 200 ahead. Says which rocks were hit. */
+function lightningUp(gaps: number[], patch: object = {}): boolean[] {
+  const { w, s, t } = duel('psion_arbiter', 'dominion_wedge', { aCfg: withAbility('psion_arbiter', 'primary', patch) });
+  t.x = -900;
+  const r = 15;
+  let y = 400;
+  const rocks = [0, ...gaps.map((gap) => gap + 2 * r)].map((up) => w.spawnAsteroid({ r, x: 200, y: (y += up), vx: 0, vy: 0 }));
+  for (const a of rocks) a.hp = a.maxHp = 99;
+  w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+  return rocks.map((a) => a.hp < 99);
+}
+
+test('each arc of the Psion Arbiter\'s lightning leaps half as far as the one before, from hull to hull, and the first half as far as the beam', () => {
+  const beam = ability(byId('psion_arbiter'), 'primary', 'beam');
+  const reach = [1, 2, 3, 4, 5].map((n) => beam.range / 2 ** n);
+  assert.deepEqual(lightningUp(reach.map((d) => d - 1)), [true, true, true, true, true, true]);
+  reach.forEach((_, i) => {
+    const hit = lightningUp(reach.map((d, k) => (k === i ? d + 1 : d - 1)));
+    assert.deepEqual(hit, hit.map((_, k) => k <= i), `arc ${i + 1} falls short`);
+  });
+});
+
+test('the Psion Arbiter\'s lightning arcs at most 5 times', () => {
+  assert.deepEqual(lightningUp([1, 1, 1, 1, 1, 1, 1]), [true, true, true, true, true, true, false, false]);
+});
+
+test('lightning without a rangeFactor leaps as far every time', () => {
+  assert.deepEqual(lightningUp([90, 90, 90, 110], { chain: { jumps: 5, range: 100 } }), [true, true, true, true, false]);
+});
+
+test('lightning arcs on from a missile that it shoots down', () => {
+  const { w, s, t } = duel('psion_arbiter', 'talon_interceptor');
+  t.x = 600; t.angle = radians(Math.PI);
+  w.step([{}, { secondary: true }]);
+  const torp = w.projectiles.find((p) => p.shootable)!;
+  Object.assign(torp, { x: 200, y: 400, vx: 0, vy: 0 });
+  Object.assign(t, { x: 200, y: 500 });
+  w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+  assert.equal(torp.alive, false);
+  assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'primary', 'beam').damage);
+});
+
+test('lightning arcs on from where it strikes the central body, but not through it', () => {
+  const struck = (x: number, y: number) => {
+    const { w, s, t } = duel('psion_arbiter', 'talon_interceptor');
+    const { r } = w.centralBody;
+    Object.assign(s, { x: -r - 200, y: 0 });
+    Object.assign(t, { x: x * (r + t.r + 5), y: y * (r + t.r + 5) });
+    const arcs: { x: number; y: number }[] = [];
+    w.onEvent = (e: SimEvent) => { if (e.type === 'beam' && e.arc) arcs.push(e); };
+    w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+    for (const a of arcs) assert.ok(Math.hypot(a.x + r, a.y) < 1e-6, 'it leaves from the surface');
+    assert.equal(arcs.length, t.crew < t.cfg.crew ? 1 : 0);
+    return arcs.length > 0;
+  };
+  assert.equal(struck(-0.9, 0.44), true, 'on the near side');
+  assert.equal(struck(0, 1), false, 'round the side');
 });
 
 test('a light wall burns a ship that flies through it and stops shots', () => {
