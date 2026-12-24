@@ -12,7 +12,7 @@ const listed = (parts: string[]): string => (parts.length > 1 ? `${parts.slice(0
 /** What each multiplier multiplies. */
 const MULTIPLIED = [
   ['regenMultiplier', 'energy refill'], ['thrustMultiplier', 'thrust'], ['maxSpeedMultiplier', 'top speed'],
-  ['turnMultiplier', 'turning'], ['damageMultiplier', 'damage from shots and beams'],
+  ['turnMultiplier', 'turning'], ['damageMultiplier', 'damage from shots and beams (not drones)'],
 ] as const satisfies [keyof PowerUpKind, string][];
 
 /** What a power-up does for the ship that takes it, in a sentence or two (`take`, src/sim/power-ups.ts). */

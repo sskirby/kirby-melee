@@ -7,7 +7,7 @@
 // own small canvas on the page.
 
 import * as THREE from 'three';
-import { radians } from './angles.ts';
+import { radians, times, turnIn } from './angles.ts';
 import { Renderer } from './render.ts';
 import { World } from './sim.ts';
 import type { Config, FittedShip, GameConfig } from './types.ts';
@@ -30,10 +30,10 @@ const STILL_AT = 0.2;
 /** The ship drifts across the hazard's path, and is in the middle of it as the hazard lets go. */
 const SHIP_BESIDE = 130, SHIP_SPEED = 66;
 
-/** How each is staged. The seed gives the star or black hole its looks. The jets turn as the seconds pass, so they start as far back (in radians) as brings them level when they fire. */
+/** The kind of body that has each hazard, and the seed that gives it its looks. */
 const STAGED = {
-  flare: { kind: 'star', seed: 11, angle: 0 },
-  jets: { kind: 'blackHole', seed: 7, angle: -0.22 },
+  flare: { kind: 'star', seed: 11 },
+  jets: { kind: 'blackHole', seed: 7 },
 } as const;
 
 /** The game's rules with nothing in the arena but a central body of the kind that has this hazard, which pulls at nothing, under a plain sky. */
@@ -43,7 +43,7 @@ function stage(game: GameConfig, hazard: MiniatureHazard): GameConfig {
     asteroids: { ...game.asteroids, count: [0, 0] },
     powerUps: { ...game.powerUps, enabled: false },
     physics: { ...game.physics, gravitationalConstant: 0 },
-    variety: { ...game.variety, centralBodyTypes: game.variety.centralBodyTypes.filter((t) => t.kind === STAGED[hazard].kind) },
+    variety: { ...game.variety, centralBodyTypes: game.variety.centralBodyTypes.filter((t) => t.kind === STAGED[hazard].kind && t.weight !== 0) },
     render: { ...game.render, nebulaPalettes: [], galaxyCount: 0, distantGalaxyCount: 0, starCount: Math.min(game.render.starCount, 300), startHighlightSeconds: 0 },
   };
 }
@@ -75,12 +75,13 @@ export class HazardScene {
   }
 
   private restart(): void {
-    const { seed, angle } = STAGED[this.hazard];
-    this.world = new World(this.game, [this.ship], { seed, endless: true });
+    this.world = new World(this.game, [this.ship], { seed: STAGED[this.hazard].seed, endless: true });
     const { hazards: [h], ships: [s], centralBody: at } = this.world;
-    const duration = this.hazard === 'flare' ? this.game.centralBody.solarFlares!.warning : this.game.centralBody.ionJets!.warning;
-    const warning = Math.min(WARNING_SHOWN, duration);
-    Object.assign(h, { phase: 'warning', t: warning, duration, angle: radians(angle) });
+    const { solarFlares, ionJets } = this.game.centralBody;
+    const duration = this.hazard === 'flare' ? solarFlares!.warning : ionJets!.warning, warning = Math.min(WARNING_SHOWN, duration);
+    // The jets turn meanwhile: they start as far back as brings them level when they fire.
+    const angle = this.hazard === 'flare' ? radians(0) : times(turnIn(ionJets!.precessionDegreesPerSecond, warning), -1);
+    Object.assign(h, { phase: 'warning', t: warning, duration, angle });
     Object.assign(s, { x: at.x + at.r + SHIP_BESIDE, y: at.y - SHIP_SPEED * warning, vx: 0, vy: SHIP_SPEED, angle: radians(Math.PI / 2) });
     this.since = -warning;
   }
@@ -93,8 +94,11 @@ export class HazardScene {
     return true;
   }
 
-  /** Go straight to the moment that shows it best. */
-  toStill(): void { while (this.since < STILL_AT) this.step(); }
+  /** Go straight to the moment that shows it best. (The sparks of what happened on the way would hang in the air there, over the ship.) */
+  toStill(): void {
+    while (this.since < STILL_AT) this.step();
+    this.world.drainEvents();
+  }
 
   private step(): void {
     this.world.step([{ thrust: true }]);
@@ -107,20 +111,20 @@ export class Miniature extends Renderer {
   private picture: HTMLCanvasElement;
   /** The game's own renderer, now: it is replaced when the config changes. */
   private main: () => Renderer;
-  private still: boolean;
+  /** Whether the player wants no motion. It can change meanwhile. */
+  private lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   /** Seconds since the last picture. */
   private due = Infinity;
   private viewport = new THREE.Vector4();
 
-  /** `picture`: the canvas to show it on. `still`: with nothing moving. */
-  constructor(picture: HTMLCanvasElement, config: Config, hazard: MiniatureHazard, main: () => Renderer, still: boolean) {
+  /** `picture`: the canvas to show it on. */
+  constructor(picture: HTMLCanvasElement, config: Config, hazard: MiniatureHazard, main: () => Renderer) {
     const scenario = new HazardScene(config, hazard), { canvas, gl, scene } = main();
     super(canvas, scenario.game, { gl, environment: scene.environment });
     this.scenario = scenario;
     this.picture = picture;
     this.main = main;
-    this.still = still;
-    if (still) scenario.toStill();
+    if (this.lessMotion.matches) scenario.toStill();
     this.setTheme(scenario.world.theme);
   }
 
@@ -142,7 +146,7 @@ export class Miniature extends Renderer {
   show(dt: number): void {
     this.due += dt;
     if (this.due < 1 / FPS - 1e-3) return;
-    const passed = this.still ? 0 : Math.min(this.due, 0.1);
+    const passed = this.lessMotion.matches ? 0 : Math.min(this.due, 0.1);
     this.due = 0;
     const { top, bottom } = this.picture.getBoundingClientRect();
     if (bottom < 0 || top > window.innerHeight) return;

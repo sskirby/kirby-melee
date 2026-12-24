@@ -75,7 +75,7 @@ export function HowToPlay({ g }: { g: Game }) {
           <p>Fly off one edge of the arena and you come back on the opposite one.</p>
         </Topic>
         <Topic title="Gravity">
-          <p>The planet in the middle pulls in ships, asteroids and solid shots, and crashing into it costs crew: more, the faster you hit. In too deep to climb straight out? An arrow by your ship shows which way to thrust.</p>
+          <p>The planet in the middle pulls in ships, asteroids and solid shots. Crashing into it costs crew: the faster, the more. In too deep to climb straight out? An arrow by your ship shows which way to thrust.</p>
         </Topic>
         <Topic title="Hazards" className="min-[560px]:col-span-2 min-[560px]:max-[900px]:order-1">
           <div className="grid gap-x-4 gap-y-2 min-[560px]:grid-cols-2">

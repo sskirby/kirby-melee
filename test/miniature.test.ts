@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.ts';
 import type { HazardScene as Scene } from '../src/miniature.ts';
+import type { Degrees } from '../src/angles.ts';
 import type { Config } from '../src/types.ts';
 import { openGame } from './bare-game.ts';
 import { readJson } from './helpers.ts';
@@ -43,6 +44,17 @@ test('standing still, it shows the ship as it is caught', () => {
   s.toStill();
   assert.equal(s.world.hazards[0].phase, 'firing');
   assert.ok(s.world.ships[0].status.shutdown > 0);
+  assert.deepEqual(s.world.drainEvents(), [], 'with no sparks left to hang over it');
+});
+
+test('the jets meet the ship however fast they turn', () => {
+  for (const speed of [-20, 0, 40]) {
+    const c = structuredClone(config);
+    c.game.centralBody.ionJets!.precessionDegreesPerSecond = speed as Degrees;
+    const s = new HazardScene(c, 'jets'), [ship] = s.world.ships, { x } = ship;
+    playTo(s, 0.6);
+    assert.ok(ship.x > x + 100, `${speed} degrees a second`);
+  }
 });
 
 test('a game without a hazard has no picture of it', () => {
@@ -54,6 +66,7 @@ test('a game without a hazard has no picture of it', () => {
   assert.deepEqual(has(() => {}), [true, true]);
   assert.deepEqual(has((c) => { delete c.game.centralBody.solarFlares; }), [false, true]);
   assert.deepEqual(has((c) => { c.game.variety.centralBodyTypes = c.game.variety.centralBodyTypes.filter((t) => t.kind !== 'blackHole'); }), [true, false]);
+  assert.deepEqual(has((c) => { for (const t of c.game.variety.centralBodyTypes) if (t.kind === 'star') t.weight = 0; }), [false, true]);
   assert.deepEqual(has((c) => { c.game.variety.centralBodyTypes = []; }), [false, false]);
 });
 
@@ -73,4 +86,21 @@ test('the game draws it 30 times a second while it is in sight, and not once it 
   end();
   assert.equal(second(), 0, 'gone');
   assert.equal(k.miniatures.size, 0);
+});
+
+test('one that fails is reported once, and the game goes on without it', async () => {
+  const { game: k } = await openGame(), reported: unknown[] = [], real = globalThis.reportError;
+  globalThis.reportError = (err) => { reported.push(err); };
+  try {
+    const picture = { getBoundingClientRect() { throw new Error('no box'); } } as unknown as HTMLCanvasElement;
+    const end = k.addMiniature(picture, 'jets');
+    k.setRendering(true);
+    k.tick(DT);
+    k.tick(DT);
+    assert.deepEqual([k.miniatures.size, reported.length], [0, 1]);
+    end();
+    delete k.config.game.centralBody.ionJets; // so that it can't be made
+    k.addMiniature(picture, 'jets')();
+    assert.equal(reported.length, 2);
+  } finally { globalThis.reportError = real; }
 });

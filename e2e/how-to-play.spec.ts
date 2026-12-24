@@ -92,10 +92,13 @@ test.describe('the little fights with a flare and with jets', () => {
   test('play on the page, stand still for who wants less motion, and leave nothing on the GPU', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openGame(page, { query: '?quality=low' });
+    await page.evaluate(() => { window.kirbyMelee.advance = () => {}; }); // (the menu's own fight has the GPU hold more at one time than another)
     const open = async () => {
       await page.locator('#btn-how').click();
       await screen(page).locator('[data-hazard=flare]').scrollIntoViewIfNeeded();
-      await expect.poll(async () => (await fights(page, 0.1)).filter(Boolean).length, 'both show something').toBe(2);
+      let shown = 0;
+      for (let tries = 0; tries < 100 && shown < 2; tries++) shown = (await fights(page, 0.1)).filter(Boolean).length; // (their shaders may be building)
+      expect(shown, 'both show something').toBe(2);
     };
     const close = async () => {
       await page.locator('#btn-how-close').click();
@@ -104,6 +107,14 @@ test.describe('the little fights with a flare and with jets', () => {
     await open();
     const [flare, jets] = await fights(page, 0.1), [flareLater, jetsLater] = await fights(page, 0.5);
     expect(flareLater !== flare && jetsLater !== jets, 'they move').toBe(true);
+    // An online guest gets the host's config while reading: the little fights go by that one from then on.
+    expect(await page.evaluate(async () => {
+      const k = window.kirbyMelee, old = [...k.miniatures];
+      k.useGameConfig({ ...k.config, game: structuredClone(k.config.game) });
+      k.render();
+      for (let tries = 0; tries < 100 && old.some((m) => k.miniatures.has(m)); tries++) await new Promise((r) => setTimeout(r, 10));
+      return [k.miniatures.size, old.some((m) => k.miniatures.has(m))];
+    })).toEqual([2, false]);
     await close();
     await open();
     const before = await close();

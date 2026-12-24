@@ -723,10 +723,14 @@ export class Game extends MatchFlow {
 
   /** Have a little fight with this hazard play on `picture`. Returns how to end it. */
   addMiniature(picture: HTMLCanvasElement, hazard: MiniatureHazard): () => void {
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const m = new Miniature(picture, this.config, hazard, () => this.renderer, still);
-    this.miniatures.add(m);
-    return () => { this.miniatures.delete(m); m.handOver(); };
+    try {
+      const m = new Miniature(picture, this.config, hazard, () => this.renderer);
+      this.miniatures.add(m);
+      return () => { this.miniatures.delete(m); m.handOver(); };
+    } catch (err) { // the page does without it
+      globalThis.reportError(err);
+      return () => {};
+    }
   }
 
   /** Skip drawing (tests that only check game state run much faster without it). */
@@ -879,7 +883,9 @@ export class Game extends MatchFlow {
     const world = this.shown, ahead = world !== this.world ? this.online!.ahead! : null;
     if (passed && this.world) this.stepShare = ahead ? ahead.share : rampUp(this.acc, this.world.dt);
     if (this.rendering) {
-      for (const m of this.miniatures) m.show(dt); // (first: they draw where the frame then goes)
+      for (const m of this.miniatures) { // (first: they draw where the frame then goes)
+        try { m.show(dt); } catch (err) { this.miniatures.delete(m); globalThis.reportError(err); } // the game does without it
+      }
       this.renderer.render(world, passed, dt, this.stepShare, ahead?.drift);
     }
     this.sound.setAmbient(this.state === 'menu');
