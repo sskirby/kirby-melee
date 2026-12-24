@@ -35,7 +35,7 @@ export const GAUNTLET_DOCS: FileDocs = {
     'upgrades[].multiply.abilityCost': 'The energy both abilities take, for a use and while held, and what a caught disc gives back. Below 1 is cheaper. A cannon that pours in the whole battery (scalesWithEnergy) still does, and does more damage for it.',
     'upgrades[].multiply.primaryCost': 'The same for the main gun alone. With abilityCost too, both count.',
     'upgrades[].fit': 'What it builds into the ship that changes how it plays. A ship it would do nothing for is never offered it, and picking the same one twice adds nothing, so give it a limit of 1.',
-    'upgrades[].fit.swing': 'The aim of the main gun swings from side to side in a sine wave, a step with each volley. The first goes straight. Knives that circle the ship first do so as before.',
+    'upgrades[].fit.swing': 'The aim of the main gun swings from side to side in a sine wave, a step with each volley. The first goes straight. An upgrade with it isn\'t offered to a ship whose main gun has no aim to swing, such as knives that circle the ship.',
     'upgrades[].fit.swing.angle': 'How far to each side it swings, in degrees.',
     'upgrades[].fit.swing.shots': 'How many volleys (or beams) it takes to swing to both sides and back.',
     'upgrades[].fit.bankShot': 'Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body. A shot that has bounced can\'t hurt the ship that fired it. Mines, held beams and shots that open a storm or a gravity well do not.',

@@ -48,6 +48,9 @@ export function layMine(world: World, s: Ship): void {
 
 // ---------------------------------------------------------------- swinging gun
 
+/** Whether a gun has an aim to swing: not knives that circle the ship, shots that appear at the enemy, or a beam held on. */
+export const canSwing = (ab: Ability): boolean => ab.type === 'beam' || (ab.type === 'projectile' && !ab.orbit && ab.spawnAt !== 'enemy');
+
 /**
  * How far off its aim a volley or beam goes: none, but for a main gun that swings. That goes from side to side in a sine
  * wave, a step with each volley, so that a player can see where the next will go. Counts the volley.
