@@ -486,6 +486,7 @@ export interface NetConfig {
 
 export interface TeamsConfig {
   defaultBudget: NonNegative;
+  meleeBudget: NonNegative;
   minBudget: NonNegative;
   maxBudget: Positive;
   budgetStep: Positive;
