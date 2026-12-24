@@ -3,13 +3,14 @@
 //
 // Who comes and the seed of each fight follow from the run's seed and ship alone, not from how it is played.
 // What a win offers also depends on the crew left and the upgrades already picked. So a run can be played
-// again from its seed, the ship, the choices and the keys pressed.
+// again from its seed, the ship, the choices and the keys pressed. In the daily run (src/day.ts) the opponents are given.
 //
 // Pure TypeScript with no DOM, so the tests and tools run it in Node.
 
-import { makeRng, type Rng } from './util.ts';
+import { makeRng } from './util.ts';
 import { times } from './angles.ts';
 import { hashText } from './net.ts';
+import { drawOpponents } from './opponents.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { Skill } from './skill.ts';
 import { canBank, canSwing } from './sim/gear.ts';
@@ -48,15 +49,16 @@ export class GauntletRun {
   /** The ship is gone. */
   lost = false;
 
-  constructor(ship: ShipConfig, ships: readonly ShipConfig[], rules: GauntletConfig, seed: number) {
+  /** `opponents`: the ships that come, if they are not to be drawn (the daily run). */
+  constructor(ship: ShipConfig, ships: readonly ShipConfig[], rules: GauntletConfig, seed: number, opponents?: readonly ShipConfig[]) {
     this.seed = seed >>> 0;
     this.rules = rules;
     this.base = this.ship = ship;
     this.crew = ship.crew;
-    this.opponents = drawOpponents(ship, ships, rules.fights, makeRng(this.seed));
+    this.opponents = opponents ?? drawOpponents(ship, ships, rules.fights, makeRng(this.seed));
   }
 
-  get length(): number { return this.rules.fights.length; }
+  get length(): number { return Math.min(this.rules.fights.length, this.opponents.length); }
   /** Every fight is won. */
   get cleared(): boolean { return this.won >= this.length; }
   get over(): boolean { return this.lost || this.cleared; }
@@ -82,7 +84,7 @@ export class GauntletRun {
     this.points += points;
     this.won++;
     this.gained = { points, crew: this.cleared ? 0 : this.heal(this.rules.crewBackPerWin) };
-    if (!this.cleared) this.offers = this.drawOffers(makeRng(seed ^ OFFER_SEED));
+    if (!this.cleared) this.offers = this.drawOffers((seed ^ OFFER_SEED) >>> 0);
   }
 
   /** What winning this fight with `crewLeft` is worth. Upgrades don't count against the ship. */
@@ -104,11 +106,13 @@ export class GauntletRun {
     return back;
   }
 
-  private drawOffers(rng: Rng): Offer[] {
-    const pool = this.rules.upgrades.filter((u) => this.upgrades.filter((taken) => taken.id === u.id).length < u.limit && suits(this.ship, u));
+  /** The upgrades come in an order of their own for each seed, whatever was picked before or is new in the game: players with the same seed are offered the same, but for what they can't take any more. */
+  private drawOffers(seed: number): Offer[] {
+    const place = new Map(this.rules.upgrades.map((u) => [u, makeRng(parseInt(hashText(`${seed} ${u.id}`), 16))()]));
+    const pool = this.rules.upgrades.filter((u) => this.upgrades.filter((taken) => taken.id === u.id).length < u.limit && suits(this.ship, u)).sort((a, b) => place.get(a)! - place.get(b)!);
     const repair = this.missing(this.rules.repair);
     const offers: Offer[] = repair ? [{ repair }] : [];
-    while (offers.length < this.rules.choices && pool.length) offers.push({ upgrade: pool.splice(Math.floor(rng() * pool.length), 1)[0] });
+    offers.push(...pool.slice(0, Math.max(0, this.rules.choices - offers.length)).map((upgrade) => ({ upgrade })));
     // (Nothing left to offer: the run still has to go on.)
     return offers.length ? offers : [{ repair: 0 }];
   }
@@ -135,22 +139,6 @@ export class GauntletRun {
 
 /** Tells whether two configs have the same gauntlet: its rules, and the game's and the ships'. */
 export const rulesHash = ({ game, ships, gauntlet }: Pick<Config, 'game' | 'ships' | 'gauntlet'>): string => hashText(JSON.stringify({ game, ships, gauntlet }));
-
-/** A ship for each fight: one at random from those with the right score that haven't come yet, or else the nearest score. Yours comes only if there is no other. */
-function drawOpponents(mine: ShipConfig, ships: readonly ShipConfig[], fights: readonly GauntletFight[], rng: Rng): ShipConfig[] {
-  const others = ships.filter((s) => s.id !== mine.id);
-  const all = others.length ? others : ships;
-  let left = [...all];
-  return fights.map(({ score: [min, max] }) => {
-    if (!left.length) left = [...all];
-    const off = (s: ShipConfig) => Math.max(0, min - s.score, s.score - max);
-    const least = Math.min(...left.map(off));
-    const fit = left.filter((s) => off(s) === least);
-    const ship = fit[Math.floor(rng() * fit.length)];
-    left = left.filter((s) => s !== ship);
-    return ship;
-  });
-}
 
 /** What these upgrades come to together: the product of their multipliers, for each stat they touch. */
 export function combined(upgrades: readonly GauntletUpgrade[]): UpgradeStats {

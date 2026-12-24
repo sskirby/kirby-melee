@@ -509,6 +509,8 @@ writeFileSync(FIGHTS, rules.replace('"choices"', '"unused": 1, "choices"'));
 const second = commit(3, 'the next balance');
 writeFileSync(path.join(repo, 'src/gauntlet-replay.ts'), 'import "nowhere";');
 const broken = commit(3, 'a release that does not load');
+rmSync(path.join(repo, 'src/day.ts'));
+const beforeDaily = commit(3, 'as before there were daily runs');
 git('merge', '-q', '--no-ff', '-m', 'merge', 'branch');
 
 test('only releases count, and not long after the next one came', () => {
@@ -525,6 +527,8 @@ test('only releases count, and not long after the next one came', () => {
 test('each run is played again with the release it was played on, which needs no packages installed', async () => {
   const { game } = await goodRun(), sent = { ...game.runToSend!, release: first };
   const at = NOW + 4 * DAY;
+  // The same fights as a daily run, whose own seed only tells it from other tries.
+  const of = { day: 5, seed: sent.seed, ship: sent.ship, opponents: game.gauntlet!.opponents.map((s) => s.id) }, daily = { ...sent, seed: 999, day: 5, of };
   const { error } = console;
   console.error = () => {}; // (what broke down, for the job's log)
   const away = path.join(repo, '.git', 'away');
@@ -538,6 +542,9 @@ test('each run is played again with the release it was played on, which needs no
     { ...sent, id: 5, sentAt: at, keys: '?' },
     { ...sent, id: 6, sentAt: at, picks: [] },
     { ...sent, id: 7, sentAt: at, release: second },
+    { ...daily, id: 8, sentAt: at },
+    { ...daily, id: 9, sentAt: at, release: beforeDaily },
+    { ...daily, id: 10, sentAt: at, of: undefined },
   ], { main: 'main', first: bare, good: sent });
   // What breaks down for a run that is known to be good too says nothing about any run, and fails the check.
   const alone = (options: Parameters<typeof check>[2]) => check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', first: bare, good: sent, ...options });
@@ -560,6 +567,10 @@ test('each run is played again with the release it was played on, which needs no
   console.error = error;
   const { points, won } = game.gauntlet!;
   assert.ok('played' in verdicts[0] && verdicts[0].played.points === points && verdicts[0].played.won === won && verdicts[0].balance === 1, JSON.stringify(verdicts[0]));
+  const [today, old, lost] = verdicts.splice(7);
+  assert.ok('played' in today && today.played.points === points && today.played.won === won, JSON.stringify(today));
+  assert.deepEqual(old, { id: 9, problem: 'a release from before there were daily runs' });
+  assert.ok('problem' in lost && /not the run of that day/.test(lost.problem), JSON.stringify(lost));
   const { balance } = verdicts.pop() as { balance?: number };
   assert.equal(balance, 2, 'the version of its own release');
   assert.deepEqual(verdicts.slice(1), [
