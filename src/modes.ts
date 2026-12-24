@@ -1,7 +1,7 @@
 // The ways to play, as the menu lists them.
 import type { MatchMode } from './protocol.ts';
 
-/** A gauntlet (src/gauntlet.ts) is for one player at this keyboard: never online. A melee is only online. */
+/** A gauntlet (src/gauntlet.ts) is for one player at this keyboard: never online. */
 export type Mode = MatchMode | 'gauntlet';
 
 export const MODES: readonly Mode[] = ['duel', 'team', 'melee', 'gauntlet'];

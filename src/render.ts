@@ -338,7 +338,7 @@ export class Renderer {
   powerUpPointer(p: PowerUp, world: World): ReturnType<typeof edgeSpot> { return this.pointer(world, p, 'power-up'); }
 
   private pointer(world: World, p: Point & { r: number }, to: 'ship' | 'power-up'): ReturnType<typeof edgeSpot> {
-    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, isCrowd(world) ? crowdRoom(smallTouchScreen(), to) : undefined);
+    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, isCrowd(world) ? crowdRoom(smallTouchScreen(), to, this.ownSeats.size) : undefined);
   }
 
   /** Where to point from the edge of the screen to each ship of a crowd that is out of view (unless it is cloaked, or lost), clear of one another and of the `taken` spot. */

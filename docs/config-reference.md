@@ -614,7 +614,7 @@ Team battles: each player gets a random team of ships whose balance scores add u
 | Field | What it does |
 |---|---|
 | `defaultBudget` | The budget each player starts with, in balance-score points. |
-| `meleeBudget` | The budget each player starts with in a melee, which every player's whole team fights at once, ship after ship. The host can change it for each of them. |
+| `meleeBudget` | The budget each player starts with in a melee, which every player's whole team fights at once, ship after ship. It can be changed for each of them in the menu, online by the host. |
 | `minBudget` | The smallest budget a player can pick. |
 | `maxBudget` | The largest budget a player can pick. |
 | `budgetStep` | How far one key press moves the budget. |

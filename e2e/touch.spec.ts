@@ -688,8 +688,11 @@ test('on a phone the menu fits the screen, with Fight! at the bottom and the lis
       expect(online.x + online.width, `${at}: clear of the sound button`).toBeLessThanOrEqual(sound.x);
       // Player 2's, whose column has a row for the computer's skill on the smallest.
       expect((await page.locator(`#players ${list}`).nth(1).boundingBox())!.height, `${at}: the list`).toBeGreaterThan(least);
-      const spent = page.locator('#players .budget > span:nth-of-type(2)').first();
-      if (mode === 'team') expect(await spent.evaluate((el) => el.scrollWidth - el.clientWidth), `${at}: what the team cost is cut off`).toBeLessThanOrEqual(0);
+      // (Its first words, the points and the ships: " spent" is left out where there is no room.)
+      if (mode === 'team') expect(await page.locator('#players .room-line').evaluateAll((lines) => lines.filter((l) => {
+        const line = l.getBoundingClientRect(), word = l.querySelector('.word')!.getBoundingClientRect();
+        return word.top > line.top + 1 || word.right > line.right + 1;
+      }).length), `${at}: what the team cost is cut off`).toBe(0);
     }
   }
 });

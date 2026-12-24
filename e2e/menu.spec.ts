@@ -174,27 +174,86 @@ test('the mode and hazards switches and both columns fit across a small phone he
   }
 });
 
+test('the switches and the full-screen button are in one row on small phones, beside the How to play button', async ({ browser }) => {
+  const page = await (await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 568, height: 320 } })).newPage();
+  await page.addInitScript(() => { Object.defineProperty(document, 'fullscreenEnabled', { value: true }); });
+  await noPixels(page);
+  await openGame(page);
+  for (const [width, height] of [[568, 320], [667, 375], [701, 343], [721, 343], [740, 360]]) {
+    await page.setViewportSize({ width, height });
+    const row = await page.evaluate(() => ['#btn-how', '#menu h1', '#mode-tabs', '#hazard-level', '#menu .btn-fullscreen'].map((q) => document.querySelector(q)!.getBoundingClientRect()).filter((r) => r.width).map(({ left, right }) => [left, right]));
+    for (const [i, [left, right]] of row.entries()) {
+      expect(left, `${i} at ${width}`).toBeGreaterThanOrEqual(i ? row[i - 1][1] : 0);
+      expect(right, `${i} at ${width}`).toBeLessThanOrEqual(width);
+    }
+  }
+  await page.context().close();
+});
+
+test('a melee at one keyboard: its seats are filled and emptied, and the fight starts', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.getByRole('button', { name: 'Melee', exact: true }).click();
+  await page.getByRole('button', { name: 'Add player 2' }).click();
+  await expect(page.locator('.player')).toHaveText([/^Player 1/, /^Player 2/, /^Computer 3/, /^Computer 4/]);
+  await page.getByRole('button', { name: 'Remove computer 4' }).click();
+  await expect(page.locator('.player')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Fight!' }).click();
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  // Both people's boxes are across from each other, and the computer's under the second.
+  const [one, two, three] = await Promise.all([0, 1, 2].map(async (i) => (await page.locator(`#hud .p${i}`).boundingBox())!));
+  expect(one.x + one.width).toBeLessThan(two.x);
+  expect(three.y).toBeGreaterThanOrEqual(two.y + two.height);
+});
+
 test('the columns of a melee hold all their buttons, on a small phone and in windows of any width', async ({ browser }) => {
   for (const phone of [true, false]) {
     const page = await (await browser.newContext({ hasTouch: phone, isMobile: phone, viewport: { width: 667, height: 375 } })).newPage();
     await noPixels(page);
     await openGame(page);
-    await goOnline(page);
-    await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('melee'); for (let i = 0; i < 3; i++) k.online!.melee!.addComputer(); });
-    await expect(page.locator('.player')).toHaveCount(4);
-    for (const [width, height] of phone ? [[568, 320], [667, 375], [932, 430]] : [[700, 600], [960, 640], [1280, 720], [1920, 1080]]) {
-      await page.setViewportSize({ width, height });
-      const out = await page.evaluate(() => [...document.querySelectorAll('.player')].flatMap((column) => {
-        const c = column.getBoundingClientRect();
-        return [...column.querySelectorAll('button, input')].filter((b) => {
-          const r = b.getBoundingClientRect();
-          return r.width > 0 && (r.left < c.left || r.right > c.right || (b.scrollWidth > b.clientWidth + 1 && !b.matches('.keep') /* reaches further than it looks */));
-        }).map((b) => b.textContent);
-      }));
-      expect(out, `${width}x${height}`).toEqual([]);
-      if (width >= 900) expect(await page.locator('#players').evaluate((el) => el.scrollWidth - el.clientWidth), `${width} wide`).toBeLessThanOrEqual(0);
+    for (const online of [false, true]) {
+      if (online) await goOnline(page);
+      // Keys with long names, of a number pad, take more room.
+      else await page.evaluate(() => Object.assign(window.kirbyMelee.config.controls.players[1], { thrust: 'Numpad8', down: 'Numpad5', left: 'Numpad4', right: 'Numpad6', primary: 'NumpadAdd' }));
+      await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('melee'); k.addSeat('player 2'); for (let i = 0; i < 3; i++) k.addSeat('computer'); });
+      await expect(page.locator('.player')).toHaveCount(4);
+      for (const [width, height] of phone ? [[568, 320], [667, 375], [932, 430]] : [[700, 600], [960, 640], [1280, 720], [1920, 1080]]) {
+        await page.setViewportSize({ width, height });
+        const out = await page.evaluate(() => [...document.querySelectorAll('.player')].flatMap((column) => {
+          const c = column.getBoundingClientRect();
+          return [...column.querySelectorAll('button, input')].filter((b) => {
+            const r = b.getBoundingClientRect();
+            return r.width > 0 && (r.left < c.left || r.right > c.right || (b.scrollWidth > b.clientWidth + 1 && !b.matches('.keep') /* reaches further than it looks */));
+          }).map((b) => b.textContent);
+        }));
+        expect(out, `${width}x${height}`).toEqual([]);
+        // Nothing is cut off in the middle of a letter, or lies over what is under it.
+        const spoiled = await page.evaluate(() => [...document.querySelectorAll('.player')].flatMap((column) => {
+          const cut = [...column.querySelectorAll('.room-line')].filter((l) => [...l.querySelectorAll('.word')].some((w) => w.getBoundingClientRect().top < l.getBoundingClientRect().bottom - 1 && w.getBoundingClientRect().right > l.getBoundingClientRect().right + 1)).map((l) => l.textContent);
+          const keys = column.querySelector('.keys')?.getBoundingClientRect(), budget = column.querySelector('.budget')!.getBoundingClientRect();
+          return [...cut, keys && keys.height > 0 && (keys.bottom > budget.top + 1 || keys.top < column.getBoundingClientRect().top) && 'keys'].filter(Boolean);
+        }));
+        expect(spoiled, `${width}x${height}`).toEqual([]);
+        if (width >= 900) expect(await page.locator('#players').evaluate((el) => el.scrollWidth - el.clientWidth), `${width} wide`).toBeLessThanOrEqual(0);
+      }
     }
     await page.context().close();
+  }
+});
+
+test('a team battle says what each team costs and how many ships it has, with less where the window is narrow', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); k.setHuman(1, true); });
+  await page.addStyleTag({ content: '.room-line { letter-spacing: 0.6px }' }); // as wide as in a wider font, or with a cost such as 99.6
+  for (const [width, spent] of [[640, false], [700, false], [800, false], [960, false], [1000, false], [1024, false], [1060, true], [1280, false]] as const) {
+    await page.setViewportSize({ width, height: 768 });
+    // The words that show, each of them whole.
+    const lines = await page.locator('#players .budget').evaluateAll((budgets) => budgets.map((b) => [...b.querySelectorAll('.room-line')].map((line) => {
+      const l = line.getBoundingClientRect();
+      return [...line.querySelectorAll('.word')].filter((w) => { const r = w.getBoundingClientRect(); return r.top < l.bottom - 1 && r.right <= l.right + 1; }).map((w) => w.textContent).join('');
+    }).join(' / ')));
+    for (const line of lines) expect(line, `${width} wide`).toMatch(spent ? /^[\d.]+ pts spent \/ \d+ ships?$/ : /^[\d.]+ pts( spent)? \/ \d+ ships?$/);
   }
 });
 

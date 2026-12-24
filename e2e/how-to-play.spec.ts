@@ -278,7 +278,7 @@ test.describe('on a phone', () => {
       expect(how.x, at).toBeLessThan(12);
       expect(how.y, at).toBeLessThan(12);
       expect(how.width, `${at}: a question mark`).toBeLessThan(40);
-      if (width > 660) expect(logo, `${at}: the logo shows`).not.toBeNull();
+      if (width > 700) expect(logo, `${at}: the logo shows`).not.toBeNull();
       expect((logo ?? modes).x, at).toBeGreaterThan(how.x + how.width);
       expect(hazards.x + hazards.width, at).toBeLessThan(width);
       expect(how.y + how.height, at).toBeLessThanOrEqual((await box('#players'))!.y);

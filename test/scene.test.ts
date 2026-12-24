@@ -781,6 +781,18 @@ test('a ship out of view is called by its player\'s name, or You, or its number'
   assert.deepEqual([0, 1, 2].map((i) => k.pointerName(i)), ['You', 'Bo', 'P3']);
 });
 
+test('with two people at one screen, the pointers keep clear of the big box of the second too', async () => {
+  const { game: k } = await openGame(), { ships } = k.config, r = k.renderer;
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
+  k.newWorld(ships.slice(0, 4), [true, true, false, false], 2);
+  Object.assign(window, { innerWidth: 1280, innerHeight: 800 });
+  Object.assign(r.view, { x: 0, y: 0, h: 800 });
+  const at = (own: number[]) => { r.ownSeats = new Set(own); return r.powerUpPointer({ x: 2000, y: 400, r: 10 } as PowerUp, k.world!)!; };
+  const alone = at([0]), pair = at([0, 1]);
+  assert.ok(alone.x > 1280 - 375 && alone.y > 235 && alone.y < 355, 'below the small boxes');
+  assert.ok(pair.x <= 1280 - 375 || pair.y >= 355, `${pair.x}, ${pair.y}`);
+});
+
 test('on a phone, the pointers of a melee have the room of arrows, and the one to a power-up that of its name', async () => {
   const { game: k } = await openGame({ touch: true }), { ships } = k.config, r = k.renderer;
   k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, false], seed: 2 });
