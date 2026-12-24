@@ -22,8 +22,9 @@ export type PartAnim =
 /** A built drone or projectile: its mesh and the parts that move. */
 export interface Prop { obj: THREE.Object3D; anim: THREE.Object3D[] }
 
-type DroneBuilder = (hullColor: Color, color: Color) => THREE.Object3D;
-type ProjectileBuilder = (color: Color, hullColor: Color) => THREE.Object3D;
+/** `owner` is the colour of the player it belongs to, on anything that players need to tell apart: it goes in the exhaust and other lights. */
+type DroneBuilder = (hullColor: Color, color: Color, owner?: Color) => THREE.Object3D;
+type ProjectileBuilder = (color: Color, hullColor: Color, owner?: Color) => THREE.Object3D;
 
 const { hull, organic, plain, dark, glass, glow, lathe, slab, mirrored, taperTube, mesh } = kit;
 const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -34,31 +35,31 @@ const PI = Math.PI;
 const drones: Record<string, DroneBuilder> = {
   // Strike fighter: a small delta-wing craft in the carrier's colors, with
   // trim and engine in the ability's color.
-  fighter(hullColor, color) {
+  fighter(hullColor, color, owner) {
     const g = new THREE.Group();
     const H = hull(hullColor);
     mesh(lathe([[-0.9, 0.12], [-0.6, 0.24], [0.3, 0.22], [0.9, 0.08], [1.15, 0]], 16), H, [0, 0, 0], g).scale.z = 0.7;
     mesh(slab(mirrored([[0.35, 0], [-0.55, 0.95], [-0.8, 0.95], [-0.7, 0]]), 0.05, 0.02), H, [0, 0, -0.02], g);
     for (const side of [1, -1]) {
-      mesh(new THREE.BoxGeometry(0.22, 0.1, 0.07), plain(color, { roughness: 0.5 }), [-0.62, side * 0.85, -0.01], g);
+      mesh(new THREE.BoxGeometry(0.22, 0.1, 0.07), plain(owner ?? color, { roughness: 0.5 }), [-0.62, side * 0.85, -0.01], g);
       const gun = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 6), dark(), [0.3, side * 0.3, -0.03], g);
       gun.rotation.z = PI / 2;
     }
     const canopy = mesh(new THREE.SphereGeometry(0.12, 12, 8), glass(), [0.35, 0, 0.12], g);
     canopy.scale.set(1.8, 0.8, 0.6);
-    mesh(new THREE.SphereGeometry(0.12, 10, 8), glow(color, 2.4), [-0.92, 0, 0], g).scale.set(0.6, 1, 1);
-    addFlame(g, [-0.95, 0, 0], 0.11, 0.7, color);
+    mesh(new THREE.SphereGeometry(0.12, 10, 8), light(color, 2.4, owner), [-0.92, 0, 0], g).scale.set(0.6, 1, 1);
+    addFlame(g, [-0.95, 0, 0], owner ? 0.16 : 0.11, owner ? 1.2 : 0.7, color, owner); // the fighter's own is too small to tell its colour
     return g;
   },
 
   // Leech drone: a crystal tick with a lit core, six legs and two glowing
   // mandibles that flex as it hunts.
-  leech(hullColor, color) {
+  leech(hullColor, color, owner) {
     const g = new THREE.Group();
     const shell = plain(hullColor, { roughness: 0.3, metalness: 0.1, transparent: true, opacity: 0.75, emissive: hullColor, emissiveIntensity: 0.3, flatShading: true, depthWrite: false });
     const body = mesh(lathe([[-0.75, 0], [-0.3, 0.42], [0.35, 0.36], [0.8, 0]], 6), shell, [0, 0, 0], g);
     body.scale.z = 0.7;
-    mesh(lathe([[-0.5, 0], [0, 0.16], [0.5, 0]], 6), glow(color, 2.2), [0, 0, 0], g);
+    mesh(lathe([[-0.5, 0], [0, 0.16], [0.5, 0]], 6), light(color, 2.2, owner), [0, 0, 0], g);
     [0.25, -0.05, -0.35].forEach((x, i) => {
       for (const side of [1, -1]) {
         const leg = new THREE.Group();
@@ -71,22 +72,23 @@ const drones: Record<string, DroneBuilder> = {
     for (const side of [1, -1]) {
       const jaw = new THREE.Group();
       jaw.position.set(0.7, side * 0.12, 0);
-      mesh(taperTube([V3(0, 0, 0), V3(0.25, side * 0.12, 0), V3(0.45, -side * 0.02, 0)], 0.05, 0.01, 10, 5), glow(color, 1.8), [0, 0, 0], jaw);
+      mesh(taperTube([V3(0, 0, 0), V3(0.25, side * 0.12, 0), V3(0.45, -side * 0.02, 0)], 0.05, 0.01, 10, 5), light(color, 1.8, owner), [0, 0, 0], jaw);
       jaw.userData.anim = { type: 'twitch', amp: 0.35, speed: 6, phase: 0, axis: 'z', sign: -side };
       g.add(jaw);
     }
+    if (owner) addFlame(g, [-0.7, 0, 0], 0.2, 1.2, color, owner);
     return g;
   },
 
   // Spore swarmer: a fat little bio-dart with a glowing sac, a bone beak and
   // two beating fins.
-  swarmer(hullColor, color) {
+  swarmer(hullColor, color, owner) {
     const g = new THREE.Group();
     const skin = organic('chitin', 1, { color: hullColor, roughness: 0.4 });
     mesh(lathe([[-0.8, 0], [-0.5, 0.35], [0.2, 0.42], [0.6, 0.25], [0.9, 0]], 12), skin, [0, 0, 0], g).scale.z = 0.7;
     const beak = mesh(new THREE.ConeGeometry(0.16, 0.5, 6), plain('#e0d4b0', { roughness: 0.6, metalness: 0 }), [1.05, 0, 0], g);
     beak.rotation.z = -PI / 2;
-    const sac = mesh(new THREE.SphereGeometry(0.28, 12, 8), glow(color, 1.8, 0.85), [-0.2, 0, 0.22], g);
+    const sac = mesh(new THREE.SphereGeometry(0.28, 12, 8), light(color, 1.8, owner, 0.85), [-0.2, 0, 0.22], g);
     sac.userData.anim = { type: 'flicker', base: 1, amount: 0.25 };
     for (const side of [1, -1]) {
       const fin = new THREE.Group();
@@ -95,6 +97,7 @@ const drones: Record<string, DroneBuilder> = {
       fin.userData.anim = { type: 'twitch', amp: 0.45, speed: 18, phase: 0, axis: 'x', sign: side };
       g.add(fin);
     }
+    if (owner) addFlame(g, [-0.75, 0, 0], 0.22, 1.3, color, owner);
     return g;
   },
 };
@@ -103,7 +106,7 @@ const drones: Record<string, DroneBuilder> = {
 const wave3Drones: Record<string, DroneBuilder> = {
   // Boarding pod: a squat armoured capsule with a ring of grappling spikes on
   // the nose and a hot red exhaust.
-  boarder(hullColor, color) {
+  boarder(hullColor, color, owner) {
     const g = new THREE.Group();
     const H = hull(hullColor, { roughness: 0.7 });
     mesh(lathe([[-0.9, 0.3], [-0.7, 0.55], [0.4, 0.58], [0.8, 0.4], [0.95, 0]], 12), H, [0, 0, 0], g).scale.z = 0.8;
@@ -116,7 +119,7 @@ const wave3Drones: Record<string, DroneBuilder> = {
     }
     spikes.userData.anim = { type: 'spin', speed: 4 };
     g.add(spikes);
-    addFlame(g, [-0.95, 0, 0], 0.22, 0.9, color);
+    addFlame(g, [-0.95, 0, 0], 0.22, 0.9, color, owner);
     return g;
   },
 };
@@ -127,7 +130,7 @@ Object.assign(drones, wave3Drones);
 const projectiles: Record<string, ProjectileBuilder> = {
   // Kinetic shell: a brass-colored body with a driving band and a glowing
   // tracer. Used for autocannon slugs and big flak shells alike.
-  slug(color) {
+  slug(color, _hullColor, owner) {
     const g = new THREE.Group();
     const roll = new THREE.Group();
     const metal = plain(new THREE.Color(color).lerp(new THREE.Color('#b08850'), 0.6), { roughness: 0.45, metalness: 0.8 });
@@ -137,14 +140,14 @@ const projectiles: Record<string, ProjectileBuilder> = {
     roll.userData.anim = { type: 'spin', speed: 14 };
     g.add(roll);
     mesh(new THREE.SphereGeometry(0.45, 12, 8), glow(color, 2.2), [-1.2, 0, 0], g);
-    const trail = mesh(new THREE.ConeGeometry(0.4, 2.2, 10).rotateZ(PI / 2).translate(-1.1, 0, 0), glow(color, 1.4, 0.6), [-1.1, 0, 0], g);
+    const trail = mesh(new THREE.ConeGeometry(0.4, 2.2, 10).rotateZ(PI / 2).translate(-1.1, 0, 0), light(color, 1.4, owner, 0.6), [-1.1, 0, 0], g);
     trail.userData.anim = { type: 'flicker', base: 1, amount: 0.3 };
     return g;
   },
 
   // Blast shell: a fat dark casing in the ship's metal with hot seams, a glowing
   // fuse at the nose and a short, dirty flame behind.
-  shell(color, hullColor) {
+  shell(color, hullColor, owner) {
     const g = new THREE.Group();
     const roll = new THREE.Group();
     const casing = plain(new THREE.Color(hullColor).lerp(new THREE.Color('#2a2c32'), 0.55), { roughness: 0.4, metalness: 0.8 });
@@ -158,13 +161,13 @@ const projectiles: Record<string, ProjectileBuilder> = {
     g.add(roll);
     const fuse = mesh(new THREE.SphereGeometry(0.34, 12, 8), glow('#fff0d0', 2.6), [1.1, 0, 0], g);
     fuse.userData.anim = { type: 'blink', speed: 26 };
-    addFlame(g, [-1.2, 0, 0], 0.5, 1.7, color);
+    addFlame(g, [-1.2, 0, 0], 0.5, 1.7, color, owner);
     return g;
   },
 
   // Seeker torpedo: a finned body with a colored warhead band, a blinking
   // nose light and a flickering exhaust.
-  missile(color) {
+  missile(color, _hullColor, owner) {
     const g = new THREE.Group();
     const H = hull('#c8ccd4', { detail: 0.6 });
     mesh(lathe([[-1.5, 0.28], [-1.25, 0.42], [0.6, 0.42], [1.15, 0.26], [1.5, 0]], 16), H, [0, 0, 0], g);
@@ -175,8 +178,8 @@ const projectiles: Record<string, ProjectileBuilder> = {
     }
     const tip = mesh(new THREE.SphereGeometry(0.12, 8, 6), glow('#ff4040', 2.5), [1.45, 0, 0], g);
     tip.userData.anim = { type: 'blink', speed: 6 };
-    mesh(new THREE.SphereGeometry(0.4, 12, 8), glow('#ffb060', 2.4), [-1.55, 0, 0], g).scale.set(0.8, 1, 1);
-    addFlame(g, [-1.6, 0, 0], 0.32, 1.8, '#ffb060');
+    mesh(new THREE.SphereGeometry(0.4, 12, 8), light('#ffb060', 2.4, owner), [-1.55, 0, 0], g).scale.set(0.8, 1, 1);
+    addFlame(g, [-1.6, 0, 0], 0.32, 1.8, '#ffb060', owner);
     return g;
   },
 
@@ -203,7 +206,7 @@ const projectiles: Record<string, ProjectileBuilder> = {
   },
 
   // Spore mine: a fleshy pod bristling with spines, with glowing spore sacs.
-  mine(color, hullColor) {
+  mine(color, hullColor, owner) {
     const g = new THREE.Group();
     const skin = organic('flesh', 1.2, { color: hullColor, roughness: 0.4 });
     mesh(kit.lumpy(0.75, 0.25, 77, 3), skin, [0, 0, 0], g);
@@ -220,6 +223,8 @@ const projectiles: Record<string, ProjectileBuilder> = {
       mesh(new THREE.SphereGeometry(0.07, 8, 6), glow(color, 1.4), d.clone().multiplyScalar(1.12).toArray(), g);
     }
     for (const [x, y, z] of [[0.35, 0.3, 0.55], [-0.4, 0.2, 0.55], [0.05, -0.45, 0.55]]) mesh(new THREE.SphereGeometry(0.13, 10, 8), glow(color, 1.2, 0.8), [x, y, z], g);
+    // It has no exhaust, so a thin ring says whose it is.
+    if (owner) mesh(new THREE.RingGeometry(1.75, 1.9, 40), new THREE.MeshBasicMaterial({ color: owner, transparent: true, opacity: 0.7, depthWrite: false }), [0, 0, 0], g);
     return g;
   },
 
@@ -242,23 +247,23 @@ const projectiles: Record<string, ProjectileBuilder> = {
   },
 
   // Bio-plasma: a wobbling glob of glowing acid with a darker skin.
-  spit(color) {
+  spit(color, _hullColor, owner) {
     const g = new THREE.Group();
     const blob = mesh(kit.lumpy(0.8, 0.3, 13, 3), plain(color, { transparent: true, opacity: 0.7, emissive: color, emissiveIntensity: 0.6, roughness: 0.2, metalness: 0, depthWrite: false }), [0, 0, 0], g);
     blob.userData.anim = { type: 'spin', speed: 5 };
     mesh(new THREE.SphereGeometry(0.45, 12, 8), glow(color, 2.2), [0, 0, 0], g);
-    const trail = mesh(new THREE.ConeGeometry(0.5, 1.8, 10).rotateZ(PI / 2).translate(-1.0, 0, 0), glow(color, 1.2, 0.5), [-0.6, 0, 0], g);
+    const trail = mesh(new THREE.ConeGeometry(0.5, 1.8, 10).rotateZ(PI / 2).translate(-1.0, 0, 0), light(color, 1.2, owner, 0.5), [-0.6, 0, 0], g);
     trail.userData.anim = { type: 'flicker', base: 1, amount: 0.4 };
     return g;
   },
 
   // Plasma torpedo: a bright core in a crackling shell with a short tail.
-  plasma(color) {
+  plasma(color, _hullColor, owner) {
     const g = new THREE.Group();
     mesh(new THREE.SphereGeometry(0.5, 16, 12), glow('#ffffff', 2.4), [0, 0, 0], g);
     const shell = mesh(new THREE.IcosahedronGeometry(1, 1), glow(color, 1.6, 0.55), [0, 0, 0], g);
     shell.userData.anim = { type: 'spin', speed: 9 };
-    const trail = mesh(new THREE.ConeGeometry(0.7, 2.4, 12).rotateZ(PI / 2).translate(-1.2, 0, 0), glow(color, 1.3, 0.45), [-0.5, 0, 0], g);
+    const trail = mesh(new THREE.ConeGeometry(0.7, 2.4, 12).rotateZ(PI / 2).translate(-1.2, 0, 0), light(color, 1.3, owner, 0.45), [-0.5, 0, 0], g);
     trail.userData.anim = { type: 'flicker', base: 1, amount: 0.35 };
     return g;
   },
@@ -287,20 +292,21 @@ const projectiles: Record<string, ProjectileBuilder> = {
 // Third wave.
 const wave3Projectiles: Record<string, ProjectileBuilder> = {
   // Knife missile: a slim leaf-shaped blade with a lit edge.
-  knife(color) {
+  knife(color, _hullColor, owner) {
     const g = new THREE.Group();
     mesh(slab(mirrored([[1.4, 0], [0.6, 0.28], [-0.8, 0.2], [-1.2, 0]]), 0.12, 0.04), plain('#e8ecf0', { roughness: 0.15, metalness: 1 }), [0, 0, 0], g);
     mesh(slab(mirrored([[1.45, 0], [0.6, 0.32], [0.5, 0.3], [1.3, 0]]), 0.06, 0.02), glow(color, 2.4), [0, 0, 0], g);
     mesh(new THREE.SphereGeometry(0.16, 8, 6), glow(color, 2.6), [-1.2, 0, 0], g);
+    if (owner) addFlame(g, [-1.2, 0, 0], 0.16, 1.2, color, owner);
     return g;
   },
 
   // Strong-interaction needle: a sliver of perfect mirror with a white-hot tip.
-  needle(color) {
+  needle(color, _hullColor, owner) {
     const g = new THREE.Group();
     mesh(lathe([[-2.2, 0], [-1.2, 0.3], [0.4, 0.35], [1.6, 0]], 16), plain('#f4f8fc', { roughness: 0.02, metalness: 1 }), [0, 0, 0], g);
     mesh(new THREE.SphereGeometry(0.3, 8, 6), glow(color, 3), [1.5, 0, 0], g);
-    const trail = mesh(new THREE.ConeGeometry(0.25, 3, 8).rotateZ(PI / 2).translate(-1.5, 0, 0), glow(color, 1.4, 0.5), [-2, 0, 0], g);
+    const trail = mesh(new THREE.ConeGeometry(0.25, 3, 8).rotateZ(PI / 2).translate(-1.5, 0, 0), light(color, 1.4, owner, 0.5), [-2, 0, 0], g);
     trail.userData.anim = { type: 'flicker', base: 1, amount: 0.2 };
     return g;
   },
@@ -319,11 +325,11 @@ const wave3Projectiles: Record<string, ProjectileBuilder> = {
   },
 
   // Caustic missile: a dark seed pod weeping glowing acid.
-  caustic(color) {
+  caustic(color, _hullColor, owner) {
     const g = new THREE.Group();
     mesh(kit.lumpy(0.7, 0.2, 31, 2), organic('chitin', 1, { color: '#2a3a2c', roughness: 0.5 }), [0, 0, 0], g).scale.set(1.5, 0.8, 0.8);
     for (const [x, y] of [[0.5, 0.35], [-0.2, -0.45], [-0.6, 0.3], [0.3, -0.3]]) mesh(new THREE.SphereGeometry(0.17, 8, 6), glow(color, 2), [x, y, 0.35], g);
-    const trail = mesh(new THREE.ConeGeometry(0.5, 2, 8).rotateZ(PI / 2).translate(-1, 0, 0), glow(color, 1.3, 0.5), [-0.8, 0, 0], g);
+    const trail = mesh(new THREE.ConeGeometry(0.5, 2, 8).rotateZ(PI / 2).translate(-1, 0, 0), light(color, 1.3, owner, 0.5), [-0.8, 0, 0], g);
     trail.userData.anim = { type: 'flicker', base: 1, amount: 0.35 };
     return g;
   },
@@ -398,9 +404,23 @@ function finShape() {
   return s;
 }
 
-/** A cone of engine glow pointing backwards (-X) from `at`. */
-function addFlame(g: THREE.Object3D, at: [number, number, number], r: number, len: number, color: Color) {
-  const f = mesh(new THREE.ConeGeometry(r, len, 10).translate(0, len / 2, 0).rotateZ(PI / 2), glow(color, 2), at, g);
+/** How bright a light in a player's colour is: dimmer than the others, which are bright enough to look white. */
+const OWNER_GLOW = 1.3;
+
+/**
+ * A light in the owner's colour, if there is one to show, or else as bright as `k` in `color`. The owner's covers what is
+ * behind it instead of adding to it, so that a nebula doesn't change its colour.
+ */
+function light(color: Color, k: number, owner?: Color, opacity = 0.9): THREE.MeshBasicMaterial {
+  if (!owner) return glow(color, k, opacity);
+  const mat = glow(owner, OWNER_GLOW, opacity);
+  mat.blending = THREE.NormalBlending;
+  return mat;
+}
+
+/** A cone of engine glow pointing backwards (-X) from `at`, in the owner's colour if there is one to show. */
+function addFlame(g: THREE.Object3D, at: [number, number, number], r: number, len: number, color: Color, owner?: Color) {
+  const f = mesh(new THREE.ConeGeometry(r, len, 10).translate(0, len / 2, 0).rotateZ(PI / 2), light(color, 2, owner), at, g);
   f.userData.anim = { type: 'flicker', base: 1, amount: 0.35 };
   return f;
 }
@@ -427,19 +447,19 @@ function instance(key: string, build: () => THREE.Object3D): Prop {
   return { obj, anim };
 }
 
-/** A drone mesh at unit size: hull in the owner ship's colors, trim in the ability's. */
-export function buildDrone(type: string, color: Color, ownerModel?: Pick<ModelConfig, 'color'>): Prop {
+/** A drone mesh at unit size: hull in the owner ship's colors, trim in the ability's, exhaust and lights in `owner`, the colour of its player. */
+export function buildDrone(type: string, color: Color, ownerModel?: Pick<ModelConfig, 'color'>, owner?: Color): Prop {
   const make = lookUp(drones, type) ?? drones.fighter;
   const hullColor = ownerModel?.color ?? '#9aa0a8';
-  return instance(`drone:${type}:${color}:${hullColor}`, () => make(hullColor, color));
+  return instance(`drone:${type}:${color}:${hullColor}:${owner}`, () => make(hullColor, color, owner));
 }
 
-/** A projectile mesh at unit size, or null when the look has no model (bolts). */
-export function buildProjectile(look: string, color: Color, ownerModel?: Pick<ModelConfig, 'color'>): Prop | null {
+/** A projectile mesh at unit size, or null when the look has no model (bolts). `owner`: its player's colour, for the exhaust, if it is to be shown. */
+export function buildProjectile(look: string, color: Color, ownerModel?: Pick<ModelConfig, 'color'>, owner?: Color): Prop | null {
   const make = lookUp(projectiles, look);
   if (!make) return null;
   const hullColor = ownerModel?.color ?? '#5a6a3a';
-  return instance(`shot:${look}:${color}:${hullColor}`, () => make(color, hullColor));
+  return instance(`shot:${look}:${color}:${hullColor}:${owner}`, () => make(color, hullColor, owner));
 }
 
 /** Drive the moving parts of a drone or projectile. */

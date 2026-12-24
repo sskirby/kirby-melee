@@ -48,6 +48,12 @@ export class DecoyView implements EntityView<Drone> {
 export const shotSize = (p: Projectile): number => p.r * (p.flak?.shellScale ?? 1);
 
 /**
+ * Whether a drone's or shot's exhaust is in its player's colour: those that fly or lie about long enough to be mistaken
+ * for one's own. Quick shots keep their weapon's colour.
+ */
+const showsOwner = (e: Drone | Projectile): boolean => e.kind === 'drone' || !!e.homing || e.look === 'mine';
+
+/**
  * Any other drone, or a shot: it points the way it is heading, and its moving parts move. One turned by an
  * effector takes its new colour, on the hull of the ship that launched it.
  */
@@ -56,13 +62,20 @@ export class PropView implements EntityView<Drone | Projectile> {
   obj: THREE.Object3D;
   /** The colour `obj` was made in. */
   color: Color;
+  /** Its player's colour, which `obj`'s exhaust was made in, if it shows that. */
+  owner?: Color;
   /** The parts that spin, blink or twitch (see animateParts). */
   moving?: THREE.Object3D[];
 
   constructor(host: ViewHost, e: Drone | Projectile) {
     this.host = host;
     this.color = e.color;
+    this.owner = this.ownerOf(e);
     this.obj = this.make(e);
+  }
+
+  ownerOf(e: Drone | Projectile): Color | undefined {
+    return showsOwner(e) ? this.host.game.render.playerColors[e.owner.player] : undefined;
   }
 
   /** The meshes for `e`, added to the scene. Sets `moving` to match. */
@@ -70,14 +83,14 @@ export class PropView implements EntityView<Drone | Projectile> {
     const { host } = this, hull = launcherOf(e).cfg.model;
     let made: THREE.Object3D;
     if (e.kind === 'drone') {
-      const { obj, anim } = buildDrone(e.type, e.color, hull);
+      const { obj, anim } = buildDrone(e.type, e.color, hull, this.owner);
       obj.scale.setScalar(e.r);
       made = obj;
       this.moving = anim;
     } else {
       // A detailed model where the look has one, else a glowing bolt.
       const size = shotSize(e);
-      const prop = buildProjectile(e.look, e.color, hull);
+      const prop = buildProjectile(e.look, e.color, hull, this.owner);
       if (prop) {
         prop.obj.scale.setScalar(size * (PROJECTILE_SCALE[e.look] ?? 1));
         made = prop.obj;
@@ -92,7 +105,7 @@ export class PropView implements EntityView<Drone | Projectile> {
   }
 
   update(e: Drone | Projectile, world: World, frameDt: number): void {
-    if (e.color !== this.color) this.recolor(e);
+    if (e.color !== this.color || this.ownerOf(e) !== this.owner) this.recolor(e);
     if (e.kind === 'projectile' && e.look === 'mine') {
       // A mine doesn't point anywhere: it turns slowly and throbs.
       this.obj.rotation.z += frameDt * 2;
@@ -103,11 +116,12 @@ export class PropView implements EntityView<Drone | Projectile> {
     if (this.moving) animateParts(this.moving, world.time, frameDt, e.id);
   }
 
-  /** Make the meshes again in the colour `e` has now, where the old ones were. */
+  /** Make the meshes again in the colours `e` has now, where the old ones were. */
   recolor(e: Drone | Projectile): void {
     const old = this.obj;
     this.host.root.remove(old);
     this.color = e.color;
+    this.owner = this.ownerOf(e);
     this.obj = this.make(e);
     this.obj.position.copy(old.position);
     this.obj.rotation.copy(old.rotation);
