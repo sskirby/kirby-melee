@@ -424,8 +424,11 @@ const DAILY_SENT = 'Sent! The day\'s leaderboard shows your best run within a fe
 /** `kept`: the unsent runs are in the browser's storage. */
 const sentText = (sending: NonNullable<Sending>, kept: boolean, daily = false): string => `${daily && sending === 'taken' ? DAILY_SENT : SENT[sending]}${kept || !goesLater(sending) ? '' : ' Keep this page open until then: your browser stores nothing.'}`;
 
+/** A run that went by itself and is arriving is nothing to tell the player of. */
+const unsaid = ({ sending, byItself }: Game['leaderboard']): boolean => byItself && (sending === 'sending' || sending === 'taken' || sending === 'sent-before');
+
 /** The same, for a screen reader. */
-export const sendingNews = ({ gauntlet, runOf, leaderboard: { sending, unsent } }: Game): string => (gauntlet?.over && sending ? sentText(sending, unsent.kept, !!runOf) : '');
+export const sendingNews = ({ gauntlet, runOf, leaderboard }: Game): string => (gauntlet?.over && leaderboard.sending && !unsaid(leaderboard) ? sentText(leaderboard.sending, leaderboard.unsent.kept, !!runOf) : '');
 
 const OVER_NEWS: Record<Over, [one: string, more: string]> = {
   old: ['A run you sent is too old for the leaderboard now.', 'runs you sent are too old for the leaderboard now.'],
@@ -440,7 +443,9 @@ export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'ov
   if (!menu && !(g.gauntlet?.over && g.runToSend && !mayPress(sending))) return '';
   if (stuck) {
     if (nameless && menu) return SENT.nameless;
-    const reached = others && waiting.some((u) => !u.badName && u.tries >= TRIES_ALONE) ? `${others === 1 ? 'A run you sent hasn\'t' : `${others} runs you sent haven't`} reached the leaderboard yet.` : '';
+    // (With no line for the run on screen, "a run" would seem to be that one.)
+    const one = !menu && unsaid(leaderboard) ? 'An earlier run' : 'A run you sent';
+    const reached = others && waiting.some((u) => !u.badName && u.tries >= TRIES_ALONE) ? `${others === 1 ? `${one} hasn't` : `${others} runs you sent haven't`} reached the leaderboard yet.` : '';
     const refused = badNames && menu ? `The leaderboard refuses the name on ${badNames === 1 ? 'a run' : `${badNames} runs`} you sent. Try another.` : '';
     return [reached, refused].filter(Boolean).join(' ') || (badNames ? '' : 'Sending…');
   }
@@ -499,7 +504,7 @@ function UnsentNote({ g, askName = false, className }: GameProps & { askName?: b
     </div>);
 }
 
-/** Send the run to the shared leaderboard, under the player's name. With one, it went by itself, and there is only how that goes. */
+/** Send the run to the shared leaderboard, under the player's name. With one, it went by itself, and there is only what goes wrong. */
 function SendRun({ g }: GameProps) {
   const { sending, byItself } = g.leaderboard, { button, ref, left } = useFocusAfter();
   if (!g.runToSend) return null;
@@ -512,7 +517,7 @@ function SendRun({ g }: GameProps) {
           {/* (Never `disabled`: it would lose the focus, and the next Enter is for a new run.) */}
           <Button ref={ref} id="btn-send-run" className="aria-disabled:opacity-50" aria-disabled={sending === 'sending'} onClick={() => g.sendRun()}>Send to the leaderboard</Button>
         </div>)}
-      {sending && <p {...left} className="sent outline-none m-0 max-w-md text-center text-gold">{sentText(sending, g.leaderboard.unsent.kept, !!g.runOf)}</p>}
+      {sending && !unsaid(g.leaderboard) && <p {...left} className="sent outline-none m-0 max-w-md text-center text-gold">{sentText(sending, g.leaderboard.unsent.kept, !!g.runOf)}</p>}
       <UnsentNote g={g} />
     </div>);
 }

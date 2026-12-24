@@ -79,7 +79,7 @@ test('players of the same run are offered the same upgrades, whatever they picke
 });
 
 test('each try is sent with its day and a number of its own, and comes to the same when it is played again', async () => {
-  const p = await openToday(), { game } = p;
+  const p = await openToday(), { game } = p, arrived = async () => { while (game.leaderboard.sending === 'sending') await sleep(1); };
   game.setMyName('Sean');
   flyRun(p, 4);
   assert.ok(game.gauntlet!.won, 'this seed brings a win');
@@ -90,8 +90,12 @@ test('each try is sent with its day and a number of its own, and comes to the sa
   assert.deepEqual([points, won], [sent.points, game.gauntlet!.won]);
   assert.throws(() => playRun(game.config, sent), /that day/);
   assert.throws(() => playRun(game.config, { ...sent, of: { ...RUN, day: DAY - 1 } }), /that day/);
-  while (game.leaderboard.sending === 'sending') await sleep(1);
-  assert.match(p.text('send-run'), /The day's leaderboard shows your best run/);
+  await arrived();
+  assert.equal(p.text('send-run'), '', 'which is nothing to tell the player of');
+  game.leaderboard.nextRun();
+  game.sendRun();
+  await arrived();
+  for (const place of ['send-run', 'announcer']) assert.match(p.text(place), /The day's leaderboard shows your best run/, 'once they press the button');
   assert.match(p.text('over'), /Your best run of the day!.*Try again.*To the menu/);
   assert.deepEqual([game.bestRuns.length, game.bestOf(DAY).length, game.bestOf(DAY)[0].points], [0, 1, points], 'on the day\'s list alone');
   game.startMatch();
