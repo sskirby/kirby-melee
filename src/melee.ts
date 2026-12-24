@@ -15,7 +15,7 @@ import { AIPilot } from './ai.ts';
 import { makeRng, type Rng } from './util.ts';
 import { cleanName } from './player-name.ts';
 import { teamFits } from './teams.ts';
-import { MELEE_SEATS, type PlayerPick } from './match-flow.ts';
+import { MELEE_SEATS, seatNames, type PlayerPick } from './match-flow.ts';
 import type { Channel, Lockstep } from './net.ts';
 import type { OnlineSession } from './online.ts';
 import type { NetMessage, PilotInfo, Received } from './protocol.ts';
@@ -98,7 +98,7 @@ export class MeleeRoom {
   /** The room changed: seat whoever can be, and show everyone the picker. */
   tell(): void {
     this.fill();
-    this.session.names = this.crowd.map((p) => p.name ?? '');
+    this.session.names = seatNames(this.crowd);
     for (const ch of this.everyone()) ch.send(this.session.view(ch));
     this.session.game.render();
   }
@@ -106,6 +106,7 @@ export class MeleeRoom {
   addComputer(): void {
     if (this.playing || this.crowd.length >= MELEE_SEATS) return;
     this.sit(this.session.game.newcomer(false), seatFor());
+    this.crowd[0].ready = false; // (or it would start a match at once, if the host was ready with nobody to fight)
     this.tell();
   }
 
@@ -127,7 +128,7 @@ export class MeleeRoom {
     }
     ch.send(session.view(ch));
     if (i >= 0) this.giveBack(i);
-    else ch.send(session.matchMessage(true));
+    else this.sendMatch(ch);
   }
 
   private takeOver(i: number, ch: Channel): void {
@@ -231,6 +232,13 @@ export class MeleeRoom {
     lock.onLeftBehind = (p) => this.flyFor(p);
     this.crowd.forEach((p, i) => { if (i && (!this.seats[i].ch || p.away)) this.flyFor(i, lock); });
     for (const ch of this.everyone()) ch.send(this.session.matchMessage());
+    this.crowd.forEach((p, i) => { if (p.lost) this.send({ type: 'away', who: i, away: true }); });
+  }
+
+  /** The match as it stands, for someone who comes into it. */
+  private sendMatch(ch: Channel): void {
+    ch.send(this.session.matchMessage(true));
+    this.crowd.forEach((p, i) => { if (p.lost) ch.send({ type: 'away', who: i, away: true }); });
   }
 
   private pilotOf(p: number, lock: Lockstep): AIPilot {
@@ -243,8 +251,11 @@ export class MeleeRoom {
     if (!lock) return;
     if (!lock.isGone(i)) lock.leave(i);
     this.pilots[i] = null; // (one from before would go on where it left off)
-    this.crowd[i].lost = this.crowd[i].human;
     this.seats[i].leftAt = performance.now();
+    if (!this.crowd[i].human) return;
+    this.crowd[i].lost = true;
+    this.send({ type: 'away', who: i, away: true });
+    this.session.game.render();
   }
 
   /** A player is back in the match, on their channel: they get it as it stands. */
@@ -254,7 +265,9 @@ export class MeleeRoom {
     this.session.flushFeed();
     lock.rejoin(i);
     this.crowd[i].lost = false;
-    ch.send(this.session.matchMessage(true));
+    this.send({ type: 'away', who: i, away: false });
+    this.sendMatch(ch);
+    this.session.game.render();
   }
 
   /** The match has not begun after this many seconds: go on without those who never said a word. */

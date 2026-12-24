@@ -159,7 +159,7 @@ export class Game extends MatchFlow {
     if (this.mode === 'gauntlet') return [this.ship(this.upcoming(0))]; // (who comes is drawn as the run starts)
     // (On the way back to the menu, the battle is gone before the state changes.)
     if (this.state === 'between' && this.teamMatch) return this.teamMatch.nextDuel().ids.map((id) => this.ship(id));
-    if (this.mode === 'team' || this.mode === 'melee') return this.picks.flatMap((p) => p.team.slice(0, 1).map((id) => this.ship(id)));
+    if (this.withTeams) return this.picks.flatMap((p) => p.team.slice(0, 1).map((id) => this.ship(id)));
     // Online the host draws for Random, so nobody else knows what it will be.
     const known = this.picks.map((p, i) => (p.ship !== RANDOM_SHIP || !this.online || this.online.me === 0 ? this.upcoming(i) : null));
     return known.filter((id) => id !== null).map((id) => this.ship(id));
@@ -177,7 +177,7 @@ export class Game extends MatchFlow {
   // ---------------------------------------------------------------- menu
 
   /** The key that switches between duel, team battle and gauntlet: none if a player's key does something else here. (Their primary ability's does nothing, but for keeping a ship of their team.) */
-  get modeKey(): string | undefined { return this.unlessFlown(this.config.controls.mode, this.mode === 'team' || this.mode === 'melee' ? [] : ['primary']); }
+  get modeKey(): string | undefined { return this.unlessFlown(this.config.controls.mode, this.withTeams ? [] : ['primary']); }
 
   /** The key that starts the result screen's replay: none if a player flies with it, as they may still be pressing it when the fight ends, or if tweaks from before it came gave it another use. */
   get replayKey(): string | undefined {
@@ -379,7 +379,7 @@ export class Game extends MatchFlow {
 
   playerName(p: number): string {
     if (p === this.you) return 'You';
-    return this.fightNames[p] || (this.you === null ? `Player ${p + 1}` : this.online ? 'Your opponent' : 'The computer');
+    return this.fightNames[p] || (this.you === null || this.mode === 'melee' ? `Player ${p + 1}` : this.online ? 'Your opponent' : 'The computer');
   }
 
   togglePause(): void {

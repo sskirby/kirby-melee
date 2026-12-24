@@ -1,5 +1,5 @@
 // Smoke tests: the game boots, a match starts, and the modes switch.
-import { test, expect, openGame, waitForGame } from './fixtures.ts';
+import { test, expect, noPixels, openGame, waitForGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 
@@ -61,7 +61,7 @@ test('online in a short window, the status bar covers neither the Ready button n
   await goOnline(page);
   for (const [width, height, sel] of [[1366, 650, '#menu > :last-child'], [1280, 580, '#btn-fight'], [800, 600, '#btn-fight']] as const) {
     await page.setViewportSize({ width, height });
-    for (const mode of ['duel', 'team']) {
+    for (const mode of ['duel', 'team', 'melee']) {
       await page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
       const above = (await page.locator(sel).boundingBox())!, bar = (await page.locator('#net-info').boundingBox())!;
       expect(above.y + above.height, `${mode} at ${width}x${height}`).toBeLessThanOrEqual(bar.y);
@@ -171,6 +171,30 @@ test('the mode and hazards switches and both columns fit across a small phone he
     const box = (await page.locator(sel).boundingBox())!;
     expect(box.x, sel).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width, sel).toBeLessThanOrEqual(667);
+  }
+});
+
+test('the columns of a melee hold all their buttons, on a small phone and in windows of any width', async ({ browser }) => {
+  for (const phone of [true, false]) {
+    const page = await (await browser.newContext({ hasTouch: phone, isMobile: phone, viewport: { width: 667, height: 375 } })).newPage();
+    await noPixels(page);
+    await openGame(page);
+    await goOnline(page);
+    await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('melee'); for (let i = 0; i < 3; i++) k.online!.melee!.addComputer(); });
+    await expect(page.locator('.player')).toHaveCount(4);
+    for (const [width, height] of phone ? [[568, 320], [667, 375], [932, 430]] : [[700, 600], [960, 640], [1280, 720], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      const out = await page.evaluate(() => [...document.querySelectorAll('.player')].flatMap((column) => {
+        const c = column.getBoundingClientRect();
+        return [...column.querySelectorAll('button, input')].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return r.width > 0 && (r.left < c.left || r.right > c.right || (b.scrollWidth > b.clientWidth + 1 && !b.matches('.keep') /* reaches further than it looks */));
+        }).map((b) => b.textContent);
+      }));
+      expect(out, `${width}x${height}`).toEqual([]);
+      if (width >= 900) expect(await page.locator('#players').evaluate((el) => el.scrollWidth - el.clientWidth), `${width} wide`).toBeLessThanOrEqual(0);
+    }
+    await page.context().close();
   }
 });
 

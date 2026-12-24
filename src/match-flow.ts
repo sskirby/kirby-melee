@@ -91,6 +91,9 @@ export const percent = (n: number, max: number): number => Math.round((100 * n) 
 
 const NO_NAMES: readonly string[] = ['', ''];
 
+/** What to call each player of a melee: '' for a person who has not said. */
+export const seatNames = (crowd: readonly { name?: string; human: boolean }[]): string[] => crowd.map((p, i) => (p.human ? p.name ?? '' : `Computer ${i + 1}`));
+
 export abstract class MatchFlow {
   /** Which release this page runs, as the other player of an online game is told. (A field for the tests, which set it.) */
   release: Release = RELEASE;
@@ -232,6 +235,12 @@ export abstract class MatchFlow {
 
   /** What each player has picked, in this mode. */
   get picks(): PlayerPick[] { return this.mode === 'melee' ? this.crowd : this.pair; }
+
+  /** Players bring teams in this mode, not single ships. */
+  get withTeams(): boolean { return this.mode === 'team' || this.mode === 'melee'; }
+
+  /** The match on screen is between teams: a team battle, or a melee. */
+  get teamsPlayed(): boolean { return !!this.teamMatch || this.mode === 'melee'; }
 
   /** Online, only watching: someone who joined after the other player. */
   get spectating(): boolean { return !!this.online?.watching; }
@@ -500,7 +509,7 @@ export abstract class MatchFlow {
 
   /** The keys that change a pick, in any mode, locally and online. Returns whether they changed anything. */
   pickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
-    return this.mode === 'team' || this.mode === 'melee' ? this.teamPickKeys(pick, k) : this.duelPickKeys(pick, k);
+    return this.withTeams ? this.teamPickKeys(pick, k) : this.duelPickKeys(pick, k);
   }
 
   /** Duel picker keys: thrust / left go up the list as it is shown, down / right go down it. */

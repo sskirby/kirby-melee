@@ -96,7 +96,7 @@ the list, down (S / ↓) or right moves down, and special toggles human/computer
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
-T switches the menu between a single **Duel**, a **Team battle** and the **Gauntlet** (`mode` in `controls.json`).
+T switches the menu between a single **Duel**, a **Team battle** and the **Gauntlet** (online, a **Melee** in its place; `mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, skill, and how their ship list is sorted.
@@ -314,6 +314,20 @@ host's simulation decides how each duel ended.
 
 Every `config/teams.json` setting is in [docs/config-reference.md](docs/config-reference.md#configteamsjson).
 
+## Melee
+
+An online match in which two to four players all fight at once. The host picks **Melee** at the top of the menu once someone
+has joined. The first three people to join have a seat beside the host, and whoever comes after them watches until one is free.
+The host can give an open seat to a computer pilot with **Add computer**, which makes room again for a person who comes.
+
+Everyone gets a random team that fits a budget (`meleeBudget` in `config/teams.json`, 60 to start with), and keeps or
+redraws ships as in a team battle. Only the host changes the budgets, the hazards and the mode. The match starts once everyone is ready.
+When a ship is lost, its player's next one comes in through a gate, and the last player with ships left wins.
+
+The match never waits for a guest. The computer flies for whoever loses the connection or has the game out of sight, until they are
+back: whoever reloads the page gets the same ships again with the same link. Those who are still gone at the end lose their seat.
+Esc pauses for everyone, as does the host's game going out of sight.
+
 ## Gauntlet
 
 Pick **Gauntlet** at the top of the menu. One player flies one ship against a line of eight computer ships, each
@@ -338,7 +352,7 @@ Below the leaderboard it says how many runs were sent from that browser: hold **
 
 ## Online play
 
-Two people on different computers can fight each other. Click **Play online**, then
+Two people on different computers can fight each other, or up to four in a [Melee](#melee). Click **Play online**, then
 **Host a game** and send your friend the five-letter room code or the invite link
 (`?join=CODE`). They type the code under **join a friend's game**, or just open the link.
 The host is Player 1. Each of you picks your own ship (either set of keys works) and

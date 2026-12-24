@@ -359,3 +359,35 @@ test('the host\'s new tweaks reach every player of a melee, who are asked again 
   r.run(30);
   together(r);
 });
+
+test('who looked elsewhere before they had a seat is not taken for away once they look back', async () => {
+  const r = await room(), third = await browser();
+  r.watch(third);
+  third.hide();
+  r.settle();
+  r.host.setMode('melee');
+  r.settle();
+  assert.equal(r.host.crowd[2].away, true);
+  third.hide(false);
+  r.settle();
+  assert.equal(r.host.crowd[2].away, false);
+});
+
+test('adding a computer takes back the host\'s ready, which nobody was there to answer', async () => {
+  const r = await melee(2);
+  ready(r, [r.host]);
+  r.guest.leaveOnline();
+  r.settle();
+  r.host.online!.melee!.addComputer();
+  assert.deepEqual([r.host.state, r.host.crowd[0].ready], ['menu', false]);
+  ready(r, [r.host]);
+  assert.equal(r.host.state, 'playing');
+});
+
+test('a host\'s picker in a mode that does not exist changes nothing', async () => {
+  const r = await melee(2);
+  r.hostLink.send({ ...r.host.online!.view(), mode: 'chess' } as unknown as Parameters<typeof r.hostLink.send>[0]);
+  r.hostLink.send({ type: 'view', mode: 'chess', hazards: 'low', menu: true, waiting: false, picks: [{}, {}] } as unknown as Parameters<typeof r.hostLink.send>[0]);
+  r.settle();
+  assert.deepEqual([r.guest.mode, r.guest.online!.me, r.guest.hazardLevel], ['melee', 1, 'normal']);
+});

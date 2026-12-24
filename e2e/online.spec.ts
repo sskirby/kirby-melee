@@ -155,6 +155,51 @@ test('two players and a spectator, by the buttons: ready, pause, a result, a rem
   for (const p of everyone) { expect(p.errors).toEqual([]); await p.context.close(); }
 });
 
+test('three players and a computer in a melee, by the buttons: seats, a new team, ready, a result and the teams again', async ({ browser }) => {
+  const host = await player(browser), guest = await player(browser), third = await player(browser);
+  const everyone = [host, guest, third] as const, [h, g, t] = everyone.map((p) => p.page);
+  for (const p of [h, g, t]) await p.setViewportSize({ width: 1280, height: 720 });
+  const all = (then: string) => reach(then, ...everyone);
+  await connect(host, guest);
+  await spectate(host, third);
+  await run(host, guest, 2, third);
+  await h.getByRole('button', { name: 'Melee' }).click();
+  await expect(t.locator('.player')).toHaveCount(3);
+  await expect(t.locator('.player').nth(2)).toContainText('(you)');
+  await h.click('#btn-add-computer');
+  await h.locator('.player').nth(3).getByRole('button', { name: 'Easy' }).click();
+  await expect(t.locator('.player').nth(3)).toContainText('Skill: Easy');
+  await h.locator('.player').nth(2).getByTitle('Bigger budget').click();
+  await expect(t.locator('.player').nth(2).locator('.val')).toHaveText('65');
+  const team = t.locator('.player').nth(2).locator('.team-list');
+  await team.locator('.keep').first().click();
+  const kept = await team.locator('.name').first().textContent();
+  await t.locator('.player').nth(2).getByRole('button', { name: /^New/ }).click();
+  await expect(team).toContainText(kept!);
+  await expect(h.locator('.player').nth(2).locator('.team-list')).toContainText(kept!);
+  for (const p of [h, g, t]) await p.click('#btn-fight');
+  await all('playing');
+
+  // Four boxes, over nothing of each other, the player's own the largest.
+  await expect(t.locator('#hud .p2 .ability')).toHaveCount(2);
+  const boxes = await Promise.all([2, 0, 1, 3].map(async (i) => (await t.locator(`#hud .p${i}`).boundingBox())!));
+  for (const b of boxes.slice(1)) expect(b.height).toBeLessThan(boxes[0].height * 0.7);
+  for (const [i, b] of boxes.entries()) if (i > 1) expect(b.y).toBeGreaterThanOrEqual(boxes[i - 1].y + boxes[i - 1].height);
+
+  await h.evaluate(() => {
+    const w = window.kirbyMelee.world!;
+    for (const s of w.ships.slice(1)) { (w.fleets as unknown as unknown[][])[s.player].length = s.nth + 1; s.alive = false; }
+  });
+  await all('over');
+  await expect(h.locator('#over')).toContainText('You win!');
+  await expect(t.locator('#over .side')).toHaveCount(4);
+  await t.click('#btn-rematch');
+  await expect(h.locator('#over')).toContainText('Player 3 wants a rematch.');
+  await h.click('#btn-menu');
+  await expect(h.locator('.player').nth(2)).toContainText('READY');
+  for (const p of everyone) expect(p.errors).toEqual([]);
+});
+
 test('two players on different releases: each button that reloads the page does, and one joins again', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser), h = host.page, g = guest.page;
   await h.evaluate(() => { const w = window.kirbyMelee.world!; w.ships[1].alive = false; w.endTimer = w.dt / 2; });
