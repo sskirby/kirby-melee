@@ -55,12 +55,12 @@ const showsOwner = (e: Drone | Projectile): boolean => e.kind === 'drone' || !!e
 
 /**
  * Any other drone, or a shot: it points the way it is heading, and its moving parts move. One turned by an
- * effector takes its new owner's colour, and a shot its new weapon's, on the hull of the ship that launched it.
+ * effector takes its new owner's colour if it shows one, and a shot its new weapon's, on the hull of the ship that launched it.
  */
 export class PropView implements EntityView<Drone | Projectile> {
   host: ViewHost;
   obj: THREE.Object3D;
-  /** The colour `obj` was made in. */
+  /** The weapon's colour `obj` was made with (a drone doesn't show it). */
   color: Color;
   /** Its player's colour, which `obj`'s exhaust was made in, if it shows that. */
   owner?: Color;
