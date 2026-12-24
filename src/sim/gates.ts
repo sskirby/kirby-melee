@@ -73,7 +73,10 @@ export function updateGates(world: World): void {
     if (gate && gate.t <= 0) arrived.push(world.ships[seat] = nextShip(world, s, gate));
   });
   // (Only once all are there, so that of two that arrive together both have the other to aim at.)
-  for (const s of arrived) shootOut(world, s);
+  for (const s of arrived) {
+    shootOut(world, s);
+    world.emit({ type: 'gate', player: s.player, x: s.x, y: s.y });
+  }
   // (Last, as a new gate keeps away from where the ships are going. It takes a step at least, or its ship would never find it.)
   for (const s of world.ships) {
     if (s.alive || over || shipsToCome(world, s) <= 0 || gateOf(world, s) || s.lostFor < waitSeconds - openSeconds) continue;
