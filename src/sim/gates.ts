@@ -36,11 +36,16 @@ export function shipAfter(world: World, s: Ship): ShipConfig | undefined {
 export function swapShip(world: World, seat: number, cfg: ShipConfig): void {
   const was = world.ships[seat];
   world.fleets[seat] = [cfg];
+  // (A gate that is open already fits the new ship. It is another gate, as one is drawn at the size it opened with.)
+  world.gates = world.gates.map((g) => (g.player === was.player && g.t > 0 ? { ...g, id: world.nextId++, r: gateSize(cfg) } : g));
   if (!was.alive) return;
   const { x, y, vx, vy, angle } = was;
   was.alive = false; // (what belongs to it goes as if it were lost: its drones, and the knives round it)
   world.ships[seat] = Object.assign(another(world, was, cfg), { x, y, vx, vy, angle });
 }
+
+/** How big a gate for this ship is. */
+const gateSize = (cfg: ShipConfig): number => cfg.radius * SIZE;
 
 /** One step of the gates: open them for the ships that were lost, send the next ones through, and close them. */
 export function updateGates(world: World): void {
@@ -69,7 +74,7 @@ export function updateGates(world: World): void {
 const gateOf = (world: World, lost: Ship): Gate | undefined => world.gates.find((g) => g.player === lost.player && g.t > -world.dt);
 
 function open(world: World, lost: Ship, t: number): void {
-  const r = shipAfter(world, lost)!.radius * SIZE;
+  const r = gateSize(shipAfter(world, lost)!);
   world.add(world.gates, { id: world.nextId++, kind: 'gate', player: lost.player, ...clearSpot(world, lost), r, t });
 }
 
@@ -110,12 +115,22 @@ function nextShip(world: World, lost: Ship, gate: Gate): Ship {
 function another(world: World, was: Ship, cfg: ShipConfig): Ship {
   const s = world.makeShip(cfg, was.player, undefined, was.side);
   s.nth = was.nth + 1;
+  // Mines wait for ever, and would pile up where ships never run out.
+  if (world.endless) for (const p of world.projectiles) if (p.owner === was && !p.lifetime) p.alive = false;
   s.heldOver = { primary: true, secondary: true }; // keys that are down already have not been pressed for this ship
   return s;
 }
 
-/** Send a new ship on its way: towards the nearest enemy in sight, or else round the central body, the way that ships start. */
+/**
+ * Send a new ship on its way: towards the nearest enemy in sight, or else round the central body, the way that ships start.
+ * In an endless fight it only sets off as they do: nobody may be there to brake it.
+ */
 function shootOut(world: World, s: Ship): void {
+  if (world.endless) {
+    s.angle = normAngle(turned(world.arena.bearing(world.centralBody, s), QUARTER_TURN));
+    world.setOff(s);
+    return;
+  }
   const { speed } = world.game.match.gate, { arena } = world, enemy = world.enemyOf(s);
   s.angle = enemy && enemy.cloak <= 0 ? arena.bearing(s, enemy) : normAngle(turned(arena.bearing(world.centralBody, s), QUARTER_TURN));
   s.vx = cos(s.angle) * speed;

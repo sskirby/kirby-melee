@@ -2,7 +2,7 @@
 import { clearReports, counted, logs } from './fakes/reports.ts'; // (first: see there)
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openGame, type BareGame } from './bare-game.ts';
+import { openGame, words, type BareGame } from './bare-game.ts';
 import { RANDOM_SHIP } from '../src/picks.ts';
 import type { ControlsConfig } from '../src/types.ts';
 import { readJson } from './helpers.ts';
@@ -45,6 +45,48 @@ test('player 2\'s key goes round computer, human and target, and only a person h
   p.game.setTarget();
   p.game.setHuman(1, false);
   assert.deepEqual(pilots(p), ['human', 'computer'], 'by click');
+});
+
+test('player 2\'s key leaves the target out while the computer flies for player 1, who stays one', async () => {
+  const p = await openGame();
+  p.press('KeyG');
+  assert.doesNotMatch(p.text('menu'), /CPU\/target/, 'and the hint does not promise one');
+  p.press('Slash');
+  assert.deepEqual(pilots(p), ['computer', 'human']);
+  p.press('Slash');
+  assert.deepEqual(pilots(p), ['computer', 'computer']);
+});
+
+test('only player 2 is offered a target, and with it there is no skill to choose and the menu says what it is', async () => {
+  const p = await openGame(), { game } = p;
+  const skill = () => /class="skill[^>]*visibility:visible/.test(p.html('data-player="1"'));
+  assert.doesNotMatch(p.html('data-player="0"'), /<button[^>]*>Target/);
+  assert.match(p.html('data-player="1"'), /<button[^>]*>Target/);
+  assert.match(words(p.html('data-player="1"')), /human\/CPU\/target/);
+  assert.deepEqual([skill(), /never shoots back/.test(p.text('menu'))], [true, false]);
+  game.setTarget();
+  assert.deepEqual([skill(), /never shoots back/.test(p.text('menu'))], [false, true]);
+});
+
+test('a click on Computer in a team battle, where it is lit already, leaves the duel its target', async () => {
+  const p = await openGame(), { game } = p;
+  game.setTarget();
+  game.setMode('team');
+  assert.deepEqual(lit(p), ['Computer']);
+  game.setHuman(1, false);
+  game.setMode('duel');
+  assert.deepEqual(pilots(p), ['human', 'target']);
+});
+
+test('a match asked for by its ships or teams is no practice', async () => {
+  const { game } = await openGame(), { id } = game.config.ships[0];
+  for (const match of [{ ships: [id, id] }, { teams: [[id], [id]] }]) {
+    game.setTarget();
+    game.startMatch({ ...match, humans: [false, true] });
+    assert.deepEqual([game.practice, game.picks[1].target], [false, false]);
+    game.showMenu();
+    game.setMode('duel');
+  }
 });
 
 test('there is a target in a duel only: a team battle, the gauntlet and online play have none', async () => {
@@ -94,6 +136,7 @@ test('the target presses nothing, and whoever is lost comes back: no result ever
   }
   assert.equal(game.world, world);
   assert.deepEqual([game.recording, logs.length], [null, 0], 'nothing is recorded, or reported as a duel');
+  assert.equal(game.matchStats!.info.ships, undefined, 'they change');
   p.press('Escape');
   assert.match(p.text('pause'), /You.*Target/);
   assert.doesNotMatch(p.text('pause'), /Player 2/);
@@ -149,6 +192,11 @@ test('changing ships while the own one is lost brings the new one', async () => 
   p.press('KeyN');
   const { ship } = game.picks[0];
   assert.notEqual(ship, 'red_marlin');
+  const { name, primary } = game.ship(ship);
+  assert.ok(p.text('hud').includes(`You ${name}`) && p.text('hud').includes(primary!.name!), p.text('hud'));
+  p.press('Escape');
+  assert.ok(p.text('pause').includes(name) && !p.text('pause').includes('Red Marlin'));
+  p.press('Escape');
   p.tick(60 * 4);
   assert.deepEqual([flown(p), game.world!.ships[0].alive], [ship, true]);
 });
@@ -161,12 +209,14 @@ test('from Random the steps go on from the ship that was drawn', async () => {
   assert.equal(flown(p), ids[(at + 1) % ids.length]);
 });
 
-test('a key that player 1 flies with changes no ships', async () => {
+test('a key that does something else changes no ships, and no button names it', async () => {
   const { players: [one, two] } = await readJson('config/controls.json') as ControlsConfig;
-  const p = await onTheRange('red_marlin', 'iron_swarm', { tweaks: { 'config/controls.json': { players: [{ ...one, primary: 'KeyN' }, two] } } });
-  assert.deepEqual(p.buttons('practice-bar'), ['‹ Previous ship (B)', 'Next ship ›']);
-  p.press('KeyN');
-  assert.equal(flown(p), 'red_marlin');
+  for (const controls of [{ players: [{ ...one, primary: 'KeyN' }, two] }, { mode: 'KeyN' }, { pause: 'KeyN' }, { mute: 'KeyN' }]) {
+    const p = await onTheRange('red_marlin', 'iron_swarm', { tweaks: { 'config/controls.json': controls } });
+    assert.deepEqual(p.buttons('practice-bar'), ['‹ Previous ship (B)', 'Next ship ›'], JSON.stringify(controls));
+    p.press('KeyN');
+    assert.equal(flown(p), 'red_marlin');
+  }
 });
 
 test('the new ship is drawn in place of the old, which leaves nothing behind', async () => {

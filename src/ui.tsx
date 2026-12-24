@@ -203,7 +203,7 @@ function waitNews(g: Game): { wait: string; end: string; box: string } {
 
 /** What the screen that is up says first. */
 function screenNews(g: Game): string {
-  if (g.practice && g.overlay === null) return `You fly the ${g.picks[0].ship === RANDOM_SHIP ? g.world?.ships[0].cfg.name : g.ship(g.picks[0].ship).name}.`;
+  if (g.practice && g.overlay === null) return `You fly the ${g.flownBy(0)?.name}.`;
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
   if (g.howToPlay) return 'How to play.';
@@ -459,7 +459,7 @@ function PickerKeys({ g, i, at }: PlayerProps & { at: Mode | 'budget' }) {
         // (Enter starts the match, whoever fires with it.)
         ? <><Key code={k.thrust} />{k.down && <>/<Key code={k.down} /></>} move · {at === 'team' && !g.keys.isEnter(k.primary) && <><Key code={k.primary} /> keep · </>}<Key code={k.left} />/<Key code={k.right} /> {at === 'team' ? 'new team' : 'budget'}</>
         : <>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down</>}
-      {at !== 'gauntlet' && <> · <Key code={k.secondary} /> human/CPU{at === 'duel' && i === 1 && '/target'}</>}
+      {at !== 'gauntlet' && <> · <Key code={k.secondary} /> human/CPU{at === 'duel' && i === 1 && g.picks[0].human && '/target'}</>}
     </>);
 }
 
@@ -641,7 +641,7 @@ function Pause({ g }: GameProps) {
         {ships.map((s, i) => (
           <SheetBox key={i} color={g.colors[i]} seeThrough className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'xl:-order-1')}>
             <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">{practiceName(g, i) || othersName(g, i) || `Player ${i + 1}`}{playerTag(g, i)}</div>
-            <ShipSheet s={s.cfg} />
+            <ShipSheet s={g.flownBy(i) ?? s.cfg} />
           </SheetBox>))}
       </div>
     </Overlay>);
@@ -712,20 +712,20 @@ const abilityName = (ship: ShipConfig, slot: Slot): string => ship[slot]?.name |
 function PauseKeys({ g }: GameProps) {
   const ships = g.world?.ships ?? [];
   const o = g.online;
-  const shown = ships.map((s, i) => ({ s, i })).filter(({ i }) => (o ? !o.watching && i === o.me : 'human' in (g.controllers[i] ?? {})));
+  const shown = ships.map((s, i) => ({ cfg: g.flownBy(i) ?? s.cfg, i })).filter(({ i }) => (o ? !o.watching && i === o.me : 'human' in (g.controllers[i] ?? {})));
   if (!shown.length) return null;
   const keys = (i: number, action: keyof PlayerKeys) => keysFor(g, i, action).join(' or ');
   return (
     <div id="pause-keys" className="mt-2 flex gap-4">
-      {shown.map(({ s, i }) => (
+      {shown.map(({ cfg, i }) => (
         <Panel key={i} color={g.colors[i]} className={cx('keys', `p${i}`, 'w-64 px-3.5 py-2.5')}>
-          <h2 className="m-0 mb-1.5 text-base text-(--pc)">Player {i + 1}{o && ' (you)'} <Role>{s.cfg.name}</Role></h2>
+          <h2 className="m-0 mb-1.5 text-base text-(--pc)">Player {i + 1}{o && ' (you)'} <Role>{cfg.name}</Role></h2>
           <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
             {([
               ['Turn', `${keys(i, 'left')}  ${keys(i, 'right')}`],
               ['Thrust', keys(i, 'thrust')],
-              [abilityName(s.cfg, 'primary'), keys(i, 'primary')],
-              [abilityName(s.cfg, 'secondary'), keys(i, 'secondary')],
+              [abilityName(cfg, 'primary'), keys(i, 'primary')],
+              [abilityName(cfg, 'secondary'), keys(i, 'secondary')],
             ] as const).map(([what, key]) => (
               <div key={what} className="contents"><dt className="font-bold whitespace-pre">{key}</dt><dd className="m-0 opacity-80">{what}</dd></div>))}
           </dl>
@@ -1072,7 +1072,7 @@ const practiceName = (g: Game, i: number): string => (g.practice ? ['You', 'Targ
 const PracticeBar = ({ g }: GameProps) => {
   const { before, next } = g.stepKeys, look = 'bg-space/60 px-3 py-1.5';
   return (
-    <div id="practice-bar" role="group" aria-label="Ship" className={cx('absolute left-1/2 z-11 flex -translate-x-1/2 items-center gap-2', g.touchUi ? 'top-16' : 'bottom-3')}
+    <div id="practice-bar" role="group" aria-label="Ship" className={cx('absolute left-1/2 z-11 flex -translate-x-1/2 items-center gap-2', g.touchUi ? 'top-22 phone:top-16' /* under the panels, which are small on a phone */ : 'bottom-3')}
          // (A click leaves no focus on them, or Space and Enter would press them in the fight.)
          onMouseDown={(e) => e.preventDefault()}>
       <Button id="btn-ship-before" className={look} aria-label="Previous ship" onClick={() => g.stepShip(-1)}>‹{!g.touchUi && <> Previous ship {before && <small>({keyLabel(before)})</small>}</>}</Button>
@@ -1104,12 +1104,12 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
         const tag = ship ? playerTag(g, i) : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
-            <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">{practiceName(g, i) || (ship && othersName(g, i)) || `P${i + 1}`}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
+            <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">{practiceName(g, i) || (ship && othersName(g, i)) || `P${i + 1}`}</span> <span className="ship">{g.flownBy(i)?.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
             {/* The power-up that is working for this ship, and its seconds left (Game.updateHud). */}
             <div className="boost mt-1 text-2xs leading-4 font-bold" hidden></div>
-            {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={ship.cfg} />)}
+            {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={g.flownBy(i) ?? ship.cfg} />)}
           </HudPanel>);
       })}
       <RunLine g={g} />

@@ -128,6 +128,18 @@ test('on the practice range a tap changes ships with a thumb on the stick, clear
   }
 });
 
+test('the practice range\'s buttons are clear of the panels on a small tablet too', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 520 });
+  await openGame(page);
+  await page.evaluate(() => { window.kirbyMelee.setTarget(); window.kirbyMelee.startMatch(); });
+  await tick(page);
+  const bar = (await page.locator('#practice-bar').boundingBox())!;
+  for (const sel of ['#touch-pause', '#hud .p0', '#hud .p1']) {
+    const b = (await page.locator(sel).boundingBox())!;
+    expect(b.y + b.height, sel).toBeLessThanOrEqual(bar.y);
+  }
+});
+
 test('an ability button stays held until the last finger on it lifts', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {

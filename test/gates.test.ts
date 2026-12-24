@@ -384,3 +384,41 @@ test('a ship swapped while its player waits for the gate is the one that comes t
     assert.deepEqual([w.ships[0].cfg, w.ships[0].alive], [MARLIN, true]);
   }
 });
+
+test('in an endless fight a new ship sets off on an orbit, as at the start: nobody may be there to brake it', () => {
+  const w = new World(calm, [TALON, RAIDER], { seed: 3, endless: true }), start = speedOf(w.ships[1]);
+  lose(w, 1);
+  while (!w.ships[1].alive) w.step([]);
+  const s = w.ships[1], out = w.arena.distance(s, w.centralBody);
+  assert.ok(start > 0);
+  // (It has been pulled at for a part of a step at most.)
+  assert.ok(Math.abs(speedOf(s) - Math.sqrt(w.GM / out)) < 1, `${speedOf(s)} at ${out}`);
+  run(w, 20);
+  assert.ok(w.ships[1] === s && Math.abs(w.arena.distance(s, w.centralBody) - out) < out * 0.05, 'still on it');
+});
+
+test('a gate that is open already fits the ship swapped in for the one it opened for', () => {
+  const w = new World(weightless, [byId('iron_swarm'), RAIDER], { seed: 3, endless: true });
+  lose(w, 0);
+  run(w, waitSeconds - 0.5);
+  const [{ id, r, x, y, t }] = w.gates, wedge = byId('dominion_wedge');
+  swapShip(w, 0, wedge);
+  assert.equal(w.gates.length, 1);
+  const [gate] = w.gates;
+  assert.deepEqual([gate.r / r, gate.x, gate.y, gate.t], [wedge.radius / byId('iron_swarm').radius, x, y, t]);
+  assert.notEqual(gate.id, id, 'drawn anew');
+});
+
+test('in an endless fight mines go with the ship that laid them, swapped or lost', () => {
+  const leech = byId('mire_leech'), slot = leech.primary?.type === 'projectile' && !leech.primary.lifetime ? 'primary' : 'secondary';
+  const w = new World(weightless, [leech, RAIDER], { seed: 3, endless: true });
+  const lay = () => { w.useAbility(w.ships[0], slot); run(w, 0.1); return w.projectiles.filter((p) => p.alive).length; };
+  assert.equal(lay(), 1);
+  swapShip(w, 0, leech);
+  run(w, 0.1);
+  assert.equal(w.projectiles.length, 0);
+  assert.equal(lay(), 1);
+  lose(w, 0);
+  run(w, waitSeconds + 0.1);
+  assert.equal(w.projectiles.length, 0);
+});

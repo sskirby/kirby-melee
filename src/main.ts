@@ -196,7 +196,7 @@ export class Game extends MatchFlow {
 
   /** The keys on the practice range for the ship before and the next one: none for one that player 1 flies with, or that does something else. */
   get stepKeys(): { before?: string; next?: string } {
-    const { pause, mute, players: [one] } = this.config.controls, taken = [pause, mute, ...boundKeys(one).map(([, key]) => key)];
+    const { pause, mute, mode, players: [one] } = this.config.controls, taken = [pause, mute, mode, ...boundKeys(one).map(([, key]) => key)];
     const free = (key: string) => (taken.includes(key) ? undefined : key);
     return { before: free('KeyB'), next: free('KeyN') };
   }
@@ -315,7 +315,7 @@ export class Game extends MatchFlow {
       players: who,
       quality,
       tweaked: this.fightTweaked,
-      ...(this.mode === 'duel' ? { ships: this.picks.map((p) => reportedShip(p.ship)).join(' vs ') } : {}),
+      ...(this.mode === 'duel' && !this.practising /* where they change */ ? { ships: this.picks.map((p) => reportedShip(p.ship)).join(' vs ') } : {}),
     }, who === 'online' ? new NetStats() : undefined);
   }
 

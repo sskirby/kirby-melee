@@ -369,7 +369,7 @@ export abstract class MatchFlow {
 
   /** Human or Computer was clicked. */
   setHuman(i: number, human: boolean): void {
-    if (human === this.picks[i].human && !this.picks[i].target) return;
+    if (human === this.picks[i].human && !(this.practising && i === 1)) return;
     this.setPilots(i, human ? 'human' : 'computer');
     this.pickChanged(this.picks[i]);
   }
@@ -390,10 +390,10 @@ export abstract class MatchFlow {
     else if (!one.human) two.target = false;
   }
 
-  /** Whoever comes next in player i's column: the key for it goes round them all. */
+  /** Whoever comes next in player i's column: the key for it goes round them all, but for a target while the computer flies for player 1. */
   private nextPilot(i: number): void {
-    const { human } = this.picks[i];
-    this.setPilots(i, i === 1 && human && this.mode === 'duel' ? 'target' : human || (this.practising && i === 1) ? 'computer' : 'human');
+    const { human } = this.picks[i], mayPractise = i === 1 && this.mode === 'duel' && this.picks[0].human;
+    this.setPilots(i, human && mayPractise ? 'target' : human || (this.practising && i === 1) ? 'computer' : 'human');
   }
 
   /** Easy, Normal or Hard was clicked, for a player the computer flies. */
@@ -635,7 +635,7 @@ export abstract class MatchFlow {
     }
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during the last match (applyTweaks)
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false, target: false, skill: skills?.[i] ?? 'normal' })); }
-    if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
+    if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, target: false, skill: skills?.[i] ?? 'normal' })); }
     for (const p of this.picks) p.ready = false;
     this.teamMatch = this.gauntlet = null;
     if (this.mode === 'gauntlet') { this.startGauntlet(seed); return; }
@@ -659,11 +659,16 @@ export abstract class MatchFlow {
     this.beginPlaying();
   }
 
+  /** The ship that player i flies: the one to come, for someone on the practice range who has just lost theirs. */
+  flownBy(i: number): ShipConfig | undefined {
+    const { world } = this, s = world?.ships[i];
+    return s && this.practice && !s.alive ? shipAfter(world!, s) : s?.cfg;
+  }
+
   /** The ship before (-1) or after (1) the one that player 1 flies on the practice range, in the order of their list. */
   shipBeside(dir: 1 | -1): ShipConfig {
-    const world = this.world!, [flown] = world.ships, now = flown.alive ? flown.cfg : shipAfter(world, flown)!;
     const ids = this.duelChoices({ ...this.picks[0], filter: '' }).filter((id) => id !== RANDOM_SHIP);
-    return this.ship(stepPick(ids, now.id, dir));
+    return this.ship(stepPick(ids, this.flownBy(0)!.id, dir));
   }
 
   /** On the practice range: fly that ship from here on. It is player 1's pick on the menu then too. */
