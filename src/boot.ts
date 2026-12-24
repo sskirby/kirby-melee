@@ -10,6 +10,7 @@ import { NoWebGLError } from './render.ts';
 import { normalizeCode } from './net.ts';
 import { forgetInvite, invitedTo } from './online.ts';
 import { asReported, loadErrorReporting, reportError, reportPlayerProblem, setOwnShips, startTelemetry } from './telemetry.ts';
+import { stopZoom } from './screen.ts';
 import { renderFatal } from './ui.tsx';
 import { Game } from './main.ts';
 import { $ } from './element.ts';
@@ -21,6 +22,7 @@ declare global {
 }
 
 async function boot() {
+  stopZoom();
   startTelemetry(); // visitor count now; error reporting once the menu is up (src/telemetry.ts)
   // Saved config tweaks apply on top of the files in config/. ?notweaks skips them for one visit.
   const store = new TweakStore();

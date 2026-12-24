@@ -3,7 +3,7 @@
 // kept (src/unsent-runs.ts) and tried again, on later visits too, until it has arrived. The player can delete all
 // they sent from this browser, with the secrets it kept of them (src/sent-runs.ts).
 
-import { MAX_DELETED, SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
+import { hashOf, MARK_LENGTH, MAX_DELETED, SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
 import { BALANCE, RELEASE } from './release.ts';
 import { SentRuns, type SecretOfRun } from './sent-runs.ts';
 import { countEvent, reportError, reportPlayerProblem } from './telemetry.ts';
@@ -56,6 +56,8 @@ export class Leaderboard {
   /** The balance version this copy of the game has: a run flown on an older one was another challenge. */
   balance = BALANCE;
   loading = false;
+  /** The marks of the runs that were sent from this browser, as the list shows them. */
+  mine: ReadonlySet<string> = new Set();
   /** The list couldn't be loaded the last time. (An older one may still be in `runs`.) */
   down = false;
   sending: Sending = null;
@@ -104,11 +106,18 @@ export class Leaderboard {
     this.changed();
     try {
       const res = await fetch(`${LEADERBOARD_URL}?season=${SEASON}`, { cache, signal: AbortSignal.timeout(GIVE_UP_MS) });
-      this.show(shownRuns(await res.json()));
+      const runs = shownRuns(await res.json());
+      await this.findMine(); // (before the list is seen)
+      this.show(runs);
       this.down = false;
     } catch { this.down = true; }
     this.loading = false;
     this.changed();
+  }
+
+  /** Work out the marks of the runs sent from here. A page that isn't served securely (a preview on another machine) has no means to. */
+  private async findMine(): Promise<void> {
+    try { this.mine = new Set(await Promise.all(this.sent.read().map(async (s) => (await hashOf(s.secret)).slice(0, MARK_LENGTH)))); } catch { /* no mark, then */ }
   }
 
   private show(runs: readonly ShownRun[]): void { this.runs = runs.filter((r) => !this.gone.has(r.id)); }
