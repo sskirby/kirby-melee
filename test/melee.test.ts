@@ -51,6 +51,24 @@ test('in a melee the first four have a seat, the fifth watches, and all see the 
   assert.equal(r.host.online!.watcherCount, 1);
 });
 
+test('budgets with a fraction are the same for everyone, who can all get ready', async () => {
+  for (const [tweak, budget] of [[{ meleeBudget: 60.4 }, 60.4], [{ minBudget: 60.6 }, 60.6], [{ maxBudget: 45.4 }, 45.4], [{ budgetStep: 0.25 }, 60.25]] as const) {
+    for (const twoTeams of [false, true]) {
+      const r = await melee(3, { host: { 'config/teams.json': tweak } });
+      if ('budgetStep' in tweak) for (let i = 0; i < 3; i++) r.host.stepBudget(i, 1);
+      if (twoTeams) r.host.setTwoTeams(true);
+      r.settle();
+      const what = JSON.stringify([tweak, twoTeams]);
+      for (const g of r.all((g) => g)) {
+        assert.deepEqual(g.crowd.map((p) => p.budget), [budget, budget, budget], what);
+        assert.deepEqual(g.fleets.map((f) => f.budget), r.host.fleets.map((f) => f.budget), what);
+      }
+      ready(r);
+      assert.deepEqual(r.all((g) => g.state), ['playing', 'playing', 'playing'], what);
+    }
+  }
+});
+
 test('each player draws their own team, which the others see', async () => {
   const r = await melee(3);
   const third = r.watchers[0], before = teams(third);

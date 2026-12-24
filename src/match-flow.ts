@@ -644,7 +644,7 @@ export abstract class MatchFlow {
   private terms(): string { return JSON.stringify([this.teamTerms(0), this.fleets[1]?.team]); }
 
   /** What a player of this side says yes to with a ready: who is on which side, what both may spend, and their own team's ships. */
-  teamTerms(side: number): string { return JSON.stringify([this.crowd.map((p) => p.side), this.fleets.map((f) => Math.round(f.budget)), this.fleets[side]?.team]); }
+  teamTerms(side: number): string { return JSON.stringify([this.crowd.map((p) => p.side), this.fleets.map((f) => f.budget), this.fleets[side]?.team]); }
 
   /** The teams or their ships were changed: show it, everyone online too, and remember it. */
   private fleetsChanged(): void {

@@ -1775,7 +1775,7 @@ export class OnlineSession {
     const fleets = sent.map((f: { [K in keyof FleetView]?: unknown } | null): SideFleet | null => {
       const team = checkTeam(f?.team, (id) => !!this.game.shipById(id)), { budget, kept } = f ?? {};
       if (!team || !isNum(budget) || !Array.isArray(kept) || !kept.every((k) => isInt(k) && k in team)) return null;
-      return { team, budget: Math.round(budget), extra: 0, keep: { of: String(team), places: kept } };
+      return { team, budget, extra: 0, keep: { of: String(team), places: kept } };
     });
     return fleets.every((f) => f !== null) ? fleets : null;
   }
@@ -1785,7 +1785,7 @@ export class OnlineSession {
     const g = this.game, isShip = (id: string) => !!g.shipById(id);
     return {
       ship: typeof sent.ship === 'string' && (sent.ship === RANDOM_SHIP || isShip(sent.ship)) ? sent.ship : pick.ship,
-      budget: isNum(sent.budget) ? g.withinBudgets(Math.round(sent.budget)) : pick.budget,
+      budget: isNum(sent.budget) ? g.withinBudgets(sent.budget) : pick.budget,
       team: checkTeam(sent.team, isShip),
     };
   }
@@ -1817,7 +1817,7 @@ export class OnlineSession {
       if (tm.over) return;
     }
     // (This page's own budget may be another one, and a rematch with these teams has to fit the host's.)
-    if (back) g.picks.forEach((p, i) => { p.budget = g.withinBudgets(Math.round((budgets as number[])[i])); });
+    if (back) g.picks.forEach((p, i) => { p.budget = g.withinBudgets((budgets as number[])[i]); });
     if (melee && this.me !== you) { // (they let us in to watch, before they noticed that we had been lost)
       this.me = you as number;
       if (!this.watching) this.sayWhoWeAre();

@@ -228,7 +228,7 @@ function picksAreAllowed(g: FakeGame) {
   const { ships, teams } = g.config;
   for (const [i, p] of g.picks.entries()) {
     assert.ok(p.ship === RANDOM_SHIP || g.shipById(p.ship), `ship ${p.ship}`);
-    assert.ok(Number.isInteger(p.budget) && p.budget >= teams.minBudget && p.budget <= teams.maxBudget, `budget ${p.budget}`);
+    assert.ok(Number.isFinite(p.budget) && p.budget >= teams.minBudget && p.budget <= teams.maxBudget, `budget ${p.budget}`);
     assert.ok(Array.isArray(p.team) && p.team.length && p.team.every((id) => g.shipById(id)), `team ${p.team}`);
     assert.equal(typeof p.ready, 'boolean');
     // (Spectators only look on: the host has checked it.)

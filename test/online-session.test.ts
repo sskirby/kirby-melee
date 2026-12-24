@@ -388,6 +388,17 @@ test('the host refuses a guest team over its budget, and unreadies when the gues
   assert.deepEqual([host.state, host.teamMatch?.teams[1].map((s) => s.id)], ['playing', [cheapest]]);
 });
 
+test('in a team battle a guest\'s budget with a fraction is what the host goes by too', async () => {
+  const ships = (await browser()).config.ships, a = ships.find((s) => s.score > 20)!;
+  const tweaks = { 'config/teams.json': { defaultBudget: a.score + 0.4 }, [`config/ships/${a.id}.json`]: { score: a.score + 0.4 } } as TweakFiles;
+  const r = await room({ host: tweaks, guest: tweaks }), { host, guest } = r;
+  host.setMode('team');
+  r.settle();
+  assert.deepEqual([host.picks[1].budget, guest.picks[1].budget], [a.score + 0.4, a.score + 0.4]);
+  host.online!.receive(pickOf(guest, { team: [a.id], ready: true })); // a team that costs all of it
+  assert.deepEqual([readies(host), host.picks[1].team], [[false, true], [a.id]]);
+});
+
 test('hazard level changes that cross settle on one level, and a "ready" given at another level does not count', async () => {
   const r = await room();
   const { host, guest } = r;
