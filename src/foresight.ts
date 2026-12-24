@@ -29,7 +29,7 @@ const SAME_WITHIN = 30;
 /** ...and, if it doesn't say whose it is (a bump, say), within this distance. In arena units. */
 const SAME_NEAR = 150;
 /** A request of ours to pause or go on that came too late for its tick is still to come for this many ticks. */
-const LATE = 30;
+const LATE = 120;
 /** How fast a ship glides to its new place: the rate of `approach`. */
 const GLIDE = 12;
 /** Further away than this, it is somewhere else altogether (a jump that never was, say): it is just shown there. In arena units. */
@@ -137,7 +137,7 @@ export class Foresight {
     let asked = 0; // to pause or go on, too late for its tick: the host does it with the next one
     for (let t = tick - LATE; t < to; t++) {
       const told = ours.get(t), sent = own.get(t);
-      if (told !== undefined) asked = (asked | requestsOf(sent ?? 0)) & ~requestsOf(told);
+      if (told !== undefined) asked = (requestsOf(sent ?? 0) || asked) & ~requestsOf(told); // (of two, the last)
       if (t < tick) continue;
       const hostTold = hosts.get(t);
       if (hostTold === undefined && known) { known = false; host = this.holdsOn(host, t); }

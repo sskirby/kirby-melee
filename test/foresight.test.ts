@@ -404,3 +404,18 @@ test('the guest\'s picture never stands still as the lag gets less, and goes on 
   assert.ok(r.guest.online!.lock!.delayTicks < delayTicks - 5);
   assert.deepEqual(still, []);
 });
+
+test('of a pause and going on again that both come too late, the guest\'s screen keeps to the last', async () => {
+  for (const [lost, presses, flips] of [[12, [1, 2], 2], [12, [1, 5], 2], [40, [1], 1]] as const) {
+    const { r, play } = await flying();
+    let n = 0, turns = 0, was = false;
+    r.guestLink.loses = (m) => m.type === 'in' && n < lost;
+    play(2, () => {
+      n++;
+      if ((presses as readonly number[]).includes(n)) r.guest.togglePause();
+      if (r.guest.onlinePaused !== was) { turns++; was = r.guest.onlinePaused; }
+    });
+    assert.equal(turns, flips, `${lost} frames lost, pressed at ${presses}`);
+    assert.equal(r.guest.onlinePaused, r.host.onlinePaused);
+  }
+});

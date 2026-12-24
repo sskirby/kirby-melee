@@ -16,13 +16,16 @@ export type ShipCue = 'shieldDown' | 'lowCrew';
 export class ShipWatch {
   private seen = new Map<number, { shielded: boolean; low: boolean }>();
 
-  /** What has happened to these ships since the last look. A ship seen for the first time has had nothing happen to it. */
-  look(ships: readonly Ship[]): { cue: ShipCue; ship: Ship }[] {
+  /**
+   * What has happened to these ships since the last look. A ship seen for the first time has had nothing happen to it.
+   * `told`: the same ships with the crews to go by, if those on screen are only a guess (src/foresight.ts).
+   */
+  look(ships: readonly Ship[], told = ships): { cue: ShipCue; ship: Ship }[] {
     const cues: { cue: ShipCue; ship: Ship }[] = [];
     for (const ship of ships) {
       if (!ship.alive) { this.seen.delete(ship.id); continue; }
       const was = this.seen.get(ship.id);
-      const crew = ship.crew / ship.cfg.crew;
+      const crew = (told.find((s) => s.id === ship.id) ?? ship).crew / ship.cfg.crew;
       const now = { shielded: ship.shield > 0, low: crew < (was?.low ? LOW_CREW_OVER : LOW_CREW) };
       if (was?.shielded && !now.shielded) cues.push({ cue: 'shieldDown', ship });
       if (was && !was.low && now.low) cues.push({ cue: 'lowCrew', ship });
