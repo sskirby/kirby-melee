@@ -218,7 +218,7 @@ export class Game extends MatchFlow {
   }
 
   showHowToPlay(on: boolean): void {
-    if (on && this.overlay === 'menu') this.newHere = false;
+    if (on) this.newHere = false;
     super.showHowToPlay(on);
   }
 
@@ -829,7 +829,7 @@ export class Game extends MatchFlow {
       this.keys.clearPressed();
     }
     if (this.howToPlay) {
-      // Nor does anything here reach the picker behind it: Esc and Enter go back, and the mute key still mutes.
+      // Nor does anything here reach the picker or the pause behind it: Esc and Enter go back, and the mute key still mutes.
       if (this.pausePressed() || this.keys.consumeEnter()) this.showHowToPlay(false);
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();

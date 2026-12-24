@@ -118,7 +118,7 @@ export function App({ g }: GameProps) {
       {/* (It would lie over the pause menu and the result.) */}
       {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
       {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
-      {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
+      {(ov === 'pause' || g.onlinePaused) && (g.howToPlay ? <HowToPlay g={g} wait={g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Pause g={g} />)}
       {ov === 'over' && <Over g={g} />}
       {ov === 'replay' && <ReplayBar g={g} />}
       {ov === 'stopped' && <Stopped g={g} />}
@@ -126,7 +126,7 @@ export function App({ g }: GameProps) {
       {ov === 'gauntlet' && <GauntletBetween g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />}
       {ov === 'online' && <Online g={g} />}
       {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
-      {/* (While paused it has its place in the pause menu.) */}
+      {/* (While paused it has its place on that screen.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
       {g.toastText && (
         <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
@@ -206,9 +206,9 @@ function waitNews(g: Game): { wait: string; end: string; box: string } {
 /** What the screen that is up says first. */
 function screenNews(g: Game): string {
   if (g.practice && g.overlay === null) return `You fly the ${g.flownBy(0)?.name}.`;
+  if (g.howToPlay) return 'How to play.';
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
-  if (g.howToPlay) return 'How to play.';
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
   if (g.overlay === 'gauntlet') return gauntletNews(g);
   const r = g.overlay === 'over' ? matchResult(g) : g.overlay === 'between' ? betweenResult(g) : null;
@@ -258,7 +258,7 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
     {row && g.online?.theirAway && !g.spectating && <div className="text-base font-normal">You can go on once they are back.</div>}
     <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
       {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
-      {g.online?.mayStopWaiting && <HoldButton g={g} action="stopWaiting" hotkey="Esc" id="btn-stop-waiting" className="pointer-events-auto text-base font-normal">Stop waiting</HoldButton>}
+      {g.online?.mayStopWaiting && <HoldButton g={g} action="stopWaiting" hotkey={g.howToPlay ? undefined /* there Esc goes back */ : 'Esc'} id="btn-stop-waiting" className="pointer-events-auto text-base font-normal">Stop waiting</HoldButton>}
       {/* No pause gets through to an opponent gone quiet, so by touch this is the way out. Not at a mere hiccup: a thumb may be coming down there. */}
       {leave && !g.waitMenu /* which has its own */ && g.online?.longStalled && <Button id="btn-wait-leave" className="pointer-events-auto text-base font-normal" onClick={() => g.leaveOnline()}>Leave</Button>}
     </div>
@@ -689,7 +689,7 @@ function pauseNote(g: Game): string {
   return `${by === o.me ? 'You' : o.opponent} ${what} Either of you can resume.`;
 }
 
-/** The pause screen's title, buttons and keys. */
+/** The pause screen's title and buttons. */
 function PauseMenu({ g }: GameProps) {
   const players = g.config.controls.players;
   const keys = (codes: (string | undefined)[]) => codes.filter((c): c is string => !!c).map(keyLabel).join(' / ');
@@ -708,14 +708,15 @@ function PauseMenu({ g }: GameProps) {
       </div>
       {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={g.online?.theirAway || !!g.online?.absence /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+      <div className={g.touchUi ? 'grid grid-cols-[1fr_auto_1fr] items-center gap-3' : 'flex gap-3'}>
         <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{g.gauntlet ? 'End the run' : offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
+        {/* The keys are there, among the rest. */}
+        <Button id="btn-pause-how" className="col-start-1 row-start-1 whitespace-nowrap" onClick={() => g.showHowToPlay(true)}>How to play</Button>
         <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
       </div>
       <HomeScreenHint g={g} />
       <ShakeSwitch />
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
-      {!g.touchUi && <PauseKeys g={g} />}
     </>);
 }
 
@@ -738,31 +739,6 @@ function keysFor(g: Game, i: number, action: keyof PlayerKeys): string[] {
 
 /** An ability's name, or which key it is on if it has none. */
 const abilityName = (ship: ShipConfig, slot: Slot): string => ship[slot]?.name || (slot === 'primary' ? 'Primary' : 'Special');
-
-/** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
-function PauseKeys({ g }: GameProps) {
-  const ships = g.world?.ships ?? [];
-  const o = g.online;
-  const shown = ships.map((s, i) => ({ cfg: g.flownBy(i) ?? s.cfg, i })).filter(({ i }) => (o ? !o.watching && i === o.flies : 'human' in (g.controllers[i] ?? {})));
-  if (!shown.length) return null;
-  const keys = (i: number, action: keyof PlayerKeys) => keysFor(g, i, action).join(' or ');
-  return (
-    <div id="pause-keys" className="mt-2 flex gap-4">
-      {shown.map(({ cfg, i }) => (
-        <Panel key={i} color={g.colors[i]} className={cx('keys', `p${i}`, 'w-64 px-3.5 py-2.5')}>
-          <h2 className="m-0 mb-1.5 text-base text-(--pc)">Player {i + 1}{o && ' (you)'} <Role>{cfg.name}</Role></h2>
-          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
-            {([
-              ['Turn', `${keys(i, 'left')}  ${keys(i, 'right')}`],
-              ['Thrust', keys(i, 'thrust')],
-              [abilityName(cfg, 'primary'), keys(i, 'primary')],
-              [abilityName(cfg, 'secondary'), keys(i, 'secondary')],
-            ] as const).map(([what, key]) => (
-              <div key={what} className="contents"><dt className="font-bold whitespace-pre">{key}</dt><dd className="m-0 opacity-80">{what}</dd></div>))}
-          </dl>
-        </Panel>))}
-    </div>);
-}
 
 /** Why the other side is gone, and whether someone else can still come. */
 const partedNote = (g: Game): string => `${g.parted?.reason ?? ''}${g.online?.waiting ? ` ${g.lobby.roomNote}` : ''}`;

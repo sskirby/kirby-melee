@@ -110,10 +110,11 @@ test('a melee paused by one of them says by whom, and that any of them can resum
   r.guest.togglePause();
   r.run(20);
   assert.match(p.text('pause'), /Bo paused the game\. Any player can resume\./);
-  assert.match(p.text('pause-keys'), /^Player 3 \(you\)/);
-  p.game.togglePause();
+  p.game.showHowToPlay(true);
+  assert.deepEqual([p.shows('how-to-play'), p.shows('pause')], [true, false]);
+  r.guest.togglePause();
   r.run(20);
-  assert.equal(p.shows('pause'), false);
+  assert.deepEqual([p.game.howToPlay, p.shows('pause')], [false, false], 'the fight goes on for those who read, too');
 });
 
 /** Everything of these players is lost, and the melee ends. */

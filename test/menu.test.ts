@@ -96,11 +96,12 @@ test('how to fly and how a gauntlet goes are told once, not all over the menu', 
   assert.doesNotMatch(p.text('gauntlet'), /crew|Upgrades|points/, 'the best runs stand alone');
   p.game.showHowToPlay(true);
   assert.match(p.text('how-to-play'), /Esc pauses/);
+  assert.deepEqual(p.buttons('how-to-play'), ['Back to the menu (Esc)']);
   assert.match(p.text('how-to-play'), rules); // (seen on a phone only: e2e/how-to-play.spec.ts)
   p.game.showHowToPlay(false);
   p.game.startMatch({ seed: 1 });
   p.press('Escape');
-  assert.ok(p.shows('pause-keys'));
+  assert.ok(p.buttons('pause').includes('How to play'), 'which has the keys');
   assert.doesNotMatch(p.text('pause'), /toggles sound/);
   assert.match(p.html('id="sound-toggle"'), /title="[^"]*\(M\)"/, 'the sound button names its key');
 });
