@@ -817,11 +817,13 @@ test('fingers can not zoom the page, on the menu, in a fight or on the pause scr
   await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error('refused')); });
   await openGame(page);
   const cdp = await page.context().newCDPSession(page);
-  /** Drags one finger, or two apart, 100 px in small steps, as a browser only takes slow moves for a scroll or a pinch. */
-  const drag = async ({ x, y }: { x: number; y: number }, fingers: 1 | 2) => {
+  /** Drags one finger, or two apart or together, 100 px in small steps, as a browser only takes slow moves for a scroll or a pinch. */
+  const drag = async ({ x, y }: { x: number; y: number }, fingers: 1 | 2, way: 'apart' | 'together' = 'apart') => {
     const at = (d: number): Point[] => fingers === 1 ? [{ x, y: y - d, id: 1 }] : [{ x: x - 20 - d, y, id: 1 }, { x: x + 20 + d, y, id: 2 }];
-    await touch(cdp, 'touchStart', at(0));
-    for (let d = 10; d <= 100; d += 10) await touch(cdp, 'touchMove', at(d));
+    const steps = Array.from({ length: 11 }, (_, i) => at(i * 10));
+    if (way === 'together') steps.reverse();
+    await touch(cdp, 'touchStart', steps[0]);
+    for (const step of steps.slice(1)) await touch(cdp, 'touchMove', step);
     await touch(cdp, 'touchEnd', []);
   };
   const zoomAfterPinch = async (sel: string) => {
@@ -849,6 +851,44 @@ test('fingers can not zoom the page, on the menu, in a fight or on the pause scr
   await expect(page.locator('#pause')).toBeVisible();
   expect(await zoomAfterPinch('#pause')).toBe(1);
   expect(await zoomInSafari()).toEqual([]);
+
+  // Safari also tells the page of a pinch, which is refused, but not once the page is zoomed in: that pinch may be the way out.
+  const pinchRefused = () => page.evaluate(() => ['gesturestart', 'gesturechange'].map((type) => !document.body.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))));
+  expect(await pinchRefused()).toEqual([true, true]);
+  await page.evaluate(() => window.kirbyMelee.pauseOrWait());
+  await expect(page.locator('#pause')).toBeHidden();
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }); // however it got there
+  await expect(page.locator('html')).toHaveClass(/zoomed/);
+  expect(await pinchRefused()).toEqual([false, false]);
+  const pannedTo = () => page.evaluate(() => [visualViewport!.pageLeft, visualViewport!.pageTop]), before = await pannedTo();
+  await drag({ x: 211, y: 150 }, 1);
+  expect(await pannedTo(), 'one finger still steers, and does not move the page').toEqual(before);
+  await drag({ x: 211, y: 100 }, 2, 'together');
+  await expect.poll(() => page.evaluate(() => visualViewport!.scale), 'a pinch in the fight zooms back out').toBe(1);
+  await expect(page.locator('html')).not.toHaveClass(/zoomed/);
+  expect(await zoomAfterPinch('#view')).toBe(1);
+});
+
+test("with Safari's Page Zoom set, a page nobody pinched does not count as zoomed in", async ({ page }) => {
+  await noPixels(page);
+  // (Page Zoom shows as a scale other than 1, which only a viewport like this gives Chromium.)
+  await page.route((url) => url.pathname === '/', async (route) => {
+    const response = await route.fetch(), html = await response.text();
+    await route.fulfill({ response, body: html.replace(/(?<=name="viewport" content=")[^"]*/, 'width=563, initial-scale=1.5, minimum-scale=1.5') });
+  });
+  await openGame(page);
+  expect(await page.evaluate(() => visualViewport!.scale)).toBeCloseTo(1.5, 1);
+  await expect(page.locator('html')).not.toHaveClass(/zoomed/);
+  expect(await page.evaluate(() => document.body.dispatchEvent(new Event('gesturestart', { bubbles: true, cancelable: true })))).toBe(false);
+});
+
+test.describe('with a mouse or trackpad', () => {
+  test.use({ hasTouch: false, isMobile: false });
+  test('a pinch on the trackpad of a Mac may zoom', async ({ page }) => {
+    await noPixels(page);
+    await openGame(page);
+    expect(await page.evaluate(() => document.body.dispatchEvent(new Event('gesturestart', { bubbles: true, cancelable: true })))).toBe(true);
+  });
 });
 
 test('a player who left full screen gets it back with a button, on the menu or the pause screen', async ({ page }) => {
