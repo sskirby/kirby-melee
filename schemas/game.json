@@ -398,6 +398,33 @@
      },
      "minItems": 2
     },
+    "teamStartPositions": {
+     "type": "object",
+     "properties": {
+      "blue": {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/StartPosition"
+       },
+       "minItems": 1
+      },
+      "orange": {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/StartPosition"
+       },
+       "minItems": 1
+      }
+     },
+     "required": [
+      "blue",
+      "orange"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "startOrbiting": {
      "type": "boolean"
     },
@@ -438,6 +465,7 @@
    },
    "required": [
     "startPositions",
+    "teamStartPositions",
     "startOrbiting",
     "endDelay",
     "replaySeconds",
@@ -557,6 +585,33 @@
      },
      "minItems": 2
     },
+    "teamColors": {
+     "type": "object",
+     "properties": {
+      "blue": {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/Color"
+       },
+       "minItems": 1
+      },
+      "orange": {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/Color"
+       },
+       "minItems": 1
+      }
+     },
+     "required": [
+      "blue",
+      "orange"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "showPlayerRings": {
      "type": "boolean"
     },
@@ -638,6 +693,7 @@
     "starCount",
     "showGravityRings",
     "playerColors",
+    "teamColors",
     "showPlayerRings",
     "showShipGauges",
     "showWayOut",

@@ -1,6 +1,7 @@
 // Gates: how a player's next ship comes into a fight that goes on. For a player who brought several ships
 // (WorldOptions.reserves), a gate opens a while after one is lost, somewhere at random but clear, where everyone can
-// see it. Then the next ship shoots out of it towards the nearest enemy in sight, and can't be hurt for a moment.
+// see it. Partners in a team that shares its ships (WorldOptions.teamFleets) take the next of theirs in the order they lose them.
+// Then the next ship shoots out of it towards the nearest enemy in sight, and can't be hurt for a moment.
 // Also swapping a ship for another in flight, on the practice range.
 // The wait and the rest are in game.json (match.gate).
 
@@ -20,13 +21,24 @@ const SIZE = 2.2;
 /** How long it takes to close behind the ship, in seconds. */
 export const CLOSING_SECONDS = 0.6;
 
-/** How many ships its player still has after this one. */
-export const shipsToCome = (world: World, s: Ship): number => (world.endless ? Infinity : world.fleets[s.player].length - 1 - s.nth);
+/**
+ * Where in its player's fleet the ship is that comes after this one: past every ship that has flown, and those that partners
+ * who have been waiting for longer will fly.
+ */
+function placeAfter(world: World, s: Ship): number {
+  if (!world.teamed) return s.nth + 1;
+  const partners = world.ships.filter((p) => p.side === s.side), flown = Math.max(...partners.map((p) => p.nth));
+  const first = (p: Ship) => !p.alive && (s.alive || p.lostFor > s.lostFor || (p.lostFor === s.lostFor && p.player < s.player));
+  return flown + 1 + partners.filter(first).length;
+}
+
+/** How many ships its player still has after this one: of a team's, those that no partner is waiting for already. */
+export const shipsToCome = (world: World, s: Ship): number => (world.endless ? Infinity : Math.max(0, world.fleets[s.player].length - placeAfter(world, s)));
 
 /** The ship its player flies after this one, if any. */
 export function shipAfter(world: World, s: Ship): ShipConfig | undefined {
   const fleet = world.fleets[s.player];
-  return fleet[s.nth + 1] ?? (world.endless ? fleet.at(-1) : undefined);
+  return fleet[placeAfter(world, s)] ?? (world.endless ? fleet.at(-1) : undefined);
 }
 
 /**
@@ -54,10 +66,9 @@ export function updateGates(world: World): void {
   for (const g of world.gates) g.t += over && g.t > 0 ? world.dt : -world.dt;
   world.gates = world.gates.filter((g) => g.t > -CLOSING_SECONDS && !(over && g.t >= openSeconds));
   const arrived: Ship[] = [];
+  for (const s of world.ships) if (!s.alive) s.lostFor += world.dt; // (of all before any, as who has waited longest comes first)
   world.ships.forEach((s, seat) => {
-    if (s.alive) return;
-    s.lostFor += world.dt;
-    if (over || shipsToCome(world, s) <= 0) return;
+    if (s.alive || over || shipsToCome(world, s) <= 0) return;
     const gate = gateOf(world, s);
     if (gate && gate.t <= 0) arrived.push(world.ships[seat] = nextShip(world, s, gate));
   });
@@ -114,7 +125,7 @@ function nextShip(world: World, lost: Ship, gate: Gate): Ship {
 /** A new ship for the player of `was`. */
 function another(world: World, was: Ship, cfg: ShipConfig): Ship {
   const s = world.makeShip(cfg, was.player, undefined, was.side);
-  s.nth = was.nth + 1;
+  s.nth = placeAfter(world, was);
   // Mines wait for ever, and would pile up where ships never run out.
   if (world.endless) for (const p of world.projectiles) if (p.owner === was && !p.lifetime) p.alive = false;
   s.heldOver = { primary: true, secondary: true }; // keys that are down already have not been pressed for this ship

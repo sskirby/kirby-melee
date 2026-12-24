@@ -5,7 +5,8 @@
 //
 // The host tells everyone of the picker with 'view', which says whose seat is whose, and of each match with 'match'. A
 // player says what they picked with 'pick', and sends keys as a duel's guest does. Any of them can ask for
-// another mode ('ask-mode'). Only the host changes the hazards, what teams may cost, and the computers' seats.
+// another mode ('ask-mode'). In a melee between two teams, whose ships the host draws, a player asks it for others, or for
+// the other side ('ask-fleet'). Only the host changes the hazards, what teams may cost, and the computers' seats.
 //
 // A match waits for nobody. The computer flies for a player who is lost, looks elsewhere or falls too far behind (Lockstep.leave),
 // until they are back: then they get the match as it stands, and go on. Who joins again with the token they had their seat with is the same
@@ -15,6 +16,7 @@ import { AIPilot } from './ai.ts';
 import { makeRng, type Rng } from './util.ts';
 import { cleanName } from './player-name.ts';
 import { otherRelease, type Release } from './release.ts';
+import { sideSizes } from './fleets.ts';
 import { teamFits } from './teams.ts';
 import { MELEE_SEATS, seatNames, type PlayerPick } from './match-flow.ts';
 import type { Channel, Lockstep } from './net.ts';
@@ -122,18 +124,21 @@ export class MeleeRoom {
     if (this.playing) return;
     for (const ch of this.everyone()) {
       if (this.seatOf(ch) >= 0 || this.maybeSeated(ch)) continue;
+      let side: number | undefined; // (of the computer that they replace)
       if (this.crowd.length >= MELEE_SEATS) {
         const computer = this.crowd.findLastIndex((p) => !p.human);
         if (computer < 0) break;
+        ({ side } = this.crowd[computer]);
         this.unseat(computer);
       }
-      this.sit(this.session.game.newcomer(true), seatFor(ch));
+      this.sit(this.session.game.newcomer(true, { side }), seatFor(ch));
     }
   }
 
   /** The room changed: seat whoever can be, and show everyone the picker. */
   tell(): void {
     this.fill();
+    if (!this.playing) this.session.game.settleTeams();
     this.session.names = seatNames(this.crowd);
     for (const ch of this.everyone()) ch.send(this.session.view(ch));
     this.countWatchers();
@@ -247,7 +252,9 @@ export class MeleeRoom {
         return true;
       case 'ask-mode':
         if (pick && !this.playing && (msg.mode === 'duel' || msg.mode === 'team')) session.game.setMode(msg.mode);
+        else if (pick && !this.playing && msg.mode === 'melee' && typeof msg.teams === 'boolean') session.game.setTwoTeams(msg.teams);
         return true;
+      case 'ask-fleet': if (pick && !this.playing) this.askedForFleet(i, msg); return true;
       // The hazards are the host's, and a mode is asked for in a melee (above): they chose before they heard that this is a melee.
       case 'mode': case 'hazards':
         if (ch === session.link) session.settingCounts(msg.type, msg.n); // (the only one who had a say)
@@ -257,17 +264,38 @@ export class MeleeRoom {
     }
   }
 
+  /** A player wants something else for their team. One that the ships have changed for since they asked didn't mean these. */
+  private askedForFleet(i: number, msg: Extract<Received, { type: 'ask-fleet' }>): void {
+    const g = this.session.game, side = this.crowd[i].side!, team = g.inTeams ? g.fleets[side].team : null;
+    if (!team || String(msg.team) !== String(team)) return;
+    if (msg.what === 'draw') g.drawSide(side);
+    else if (msg.what === 'switch') g.changeSide(i);
+    else if (msg.what === 'keep' && isInt(msg.at) && msg.at in team) g.keepInSide(side, msg.at);
+  }
+
   private picked(i: number, msg: Extract<Received, { type: 'pick' }>): void {
     const { session } = this, g = session.game, pick = this.crowd[i];
     if (msg.mode !== 'melee') return; // from before they heard that this is one
     if (isInt(msg.n)) this.seats[i].heard = msg.n; // (even if it comes to nothing: then they are to see what stands)
     // One from before the last match began, or before they heard what their team may cost now, is followed by another.
-    if (this.playing || msg.round !== session.matches || msg.budget !== pick.budget) return;
+    if (this.playing || msg.round !== session.matches) return;
+    if (g.inTeams || msg.side !== undefined) { this.saidReady(i, msg.ready === true && this.sawTeam(i, msg)); return; }
+    if (msg.budget !== pick.budget) return;
     const { team } = session.checkPick(msg, pick);
     const fits = !!team && teamFits(team, pick.budget, g.config.ships, g.config.teams);
     if (fits) pick.team = team;
-    const before = pick.ready;
-    pick.ready = msg.ready === true && fits && msg.hazards === g.hazardLevel;
+    this.saidReady(i, msg.ready === true && fits && msg.hazards === g.hazardLevel);
+  }
+
+  /** Whether a player of two teams has said so of the ships that theirs has now, and of nothing else. */
+  private sawTeam(i: number, msg: Extract<Received, { type: 'pick' }>): boolean {
+    const { game: g } = this.session, { side } = this.crowd[i];
+    return g.inTeams && msg.side === side && msg.hazards === g.hazardLevel && String(msg.team) === String(g.fleetOf(i).team);
+  }
+
+  private saidReady(i: number, ready: boolean): void {
+    const { session } = this, g = session.game, pick = this.crowd[i], before = pick.ready;
+    pick.ready = ready;
     if (pick.ready && !before) g.notify(`${session.nameOf(i)} is ready`);
     this.tell();
     session.maybeStart();
@@ -280,8 +308,9 @@ export class MeleeRoom {
 
   /** Whether everyone is ready for a match, with a team that they may have. (The computers always are.) */
   get allReady(): boolean {
-    const { ships, teams } = this.session.game.config, here = new Set(this.everyone());
-    return !this.tooFew && this.crowd.every((p, i) => (!p.human || (!!p.ready && (!i || here.has(this.seats[i].ch!)))) && teamFits(p.team, p.budget, ships, teams));
+    const g = this.session.game, { ships, teams } = g.config, here = new Set(this.everyone());
+    const fits = (i: number) => { const { team, budget } = g.fleetOf(i); return teamFits(team, budget, ships, teams, g.inTeams ? sideSizes(this.crowd)[this.crowd[i].side!] : 1); };
+    return !this.tooFew && this.crowd.every((p, i) => (!p.human || (!!p.ready && (!i || here.has(this.seats[i].ch!)))) && fits(i));
   }
 
   /** Who flies each ship of the next match. */

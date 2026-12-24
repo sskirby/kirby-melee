@@ -50,7 +50,7 @@ import { tweakedReadJson, checkTweakFiles, countFightFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, KeyTiming, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, delayTicksFor, hashText, inputDelayFor, isPlayer, joinError, playersCanMend, normalizeCode, linkCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { asReported, countEvent, reportError, reportOutOfTurn, reportOverLimit, reportPlayerProblem } from './telemetry.ts';
-import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type PickView, type PilotInfo, type Received, type StartInfo } from './protocol.ts';
+import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type FleetView, type PickView, type PilotInfo, type Received, type StartInfo } from './protocol.ts';
 import { otherRelease, type Release } from './release.ts';
 import { isSkill } from './skill.ts';
 import { isHazardLevel } from './hazard-level.ts';
@@ -58,6 +58,7 @@ import { saveWorld, loadWorld } from './netstate.ts';
 import { Foresight } from './foresight.ts';
 import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
 import { World, WorldFullError } from './sim.ts';
+import { starters } from './sides.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { cleanName } from './player-name.ts';
@@ -66,9 +67,14 @@ import { seatToken, rememberSeat, type RoomToReopen } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { MELEE_SEATS, seatNames, type Leaving, type MatchFlow, type PlayerPick } from './match-flow.ts';
 import { MeleeRoom } from './melee.ts';
+import type { SideFleet } from './fleets.ts';
 import type { DuelResult } from './teams.ts';
 import { NO_TALLY, packTally, unpackTally, type Tally } from './tally.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
+
+/** Which side each player of a melee is on, as the host sent it: 0 or 1, with someone on each and a ship of these teams' for everyone. Null if not. */
+const checkSides = (sent: unknown, teams: readonly string[][]): number[] | null =>
+  (Array.isArray(sent) && sent.every((s) => s === 0 || s === 1) && teams.every((team, side) => { const n = sent.filter((s) => s === side).length; return n > 0 && n <= team.length; }) ? sent.slice() : null);
 
 /** What a player picked, as another browser sent it: unchecked (OnlineSession.checkPick). */
 interface SentPick { ship?: unknown; budget?: unknown; team?: unknown }
@@ -665,8 +671,8 @@ export class OnlineSession {
 
   /** What the next match would be played with, to compare. */
   termsNow(): string {
-    const { mode, hazardLevel, picks } = this.game;
-    return JSON.stringify([mode, hazardLevel, picks.map((p) => (mode === 'duel' ? p.ship : p.team))]);
+    const { mode, hazardLevel, picks, inTeams, fleets } = this.game;
+    return JSON.stringify([mode, hazardLevel, inTeams ? [picks.map((p) => p.side), fleets.map((f) => f.team)] : picks.map((p) => (mode === 'duel' ? p.ship : p.team))]);
   }
 
   /** A match now would be the last one again: against the same player, and nobody has changed anything in the picker. */
@@ -1317,8 +1323,9 @@ export class OnlineSession {
   view(to?: Channel): NetMessage {
     const g = this.game;
     if (this.melee) {
-      const picks = g.crowd.map(({ ship, ready, budget, team, human, skill, name = '', away = false }) => ({ ship, ready: !!ready, budget, team, human, skill, name, away }));
-      return { type: 'view', mode: 'melee', hazards: g.hazardLevel, menu: g.state === 'menu', waiting: false, picks, you: to ? this.melee.seatOf(to) : SPECTATOR, round: this.matches, heard: to ? this.melee.heardOf(to) : 0 };
+      const picks = g.crowd.map(({ ship, ready, budget, team, human, skill, name = '', away = false, side }) => ({ ship, ready: !!ready, budget, team, human, skill, name, away, ...(g.twoTeams && { side }) }));
+      const fleets = g.twoTeams ? { fleets: g.fleets.map((f) => ({ budget: f.budget, team: f.team, kept: g.keptOf(f) })) } : {};
+      return { type: 'view', mode: 'melee', hazards: g.hazardLevel, menu: g.state === 'menu', waiting: false, picks, you: to ? this.melee.seatOf(to) : SPECTATOR, round: this.matches, heard: to ? this.melee.heardOf(to) : 0, ...fleets };
     }
     return { type: 'view', mode: matchMode(g), hazards: g.hazardLevel, menu: g.state === 'menu' || (this.waiting && g.state !== 'over'), waiting: this.waiting, picks: g.picks.map((p) => ({ ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team })) };
   }
@@ -1706,6 +1713,8 @@ export class OnlineSession {
     const g = this.game, { picks, you, round } = msg;
     if (!isInt(msg.heard)) return;
     if (!Array.isArray(picks) || !picks.length || picks.length > MELEE_SEATS || !isInt(you) || !isInt(round) || you === 0 || you < SPECTATOR || you >= picks.length) return;
+    const fleets = msg.fleets === undefined ? null : this.checkFleets(msg.fleets), sides = fleets && checkSides(picks.map((p: SentView | null) => p?.side), fleets.map((f) => f.team));
+    if (msg.fleets !== undefined && !sides) return;
     if (msg.menu === true) {
       if (!this.hostMovedOn()) return; // the host sends no more of the match
       if (you < 0 && g.state !== 'menu') g.showMenu();
@@ -1747,6 +1756,9 @@ export class OnlineSession {
       const view = i === you ? { sort: old.sort } : {}; // (only this browser's)
       return { ...old, ...view, ship, budget, team: team ?? old.team, ready: v.ready === true, human: v.human !== false, skill: isSkill(v.skill) ? v.skill : 'normal', name: cleanName(v.name), away: v.away === true };
     });
+    g.crowd.forEach((p, i) => { p.side = sides?.[i]; });
+    g.twoTeams = !!fleets;
+    g.fleets = fleets ?? [];
     this.names = seatNames(g.crowd);
     if (you >= 0 && !mine) { // we have just been seated
       if (this.link.token) g.lobby.seated(this.code, this.link.token);
@@ -1755,6 +1767,17 @@ export class OnlineSession {
     }
     if (changed) this.sendPick();
     g.render();
+  }
+
+  /** Both teams' ships, as the host shows them, or null if they make no sense here. */
+  private checkFleets(sent: unknown): SideFleet[] | null {
+    if (!Array.isArray(sent) || sent.length !== 2) return null;
+    const fleets = sent.map((f: { [K in keyof FleetView]?: unknown } | null): SideFleet | null => {
+      const team = checkTeam(f?.team, (id) => !!this.game.shipById(id)), { budget, kept } = f ?? {};
+      if (!team || !isNum(budget) || !Array.isArray(kept) || !kept.every((k) => isInt(k) && k in team)) return null;
+      return { team, budget: Math.round(budget), extra: 0, keep: { of: String(team), places: kept } };
+    });
+    return fleets.every((f) => f !== null) ? fleets : null;
   }
 
   /** A pick as another browser sent it, as far as it makes sense here: a ship or budget that doesn't is left as in `pick`, and such a team is null. */
@@ -1839,7 +1862,7 @@ export class OnlineSession {
     let changed = false;
     for (const k of g.config.controls.players) {
       changed = g.pickKeys(pick, k) || changed;
-      keys.consume(k.secondary); // no human/computer switch online
+      if (keys.consume(k.secondary) && g.inTeams) g.switchSide(this.me); // (no human/computer switch online)
     }
     return changed;
   }
@@ -1859,7 +1882,10 @@ export class OnlineSession {
   }
 
   /** Player, but for the host: this mode is a melee, or the one now is. Nothing changes here until the host has changed it. */
-  askMode(mode: Mode): void { if (mode !== 'gauntlet') this.link.send({ type: 'ask-mode', mode }); }
+  askMode(mode: Mode, teams?: boolean): void { if (mode !== 'gauntlet') this.link.send({ type: 'ask-mode', mode, ...(teams !== undefined && { teams }) }); }
+
+  /** ...nor of our team's ships, or of who is in it. */
+  askFleet(what: 'draw' | 'keep' | 'switch', at?: number): void { this.link.send({ type: 'ask-fleet', what, team: this.game.fleetOf(this.me).team, ...(at !== undefined && { at }) }); }
 
   sendSetting(what: 'mode' | 'hazards'): void {
     const g = this.game, n = this.guestChanges[what];
@@ -1884,7 +1910,8 @@ export class OnlineSession {
     const p = this.game.picks[this.me];
     if (this.melee || !p) { this.syncView(); return; } // (no pick yet: a melee that has yet to seat us)
     if (this.inMelee) this.picksSaid++;
-    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, mode: matchMode(this.game), hazards: this.game.hazardLevel, menu: this.game.state === 'menu', ...(this.inMelee && { n: this.picksSaid }) });
+    const { inTeams } = this.game, { budget, team } = this.game.fleetOf(this.me);
+    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget, team, ...(inTeams && { side: p.side }), round: this.matches, mode: matchMode(this.game), hazards: this.game.hazardLevel, menu: this.game.state === 'menu', ...(this.inMelee && { n: this.picksSaid }) });
     this.syncView();
   }
 
@@ -1961,17 +1988,19 @@ export class OnlineSession {
     if (g.overlay === 'tweaks' || g.editor.saving) return;
     // Both teams must fit their budgets (the guest's was checked as it arrived; this catches a config change since).
     if (g.mode === 'team' && !g.picks.every((p) => p.team && teamFits(p.team, p.budget, g.config.ships, g.config.teams))) return;
+    const sides = g.inTeams ? g.crowd.map((p) => p.side!) : undefined;
     const start: StartInfo = {
       seed: crypto.getRandomValues(new Uint32Array(1))[0],
       mode: matchMode(g),
-      ships: this.melee ? g.crowd.map((p) => p.team[0]) : g.resolveShips(), // the host draws Random picks for both
-      teams: g.mode === 'duel' ? null : g.picks.map((p) => p.team),
+      ships: sides ? starters(g.fleets.map((f) => f.team), sides) : this.melee ? g.crowd.map((p) => p.team[0]) : g.resolveShips(), // the host draws Random picks for both
+      teams: g.mode === 'duel' ? null : sides ? g.fleets.map((f) => f.team) : g.picks.map((p) => p.team),
       hazards: g.hazardLevel,
       // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.
       delayTicks: this.guestDelay(),
       tune: pickTuning(g.config.net),
       hashEvery: Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.round(g.config.net.hashCheckSeconds / g.config.game.physics.timestep))),
       ...(this.melee && { pilots: this.melee.pilotInfo }),
+      ...(sides && { sides }),
     };
     if (this.melee) { this.playable(() => this.beginMatch(start)); return; }
     this.link.send({ type: 'start', ...start, config: this.configHash });
@@ -1993,14 +2022,17 @@ export class OnlineSession {
     if (!isInt(hashEvery) || hashEvery < 1) return null;
     let teams: string[][] | null = null;
     if (msg.mode === 'team' || melee) {
-      if (!Array.isArray(msg.teams) || msg.teams.length !== ships.length) return null;
+      const count = msg.sides === undefined ? ships.length : 2;
+      if (!Array.isArray(msg.teams) || msg.teams.length !== count) return null;
       teams = msg.teams.map((t: unknown) => checkTeam(t, isShip)).filter((t): t is string[] => !!t);
-      if (teams.length !== ships.length) return null;
+      if (teams.length !== count) return null;
     }
     if (melee) {
       if (!Array.isArray(msg.pilots) || msg.pilots.length !== ships.length) return null;
       const pilots = msg.pilots.map((p: { [K in keyof PilotInfo]?: unknown } | null): PilotInfo => ({ name: cleanName(p?.name), human: p?.human !== false, skill: isSkill(p?.skill) ? p.skill : 'normal' }));
-      return { seed, mode: 'melee', ships: teams!.map((t) => t[0]), teams, hazards, delayTicks, tune, hashEvery, pilots };
+      const sides = msg.sides === undefined ? undefined : checkSides(msg.sides, teams!);
+      if (sides === null || (sides && sides.length !== ships.length)) return null;
+      return { seed, mode: 'melee', ships: sides ? starters(teams!, sides) : teams!.map((t) => t[0]), teams, hazards, delayTicks, tune, hashEvery, pilots, ...(sides && { sides }) };
     }
     const mode: MatchMode = teams ? 'team' : 'duel';
     return { seed, mode, ships, teams, hazards, delayTicks, tune, hashEvery };
@@ -2043,10 +2075,12 @@ export class OnlineSession {
 
   /** ...a melee: every player's whole team in one fight, ship after ship. `again`: we have been in it before. */
   beginMelee(start: StartInfo, again: boolean): void {
-    const g = this.game, { teams, pilots } = start;
+    const g = this.game, { teams, pilots, sides } = start;
     g.mode = 'melee';
     g.teamMatch = null;
-    g.crowd = teams!.map((team, i) => ({ ...(g.crowd[i] ?? g.newcomer(true)), ...pilots![i], team: team.slice(), ready: false, lost: false }));
+    g.twoTeams = !!sides;
+    g.crowd = pilots!.map((pilot, i) => ({ ...(g.crowd[i] ?? g.newcomer(true)), ...pilot, ...(sides ? { side: sides[i] } : { team: teams![i].slice() }), ready: false, lost: false }));
+    if (sides) g.fleets = teams!.map((team, side) => ({ ...(g.fleets[side] ?? { budget: 0, extra: 0 }), team: team.slice() }));
     this.matches++;
     this.timing = new KeyTiming();
     this.tallyBefore = g.tally = NO_TALLY;
@@ -2058,8 +2092,7 @@ export class OnlineSession {
     this.results = [];
     this.terms = this.termsNow();
     if (!again) g.trackMatch();
-    const fleets = teams!.map((t) => t.map((id) => g.ship(id)));
-    g.newWorld(fleets.map((f) => f[0]), fleets.map(() => true), start.seed, { reserves: fleets.map((f) => f.slice(1)) });
+    g.newMelee(teams!, sides, pilots!.map(() => true), start.seed);
     g.fightCrowd = g.crowd.slice();
     this.beginLockstep(again);
   }

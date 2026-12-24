@@ -361,6 +361,12 @@ export interface GameConfig {
   match: {
     /** @minItems 2 */
     startPositions: StartPosition[];
+    teamStartPositions: {
+      /** @minItems 1 */
+      blue: StartPosition[];
+      /** @minItems 1 */
+      orange: StartPosition[];
+    };
     startOrbiting: boolean;
     endDelay: NonNegative;
     replaySeconds: Positive;
@@ -398,6 +404,12 @@ export interface GameConfig {
     showGravityRings: boolean;
     /** @minItems 2 */
     playerColors: Color[];
+    teamColors: {
+      /** @minItems 1 */
+      blue: Color[];
+      /** @minItems 1 */
+      orange: Color[];
+    };
     showPlayerRings: boolean;
     showShipGauges: boolean;
     showWayOut: boolean;

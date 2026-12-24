@@ -6,6 +6,7 @@ import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
 import { BOOST_GLOW, BoostRing } from '../fx/power-up.ts';
+import { RING_INSET, ringShape, shapedRing, type RingShape } from '../fx/ring-shape.ts';
 import { RamWave } from '../fx/ram.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
 import { onTheWayOut, wayOut, type LastWay } from '../way-out.ts';
@@ -16,6 +17,7 @@ import { approach, clamp01, drain, flicker, wave } from '../curves.ts';
 import { speedOf } from '../motion.ts';
 import { Emission } from '../emission.ts';
 import { freeTree } from '../dispose.ts';
+import { DIAMONDS } from '../sides.ts';
 import type { Ship, World } from '../sim.ts';
 import { hot, STATUS_COLORS, type EntityView, type GlowMesh, type ViewHost } from './view.ts';
 
@@ -38,8 +40,7 @@ const SHUTDOWN_SPARK_RATE = 18;
 const RING_OPACITY = 0.55;
 const CLOAKED_RING_OPACITY = 0.18;
 const CLOAKED_RING_FLICKER = 0.08;
-/** How far out the player ring sits, beyond 1.3 times the ship's radius, and how thick it is, in arena units (the same at any ship size). */
-const RING_INSET = 4;
+/** How thick the player ring is, in arena units (the same at any ship size). It is RING_INSET out. */
 const RING_WIDTH = 2.5;
 
 /** The crew and energy gauges: the same colours as the HUD bars' bright ends (HudBar in src/ui.tsx). */
@@ -60,7 +61,7 @@ const REFUSED_COLOR = '#ff3b30';
 const REFUSED_SECONDS = 0.5;
 
 /**
- * Crew and energy as two arcs just outside the player ring: crew round the
+ * Crew and energy as two arcs just outside the player ring, in its shape: crew round the
  * left side, energy round the right, each filling from the bottom up. They
  * stay put on screen however the ship turns. One ring-shaped mesh draws both
  * (one draw call), its shader picking the side and how much of it is lit.
@@ -69,10 +70,10 @@ class Gauges {
   mesh: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial>;
   u: Record<'crew' | 'energy' | 'opacity' | 'refused', THREE.IUniform<number>>;
 
-  /** `inner` and `width` are in the ship's own units (its radius is 1). */
-  constructor(inner: number, width: number) {
+  /** `from` and `width` are in arena units, as the shape takes them. */
+  constructor(shape: RingShape, from: number, width: number) {
     this.u = { crew: { value: 1 }, energy: { value: 1 }, opacity: { value: 1 }, refused: { value: 0 } };
-    this.mesh = new THREE.Mesh(new THREE.RingGeometry(inner, inner + width, 64), new THREE.ShaderMaterial({
+    this.mesh = new THREE.Mesh(shapedRing(shape, from, width), new THREE.ShaderMaterial({
       uniforms: {
         ...this.u,
         crewColor: { value: new THREE.Color(GAUGE_COLORS.crew) }, energyColor: { value: new THREE.Color(GAUGE_COLORS.energy) },
@@ -155,12 +156,12 @@ export class ShipView implements EntityView<Ship> {
   constructor(host: ViewHost, e: Ship) {
     this.host = host;
     const model = host.shipYard.take(e.cfg) as ShipParts;
-    const r = host.game.render;
+    const r = host.game.render, shape = ringShape(e.r, host.teamed && e.side === DIAMONDS);
     if (r.showPlayerRings) {
       // A faint ring in the player's color, so mirror matches stay readable.
-      const color = r.playerColors[e.player] ?? '#ffffff';
+      const color = host.colors[e.player] ?? '#ffffff';
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(1.3 + RING_INSET / e.r, 1.3 + (RING_INSET + RING_WIDTH) / e.r, 48),
+        shapedRing(shape, RING_INSET, RING_WIDTH),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthWrite: false }),
       );
       ring.position.z = -0.5;
@@ -169,19 +170,19 @@ export class ShipView implements EntityView<Ship> {
       const seconds = r.startHighlightSeconds;
       if (seconds > 0) {
         // The model is scaled up to the ship's size: the ring above is this many of those units out to its middle, and this thick.
-        const size = model.root.scale.x;
-        this.highlight = new StartHighlight(color, seconds, size * (1.3 + (RING_INSET + RING_WIDTH / 2) / e.r), size * RING_WIDTH / e.r, size);
+        const size = model.root.scale.x, inner = shape.out(RING_INSET), outer = shape.out(RING_INSET + RING_WIDTH);
+        this.highlight = new StartHighlight(color, seconds, (size * (inner + outer)) / 2, size * (outer - inner), size, shape.diamond);
         model.root.add(this.highlight.mesh);
       }
     }
     if (r.showShipGauges) {
-      const ringOuter = 1.3 + (RING_INSET + RING_WIDTH) / e.r;
-      model.gauges = new Gauges(ringOuter + GAUGE_GAP / e.r, GAUGE_WIDTH / e.r);
+      model.gauges = new Gauges(shape, RING_INSET + RING_WIDTH + GAUGE_GAP, GAUGE_WIDTH);
       model.root.add(model.gauges.mesh);
     }
     // The model is scaled up to the ship's size; the hull stays inside the ring.
-    this.reach = model.root.scale.x * (1.3 + (RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH) / e.r);
-    this.boost = new BoostRing(this.reach / model.root.scale.x + BOOST_GAP / e.r, BOOST_WIDTH / e.r);
+    const gaugesEnd = RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH;
+    this.reach = model.root.scale.x * shape.out(gaugesEnd);
+    this.boost = new BoostRing(shape, gaugesEnd + BOOST_GAP, BOOST_WIDTH);
     model.root.add(this.boost.mesh);
     const { ram } = e.cfg.gear ?? {};
     if (ram) {
@@ -234,12 +235,15 @@ export class ShipView implements EntityView<Ship> {
     const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
     m.body.visible = !cloaked && !phasing;
     const ringOpacity = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
-    if (m.ring) m.ring.material.opacity = ringOpacity;
+    if (m.ring) {
+      m.ring.material.opacity = ringOpacity;
+      m.ring.rotation.z = -e.angle; // undo the ship's turn, so a diamond stands on its corner
+    }
     // A cloaked ship's gauges fade to no brighter than its ring, and so does a power-up's ring.
     m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
     this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : 1, e.angle);
     this.ram?.update(world.time, speedOf(e), cloaked ? ringOpacity : null);
-    this.highlight?.update(world.time, !cloaked);
+    this.highlight?.update(world.time, !cloaked, e.angle);
     this.showCharge(e, world.time);
     this.showWayOut(e, world, cloaked, frameDt);
 

@@ -14,6 +14,7 @@ import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { circleMeetsBox } from './ui-layout.ts';
+import { fightColors, teamColors } from './sides.ts';
 import { shipAfter, shipsToCome } from './sim/gates.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { isPowered } from './sim/abilities.ts';
@@ -62,7 +63,12 @@ const savingReadJson = readJsonWithin(20);
 
 /** The match flow (match-flow.ts) with a page: what draws and sounds it, the keys, and the loop that plays it. */
 export class Game extends MatchFlow {
-  colors: Color[];
+  /** Each player's colour: of the fight on screen or its result if it is a melee, else of the menu. */
+  get colors(): readonly Color[] {
+    const { render } = this.config.game;
+    if (this.fightCrowd && this.world) return fightColors(this.world);
+    return this.inTeams && this.fleets.length ? teamColors(render, this.crowd.map((p) => p.side!)) : render.playerColors;
+  }
   renderer: Renderer;
   keys: Keyboard;
   sound: Sound;
@@ -112,7 +118,6 @@ export class Game extends MatchFlow {
   /** `standIns`: for the unit tests, which have neither a GPU nor a page to draw on (test/bare-game.ts). */
   constructor(config: Config, tweaks: TweakInfo = {}, standIns?: { gpu: Gpu; ui: Ui; editor: (options: ConfigEditorOptions) => ConfigEditor }) {
     super(config, tweaks);
-    this.colors = config.game.render.playerColors;
     this.renderer = new Renderer($('#view'), config.game, standIns?.gpu);
     this.keys = new Keyboard(config.controls, () => this.fighting);
     this.touchUi = watchTouch((on) => {
@@ -292,7 +297,6 @@ export class Game extends MatchFlow {
   /** The renderer is rebuilt because arena, central body and backdrop come from the game config; it keeps the GPU context. */
   rulesChanged(): void {
     const { game } = this.config;
-    this.colors = game.render.playerColors;
     this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
   }
 
@@ -319,7 +323,7 @@ export class Game extends MatchFlow {
     const humans = this.mode === 'gauntlet' ? 1 : this.picks.filter((p) => p.human).length;
     const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
-    countEvent(`match/${this.mode}/${who}`);
+    countEvent(`match/${this.mode}${this.inTeams ? '-teams' : ''}/${who}`);
     this.matchStats = new MatchStats({
       mode: this.mode,
       players: who,
@@ -337,7 +341,7 @@ export class Game extends MatchFlow {
       ships: world.ships.map((s) => reportedShip(s.cfg.id)),
       crewStart,
       crewEnd: world.ships.map((s, i) => percent(crew[i], s.cfg.crew)),
-      winner: world.winner ?? -1,
+      winner: world.winners()[0] ?? -1,
       seconds: world.time,
       // Who flew each ship: wins by a person against the computer say little about balance on their own.
       pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? (c.ai.skill === 'normal' ? 'ai' : `ai-${c.ai.skill}`) : 'human')),
