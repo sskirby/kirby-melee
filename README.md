@@ -96,7 +96,7 @@ the list, down (S / ↓) or right moves down, and special switches between human
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
-T switches the menu between a single **Duel**, a **Team battle** and the **Gauntlet** (online, a **Melee** in its place; `mode` in `controls.json`).
+T switches the menu between a single **Duel**, a **Team battle**, a **Melee** and the **Gauntlet** (which isn't played online; `mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human, computer or target, skill, and how their ship list is sorted.
@@ -320,17 +320,21 @@ Every `config/teams.json` setting is in [docs/config-reference.md](docs/config-r
 
 ## Melee
 
-An online match in which two to four players all fight at once. Any player picks **Melee** at the top of the menu once someone
-has joined. The first three people to join have a seat beside the host, and whoever comes after them watches until one is free.
+A match in which two to four players all fight at once. Pick **Melee** at the top of the menu.
+
+At one keyboard it is you, one other person at most (**Add player 2**) and computer pilots in the other seats (**Add computer**).
+On a phone or tablet it is you against computers.
+
+Online any player can pick it once someone has joined. The first three people to join have a seat beside the host, and whoever comes after them watches until one is free.
 The host can give an open seat to a computer pilot with **Add computer**, which makes room again for a person who comes.
 
 Everyone gets a random team that fits a budget (`meleeBudget` in `config/teams.json`, 60 to start with), and keeps or
-redraws ships as in a team battle. Any player can change the mode, and only the host the budgets and the hazards. The match starts once everyone is ready.
+redraws ships as in a team battle. Any player can change the mode, and online only the host the budgets and the hazards. An online match starts once everyone is ready.
 When a ship is lost, its player's next one comes in through a gate, and the last player with ships left wins.
 In a melee of three or four, your camera shows everyone up to a limit (`render.camera.maxViewHeight`). Past that it stays with your own ship, and arrows at the edge
-point to the others. Whoever is out of ships, or watches, sees everyone.
+point to the others. Two people at one screen, and whoever is out of ships, or watches, see everyone.
 
-The match never waits for a guest. The computer flies for whoever loses the connection or has the game out of sight, until they are
+An online match never waits for a guest. The computer flies for whoever loses the connection or has the game out of sight, until they are
 back: whoever reloads the page gets the same ships again with the same link. Those who are still gone at the end lose their seat.
 Esc pauses for everyone, as does the host's game going out of sight.
 

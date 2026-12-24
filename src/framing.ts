@@ -293,7 +293,9 @@ const CROWD_ROOM_PHONE: EdgeRoom = { side: 40, top: 75, bottom: 75, corners: { l
 const POWER_UP_ROOM_PHONE: EdgeRoom = { side: 80, top: 75, bottom: 75, corners: { left: { width: 230, height: 65 }, right: { width: 230, height: 155 } } };
 /** `corners`: what to keep the middle of a pointer clear of in the upper corners, besides. */
 interface EdgeRoom { side: number; top: number; bottom: number; corners?: Record<'left' | 'right', { width: number; height: number }> }
-export const crowdRoom = (phone: boolean, of: 'ship' | 'power-up'): EdgeRoom => (!phone ? CROWD_ROOM : of === 'ship' ? CROWD_ROOM_PHONE : POWER_UP_ROOM_PHONE);
+/** ...and with two people at one screen, the box of the second is as big as the first's, over the others. (They have a keyboard, so it is no phone.) */
+const PAIR_ROOM: EdgeRoom = { ...CROWD_ROOM, corners: { left: { width: 375, height: 235 }, right: { width: 375, height: 355 } } };
+export const crowdRoom = (phone: boolean, of: 'ship' | 'power-up', people = 1): EdgeRoom => (people > 1 ? PAIR_ROOM : !phone ? CROWD_ROOM : of === 'ship' ? CROWD_ROOM_PHONE : POWER_UP_ROOM_PHONE);
 /** In a low window (a phone's, whose panels are smaller) the room at the top and bottom is no more than this share of its height. */
 const EDGE_ROOM_SHARE = 0.3;
 

@@ -1,4 +1,4 @@
-// The screens of a melee (src/melee.ts): the seats of the room in the menu, and how a match of up to four players ended.
+// The screens of a melee (src/melee.ts): the seats in the menu, and how a match of up to four players ended.
 
 import type { ReactNode } from 'react';
 import { MELEE_SEATS } from './match-flow.ts';
@@ -16,54 +16,63 @@ export const listed = (names: readonly string[]): string => (names.length < 2 ? 
 
 // ---------------------------------------------------------------- menu
 
-/** Who has seat i, over their team, in two lines: the second is for your name, or a computer's `skill`, which only the host sets. */
-export function SeatHead({ g, i, skill }: PlayerProps & { skill: ReactNode }) {
-  const pick = g.picks[i], me = g.online?.me ?? -1, mine = i === me, host = me === 0;
+/** Who has seat i, over their team, in two lines: the second is for your name (offline for what your `keys` do), or a computer's `skill`, which online only the host sets. */
+export function SeatHead({ g, i, skill, keys }: PlayerProps & { skill: ReactNode; keys: ReactNode }) {
+  const pick = g.picks[i], o = g.online, me = o?.me ?? -1, mine = g.mayKeep(i), host = !o || me === 0;
   const note = !pick.human ? `Skill: ${SKILL_NAMES[pick.skill]}` : pick.away ? 'Switched away' : pick.ready ? '' : i === 0 ? 'Host, choosing' : 'Choosing';
   return (
     // (On a phone in one line, but for a computer's skill, to leave the room to the ships.)
     <div className={cx('mb-2 flex shrink-0 flex-col gap-1 phone:mb-1', mine && cx('phone:flex-row phone:items-center phone:gap-2', pick.ready && 'phone:pr-[84px]'))}>
       <h2 className={cx('m-0 flex h-6 items-center text-lg whitespace-pre text-(--pc) phone:h-5 phone:text-sm', mine && 'phone:shrink-0', pick.ready && cx('pr-[84px]' /* the READY tag */, mine && 'phone:pr-0'))}>
-        <span className="name truncate">{mine ? `Player ${i + 1}` : g.online?.nameOf(i)}</span>{mine && !pick.ready && <span className="shrink-0"> (you)</span>}{pick.away && !mine && <span className="shrink-0 [display:none] phone:[display:inline]"> (away)</span>}
+        <span className="name truncate">{mine ? `Player ${i + 1}` : o ? o.nameOf(i) : `Computer ${i + 1}`}</span>{o && mine && !pick.ready && <span className="shrink-0"> (you)</span>}{pick.away && !mine && <span className="shrink-0 [display:none] phone:[display:inline]"> (away)</span>}
       </h2>
       <div className={cx('flex h-8 items-center gap-1.5 phone:h-6', mine ? 'phone:min-w-0 phone:flex-1' : (pick.human || !host) && 'phone:[display:none]')}>
-        {mine ? <PlayerNameBox g={g} id="picker-name" className="h-full min-w-0 flex-1 py-0" />
+        {mine ? o ? <PlayerNameBox g={g} id="picker-name" className="h-full min-w-0 flex-1 py-0" /> : <><p className="keys m-0 min-w-0 flex-1 text-xs opacity-75">{keys}</p><RemoveSeat g={g} i={i} /></>
           : host && !pick.human
-          ? <>{skill}<Button className="remove px-2 py-0.5 text-xs phone:px-1 phone:text-2xs" aria-label={`Remove computer ${i + 1}`} title="Remove this computer" onClick={() => g.online?.melee?.removeComputer(i)}>✕</Button></>
+          ? <>{skill}<RemoveSeat g={g} i={i} /></>
           : <span className="seat-note truncate text-sm opacity-75 phone:text-xs">{note}</span>}
       </div>
     </div>);
 }
 
+const RemoveSeat = ({ g, i }: PlayerProps) => {
+  const who = g.picks[i].human ? 'player' : 'computer';
+  return g.mayRemoveSeat(i)
+    ? <Button className="remove px-2 py-0.5 text-xs phone:px-1 phone:text-2xs" aria-label={`Remove ${who} ${i + 1}`} title={`Remove this ${who}`} onClick={() => g.removeSeat(i)}>✕</Button>
+    : null;
+};
+
 /** The seats that nobody has: how to fill them. */
 export function OpenSeats({ g }: GameProps) {
   const o = g.online, free = MELEE_SEATS - g.crowd.length;
-  if (!o || free <= 0) return null;
+  if (free <= 0) return null;
   const { link } = g.lobby;
   const copy = async () => {
     try { await navigator.clipboard.writeText(link); g.toast('Invite link copied.', 3000); }
-    catch { g.toast(`Send your friends the room code: ${o.code}`); }
+    catch { g.toast(`Send your friends the room code: ${o?.code}`); }
   };
   return (
     <Panel color="var(--color-edge)" id="open-seats" className="flex min-w-[190px] flex-1 flex-col items-center justify-center gap-3 border-dashed phone:min-w-[140px] px-3 py-3 text-center phone:gap-1.5 phone:px-2 phone:py-1.5">
       <h2 className="m-0 text-lg phone:text-sm">{free === 1 ? '1 open seat' : `${free} open seats`}</h2>
-      <p className="m-0 text-sm opacity-75 phone:text-2xs">{o.codeGone ? 'Your room code has stopped working: host again to let others in' : 'Friends can join with the room code'}</p>
-      {!o.codeGone && <div className="text-3xl font-black tracking-[4px] text-gold select-all phone:text-lg">{o.code}</div>}
-      {o.me === 0 && (
+      <p className="m-0 text-sm opacity-75 phone:text-2xs">{!o ? g.maySeatPlayer2 ? 'For computers, or someone at this keyboard' : 'For computers' : o.codeGone ? 'Your room code has stopped working: host again to let others in' : 'Friends can join with the room code'}</p>
+      {o && !o.codeGone && <div className="text-3xl font-black tracking-[4px] text-gold select-all phone:text-lg">{o.code}</div>}
+      {(!o || o.me === 0) && (
         <>
-          {link && !o.codeGone && <Button id="btn-seat-link" className="phone:px-2 phone:py-1 phone:text-xs" onClick={copy}>Copy link</Button>}
-          <Button id="btn-add-computer" className="phone:px-2 phone:py-1 phone:text-xs" onClick={() => o.melee?.addComputer()}>Add computer</Button>
+          {!o && g.maySeatPlayer2 && <Button id="btn-add-player" className="phone:px-2 phone:py-1 phone:text-xs" onClick={() => g.addSeat('player 2')}>Add player 2</Button>}
+          {o && link && !o.codeGone && <Button id="btn-seat-link" className="phone:px-2 phone:py-1 phone:text-xs" onClick={copy}>Copy link</Button>}
+          <Button id="btn-add-computer" className="phone:px-2 phone:py-1 phone:text-xs" onClick={() => g.addSeat('computer')}>Add computer</Button>
         </>)}
     </Panel>);
 }
 
 // ---------------------------------------------------------------- in the fight
 
-/** Every player of the match, whoever flies from this screen first. */
-export const ownFirst = (g: Game): number[] => {
+/** Whose boxes are on the left and on the right of the screen: whoever flies from it (`own`) first, two of them across from each other. A spectator has two on each side. */
+export function sidesOfHud(g: Game, own: readonly number[]): [number[], number[]] {
   const all = (g.world?.ships ?? []).map((_, i) => i);
-  return g.you === null ? all : [g.you, ...all.filter((i) => i !== g.you)];
-};
+  if (!own.length) return [all.slice(0, 2), all.slice(2)];
+  return [[own[0]], [...own.slice(1), ...all.filter((i) => !own.includes(i))]];
+}
 
 /** A dot for each ship that player i has besides the one in the fight: full while it is still to come. */
 export function ShipsLeft({ g, i }: PlayerProps) {

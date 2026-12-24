@@ -1,5 +1,5 @@
 // The menu choices this browser remembers between visits: the hazard level, and for local play the
-// mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it or it is a target, and how well the computer does. Read and written
+// mode, the seats of a melee and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it or it is a target, and how well the computer does. Read and written
 // here; the MatchFlow (match-flow.ts) and the Game (main.ts) say when, and check them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
 // Also the player's name, the best runs of the gauntlet and of the last days' daily runs, whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
@@ -32,7 +32,16 @@ const SEAT_KEY = 'kirbyMelee.seat';
 /** What is remembered of one player's column of the menu. */
 export type PlayerChoice = Pick<PlayerPick, 'ship' | 'human' | 'target' | 'skill' | 'budget' | 'sort'>;
 /** The local choices: all of them as the menu has them, but perhaps only some as read back. */
-export interface LocalChoices { mode?: Mode; /** In the gauntlet, today's run rather than a ship of the player's own. */ today?: boolean; players: Partial<PlayerChoice>[] }
+export interface LocalChoices {
+  mode?: Mode;
+  /** In the gauntlet, today's run rather than a ship of the player's own. */
+  today?: boolean;
+  players: Partial<PlayerChoice>[];
+  /** The seats of a melee, once they were changed. */
+  crowd?: Partial<SeatChoice>[];
+}
+/** What is remembered of one seat of a melee. */
+export type SeatChoice = Pick<PlayerPick, 'human' | 'skill' | 'budget'>;
 
 function read(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -122,15 +131,20 @@ export function parseLocalChoices(text: string | null): LocalChoices {
     ...(isMode(saved?.mode) ? { mode: saved.mode } : {}),
     ...(saved?.today === true ? { today: true } : {}),
     players: players.map((p: any) => ({
+      ...parseSeat(p),
       ...(typeof p?.ship === 'string' ? { ship: p.ship } : {}),
-      ...(typeof p?.human === 'boolean' ? { human: p.human } : {}),
       ...(p?.target === true ? { target: true } : {}),
-      ...(isSkill(p?.skill) ? { skill: p.skill } : {}),
-      ...(Number.isFinite(p?.budget) ? { budget: p.budget } : {}),
       ...(isShipSort(p?.sort) ? { sort: p.sort } : {}),
     })),
+    ...(Array.isArray(saved?.crowd) ? { crowd: saved.crowd.map(parseSeat) } : {}),
   };
 }
+
+const parseSeat = (p: any): Partial<SeatChoice> => ({
+  ...(typeof p?.human === 'boolean' ? { human: p.human } : {}),
+  ...(isSkill(p?.skill) ? { skill: p.skill } : {}),
+  ...(Number.isFinite(p?.budget) ? { budget: p.budget } : {}),
+});
 
 /** The online seat this page last had, for when nothing can be saved. */
 let seat: { code: string; token: string } | null = null;

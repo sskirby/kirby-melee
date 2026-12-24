@@ -20,7 +20,7 @@ import { matchesIn } from './tally.ts';
 import { DailySwitch, deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, TodaysRun, todaysNews, unsentNews } from './gauntlet-ui.tsx';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
-import { Fleets, listed, meleeResult, OpenSeats, ownFirst, rematchCrowdNote, SeatHead, ShipsLeft } from './melee-ui.tsx';
+import { Fleets, listed, meleeResult, OpenSeats,  rematchCrowdNote, SeatHead, ShipsLeft, sidesOfHud } from './melee-ui.tsx';
 import { DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
@@ -384,7 +384,7 @@ const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
 
 /** How many hazards the arena has: low, normal or high (game.json hazardMultipliers). */
 const HazardPicker = ({ g }: GameProps) => (
-  <SwitchRow id="hazard-level" label="Hazards" title={HAZARDS_HELP} className={cx('w-80 phone:w-auto phone:gap-2', g.mode === 'gauntlet' && 'invisible' /* each of its fights has its own; it keeps its room, so the tabs stay under the finger */)}>
+  <SwitchRow id="hazard-level" label="Hazards" title={HAZARDS_HELP} className={cx('w-80 phone:w-auto phone:gap-2 phone:max-[600px]:[&>span]:[display:none]', g.mode === 'gauntlet' && 'invisible' /* each of its fights has its own; it keeps its room, so the tabs stay under the finger */)}>
     {HAZARD_LEVELS.map((level) => (
       <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={!g.maySetHazards}
                     onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
@@ -452,10 +452,10 @@ function PlayerColumn({ g, i }: PlayerProps) {
 
 /** One player of a melee: who they are, what their team may cost and their ships. Your own is wider, as it has more to press. */
 function SeatColumn({ g, i }: PlayerProps) {
-  const pick = g.picks[i], mine = i === g.online?.me;
+  const pick = g.picks[i], mine = g.mayKeep(i);
   return (
     <Panel color={g.colors[i]} data-player={i} className={cx('player seat flex flex-col px-3 py-3 phone:px-2 phone:py-1.5', mine ? 'flex-[1.35] min-w-[230px] phone:min-w-[200px]' : 'flex-1 min-w-[190px] phone:min-w-[160px]', pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
-      <SeatHead g={g} i={i} skill={<SkillPicker g={g} i={i} hidden={false} bare />} />
+      <SeatHead g={g} i={i} skill={<SkillPicker g={g} i={i} hidden={false} bare />} keys={!g.touchUi && <PickerKeys g={g} i={i} at={g.teamRow(pick) ? 'melee' : 'budget'} />} />
       <ReadyTag shown={!!pick.ready} />
       <TeamPick g={g} i={i} />
     </Panel>);
@@ -474,14 +474,15 @@ const SkillPicker = ({ g, i, hidden, bare }: PlayerProps & { hidden: boolean; ba
 /** What player i's keys do in their column of the picker, in this mode, or on the budget of a team battle. */
 function PickerKeys({ g, i, at }: PlayerProps & { at: Mode | 'budget' }) {
   const k = g.config.controls.players[i], down = k.down ?? k.right;
+  const teams = at === 'team' || at === 'melee';
   if (at === 'gauntlet' && g.today) return <><Key code={k.secondary} /> to pick a ship of your own</>;
   return (
     <>
-      {at === 'team' || at === 'budget'
+      {teams || at === 'budget'
         // (Enter starts the match, whoever fires with it.)
-        ? <><Key code={k.thrust} />{k.down && <>/<Key code={k.down} /></>} move · {at === 'team' && !g.keys.isEnter(k.primary) && <><Key code={k.primary} /> keep · </>}<Key code={k.left} />/<Key code={k.right} /> {at === 'team' ? 'new team' : 'budget'}</>
+        ? <><Key code={k.thrust} />{k.down && <>/<Key code={k.down} /></>} move · {teams && !g.keys.isEnter(k.primary) && <><Key code={k.primary} /> keep · </>}<Key code={k.left} />/<Key code={k.right} /> {teams ? 'new team' : 'budget'}</>
         : <>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down</>}
-      <> · <Key code={k.secondary} /> {at === 'gauntlet' ? 'today\'s run' : at === 'duel' && i === 1 && g.picks[0].human ? 'human/CPU/target' : 'human/CPU'}</>
+      {g.mode !== 'melee' && <> · <Key code={k.secondary} /> {at === 'gauntlet' ? 'today\'s run' : at === 'duel' && i === 1 && g.picks[0].human ? 'human/CPU/target' : 'human/CPU'}</>}
     </>);
 }
 
@@ -1137,19 +1138,18 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
             <HudBar kind="energy" right={i > 0} />
             {/* The power-up that is working for this ship, and its seconds left (Game.updateHud). */}
             <div className="boost mt-1 text-2xs leading-4 font-bold" hidden></div>
-            {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={g.flownBy(i) ?? ship.cfg} />)}
+            {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={g.flownBy(i) ?? ship.cfg} right={i > 0} />)}
           </HudPanel>);
       })}
       <RunLine g={g} />
     </div>);
 }
 
-/** The boxes of a melee: your own as in a duel, on the left, and the others small under one another on the right. A spectator has two small ones on each side. */
+/** The boxes of a melee: those of whoever flies from this screen as in a duel, the others small under one another on the right. A spectator has two small ones on each side. */
 function CrowdHud({ g, hidden, labelled }: GameProps & { hidden: boolean; labelled: number[] }) {
-  const { ships } = g.world!, me = g.you;
-  const [left, right] = me === null ? [ownFirst(g).slice(0, 2), ownFirst(g).slice(2)] : [[me], ownFirst(g).slice(1)];
+  const { ships } = g.world!, own = g.playersHere(), [left, right] = sidesOfHud(g, own);
   const box = (i: number, onRight: boolean) => {
-    const ship = ships[i], small = i !== me;
+    const ship = ships[i], small = !own.includes(i);
     return (
       <HudPanel key={i} i={i} color={g.colors[i]} right={onRight} small={small}>
         <div className="flex items-baseline gap-x-1.5 phone:text-2xs">
@@ -1159,7 +1159,7 @@ function CrowdHud({ g, hidden, labelled }: GameProps & { hidden: boolean; labell
         <HudBar kind="crew" right={onRight} small={small} />
         <HudBar kind="energy" right={onRight} small={small} />
         <div className="boost mt-1 text-2xs leading-4 font-bold" hidden></div>
-        {labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={ship.cfg} />)}
+        {labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={ship.cfg} right={onRight} />)}
       </HudPanel>);
   };
   return (
@@ -1200,8 +1200,8 @@ function HudBar({ kind, right, small }: { kind: 'crew' | 'energy'; right: boolea
 }
 
 /** One of a player's abilities under their energy bar: its key, name and energy cost. Game.updateAbilityLabels sets `data-no-energy`, which dims it. */
-function AbilityLabel({ g, i, slot, ship }: PlayerProps & { slot: Slot; ship: ShipConfig }) {
-  const ab = ship[slot], right = i > 0 && !g.fightCrowd;
+function AbilityLabel({ g, i, slot, ship, right }: PlayerProps & { slot: Slot; ship: ShipConfig; right: boolean }) {
+  const ab = ship[slot];
   if (!ab) return null;
   return (
     <div className={cx('ability mt-1 flex items-start gap-1.5 text-2xs leading-4 data-no-energy:opacity-45 phone:[display:none]', right && 'flex-row-reverse')} data-player={i} data-slot={slot}>
