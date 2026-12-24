@@ -82,7 +82,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot's `radius` (1 if left out); what it hits doesn't change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
 | `corrode` |  | Keeps eating the hull after a hit: { damage, ticks, interval (s) }. |
-| `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every asteroid in the blast blows up too. |
+| `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock's being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it. |
 | `spawnAt` |  | "enemy" beams the shot in right beside the enemy (if it is within `range`), drifting with it. |
 | `zone` |  | Leaves a damaging field where it stops (or on release, with burstOnRelease): { radius, damagePerSecond, duration (s) }. |
 | `orbit` |  | Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is. |
@@ -127,7 +127,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 | `energyDrain` | `0` | Energy the target ship loses on a hit, unless a shield or invulnerability stops it. |
 | `autoAim` |  | Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces. |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
-| `chain` |  | Arcs on from what it hits to more targets: { jumps, range }. |
+| `chain` |  | Arcs on from the first thing it hits, whatever that is, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far). |
 | `duration` | `0.1` | Seconds the beam stays on screen (it hits only once). |
 | `width` | `3` | How thick the beam is drawn. Most beams hit only along their centre line; a "tendril" look hits anything its whole writhing band touches, which is much wider. |
 | `sweepTime` | `0.5` | With sweepArc: seconds the sweep takes. |

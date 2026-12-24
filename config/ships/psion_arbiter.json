@@ -33,8 +33,9 @@
     "width": 3.4,
     "duration": 0.12,
     "chain": {
-      "jumps": 3,
-      "range": 220
+      "jumps": 5,
+      "range": 180,
+      "rangeFactor": 0.5
     },
     "look": "lightning"
   },

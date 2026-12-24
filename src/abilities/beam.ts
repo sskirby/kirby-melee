@@ -18,7 +18,7 @@ export interface BeamAbility extends AbilityBase {
   energyDrain: NonNegative;
   scalesWithEnergy: boolean;
   status?: StatusConfig;
-  chain?: { jumps: Count; range: NonNegative };
+  chain?: { jumps: Count; range: NonNegative; rangeFactor?: NonNegative };
   autoAim?: boolean;
   look?: string;
 }
@@ -37,7 +37,7 @@ export const beam = defineAbility<BeamAbility>({
     energyDrain: { doc: 'Energy the target ship loses on a hit, unless a shield or invulnerability stops it.', label: 'Drains energy' },
     autoAim: { doc: 'Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces.', label: 'Aims itself' },
     status: STATUS_FIELD,
-    chain: { doc: 'Arcs on from what it hits to more targets: { jumps, range }.', card: (c) => [['Arcs on', `${c.jumps} times`]] },
+    chain: { doc: 'Arcs on from the first thing it hits, whatever that is, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far).', card: (c) => [['Arcs on', `${c.jumps} times`]] },
     duration: { doc: 'Seconds the beam stays on screen (it hits only once).' },
     width: { doc: 'How thick the beam is drawn. Most beams hit only along their centre line; a "tendril" look hits anything its whole writhing band touches, which is much wider.' },
     sweepTime: { doc: 'With sweepArc: seconds the sweep takes.' },
