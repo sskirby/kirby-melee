@@ -114,10 +114,11 @@ export class Game extends MatchFlow {
     this.keys = new Keyboard(config.controls, () => this.fighting);
     this.touchUi = watchTouch((on) => {
       this.touchUi = on;
-      if (!on) this.setTouchOnly(false); // (a key was pressed)
+      if (!on) this.touchOnly = false; // (a key was pressed; it changes nobody's pilot, so that it does what the menu says)
       this.render();
     });
-    this.setTouchOnly(this.touchUi);
+    this.touchOnly = this.touchUi;
+    this.oneHumanByTouch();
     watchFullScreen(() => this.render());
     watchLookAway(() => this.lookedAway());
     this.sound = new Sound(config.sound);

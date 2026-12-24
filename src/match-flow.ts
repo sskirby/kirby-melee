@@ -338,16 +338,8 @@ export abstract class MatchFlow {
     this.oneHumanByTouch();
   }
 
-  /** Whether this device has shown nothing but a touch screen (`touchOnly`). Two players remembered from a keyboard are back with its first key, if that comes on the menu. */
-  setTouchOnly(on: boolean): void {
-    if (on === this.touchOnly) return;
-    this.touchOnly = on;
-    if (on) this.oneHumanByTouch();
-    else if (this.state === 'menu' && !this.online && this.localChoices.players[1]?.human) this.setPilots(1, 'human');
-  }
-
   /** Two people were remembered where only one can fly: the computer takes player 2. */
-  private oneHumanByTouch(): void {
+  protected oneHumanByTouch(): void {
     if (this.touchOnly && this.picks.every((p) => p.human)) this.setPilots(1, 'computer');
   }
 

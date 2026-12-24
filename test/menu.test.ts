@@ -203,7 +203,7 @@ test('a tablet with a keyboard has room for two from the first key press, even o
   assert.deepEqual(pilots(p), ['human', 'human']);
 });
 
-test('two humans remembered from a keyboard are one on a touch screen, until a key is pressed on the menu', async () => {
+test('two humans remembered from a keyboard are one on a touch screen, and the first key does what the menu shows', async () => {
   const two = JSON.stringify({ mode: 'duel', players: [{ human: true }, { human: true }] });
   const visit = () => openGame({ touch: true, saved: { [PICKS]: two } });
   let p = await visit();
@@ -211,18 +211,12 @@ test('two humans remembered from a keyboard are one on a touch screen, until a k
   goOnline(p);
   p.game.leaveOnline();
   assert.deepEqual(pilots(p), ['human', 'computer'], 'after playing online too');
-  p.press('KeyS');
-  assert.deepEqual(pilots(p), ['human', 'human']);
+  p.press('Slash');
+  assert.deepEqual(pilots(p), ['human', 'human'], 'player 2\'s key makes them human again');
 
   p = await visit();
-  p.game.startMatch();
-  p.press('KeyW');
-  assert.deepEqual(pilots(p), ['human', 'computer'], 'not in the middle of a match');
-
-  p = await visit();
-  p.game.setSkill(1, 'hard'); // (choosing anything else keeps the computer)
-  p.press('KeyS');
-  assert.deepEqual(pilots(p), ['human', 'computer']);
+  p.press('Enter');
+  assert.deepEqual(p.game.controllers.map((c) => 'human' in c), [true, false]);
 });
 
 test('what is picked online is neither kept nor remembered', async () => {
