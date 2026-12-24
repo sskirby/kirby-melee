@@ -299,8 +299,9 @@ Pick **Team battle** at the top of the menu (or press T). Each player sets a
 it. There is no set team size: it follows from the budget, about one ship per 20 points
 (scores run 14 to 28), so 100 points gives 5 ships as a rule, sometimes 4. A team can hold the same ship
 twice, but never with fewer than 3 other ships between the copies. Budgets are per player, so a stronger player can take a smaller one as a handicap.
-In the picker, thrust (W / ↑) raises your budget, down (S / ↓) lowers it, left or right
-draws a new team.
+Click the ships you want to keep (on a touch screen, tap Keep on them), and New team redraws only the others.
+With the keys, thrust (W / ↑) and down (S / ↓) move over your ships, fire (F / .) keeps the one you
+are on, and left or right draws a new team. Go up from the first ship to your budget, which left lowers and right raises.
 
 The teams fight one duel at a time, in the order shown. The winner stays in with the
 crew it has left (crew still out in crewed drones counts as aboard) and faces the other

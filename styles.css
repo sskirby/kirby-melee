@@ -69,7 +69,7 @@
   /* The page's text is 14px, but rem stays 16px, so Tailwind's spacing scale keeps its 4px steps. */
   html, body { height: 100%; background: #000; overflow: hidden; }
   /* Fingers scroll, but never zoom, by a pinch or a double tap (and there is no tap delay). On every element, as Safari
-     forgets what the page says inside anything that scrolls. See also the viewport in index.html. */
+     forgets what the page says inside anything that scrolls. Safari needs stopZoom (src/screen.ts) as well. See also the viewport in index.html. */
   *, ::before, ::after { touch-action: pan-x pan-y; }
   body { color: var(--color-ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
   h1, h2, h3, h4 { font-weight: 700; }
