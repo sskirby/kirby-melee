@@ -74,6 +74,19 @@ test('it says which keys fly, and no key reaches the menu behind it', async ({ p
   }
 });
 
+test('the pictures of a flare and of jets load, and hold still for who wants less motion', async ({ page }) => {
+  await openGame(page);
+  await page.locator('#btn-how').click();
+  for (const [reducedMotion, file] of [['reduce', /-still|^data:/], ['no-preference', /\/(flare|jets)-(?!still)/]] as const) {
+    await page.emulateMedia({ reducedMotion });
+    for (const hazard of ['flare', 'jets']) {
+      const picture = screen(page).locator(`[data-hazard=${hazard}] img`);
+      // (The build puts a very small file into the code, as a data: address. The loops are never that small.)
+      await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth === 216 && el.currentSrc), `${hazard}, ${reducedMotion}`).toMatch(file);
+    }
+  }
+});
+
 test('it fits a laptop\'s window, and in a small one opens at its top with the way back in view', async ({ page }) => {
   await openGame(page);
   await page.locator('#btn-how').click();
@@ -124,8 +137,8 @@ test('where it scrolls, no text shows under or around the way back, nor does the
         await expect.poll(() => inStrip(page), at).toEqual({ reaches: true, filled: true });
         const button = (await page.locator('#btn-how-close').boundingBox())!;
         if (online) expect(button.y + button.height, at).toBeLessThanOrEqual((await page.locator('#net-info').boundingBox())!.y);
-        const last = (await screen(page).locator('section').last().boundingBox())!;
-        if (top) expect(last.y + last.height, `${at}: all of the text can be read`).toBeLessThanOrEqual(button.y);
+        const bottom = await screen(page).locator('section').evaluateAll((all) => Math.max(...all.map((el) => el.getBoundingClientRect().bottom)));
+        if (top) expect(bottom, `${at}: all of the text can be read`).toBeLessThanOrEqual(button.y);
       }
     }
   }

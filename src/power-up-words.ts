@@ -1,0 +1,28 @@
+// What a power-up does, in words, for the How to play screen: read from its settings (game.json powerUps.kinds),
+// so a tweaked or modded one is told right, too.
+
+import type { PowerUpKind } from './types.ts';
+
+/** "1.5", with no more decimals than it needs. */
+const short = (n: number): string => String(Math.round(n * 100) / 100);
+const seconds = (n: number): string => `${short(n)}\u00a0second${n === 1 ? '' : 's'}`;
+const percent = (share: number): string => `${short(share * 100)}%`;
+const listed = (parts: string[]): string => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join(''));
+
+/** What each multiplier multiplies. */
+const MULTIPLIED = [
+  ['regenMultiplier', 'energy refill'], ['thrustMultiplier', 'thrust'], ['maxSpeedMultiplier', 'top speed'],
+  ['turnMultiplier', 'turning'], ['damageMultiplier', 'damage (not from drones)'],
+] as const satisfies [keyof PowerUpKind, string][];
+
+/** What a power-up does for the ship that takes it, in a sentence or two (`take`, src/sim/power-ups.ts). */
+export function powerUpEffect(what: PowerUpKind): string {
+  const { crewShare, energyShare, shieldSeconds } = what, lasts = what.seconds || shieldSeconds;
+  const more = MULTIPLIED.flatMap(([key, of]) => ((what[key] ?? 1) === 1 ? [] : [`${short(what[key]!)}× ${of}`]));
+  return [
+    crewShare && `Gives back ${percent(crewShare)} of a full crew.`,
+    energyShare && (energyShare >= 1 ? 'Fills your battery.' : `Gives ${percent(energyShare)} of a full battery.`),
+    shieldSeconds && `Stops all damage for ${seconds(shieldSeconds)}.`,
+    lasts && more.length > 0 && `${listed(more)} for ${seconds(lasts)}.`,
+  ].filter(Boolean).join(' ');
+}
