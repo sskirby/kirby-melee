@@ -48,14 +48,15 @@ test('a pointer to what is out of view sits at the edge of the window, on the li
 test('in a crowd the pointers keep clear of the boxes in the upper corners and of the sides, on big and small windows', () => {
   const view = { x: 0, y: 0, h: 800 };
   // Each with what a pointer's middle keeps clear of: the boxes at the left and the right, and the sides. (On a phone, to a ship and to a power-up.)
-  for (const [width, height, phone, to, left, right, side] of [
+  for (const [width, height, phone, to, left, right, side, teamed] of [
     [1400, 900, false, 'ship', [355, 225], [355, 225], 100], [1280, 720, false, 'power-up', [355, 225], [355, 225], 100],
+    [1400, 900, false, 'ship', [355, 270], [355, 270], 100, true], [667, 375, true, 'ship', [180, 154], [180, 154], 20, true], [667, 375, true, 'power-up', [225, 154], [225, 154], 65, true], // (partners in a team, on the same side)
     [667, 375, true, 'ship', [180, 63], [180, 154], 20], [568, 320, true, 'ship', [180, 63], [180, 154], 20], [568, 320, true, 'power-up', [225, 63], [225, 154], 65],
   ] as const) {
     let last: Point | null = null;
     for (let turn = 0; turn <= 360; turn += 0.25) {
       const a = turn / 180 * Math.PI, p = { x: 2000 * Math.cos(a), y: 2000 * Math.sin(a), r: 1 };
-      const s = edgeSpot(new Arena(9600, 9600), view, width, height, p, crowdRoom(phone, to))!;
+      const s = edgeSpot(new Arena(9600, 9600), view, width, height, p, crowdRoom(phone, to, 1, teamed))!;
       const when = `${turn} degrees at ${width} x ${height}: ${s.x}, ${s.y}`, fromSide = Math.min(s.x, width - s.x), [across, down] = s.x < width / 2 ? left : right;
       assert.ok(fromSide >= side && s.y >= 30 && s.y <= height - 60, when);
       assert.ok(fromSide >= across || s.y >= down, when);

@@ -9,6 +9,7 @@ import { FakeGame } from './fakes/game.ts';
 import { SPECTATOR } from '../src/net.ts';
 import { hashWorld } from '../src/netstate.ts';
 import { teamFits } from '../src/teams.ts';
+import { sideSizes } from '../src/fleets.ts';
 import type { NetMessage } from '../src/protocol.ts';
 
 /** (Fewer ships: each case makes new games.) */
@@ -16,7 +17,7 @@ const config = { ...shipped, ships: shipped.ships.toSorted((a, b) => a.score - b
 const PEOPLE = 5;
 
 /** What one of them does: 0 is the host. */
-const DEEDS = ['ready', 'not ready', 'new team', 'name', 'look away', 'look back', 'leave', 'lose touch', 'come', 'more budget', 'add a computer', 'remove a computer', 'hazards', 'pause', 'to the menu', 'end the match', 'another mode', 'come back', 'reload', 'notice'] as const;
+const DEEDS = ['ready', 'not ready', 'new team', 'name', 'look away', 'look back', 'leave', 'lose touch', 'come', 'more budget', 'add a computer', 'remove a computer', 'hazards', 'pause', 'to the menu', 'end the match', 'another mode', 'come back', 'reload', 'notice', 'two teams or none', 'other side', 'keep a ship', 'new ships for the team'] as const;
 interface Step { who: number; does: typeof DEEDS[number]; /** How many messages arrive before the next. */ arrive: number; frames: number }
 const steps: fc.Arbitrary<Step[]> = fc.array(fc.record({
   who: fc.nat(PEOPLE - 1),
@@ -106,9 +107,13 @@ class Party {
       case 'notice': { const [gone] = this.unnoticed; if (gone) this.notice(gone); break; }
       // (Not without a guest: whoever watches then joins again to play, which is another room's test.)
       case 'another mode': if (host.state === 'menu' && !host.online!.linkLost && !host.online!.waiting) g.setMode(g.mode === 'melee' ? 'duel' : 'melee'); break;
-      case 'more budget': if (host.state === 'menu') host.stepBudget(who % host.picks.length, who % 2 ? 1 : -1); break;
+      case 'more budget': if (host.state === 'menu') { host.stepBudget(who % host.picks.length, who % 2 ? 1 : -1); host.stepSideBudget(who % 2, who % 3 ? 1 : -1); } break;
       case 'add a computer': if (host.state === 'menu') host.online!.melee?.addComputer(); break;
       case 'remove a computer': if (host.state === 'menu') host.online!.melee?.removeComputer(host.crowd.findIndex((p) => !p.human)); break;
+      case 'two teams or none': if (g.state === 'menu') g.setTwoTeams(!g.twoTeams); break;
+      case 'other side': if (pick && g.state === 'menu') g.switchSide(me); break;
+      case 'keep a ship': if (pick && g.state === 'menu' && g.inTeams) g.toggleKeepIn(pick.side!, frames % 2); break;
+      case 'new ships for the team': if (pick && g.state === 'menu' && g.inTeams) g.redrawSide(pick.side!); break;
       case 'hazards': if (host.state === 'menu') host.setHazardLevel(who % 2 ? 'high' : 'low'); break;
       case 'pause': if (g.state === 'playing' && !o.watching) g.togglePause(); break;
       case 'to the menu': if (g.state === 'over') g.showMenu(); break;
@@ -174,7 +179,14 @@ test('whatever they do in a room, in any order, all see the same seats, teams an
       const what = (x: FakeGame) => x.crowd.map((c) => [c.team.join(), c.budget, c.name ?? '', c.human, c.skill, !!c.ready, !!c.away]);
       assert.deepEqual(what(g), what(host), `${g.myName} sees`);
       assert.equal(g.hazardLevel, host.hazardLevel);
+      const teams = (x: FakeGame) => x.inTeams && [x.crowd.map((c) => c.side), x.fleets.map((f) => [f.team.join(), f.budget, x.keptOf(f).join()])];
+      assert.deepEqual(teams(g), teams(host), `the teams ${g.myName} sees`);
       if (g.online!.me >= 0) assert.equal(g.crowd[g.online!.me].name, g.myName);
+    }
+    if (host.inTeams) {
+      const sizes = sideSizes(host.crowd);
+      assert.ok(host.crowd.length < 2 || sizes.every((n) => n > 0), `sides ${sizes}`);
+      host.fleets.forEach((f, side) => assert.ok(teamFits(f.team, f.budget, config.ships, config.teams, sizes[side])));
     }
     for (const c of host.crowd) assert.ok(teamFits(c.team, c.budget, config.ships, config.teams));
     assert.ok(!(host.crowd.length > 1 && people.every((c) => c.ready)), 'all are ready, and nothing starts');

@@ -78,7 +78,7 @@ export class PropView implements EntityView<Drone | Projectile> {
     return showsOwner(e) ? this.playerColor(e) : undefined;
   }
 
-  playerColor(e: Drone | Projectile): Color { return this.host.game.render.playerColors[e.owner.player] ?? '#ffffff'; }
+  playerColor(e: Drone | Projectile): Color { return this.host.colors[e.owner.player] ?? '#ffffff'; }
 
   /** The meshes for `e`, added to the scene. Sets `moving` to match. */
   make(e: Drone | Projectile): THREE.Object3D {

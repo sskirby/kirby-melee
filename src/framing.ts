@@ -295,7 +295,10 @@ const POWER_UP_ROOM_PHONE: EdgeRoom = { side: 80, top: 75, bottom: 75, corners: 
 interface EdgeRoom { side: number; top: number; bottom: number; corners?: Record<'left' | 'right', { width: number; height: number }> }
 /** ...and with two people at one screen, the box of the second is as big as the first's, over the others. (They have a keyboard, so it is no phone.) */
 const PAIR_ROOM: EdgeRoom = { ...CROWD_ROOM, corners: { left: { width: 375, height: 235 }, right: { width: 375, height: 355 } } };
-export const crowdRoom = (phone: boolean, of: 'ship' | 'power-up', people = 1): EdgeRoom => (people > 1 ? PAIR_ROOM : !phone ? CROWD_ROOM : of === 'ship' ? CROWD_ROOM_PHONE : POWER_UP_ROOM_PHONE);
+/** Partners in a team have their boxes on the same side, so either column can be as long as the right one is without teams. */
+const evenRoom = (room: EdgeRoom, height: number): EdgeRoom => ({ ...room, corners: { left: { ...room.corners!.left, height }, right: { ...room.corners!.right, height } } });
+const TEAM_ROOM = evenRoom(CROWD_ROOM, 355), TEAM_ROOM_PHONE = evenRoom(CROWD_ROOM_PHONE, 155), POWER_UP_TEAM_ROOM_PHONE = evenRoom(POWER_UP_ROOM_PHONE, 155);
+export const crowdRoom = (phone: boolean, of: 'ship' | 'power-up', people = 1, teamed = false): EdgeRoom => (teamed ? !phone ? TEAM_ROOM : of === 'ship' ? TEAM_ROOM_PHONE : POWER_UP_TEAM_ROOM_PHONE : people > 1 ? PAIR_ROOM : !phone ? CROWD_ROOM : of === 'ship' ? CROWD_ROOM_PHONE : POWER_UP_ROOM_PHONE);
 /** In a low window (a phone's, whose panels are smaller) the room at the top and bottom is no more than this share of its height. */
 const EDGE_ROOM_SHARE = 0.3;
 

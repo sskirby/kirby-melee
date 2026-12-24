@@ -46,7 +46,7 @@ export interface Ship extends Body {
   kind: 'ship';
   /** Whose ship it is: its place in World.ships, and its player's colour and keys. */
   player: number;
-  /** Which of its player's ships it is (World.fleets): 0 for the one that player started with. */
+  /** Which of its player's ships it is (World.fleets): 0 for the one that player started with, but for partners who share theirs. */
   nth: number;
   /** Which side it fights for. Ships on one side are allies: their weapons, drones and computer pilots leave each other alone. */
   side: number;
