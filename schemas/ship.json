@@ -645,7 +645,8 @@
      "$ref": "#/definitions/Positive"
     },
     "degPerSecond": {
-     "$ref": "#/definitions/Degrees"
+     "$ref": "#/definitions/Degrees",
+     "exclusiveMinimum": 0
     }
    },
    "required": [

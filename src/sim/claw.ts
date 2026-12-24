@@ -82,14 +82,16 @@ export function moveClaws(world: World): void {
     }
     if (p.returning) p.angle = arena.bearing(p.owner, p); // the chain pulls on its back
   }
+  const taken = new Map<number, number>(); // how much of each claw's chain its cargo takes up, out from the ship
   for (const c of everyCargo(world)) {
     if (!c.held || !c.alive) continue;
     const p = claws.get(c.held.by);
     if (!p) { delete c.held; continue; } // the claw is gone: it flies on as it was going
-    // On the way home it swings out behind the claw, clear of the ship.
+    // On the way home it swings out behind the claw, clear of the ship, one thing behind the other.
     if (p.returning && !p.grip) {
-      const step = SETTLE * dt;
-      c.held.x += clamp(c.r - c.held.x, 0, step);
+      const step = SETTLE * dt, from = taken.get(p.id) ?? 0;
+      taken.set(p.id, from + 2 * c.r);
+      c.held.x += clamp(from + c.r - c.held.x, -step, step);
       c.held.y -= clamp(c.held.y, -step, step);
     }
     const ahead = cos(p.angle), aside = sin(p.angle);
@@ -126,8 +128,9 @@ export function clawsCatch(world: World, ships: Ship[]): void {
 }
 
 function catchShip(world: World, p: Projectile, ships: Ship[]): void {
-  for (const s of ships) {
-    if (!s.alive || s.side === p.owner.side || p.hits!.has(s.id) || !world.arena.touching(p, s)) continue;
+  const { arena } = world;
+  const touched = ships.filter((s) => s.alive && s.side !== p.owner.side && !p.hits!.has(s.id) && arena.touching(p, s));
+  for (const s of touched.sort((a, b) => arena.distance(p, a) - arena.distance(p, b))) {
     p.hits!.add(s.id); // once it has let go of a ship (or missed it), it doesn't catch that one again
     if (evades(world, s, p.x, p.y)) continue;
     push(s, p);
@@ -153,6 +156,7 @@ function hangOn(world: World, p: Projectile, c: Cargo): void {
   const dx = world.arena.dx(p, c), dy = world.arena.dy(p, c), ahead = cos(p.angle), aside = sin(p.angle);
   c.held = { by: p.id, side: p.owner.side, x: dx * ahead + dy * aside, y: dy * ahead - dx * aside };
   c.vx = p.vx; c.vy = p.vy;
+  if (c.kind === 'projectile' && c.orbit) c.launched = true; // a knife leaves its owner's ring for good
 }
 
 /** Its cargo is at the ship: that crushes it for energy, and nothing goes off. A power-up is the ship's. */

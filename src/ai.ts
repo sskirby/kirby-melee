@@ -412,11 +412,12 @@ export class AIPilot {
 
   /**
    * May it press this button now? While it holds its fire, only to get away from something it is about to hit, or to see
-   * through what it has begun: a shot it holds (letting go would fire it) or a ram (want() steers it).
+   * through what it has begun: a shot it holds (letting go would fire it), a ram (want() steers it) or rocks on its claw (letting them fly is free).
    */
   mayUse(slot: Slot, sit: Situation): boolean {
     const s = this.ship, ab = s.cfg[slot];
-    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab);
+    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
+      || (ab?.type === 'projectile' && !!ab.tether && whirledRocks(this.world, s, ab).length > 0);
   }
 
   think(): Input {
@@ -641,7 +642,7 @@ export class AIPilot {
   powerUpToFetch(): Point | null {
     const w = this.world, s = this.ship;
     const p = w.powerUps[0];
-    if (!p || !this.wantsPowerUp(p.what)) return null;
+    if (!p || p.held || !this.wantsPowerUp(p.what)) return null;
     const speed = Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
     let meet: Point = p, time = 0;
     // It moves while we fly: work out where it will be when we get there, then how long that takes.

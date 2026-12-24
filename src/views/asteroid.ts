@@ -20,7 +20,7 @@ const HIT_HEAT = 2.2, WORN_HEAT = 1.1;
 /** The look of a rock that was never part of another. Seeded by its id, so it is the same every time. */
 export function rockLook(id: number, theme: Theme): RockLook {
   const rng = makeRng(id * 7919), shade = 0.8 + rng() * 0.4;
-  return { kind: ROCKS[pickRock(rng())].kind, color: new THREE.Color(theme.asteroidColor).multiplyScalar(shade), vx: 0, vy: 0 };
+  return { kind: ROCKS[pickRock(rng())].kind, color: new THREE.Color(theme.asteroidColor).multiplyScalar(shade) };
 }
 
 export class AsteroidView implements EntityView<Asteroid> {
@@ -37,9 +37,6 @@ export class AsteroidView implements EntityView<Asteroid> {
   /** The axis it tumbles about, and how fast (radians a second). */
   spin: THREE.Vector3;
   spinRate: number;
-  /** How it was moving when last seen, for its pieces to carry on with when it breaks up. */
-  vx = 0;
-  vy = 0;
   lastHp?: number;
   /** Seconds of hit glow left. */
   glow = 0;
@@ -64,8 +61,6 @@ export class AsteroidView implements EntityView<Asteroid> {
   }
 
   update(e: Asteroid, _world: World, frameDt: number): void {
-    this.vx = e.vx;
-    this.vy = e.vy;
     this.obj.rotateOnAxis(this.spin, this.spinRate * frameDt);
     if (this.lastHp !== undefined && e.hp < this.lastHp) {
       this.glow = HIT_GLOW_TIME;

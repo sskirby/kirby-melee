@@ -227,7 +227,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const d of world.drones) {
-    if (!d.alive || d.owner.side === p.owner.side || p.hits?.has(d.id)) continue;
+    if (!d.alive || d.owner.side === p.owner.side || p.hits?.has(d.id) || d.held?.side === p.owner.side) continue;
     if (world.arena.touching(p, d)) {
       if (p.explode || p.flak) { goOff(world, p); break; }
       damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
@@ -239,7 +239,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const a of world.solidAsteroids()) {
-    if (!a.alive || p.hits?.has(a.id) || a.held?.side === p.owner.side) continue; // (nobody shoots what their own claw holds)
+    if (!a.alive || p.hits?.has(a.id) || a.held?.side === p.owner.side) continue; // (nobody shoots what their own claw holds, drones neither)
     if (world.arena.touching(p, a)) {
       if ((p.explode || p.flak) && !banks(p, a)) { goOff(world, p); break; }
       if (banks(p, a) || p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }

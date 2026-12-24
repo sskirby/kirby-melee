@@ -837,6 +837,9 @@ test('a klaw goes out on its chain with its jaws open, shuts them on what it cat
   assert.ok(view.open < gape - 0.2, 'shut on the rock');
   play(k, 120);
   assert.deepEqual([!!claw.whirl, chain.mesh.visible, onCrane()], [true, true, 1], 'whirling its catch round the ship');
-  play(k, 240);
+  while (rock.alive) k.tick(1 / 60);
+  const { pool } = r.rockChunks, chunks = pool.items.slice(0, pool.live), mean = (of: 'vx' | 'vy') => chunks.reduce((sum, c) => sum + c[of], 0) / chunks.length;
+  assert.ok(chunks.length && Math.hypot(mean('vx') - s.vx, mean('vy') - s.vy) < 60, 'its splinters stay at the ship, and are not flung on round the circle');
+  play(k, 60);
   assert.deepEqual([claw.alive, chain.mesh.visible, onCrane()], [false, false, 0]);
 });

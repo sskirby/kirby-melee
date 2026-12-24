@@ -9,7 +9,12 @@ export interface BurstConfig { count: Count; damage: number; speed: number; life
 export interface FlakConfig { radius: Positive; damage: number; duration: NonNegative; shellScale?: Positive }
 export interface TetherConfig { duration: NonNegative; reelSpeed?: NonNegative; minLength?: NonNegative; returnSpeed?: Positive; spin?: SpinConfig; crushEnergy?: NonNegative }
 /** A claw whirls what it caught this many turns round its ship, at this distance. */
-export interface SpinConfig { turns: Positive; radius: Positive; degPerSecond: Degrees }
+export interface SpinConfig {
+  turns: Positive;
+  radius: Positive;
+  /** @exclusiveMinimum 0 */
+  degPerSecond: Degrees;
+}
 
 export interface SalvoConfig { count: Count; interval: Positive }
 

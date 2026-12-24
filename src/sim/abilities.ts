@@ -6,7 +6,7 @@ import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
-import { letFly } from './claw.ts';
+import { letFly, whirledRocks } from './claw.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
@@ -102,13 +102,14 @@ function hasEnergyFor(s: Ship, ab: Ability): boolean {
 
 /**
  * Whether an ability answers its key as far as energy goes: it is running (which may take the battery down to
- * nothing), a held shot is out there to burst or open on release, or there is the energy to use it. One cut out for want of
+ * nothing), a held shot is out there to burst or open on release, a claw has rocks to let fly, or there is the energy to use it. One cut out for want of
  * energy doesn't, for as long as its key is still held.
  */
 export function isPowered(world: World, s: Ship, slot: Slot): boolean {
   const ab = s.cfg[slot];
   if (!ab || s.channel === ab || s.holdCharge?.slot === slot) return true;
   if (ab.type === 'projectile' && ab.burstOnRelease && s.heldShot[slot] && countActive(world, s, ab)) return true;
+  if (ab.type === 'projectile' && ab.tether && whirledRocks(world, s, ab).length) return true;
   if (s.prev[slot] && s.ranDry[slot]) return false;
   return hasEnergyFor(s, ab);
 }
@@ -562,7 +563,7 @@ function sweepAway(world: World, s: Ship, ab: AreaAbility): void {
   };
   for (const t of world.ships) if (t.alive && t.side !== s.side && push(t)) applyStatus(world, t, ab.status, ab.color);
   for (const a of world.solidAsteroids()) push(a, 0.5);
-  const drones = world.drones.filter((d) => d.alive && d.owner.side !== s.side), shots = world.projectiles.filter((p) => isLoose(p) && p.owner.side !== s.side);
+  const drones = world.drones.filter((d) => d.alive && !d.held && d.owner.side !== s.side), shots = world.projectiles.filter((p) => isLoose(p) && p.owner.side !== s.side);
   if (ab.subvert) {
     // An effector turns them on a ship as it flies on from this step, pushed and all. (Two effectors turn each other's.)
     const caught = { drones: drones.filter(reaches), shots: shots.filter(reaches) };

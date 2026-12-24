@@ -94,7 +94,7 @@ export function damageAsteroid(world: World, a: Asteroid, amount: number): void 
 export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): void {
   a.alive = false;
   const pieces: number[] = [];
-  world.emit({ type: 'explosion', x: a.x, y: a.y, size: a.r * 1.5, color: '#c8b8a0', id: a.id, debris: true, what: 'asteroid', pieces });
+  world.emit({ type: 'explosion', x: a.x, y: a.y, size: a.r * 1.5, color: '#c8b8a0', id: a.id, debris: true, what: 'asteroid', pieces, vx: a.vx, vy: a.vy });
   const cfg = world.game.asteroids;
   if (canSplit && a.r >= cfg.splitMinRadius && cfg.fragments > 0) {
     const n = cfg.fragments;

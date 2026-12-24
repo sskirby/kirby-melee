@@ -1063,3 +1063,14 @@ test('in a melee the computer pilot does not throw a nova that another enemy wou
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other) => { other.angle = LEFT; }).secondary, false);
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other, near) => { other.angle = LEFT; near.angle = radians(Math.PI / 2); }).secondary, true);
 });
+
+test('a pilot does not steer clear of a rock that hangs on a claw, which bumps into nothing', () => {
+  const dodges = (held: boolean) => {
+    const { w, s, t } = scene(byId('red_marlin'));
+    const rock = w.spawnAsteroid({ x: s.x + 90, y: s.y + 5, r: 20, vx: -300, vy: 0 });
+    if (held) rock.held = { by: 1, side: t.side, x: 0, y: 0 };
+    const { left, right } = new AIPilot(w, s).think();
+    return left || right;
+  };
+  assert.deepEqual([dodges(false), dodges(true)], [true, false]);
+});

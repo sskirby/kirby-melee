@@ -473,8 +473,8 @@ export class Renderer {
       // Chunks of it tumble away through its dust, and its pieces look like it. (One that broke before it was ever
       // drawn has no view, but may be a piece itself.)
       const look = e.id === undefined ? undefined : (this.views.get(e.id) as AsteroidView | undefined) ?? this.rockPieces.get(e.id);
-      const { vx = 0, vy = 0, color = new THREE.Color(e.color) } = look ?? {};
-      if (look) for (const id of e.pieces ?? []) this.rockPieces.set(id, { kind: look.kind, color, vx, vy });
+      const { vx = 0, vy = 0 } = e, color = look?.color ?? new THREE.Color(e.color);
+      if (look) for (const id of e.pieces ?? []) this.rockPieces.set(id, { kind: look.kind, color });
       this.rockChunks.burst(e.x, e.y, e.size, color, vx, vy);
       this.explosions.dust(e.x, e.y, e.size, color, vx, vy);
       this.spawnParticles(e.x, e.y, 24, '#ffb070', 120, 0.5, vx, vy);

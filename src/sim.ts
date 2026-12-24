@@ -355,11 +355,11 @@ export class World {
     return best;
   }
 
-  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side (bar a drone launched in this same turn). */
+  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side (bar a drone launched in this same turn, or held by that side's claw). */
   hostileTargets(owner: Ship): Target[] {
     const out: Target[] = [];
     for (const s of this.ships) if (s.alive && s.side !== owner.side) out.push(s);
-    for (const d of this.drones) if (d.alive && d.owner.side !== owner.side && !isNew(this, d)) out.push(d);
+    for (const d of this.drones) if (d.alive && d.owner.side !== owner.side && d.held?.side !== owner.side && !isNew(this, d)) out.push(d);
     return out;
   }
 
