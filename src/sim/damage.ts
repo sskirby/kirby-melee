@@ -4,6 +4,7 @@ import { FULL_TURN, radians } from '../angles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import { cos, sin } from '../trig.ts';
+import { salvage, throwShards } from './perks.ts';
 import { endBursts } from './abilities.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, HitBy, Projectile, Ship, Target, Turns } from '../entities.ts';
@@ -44,6 +45,7 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
   s.crew = Math.max(0, s.crew - Math.round(amount));
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });
   if (s.cloak > 0) decloak(world, s);
+  throwShards(world, s);
   if (s.crew > 0) return;
   if (world.spares) { world.spared = true; return; }
   if (world.turns) world.turns.dying.add(s);
@@ -91,6 +93,7 @@ export function damageAsteroid(world: World, a: Asteroid, amount: number): void 
 
 export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): void {
   a.alive = false;
+  if (canSplit) salvage(world);
   const pieces: number[] = [];
   world.emit({ type: 'explosion', x: a.x, y: a.y, size: a.r * 1.5, color: '#c8b8a0', id: a.id, debris: true, what: 'asteroid', pieces });
   const cfg = world.game.asteroids;

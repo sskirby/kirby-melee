@@ -7,6 +7,7 @@ import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnSh
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
+import { has } from './perks.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
@@ -102,7 +103,7 @@ function shipsBump(world: World, ships: Ship[]): void {
       const dmg = collisionDamage(world, sp);
       // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent. Allies only bump.
       const hard = sp >= world.game.collisions.minDamageSpeed && a.side !== b.side;
-      const ramA = hard && a.buff?.ab.ramDamage, ramB = hard && b.buff?.ab.ramDamage;
+      const ramA = hard && (a.buff?.ab.ramDamage || (has(a, 'ram') && 5)), ramB = hard && (b.buff?.ab.ramDamage || (has(b, 'ram') && 5));
       if (ramA) { damageShip(world, b, ramA + dmg); a.buff = null; world.emit({ type: 'ram', id: a.id, x: b.x, y: b.y }); }
       else if (dmg && !ramB) damageShip(world, b, dmg);
       if (ramB) { damageShip(world, a, ramB + dmg); b.buff = null; world.emit({ type: 'ram', id: b.id, x: a.x, y: a.y }); }
@@ -120,7 +121,7 @@ function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
       const sp = bounce(world, s, a, world.game.collisions.restitution);
       if (sp > 0) world.emit({ type: 'bump', x: s.x, y: s.y, speed: sp });
       const dmg = rockDamage(world, s, a, sp);
-      const ram = s.buff?.ab.ramDamage;
+      const ram = s.buff?.ab.ramDamage || (has(s, 'ram') && 8);
       if (ram && sp >= world.game.collisions.minDamageSpeed) damageAsteroid(world, a, ram + dmg); // a ramming prow smashes rocks unharmed
       else if (dmg) { damageShip(world, s, dmg, s.x, s.y, { what: 'asteroid', speed: sp }); damageAsteroid(world, a, dmg); }
     }
@@ -232,7 +233,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   for (const a of world.solidAsteroids()) {
     if (!a.alive || p.hits?.has(a.id)) continue;
     if (world.arena.touching(p, a)) {
-      if (p.explode || p.flak) { goOff(world, p); break; }
+      if ((p.explode || p.flak) && !(p.bounces > 0 && has(p.owner, 'bank'))) { goOff(world, p); break; }
       if (p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }
       push(a, p);
       world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });

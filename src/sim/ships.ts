@@ -12,6 +12,7 @@ import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Ability, Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
 import type { Moving, Ship, Target, Turns } from '../entities.ts';
+import { perkStep } from './perks.ts';
 import { rampUp } from '../curves.ts';
 import { cos, hypot, sin } from '../trig.ts';
 
@@ -126,6 +127,7 @@ function attack(world: World, s: Ship, keys: Keys): void {
   const c = s.cfg, input = obeyed(s, keys);
   let after: { slot: Slot; pressed: boolean } | null = null;
   updateOngoing(world, s);
+  perkStep(world, s);
   for (const slot of SLOTS) {
     const ab = c[slot];
     if (!ab) continue;

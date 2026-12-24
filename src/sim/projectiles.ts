@@ -8,6 +8,7 @@ import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
 import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
+import { bankOff, has, splitShots } from './perks.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import { volleyGroups } from '../abilities/projectile.ts';
@@ -133,7 +134,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     corrode: ab.corrode ?? null, status: ab.status ?? null,
     pierces: !!ab.pierces, hits: ab.pierces ? new Set() : null,
     orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? radians(0),
-    returns: ab.returns ?? null, returning: false, bounces: ab.bounces ?? 0,
+    returns: ab.returns ?? null, returning: false, bounces: (ab.bounces ?? 0) + (has(owner, 'bank') && !ab.triggerRadius && !ab.well && !ab.zone ? 2 : 0),
     noFriendly: !!(o.noFriendly || ab.orbit || ab.returns),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
@@ -214,6 +215,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
       }
     }
   }
+  splitShots(world, s, ab, mult, size);
   if (ab.recoil && ab.mass) {
     // Momentum goes both ways: the shot's push shoves the ship backwards.
     const k = (ab.recoil * ab.mass * ab.speed) / s.mass;
@@ -395,6 +397,7 @@ export function ricochet(world: World, p: Projectile, body: Body | CentralBody):
   const out = body.r + p.r + 1 - d;
   if (out > 0) world.arena.shift(p, nx * out, ny * out);
   if (p.bounces > 0) p.bounces--;
+  bankOff(world, p, body);
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
 }
 

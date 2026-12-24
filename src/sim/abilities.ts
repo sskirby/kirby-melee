@@ -11,6 +11,7 @@ import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
+import { dropMine } from './perks.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Ability, AreaAbility, BlinkAbility, ChannelAbility, Color, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
@@ -170,6 +171,7 @@ export const isSwitchedOn = (ab: Ability): boolean => ['shield', 'buff', 'cloak'
 
 /** What an ability does, once it is paid for. `aim`: what an auto-aimed beam locked on to. */
 function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number, aim: Body | null): void {
+  if (slot === 'secondary') dropMine(world, s);
   switch (ab.type) {
     case 'projectile': fireShots(world, s, ab, slot, mult); break;
     case 'beam':
@@ -277,6 +279,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   world.useEnergy(s, cost);
   if (!running) s.wallLast = null; // a wall starts afresh
   s.channel = ab;
+  if (slot === 'secondary') dropMine(world, s);
   s.tractorTarget = null;
   if (ab.trail) layWall(world, s, ab);
   else if (ab.damagePerSecond > 0) burn(world, s, ab);

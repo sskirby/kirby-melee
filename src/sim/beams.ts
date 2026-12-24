@@ -5,6 +5,7 @@ import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
+import { bankBeam, splitBeams } from './perks.ts';
 import { angleOf, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -44,6 +45,8 @@ export function fireBeam(
     if (t.kind !== 'projectile' && dmg > 0) first ??= t;
     if (!ab.pierces) break;
   }
+  if (stopT < ab.range) { const e = ray.pointAt(stopT), b = beamHits(world, s, ab, ray, drawn, allShots).find((h) => h.at === stopT)?.t; if (b?.kind === 'asteroid' || b?.kind === 'centralBody') bankBeam(world, s, ab, b, e.x, e.y, dmg, drawn); }
+  if (emit && angle === s.angle) for (const a of splitBeams(s, ab)) fireBeam(world, s, ab, a, { visualDuration, mult: mult * 0.4, width: drawn * 0.6, allShots });
   if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet, dodged);
   return stopT;
