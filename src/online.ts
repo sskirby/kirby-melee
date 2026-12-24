@@ -95,6 +95,8 @@ const nothingOwed = () => ({ seconds: 0, frames: 0, waits: [] as number[], least
 
 /** The most seconds that a match waiting for the other side owes, to be played at once when their word comes. */
 const OWED_SECONDS = 0.25;
+/** With this many more ticks in hand than usual all through a second, we have fallen behind (takeUpSlack). */
+const SLIP_TICKS = 5;
 /** The most seconds that our own page stood still for that we make up for. */
 const MISSED_SECONDS = 1;
 
@@ -1829,11 +1831,19 @@ export class OnlineSession {
 
   /**
    * Guest, once a second: what we had in hand all through it was more than we needed, and every tick of it shows the
-   * host's fight that much later. Play a little faster until it is gone. (dropOwed is what gets us more.)
+   * host's fight that much later. Play a little faster until it is gone. (dropOwed is what gets us more.) If it is far more
+   * than in any of the seconds before, something held us up, the network or our page: we make up for that at once.
    */
   takeUpSlack(step: number): void {
     this.timing.secondOver(Math.max(1, this.tuning().delayWindowSeconds));
-    this.spares.push(this.owed.spare);
+    const { spare, seconds, frames } = this.owed, slip = this.spares.length ? spare - Math.max(...this.spares) : 0;
+    // (On a slow screen it goes up and down by as much as a frame.)
+    if (slip >= Math.max(SLIP_TICKS, seconds / frames / step)) {
+      this.missed = Math.min(slip * step, MISSED_SECONDS);
+      this.hiccup = true;
+      return;
+    }
+    this.spares.push(spare);
     if (this.spares.length > SPARE_SECONDS) this.spares.shift();
     if (this.spares.length < SPARE_SECONDS) return;
     this.hurry = clamp((Math.min(...this.spares) - 1) * step, 0, MOST_HURRY);

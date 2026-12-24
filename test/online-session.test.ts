@@ -2451,6 +2451,18 @@ test('after either page stands still for a moment, the guest\'s input delay is s
   }
 });
 
+test('after no word has come for a moment, the guest is soon as close behind the host as before', async () => {
+  for (const quiet of [0.4, 0.8]) {
+    const r = await room();
+    r.host.online!.setReady();
+    r.guest.online!.setReady();
+    r.play(15, 60, 0.03);
+    const lock = r.guest.online!.lock!, before = lock.delayTicks;
+    r.play(quiet + 2.5, 60, (at) => (at < quiet ? quiet + 0.03 - at : 0.03));
+    r.play(5, 60, 0.03, () => assert.ok(lock.delayTicks <= before + 4 && lock.backlog <= 6, `${quiet} s: ${before} ticks before, then ${lock.delayTicks}, and ${lock.backlog} in hand`));
+  }
+});
+
 test('a host whose page stands still again and again costs the guest\'s keys no more time', async () => {
   const r = await room();
   r.host.online!.setReady();
