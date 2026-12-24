@@ -316,6 +316,8 @@ export class Lockstep {
   onTick?: (t: number, ...keys: number[]) => void;
   /** Host: called after a tick before which a guest was left so far behind that the others play on without it (see leave). In a long pause too, for a guest whose page is out of sight. */
   onLeftBehind: (player: number) => void = () => {};
+  /** Host: who flies for a player that has left, or was never there (a computer's seat): its keys for the tick about to be played. Without one, that ship holds none. */
+  autopilot: ((player: number) => Input) | null = null;
   /** Guest or spectator: the tick after the last one the host has told us of. */
   fed = 0;
 
@@ -358,7 +360,13 @@ export class Lockstep {
     this.request = null;
   }
 
-  /** Host: play on without this guest, whose ship lets go of its keys. It is sent no more ticks, and what it still says is ignored. */
+  /** Host: this player's keys are not (or no more) its own: it has left, or a computer has its seat. */
+  isGone(player: number): boolean { return !!this.guests[player - 1]?.gone; }
+
+  /** Host: the guests who are still to say their first word in this match, and hold it up. */
+  get notBegun(): number[] { return this.guests.filter((g) => !g.gone && !g.begun).map((g) => g.player); }
+
+  /** Host: play on without this guest, whose ship lets go of its keys (or goes to the `autopilot`). It is sent no more ticks, and what it still says is ignored. */
   leave(player: number): void {
     const g = this.guests[player - 1];
     g.startAt(this.tick);
@@ -403,6 +411,7 @@ export class Lockstep {
    */
   get accompanied(): boolean {
     const here = this.guests.filter((g) => !g.gone);
+    if (!here.length) return this.autopilot !== null;
     return here.every((g) => g.begun) && here.some((g) => !this.tooFar(g) && (!this.silent(g) || g.theirsTo > this.tick || g.late !== 0));
   }
 
@@ -499,7 +508,11 @@ export class Lockstep {
   /** Host: ...and on a guest's. */
   private settleFor(g: Guest): void {
     const t = this.tick, theirs = this.inputs[g.player];
-    if (g.gone) { theirs.set(t, theirs.get(t) ?? 0); return; } // (a pause in its name: pauseFor)
+    if (g.gone) {
+      // (Something is there already if the match is paused in its name: pauseFor.)
+      if (!theirs.has(t)) theirs.set(t, this.autopilot && !this.paused ? packInput(this.autopilot(g.player)) : 0);
+      return;
+    }
     const came = theirs.get(t);
     if (came !== undefined) g.held = came & CONTROL_BITS;
     // (Only others can keep us playing for this long without its keys: its ship drifts.)
@@ -804,6 +817,8 @@ export interface Channel {
   readonly back?: boolean;
   /** Host: the guest is lost in the middle of a match, so hang up, but give the seat to nobody but them (their token). Else as freeSeat. */
   holdSeat?: () => BrokerState;
+  /** Host: hang up on the guest, and give the seat to nobody: whoever joins from now on comes through onSpectator, that guest too. Says as freeSeat, which opens the seat again. */
+  closeSeat?: () => BrokerState;
   /** Host: the guest asks for its seat again though it still has it. Say whether it was lost, unnoticed until now, and the seat is held for it (holdSeat). */
   onReturn?: () => boolean;
 }
@@ -836,19 +851,26 @@ export function whenAsked(conn: DataConnection, answer: (token: string) => void)
   conn.on('close', () => { done = true; conn.off('data', onData); });
 }
 
-/** Host: the connection to one spectator. */
+/** Host: the connection to one spectator, or to a player beyond the second. */
 export class PeerChannel implements Channel {
   conn: DataConnection;
   token: string;
+  /** For a player's keys, alongside `conn` (KEYS_CHANNEL). */
+  keys: RTCDataChannel | null;
   closed = false;
   onMessage: (msg: Received) => void = () => {};
   onPart: () => void = () => {};
   onError: (kind: string) => void = () => {};
   onClose: () => void = () => {};
 
-  constructor(conn: DataConnection, token = '') {
+  constructor(conn: DataConnection, token = '', keys: RTCDataChannel | null = null) {
     this.conn = conn;
     this.token = token;
+    this.keys = keys;
+    keys?.addEventListener('message', (e: MessageEvent) => {
+      const data = this.closed ? null : readKeys(e);
+      if (data) this.onMessage(data);
+    });
     const joiner = new PartJoiner();
     conn.on('data', (raw) => {
       if (this.closed) return;
@@ -861,6 +883,7 @@ export class PeerChannel implements Channel {
   }
 
   send(msg: NetMessage): void {
+    if (byKeysChannel(msg)) { sendKeys(this.keys, msg); return; }
     if (this.conn.open) for (const m of inParts(msg)) this.conn.send(m);
   }
 
@@ -969,6 +992,18 @@ export const KEYS_BUFFER_LIMIT = 4096;
 const KEYS_CHANNEL: RTCDataChannelInit = { negotiated: true, id: 16, ordered: false, maxRetransmits: 0 };
 /** What goes on it: the guest's keys, and the ticks the host has played. */
 const byKeysChannel = ({ type }: { type: string }) => type === 'in' || type === 'ticks';
+/** A message that came on it, or null: nothing else is taken from there. */
+function readKeys({ data }: MessageEvent): Received | null {
+  if (typeof data !== 'string') return null;
+  try {
+    const msg: unknown = JSON.parse(data);
+    return isReceived(msg) && byKeysChannel(msg) ? msg : null;
+  } catch { return null; }
+}
+/** Each message repeats everything not yet acknowledged, so when the link is choked a queue of them only adds to the jam: skip this frame's and send the next. */
+function sendKeys(keys: RTCDataChannel | null, msg: NetMessage): void {
+  if (keys?.readyState === 'open' && keys.bufferedAmount <= KEYS_BUFFER_LIMIT) keys.send(JSON.stringify(msg));
+}
 
 /** A room code as rooms are named by it, however it was typed. */
 export function normalizeCode(code: unknown): string {
@@ -1106,8 +1141,8 @@ export class NetLink implements Channel {
   }
 
   /** Host: someone who asks to join while another has the seat. */
-  admitSpectator(conn: DataConnection, token = ''): void {
-    if (this.onSpectator?.(new PeerChannel(conn, token))) return;
+  admitSpectator(conn: DataConnection, token = '', keys: RTCDataChannel | null = null): void {
+    if (this.onSpectator?.(new PeerChannel(conn, token, keys))) return;
     conn.send({ type: 'full' });
     setTimeout(() => conn.close(), 500);
   }
@@ -1123,6 +1158,11 @@ export class NetLink implements Channel {
   holdSeat(): BrokerState {
     this.kept = true;
     return this.#hangUp();
+  }
+
+  closeSeat(): BrokerState {
+    this.token = '';
+    return this.holdSeat();
   }
 
   /** Host: nothing more to or from the guest, whose seat is empty. */
@@ -1277,7 +1317,7 @@ export class NetLink implements Channel {
           const back = !!token && token === this.token && (this.kept || (this.joined && this.onReturn()));
           // (Turned away as from a full room, as there is no game to watch yet: a page that waits for the host tries again.)
           const early = !!this.#expected && token !== this.#expected.token && performance.now() < this.#expected.until;
-          if (!back && (this.joined || this.kept || early)) { done(undefined, 'watch'); this.admitSpectator(conn, token); return; }
+          if (!back && (this.joined || this.kept || early)) { done(undefined, 'watch'); this.admitSpectator(conn, token, keys); return; }
           if (this.conn) { this.#late.push(() => ask(token)); return; } // someone is taking the seat: soon we know whether they did
           this.conn = conn;
           this.token = token;
@@ -1303,11 +1343,8 @@ export class NetLink implements Channel {
         queueMicrotask(() => this.onClose());
       });
       keys.addEventListener('message', (e: MessageEvent) => {
-        if (this.conn !== conn || this.keys !== keys || typeof e.data !== 'string') return;
-        let data: unknown;
-        try { data = JSON.parse(e.data); } catch { return; }
-        // Only keys come this way, and what the host made of them.
-        if (!isReceived(data) || !byKeysChannel(data)) return;
+        const data = this.conn === conn && this.keys === keys ? readKeys(e) : null;
+        if (!data) return;
         if (this.#onMessage) this.#onMessage(data);
         else this.#queue.push(data);
       });
@@ -1352,10 +1389,7 @@ export class NetLink implements Channel {
   send(msg: NetMessage): void {
     if (!this.joined) return;
     if (byKeysChannel(msg)) {
-      // Each message repeats everything not yet acknowledged, so when the link is choked a
-      // queue of them only adds to the jam: skip this frame's and send the next.
-      const keys = this.keys;
-      if (keys?.readyState === 'open' && keys.bufferedAmount <= KEYS_BUFFER_LIMIT) keys.send(JSON.stringify(msg));
+      sendKeys(this.keys, msg);
       return;
     }
     const conn = this.conn;

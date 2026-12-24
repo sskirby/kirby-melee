@@ -378,7 +378,7 @@ const HazardPicker = ({ g }: GameProps) => (
                     onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
   </SwitchRow>);
 
-const MODE_NAMES: Readonly<Record<Mode, ReactNode>> = { duel: 'Duel', team: <>Team<span className="phone:max-[800px]:[display:none]"> battle</span></>, gauntlet: 'Gauntlet' };
+const MODE_NAMES: Readonly<Record<Mode, ReactNode>> = { duel: 'Duel', team: <>Team<span className="phone:max-[800px]:[display:none]"> battle</span></>, melee: 'Melee', gauntlet: 'Gauntlet' };
 
 function tweaksNote(g: Game): string {
   const { tweaked, tweaksOff, saved } = g.tweaks;

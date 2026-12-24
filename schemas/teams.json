@@ -5,6 +5,9 @@
   "defaultBudget": {
    "$ref": "#/definitions/NonNegative"
   },
+  "meleeBudget": {
+   "$ref": "#/definitions/NonNegative"
+  },
   "minBudget": {
    "$ref": "#/definitions/NonNegative"
   },
@@ -40,6 +43,7 @@
  },
  "required": [
   "defaultBudget",
+  "meleeBudget",
   "minBudget",
   "maxBudget",
   "budgetStep",

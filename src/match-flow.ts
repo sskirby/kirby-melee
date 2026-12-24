@@ -53,6 +53,10 @@ export interface PlayerPick {
   keep?: { of: string; places: number[] };
   /** Team battles: the row of the column that this player's keys are on: 0 the budget, 1 the first ship, ... (teamRow). Never sent online. */
   row?: number;
+  /** Melees: what they call themselves, whether their page is out of sight, and whether they were lost in the middle of the match, so that the computer flies for them. */
+  name?: string;
+  away?: boolean;
+  lost?: boolean;
   /** Online: this player waits for the match to start. (A local one starts at once, for everyone.) */
   ready?: boolean;
   /** How this column's ship list is sorted, and what was typed to filter it. Only this browser's view of it: never sent online. */
@@ -74,6 +78,9 @@ export interface Leaving {
   /** Wait for the host to reload, and join this room again. */
   rejoin?: string;
 }
+
+/** The most players of a melee. */
+export const MELEE_SEATS = 4;
 
 export type Controller = { human: number } | { ai: AIPilot };
 /** `tweaks`: how many tweaked files they come from (countFightFiles). */
@@ -97,7 +104,10 @@ export abstract class MatchFlow {
   controllers: Controller[] = [];
   /** Seconds that have passed but are not played yet: less than a step. */
   acc = 0;
-  picks: PlayerPick[];
+  /** The two columns of the menu. */
+  readonly pair: PlayerPick[];
+  /** The players of a melee, host first: nobody but whoever is in the room. The host's word, but for our own (OnlineSession.showView). */
+  crowd: PlayerPick[] = [];
   /** What the menu was last set to for local play: remembered in this browser, and put back after playing online. */
   localChoices: LocalChoices = loadLocalChoices();
   /** The ship each player gets next if they picked Random, drawn ahead so that it can be built ahead too. */
@@ -167,7 +177,7 @@ export abstract class MatchFlow {
     this.tweaksInUse = countFightFiles(tweaks.files);
     this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams, gauntlet: config.gauntlet, tweaks: this.tweaksInUse }; // put back after playing with the host's tweaks
     // Team battles: each player has their own budget (a handicap when they differ) and a random team.
-    this.picks = [0, 1].map((i) => ({ ...this.firstChoice(i), team: [], filter: '' }));
+    this.pair = [0, 1].map((i) => ({ ...this.firstChoice(i), team: [], filter: '' }));
     this.drawn = this.picks.map(() => this.randomShip());
     this.restoreChoices();
   }
@@ -175,7 +185,7 @@ export abstract class MatchFlow {
   // ---------------------------------------------------------------- what the page does (main.ts; never called while the constructor runs)
 
   /** The host / join dialog. */
-  abstract readonly lobby: Pick<OnlineLobby, 'open' | 'comeBack' | 'cancel' | 'reopen' | 'askReload' | 'waitForHost'>;
+  abstract readonly lobby: Pick<OnlineLobby, 'open' | 'seated' | 'comeBack' | 'cancel' | 'reopen' | 'askReload' | 'waitForHost'>;
   /** The keys held down, and those pressed since the last frame. */
   abstract readonly keys: Pick<Keyboard, 'player' | 'consume' | 'consumeRepeating' | 'clearPressed'>;
   /** The config editor: whether what it saved is still loading. */
@@ -220,12 +230,15 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- what is going on
 
+  /** What each player has picked, in this mode. */
+  get picks(): PlayerPick[] { return this.mode === 'melee' ? this.crowd : this.pair; }
+
   /** Online, only watching: someone who joined after the other player. */
   get spectating(): boolean { return !!this.online?.watching; }
 
   /** The players flying from this screen: every human offline, only you online, nobody for a spectator or in the menu's demo. */
   playersHere(): number[] {
-    return this.controllers.flatMap((c, i) => ('human' in c && (!this.online || (!this.spectating && i === this.online.me)) ? [i] : []));
+    return this.controllers.flatMap((c, i) => ('human' in c && (!this.online || (!this.spectating && i === this.online.flies)) ? [i] : []));
   }
 
   /** An online match paused by either player. */
@@ -301,8 +314,8 @@ export abstract class MatchFlow {
   /** Put the menu back to what it was last set to for local play. What was never chosen, or isn't in this config, is as on a first visit. */
   restoreChoices(): void {
     const { mode, players } = this.localChoices, { ships, teams } = this.config;
-    this.mode = mode ?? 'duel';
-    this.picks.forEach((pick, i) => {
+    this.mode = !mode || mode === 'melee' ? 'duel' : mode;
+    this.pair.forEach((pick, i) => {
       const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen = first.budget } = players[i] ?? {};
       const budget = this.withinBudgets(chosen);
       const redraw = budget !== pick.budget || !pick.team.length || !teamFits(pick.team, budget, ships, teams);
@@ -312,8 +325,8 @@ export abstract class MatchFlow {
   }
 
   setMode(mode: unknown, { fromNet = false } = {}): void {
-    if (!isMode(mode) || (mode === 'gauntlet' && this.online)) return;
-    if (this.spectating && !fromNet) return; // only the players choose the mode
+    if (!isMode(mode) || mode === (this.online ? 'gauntlet' : 'melee')) return;
+    if (!fromNet && mode !== this.mode && !this.maySetUp(mode)) return;
     if (mode !== this.mode) {
       this.mode = mode;
       for (const p of this.picks) p.ready = false;
@@ -324,12 +337,25 @@ export abstract class MatchFlow {
   }
 
   /** The modes there are to pick from here. */
-  get modes(): readonly Mode[] { return this.online ? MODES.filter((m) => m !== 'gauntlet') : MODES; }
+  get modes(): readonly Mode[] { return MODES.filter((m) => m !== (this.online ? 'gauntlet' : 'melee')); }
+
+  /** Whether the mode (to `mode`) and the hazards are this browser's to change: online the players', and of a melee the host's. */
+  maySetUp(mode: Mode = this.mode): boolean {
+    return !this.online || this.online.me === 0 || (!this.spectating && this.mode !== 'melee' && mode !== 'melee');
+  }
+
+  /** Whether player i's column is this browser's to change: online its own, and in a melee the host's the computers' too. */
+  mayPick(i: number): boolean {
+    return !this.online || i === this.online.me || (this.online.me === 0 && this.mode === 'melee' && !this.picks[i].human);
+  }
+
+  /** ...and what its team may cost, which in a melee the host decides for everyone. */
+  mayBudget(i: number): boolean { return this.online && this.mode === 'melee' ? this.online.me === 0 : this.mayPick(i); }
 
   /** Pick the hazard level: here, or from the other player online (which isn't saved as this browser's own choice). */
   setHazardLevel(level: unknown, { fromNet = false } = {}): void {
     if (!isHazardLevel(level)) return;
-    if (this.spectating && !fromNet) return; // only the players choose
+    if (!fromNet && !this.maySetUp()) return;
     if (level !== this.hazardLevel) {
       this.hazardLevel = level;
       for (const p of this.picks) p.ready = false;
@@ -352,7 +378,7 @@ export abstract class MatchFlow {
 
   /** A player clicked a ship in the duel picker. (Their own again too: online that takes a ready back.) */
   choose(i: number, id: string): void {
-    if (this.online && i !== this.online.me) return; // the other player picks their own ship
+    if (!this.mayPick(i)) return; // the other player picks their own ship
     this.picks[i].ship = id;
     this.pickChanged(this.picks[i]);
   }
@@ -366,7 +392,7 @@ export abstract class MatchFlow {
 
   /** Easy, Normal or Hard was clicked, for a player the computer flies. */
   setSkill(i: number, skill: unknown): void {
-    if (this.online || !isSkill(skill) || skill === this.picks[i].skill) return;
+    if ((this.online && !(this.mayPick(i) && i !== this.online.me)) || !isSkill(skill) || skill === this.picks[i].skill) return;
     this.picks[i].skill = skill;
     this.pickChanged(this.picks[i]);
   }
@@ -395,14 +421,21 @@ export abstract class MatchFlow {
   }
 
   stepBudget(i: number, dir: number): void {
-    if (this.online && i !== this.online.me) return;
+    if (!this.mayBudget(i)) return;
     if (this.changeBudget(this.picks[i], dir)) this.pickChanged(this.picks[i]);
   }
 
   reroll(i: number): void {
-    if (this.online && i !== this.online.me) return;
+    if (!this.mayPick(i)) return;
     this.rollTeam(this.picks[i]);
     this.pickChanged(this.picks[i]);
+  }
+
+  /** A new player of a melee: a person, or the computer. */
+  newcomer(human: boolean): PlayerPick {
+    const pick: PlayerPick = { ...this.firstChoice(human ? 0 : 1), human, budget: this.withinBudgets(this.config.teams.meleeBudget), team: [], filter: '' };
+    this.rollTeam(pick);
+    return pick;
   }
 
   /** Draw a new random team that fits this player's budget, around the ships they keep. */
@@ -417,7 +450,7 @@ export abstract class MatchFlow {
 
   /** Keep the ship at place `at` of player i's team when a new one is drawn, or let go of it again. */
   toggleKeep(i: number, at: number): void {
-    if (this.online && i !== this.online.me) return;
+    if (!this.mayPick(i)) return;
     const pick = this.picks[i], kept = this.keptOf(pick);
     if (!(at in pick.team)) return;
     pick.keep = { of: String(pick.team), places: kept.includes(at) ? kept.filter((k) => k !== at) : [...kept, at].sort((a, b) => a - b) };
@@ -426,6 +459,9 @@ export abstract class MatchFlow {
 
   /** The row of a player's column that their keys are on in a team battle: 0 the budget, 1 the first ship, ... */
   teamRow({ row = 1, team }: PlayerPick): number { return Math.min(row, team.length); }
+
+  /** The first row that they can be on: a budget that isn't theirs to change is passed over. */
+  private firstRow(pick: PlayerPick): number { return this.mayBudget(this.picks.indexOf(pick)) ? 0 : 1; }
 
   /** Whether there was room for a step: at the limit nothing changes. */
   changeBudget(pick: PlayerPick, dir: number): boolean {
@@ -464,7 +500,7 @@ export abstract class MatchFlow {
 
   /** The keys that change a pick, in any mode, locally and online. Returns whether they changed anything. */
   pickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
-    return this.mode === 'team' ? this.teamPickKeys(pick, k) : this.duelPickKeys(pick, k);
+    return this.mode === 'team' || this.mode === 'melee' ? this.teamPickKeys(pick, k) : this.duelPickKeys(pick, k);
   }
 
   /** Duel picker keys: thrust / left go up the list as it is shown, down / right go down it. */
@@ -485,13 +521,14 @@ export abstract class MatchFlow {
   /** Team mode picker keys: thrust / down move over the budget and the ships, left / right change the budget or draw a new team, and fire keeps a ship. */
   teamPickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
     let changed = false;
+    const first = this.firstRow(pick);
     const move = (d: number) => {
-      const row = Math.max(0, Math.min(pick.team.length, this.teamRow(pick) + d));
+      const row = Math.max(first, Math.min(pick.team.length, this.teamRow(pick) + d));
       if (row !== this.teamRow(pick)) { pick.row = row; this.render(); }
     };
     const budget = (d: number) => { if (this.changeBudget(pick, d)) { pick.ready = false; changed = true; } };
     // (Without a key for down, up goes round to the last ship.)
-    if (this.keys.consumeRepeating(k.thrust)) move(this.teamRow(pick) || k.down ? -1 : pick.team.length);
+    if (this.keys.consumeRepeating(k.thrust)) move(this.teamRow(pick) > first || k.down ? -1 : pick.team.length);
     if (this.keys.consumeRepeating(k.down)) move(1);
     const row = this.teamRow(pick);
     if (row === 0) {
@@ -545,7 +582,7 @@ export abstract class MatchFlow {
     this.world = null;
     this.recording = this.replay = this.resultWorld = null;
     this.teamMatch = this.gauntlet = null; // its ships may not exist in this config
-    for (const p of this.picks) {
+    for (const p of [...this.pair, ...this.crowd]) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
       // Teams are drawn from these ships under these budget rules, so draw again if they no longer fit.
       const budget = this.withinBudgets(p.budget);
@@ -750,7 +787,7 @@ export abstract class MatchFlow {
     this.endTracking('finished');
     this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
     const winner = this.gauntlet ? (this.gauntlet.cleared ? 0 : 1) : (this.teamMatch ?? this.world)?.winner ?? null;
-    if (winner !== null && !this.gauntlet) this.tally = withResult(this.tally, winner);
+    if (winner !== null && !this.gauntlet && this.mode !== 'melee') this.tally = withResult(this.tally, winner);
     this.state = 'over';
     this.setOverlay('over');
     this.playResult(resultCue(winner, this.playersHere()));
@@ -934,6 +971,8 @@ export abstract class MatchFlow {
     const o = this.online;
     this.online = null;
     o?.close();
+    if (this.mode === 'melee') this.mode = 'duel'; // (there is none without a room, and what the menu was set to comes back below)
+    this.crowd = [];
     if (o) { this.tally = NO_TALLY; this.fightNames = NO_NAMES; } // it was against them
     this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together
     if (!quiet) this.world = null; // what is left of the match may be broken, and showMenu starts a demo

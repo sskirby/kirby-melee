@@ -87,6 +87,12 @@ export class RoomLink implements Channel {
     this.kept = true;
     return state;
   }
+  /** Host: the seat goes to nobody: Room.watch, from now on. */
+  closeSeat(): BrokerState {
+    const state = this.freeSeat();
+    this.seatFree = false;
+    return state;
+  }
   /** Host: the seat is free, for Room.join. What was sent before still arrives. */
   freeSeat(): BrokerState {
     this.kept = false;
@@ -204,8 +210,9 @@ export class Room<H extends Player = FakeGame, G extends Player = FakeGame, W ex
     for (let moved = true; moved;) {
       moved = false;
       for (const l of this.links) while (l.deliver()) moved = true;
+      // (A moment later in a browser: OnlineSession.viewCame. In a melee they may have something to say to it.)
+      if (!moved) for (const g of [this.guest, ...this.watchers]) if (g.online?.newestView) { g.online.showNewestView(); moved = true; }
     }
-    for (const w of this.watchers) w.online?.showNewestView(); // (a moment later in a browser: OnlineSession.viewCame)
   }
 
   /** Settle until `done`, for what takes time besides messages: loading the host's tweaks. */
