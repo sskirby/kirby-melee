@@ -280,8 +280,10 @@ for (const [width, height] of [[1280, 720], [960, 640], [960, 540]]) {
 
     // The focus doesn't get lost as the button goes, or Enter would start a run.
     reached = true;
+    await button.hover();
     await button.focus();
     await page.keyboard.down('Enter');
+    await page.mouse.move(0, 0); // as when the button moves from under a resting mouse: it cuts no key's hold short
     await tick(page, 70);
     await expect(page.locator('.delete-runs')).toHaveText('Your runs are deleted.');
     await page.keyboard.down('Enter'); // repeats, as it is still held
