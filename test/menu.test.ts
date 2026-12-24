@@ -198,6 +198,8 @@ test('on an iPhone, every browser that can add the game to the home screen says 
     [iPhone('CriOS/143.0.7499.92 Mobile/15E148 Safari/604.1'), plain], // Chrome
     [iPhone('FxiOS/146.0 Mobile/15E148 Safari/605.1.15'), plain],
     [iPhone('Version/18.0 EdgiOS/143.0.3650.75 Mobile/15E148 Safari/604.1'), plain],
+    [iPhone('Version/26.0 EdgiOS/143.0.3650.75 Mobile/15E148 Safari/604.1'), plain],
+    [iPhone('EdgiOS/143.0.3650.75 Version/26.0 Mobile/15E148 Safari/604.1'), plain],
     [iPhone('Version/18.5 Mobile/15E148 Safari/604.1'), plain],
     [iPhone('Version/26.0 Mobile/15E148 Safari/604.1'), dots],
     [iPhone('Mobile/15E148 Instagram 400.0.0'), null], // inside an app, which can't

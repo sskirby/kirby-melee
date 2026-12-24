@@ -30,9 +30,12 @@ const ADDS_TO_HOME_SCREEN = /(Version|CriOS|FxiOS|EdgiOS)\/\S+ .*Safari/;
 export const needsHomeScreen = (): boolean =>
   /iPhone|iPod/.test(navigator.userAgent) && ADDS_TO_HOME_SCREEN.test(navigator.userAgent) && !document.fullscreenEnabled && !installed();
 
-/** How to make that icon. Safari has kept Share behind its three dots since version 26. */
+/** Safari itself: others have more than this in their names, some of them a Version too. */
+const SAFARI = /\(KHTML, like Gecko\) Version\/(\d+)\S* Mobile\/\S+ Safari\/\S+$/;
+
+/** How to make that icon. Safari has kept Share behind its three dots since version 26, unless its toolbar was changed. */
 export const homeScreenSteps = (): string =>
-  `${Number(/Version\/(\d+)/.exec(navigator.userAgent)?.[1]) >= 26 ? '••• → ' : ''}Share → Add to Home Screen`;
+  `${Number(SAFARI.exec(navigator.userAgent)?.[1]) >= 26 ? '••• → ' : ''}Share → Add to Home Screen`;
 
 /** Keeps the screen from going to sleep for as long as it is asked to. */
 export class ScreenLight {

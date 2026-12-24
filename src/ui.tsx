@@ -356,7 +356,7 @@ const FullScreenButton = ({ g, className, children }: GameProps & { className?: 
 /** An iPhone has no full-screen button, so say how to get it, until the player closes this. */
 const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
   ? (
-    <p className="home-hint m-0 flex items-center gap-1.5 text-gold">
+    <p className="home-hint m-0 flex items-center gap-1.5 text-gold phone:max-[600px]:max-w-72" /* clear of the sound button */>
       <span>For full screen: {homeScreenSteps()}</span>
       <Button aria-label="Close this hint" className="shrink-0 border-transparent bg-transparent px-2.5" onClick={() => g.closeHomeHint()}>✕</Button>
     </p>)
