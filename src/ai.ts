@@ -560,17 +560,19 @@ export class AIPilot {
     const weapon = s.charging?.ab ?? (burn && this.canHold(burn) && distance < burn.range + target.r ? burn : isWeapon(c.primary) ? c.primary : c.secondary);
 
     let aim = this.leadFor(weapon, target);
+    let gunAngle = radians(0); // which way what we aim points, from the nose
     if (weapon?.type === 'projectile' && weapon.sides?.length) {
       // Broadsides: turn whichever gun deck needs the least turning toward the target.
       const turn = (side: Degrees) => Math.abs(normAngle(aim - toRadians(side) - s.angle));
-      aim = radians(aim - toRadians(weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a))));
+      gunAngle = normAngle(toRadians(weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a))));
+      aim = radians(aim - gunAngle);
     }
     const storm = stormOf(s);
     if (storm && storm !== weapon) {
       const throwAt = this.leadFor(storm, target);
       sit.stormOff = normAngle(throwAt - s.angle);
       // Beyond the reach of its main gun, it aims the storm instead, when it can throw one.
-      if (!s.charging && distance > abilityRange(weapon) + target.r && this.canThrow(storm)) aim = throwAt;
+      if (!s.charging && distance > abilityRange(weapon) + target.r && this.canThrow(storm)) { aim = throwAt; gunAngle = radians(0); }
     }
     sit.target = target;
     sit.distance = distance;
@@ -581,7 +583,15 @@ export class AIPilot {
     if (sit.danger) return;
 
     steer.heading = aim;
-    if (distance > preferred && sit.aimedWithin(CLOSE_IN_AIM) && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
+    let linedUp = sit.aimedWithin(CLOSE_IN_AIM);
+    // Burning with a gun that points backwards aimed at them would take us away: fly there nose first, and turn round in time to arrive gun first.
+    if (!within(gunAngle, QUARTER_TURN)) {
+      const turnTime = Math.abs(gunAngle) / toRadians(times(c.turnRate, statMultiplier(s, 'turnMultiplier')));
+      const flyThere = distance > preferred + Math.max(0, closingSpeed) * turnTime;
+      if (flyThere) steer.heading = this.leadFor(undefined, target);
+      linedUp = flyThere && within(sit.noseOff, CLOSE_IN_AIM);
+    }
+    if (distance > preferred && linedUp && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
   }
 
   /** Which way to point to hit the target with this weapon, give or take our aim: a shot is led, to where the target will be when it gets there. */

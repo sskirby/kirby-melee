@@ -527,6 +527,27 @@ test('the computer pilot closes in on a distant enemy, and stops burning once ne
   assert.equal(steering(both(enemyAt(700), rushingIn)).thrust, false, 'fast enough');
 });
 
+test('the computer Ravager Hulk, whose gun points backwards, flies nose first at a distant enemy and turns its tail to a near one', () => {
+  const keys = (...setup: Setup[]) => { const { left, right, thrust } = steering(both(...setup), 'ravager_hulk'); return { turns: left || right, thrust }; };
+  assert.deepEqual(keys(enemyAt(700)), { turns: false, thrust: true }, 'far, nose first');
+  assert.deepEqual(keys(enemyAt(700, 180)), { turns: true, thrust: false }, 'far, tail first: no burning away from it');
+  assert.deepEqual(keys(enemyAt(200, 180)), { turns: false, thrust: false }, 'near, tail first');
+  assert.deepEqual(keys(enemyAt(200)), { turns: true, thrust: false }, 'near, nose first');
+  // Turning round takes it 2.25 seconds: at 150 a second it starts some 340 before its fighting distance of 220.
+  assert.deepEqual(keys(enemyAt(500), drifting(150)), { turns: true, thrust: false }, 'arriving');
+  assert.deepEqual(keys(enemyAt(620), drifting(150)), { turns: false, thrust: true }, 'not there yet');
+});
+
+test('the computer Ravager Hulk closes in on an enemy that waits for it', () => {
+  const { w, s, t } = scene(byId('ravager_hulk'));
+  const none: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
+  enemyAt(700, 180)({ w, s, t });
+  const pilot = new AIPilot(w, s);
+  let nearest = Infinity;
+  for (let i = 0; i < 10 / w.dt; i++) { w.step([pilot.update(), none]); nearest = Math.min(nearest, w.arena.distance(s, t)); }
+  assert.ok(nearest < 220, `came no nearer than ${nearest.toFixed(0)}`);
+});
+
 test('the computer Psion Arbiter aims its storm ahead of an enemy beyond the reach of its beam', () => {
   const turns = (...setup: Setup[]) => { const { left, right } = steering(both(enemyRising(200), facing(12), ...setup), 'psion_arbiter'); return left ? 'ahead' : right ? 'at it' : 'neither'; };
   assert.equal(turns(enemyAt(600, 0)), 'ahead');
