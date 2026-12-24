@@ -313,7 +313,7 @@ class Situation {
 }
 
 /** What a pilot carries from one step to the next. A field added to that belongs here, or replays drift after a jump. */
-export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying'>;
+export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying' | 'gunFirst'>;
 
 export class AIPilot {
   world: World;
@@ -337,6 +337,8 @@ export class AIPilot {
   holdingFire = false;
   spent = 0;
   lastUsed: number;
+  /** For a ship whose gun points backwards: is it turning that to the enemy, or has it done so, rather than fly there nose first? */
+  gunFirst = false;
 
   constructor(world: World, ship: Ship, skill: Skill = 'normal') {
     this.world = world;
@@ -357,8 +359,8 @@ export class AIPilot {
 
   /** What it has in mind now, for `remember` to go back to. */
   memory(): PilotMemory {
-    const { decision, thinkTimer, aimError, holdingFire, spent, lastUsed, flying } = this;
-    return { decision: { ...decision }, thinkTimer, aimError, holdingFire, spent, lastUsed, flying };
+    const { decision, thinkTimer, aimError, holdingFire, spent, lastUsed, flying, gunFirst } = this;
+    return { decision: { ...decision }, thinkTimer, aimError, holdingFire, spent, lastUsed, flying, gunFirst };
   }
 
   remember(memory: PilotMemory): void { Object.assign(this, memory, { decision: { ...memory.decision } }); }
@@ -383,6 +385,7 @@ export class AIPilot {
     this.flying = this.ship.id;
     this.spent = 0;
     this.holdingFire = false;
+    this.gunFirst = false;
   }
 
   /**
@@ -426,7 +429,7 @@ export class AIPilot {
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
     // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy.)
-    if (sit.fetch && !sit.danger && !s.charging && !s.sweep) this.fetch(sit.fetch, steer);
+    if (sit.fetch && !sit.danger && !s.charging && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
 
     out.primary = out.primary || (this.mayUse('primary', sit) && this.want('primary', sit));
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
@@ -560,17 +563,19 @@ export class AIPilot {
     const weapon = s.charging?.ab ?? (burn && this.canHold(burn) && distance < burn.range + target.r ? burn : isWeapon(c.primary) ? c.primary : c.secondary);
 
     let aim = this.leadFor(weapon, target);
+    let gunAngle = radians(0); // which way what we aim points, from the nose
     if (weapon?.type === 'projectile' && weapon.sides?.length) {
       // Broadsides: turn whichever gun deck needs the least turning toward the target.
       const turn = (side: Degrees) => Math.abs(normAngle(aim - toRadians(side) - s.angle));
-      aim = radians(aim - toRadians(weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a))));
+      gunAngle = normAngle(toRadians(weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a))));
+      aim = radians(aim - gunAngle);
     }
     const storm = stormOf(s);
     if (storm && storm !== weapon) {
       const throwAt = this.leadFor(storm, target);
       sit.stormOff = normAngle(throwAt - s.angle);
       // Beyond the reach of its main gun, it aims the storm instead, when it can throw one.
-      if (!s.charging && distance > abilityRange(weapon) + target.r && this.canThrow(storm)) aim = throwAt;
+      if (!s.charging && distance > abilityRange(weapon) + target.r && this.canThrow(storm)) { aim = throwAt; gunAngle = radians(0); }
     }
     sit.target = target;
     sit.distance = distance;
@@ -578,10 +583,21 @@ export class AIPilot {
     sit.noseOff = normAngle(angleOf(dx, dy) - s.angle);
     const preferred = sit.preferredRange = c.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE;
     const closingSpeed = sit.closingSpeed = speedToward(s.vx, s.vy, dx, dy, Math.max(distance, 1));
-    if (sit.danger) return;
+    if (sit.danger) { this.gunFirst = false; return; }
 
     steer.heading = aim;
-    if (distance > preferred && sit.aimedWithin(CLOSE_IN_AIM) && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
+    let linedUp = sit.aimedWithin(CLOSE_IN_AIM);
+    // Burning with a gun that points backwards aimed at them would take us away: fly there nose first, and turn round in time to arrive gun first.
+    if (Math.abs(gunAngle) > QUARTER_TURN) { // (not a broadside, at a quarter turn)
+      const turnRate = toRadians(times(c.turnRate, statMultiplier(s, 'turnMultiplier')));
+      const turnTime = turnRate > 0 ? Math.abs(gunAngle) / turnRate : 0; // (a modded ship may not turn at all)
+      const nearing = speedToward(s.vx - target.vx, s.vy - target.vy, dx, dy, Math.max(distance, 1));
+      // (Once begun, it turns the gun nearly to them before it thinks again: its own burn brings that moment nearer, so it would swing to and fro.)
+      this.gunFirst = (this.gunFirst && turnRate > 0 && !linedUp) || distance <= preferred + (nearing > 0 ? nearing * turnTime : 0);
+      if (!this.gunFirst) steer.heading = this.leadFor(undefined, target);
+      linedUp = !this.gunFirst && within(sit.noseOff, CLOSE_IN_AIM);
+    }
+    if (distance > preferred && linedUp && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
   }
 
   /** Which way to point to hit the target with this weapon, give or take our aim: a shot is led, to where the target will be when it gets there. */

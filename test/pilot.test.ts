@@ -527,6 +527,91 @@ test('the computer pilot closes in on a distant enemy, and stops burning once ne
   assert.equal(steering(both(enemyAt(700), rushingIn)).thrust, false, 'fast enough');
 });
 
+test('the computer Ravager Hulk, whose gun points backwards, flies nose first at a distant enemy and turns its tail to a near one', () => {
+  const keys = (...setup: Setup[]) => { const { left, right, thrust } = steering(both(...setup), 'ravager_hulk'); return { turns: left || right, thrust }; };
+  assert.deepEqual(keys(enemyAt(700)), { turns: false, thrust: true }, 'far, nose first');
+  assert.deepEqual(keys(enemyAt(700, 180)), { turns: true, thrust: false }, 'far, tail first: no burning away from it');
+  assert.deepEqual(keys(enemyAt(200, 180)), { turns: false, thrust: false }, 'near, tail first');
+  assert.deepEqual(keys(enemyAt(200)), { turns: true, thrust: false }, 'near, nose first');
+  // Turning round takes it 2.25 seconds: at 150 a second it starts some 340 before its fighting distance of 220.
+  assert.deepEqual(keys(enemyAt(500), drifting(150)), { turns: true, thrust: false }, 'arriving');
+  assert.deepEqual(keys(enemyAt(620), drifting(150)), { turns: false, thrust: true }, 'not there yet');
+});
+
+test('the computer Ravager Hulk keeps its tail to an enemy that charges at it', () => {
+  const charged = both(enemyAt(500, 180), enemyDrifting(200));
+  assert.deepEqual([steering(charged, 'ravager_hulk').left, steering(charged, 'ravager_hulk').right], [false, false]);
+  const waiting = steering(enemyAt(500, 180), 'ravager_hulk');
+  assert.ok(waiting.left || waiting.right, 'one that waits, it turns to');
+});
+
+test('the computer Ravager Hulk finishes turning its gun to an enemy, even if they stop nearing each other half-way', () => {
+  const { w, s, t } = scene(byId('ravager_hulk')), pilot = new AIPilot(w, s);
+  const turns = (deg: number, vx: number) => { facing(deg)({ w, s, t }); s.vx = vx; const { left, right } = pilot.think(); return left ? 'left' : right ? 'right' : 'neither'; };
+  assert.equal(turns(10, 150), 'left', 'time to turn round');
+  assert.equal(turns(40, 0), 'left', 'and on it goes');
+  pilot.remember(new AIPilot(w, s).memory());
+  assert.equal(turns(40, 0), 'right', 'a pilot that had not begun flies there nose first');
+  assert.equal(turns(10, 150), 'left');
+  turns(180, 0);
+  assert.equal(turns(140, 0), 'right', 'once it has been round, it may fly there again');
+});
+
+test('the computer Ravager Hulk forgets a turn that something else interrupted', () => {
+  const interrupted = (interrupt: Setup) => {
+    const at = scene(byId('ravager_hulk')), pilot = new AIPilot(at.w, at.s);
+    enemyAt(200)(at);
+    pilot.think();
+    assert.equal(pilot.gunFirst, true);
+    interrupt(at);
+    pilot.think();
+    return pilot.gunFirst;
+  };
+  assert.equal(interrupted(() => {}), true);
+  assert.equal(interrupted(falling(0)), false, 'by a fall');
+  assert.equal(interrupted(({ w, s }) => { w.powerUps.push({ id: w.nextId++, kind: 'powerUp', what: w.game.powerUps.kinds.find((k) => k.shieldSeconds)!, r: 12, t: 20, duration: 20, alive: true, x: s.x, y: s.y + 100, vx: 0, vy: 0 }); }), false, 'by a power-up to fetch');
+});
+
+test('with a gun that points backwards, the computer counts on its turn rate as it is now, and closes in even if it cannot turn', () => {
+  const hulk = byId('ravager_hulk'), arriving = both(enemyAt(500), drifting(150));
+  const quick: Setup = ({ s }) => { s.buff = { ab: { ...ability(byId('basilica_dreadnought'), 'secondary', 'buff'), ramDamage: 0, turnMultiplier: 3 }, t: 5 }; };
+  const thrusts = (cfg: ShipConfig, setup: Setup) => { const at = scene(cfg); setup(at); return think(at).thrust; };
+  assert.deepEqual([thrusts(hulk, arriving), thrusts(hulk, both(arriving, quick))], [false, true]);
+  assert.equal(thrusts({ ...hulk, turnRate: degrees(0) }, enemyAt(700)), true);
+  const stuck = scene({ ...hulk, turnRate: degrees(0) }), pilot = new AIPilot(stuck.w, stuck.s);
+  enemyAt(200)(stuck);
+  pilot.think();
+  both(enemyAt(700), drifting(50))(stuck);
+  assert.equal(pilot.think().thrust, true, 'and even after being near');
+});
+
+test('with a gun that points a little backwards, the computer stops burning when it is time to turn it to the enemy', () => {
+  const slanting = scene(withAbility('ravager_hulk', 'primary', { sides: [degrees(100)] }));
+  both(enemyAt(320, 35), ({ s, t }) => { s.vx = 100; t.vx = -100; })(slanting); // the nose is near enough to them to burn, and to where it is turning
+  assert.deepEqual([think(slanting).thrust, think(slanting).right], [false, true]);
+});
+
+test('a ship with a gun that points backwards aims its storm, which does not, ahead of an enemy beyond the reach of the gun', () => {
+  const at = scene({ ...byId('psion_arbiter'), primary: byId('ravager_hulk').primary });
+  both(enemyAt(600), enemyRising(200), facing(12))(at);
+  assert.equal(think(at).left, true);
+});
+
+test('the computer Basilica Dreadnought stays side-on to a distant enemy', () => {
+  const keys = steering(both(enemyAt(900, 90), energy(5)), 'basilica_dreadnought');
+  assert.deepEqual([keys.left, keys.right], [false, false]);
+});
+
+test('the computer Ravager Hulk closes in on an enemy that waits for it', () => {
+  const { w, s, t } = scene(byId('ravager_hulk'));
+  const none: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
+  enemyAt(700, 180)({ w, s, t });
+  const pilot = new AIPilot(w, s);
+  let nearest = Infinity;
+  for (let i = 0; i < 10 / w.dt; i++) { w.step([pilot.update(), none]); nearest = Math.min(nearest, w.arena.distance(s, t)); }
+  assert.ok(nearest < 220, `came no nearer than ${nearest.toFixed(0)}`);
+});
+
 test('the computer Psion Arbiter aims its storm ahead of an enemy beyond the reach of its beam', () => {
   const turns = (...setup: Setup[]) => { const { left, right } = steering(both(enemyRising(200), facing(12), ...setup), 'psion_arbiter'); return left ? 'ahead' : right ? 'at it' : 'neither'; };
   assert.equal(turns(enemyAt(600, 0)), 'ahead');
