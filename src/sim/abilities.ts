@@ -7,7 +7,7 @@ import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
-import { fireProjectiles, burst, shootDown } from './projectiles.ts';
+import { fireProjectiles, burst, endShot, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
@@ -229,10 +229,10 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
 
 export function release(world: World, s: Ship, slot: Slot): void {
   const ab = s.cfg[slot];
-  if (ab?.type === 'projectile' && ab.burst && ab.burstOnRelease) {
-    // (They burst even if they are shot down in the same step.)
+  if (ab?.type === 'projectile' && ab.burstOnRelease && (ab.burst || ab.well || ab.zone)) {
+    // (They burst, or open what they carry, even if they are shot down in the same step.)
     const out = world.projectiles.filter((p) => p.alive && isOwn(p, s, ab));
-    afterTurns(world, () => { for (const p of out) { p.alive = false; burst(world, p); } });
+    afterTurns(world, () => { for (const p of out) { if (p.burst) { p.alive = false; burst(world, p); } else endShot(world, p); } });
   }
 }
 

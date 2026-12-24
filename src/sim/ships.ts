@@ -140,8 +140,8 @@ function attack(world: World, s: Ship, keys: Keys): void {
     } else if (ab.type === 'projectile' && ab.holdCharge) {
       chargeShot(world, s, ab, slot, held);
     } else if (held && !s.heldShot[slot]) {
-      // A crystal that bursts on release is one shot per press: holding the
-      // key keeps that one crystal flying instead of auto-repeating.
+      // A shot that bursts or opens on release is one per press: holding the
+      // key keeps that one flying instead of auto-repeating.
       if (useAbility(world, s, slot, pressed) && ab.type === 'projectile' && ab.burstOnRelease) s.heldShot[slot] = true;
     }
     if (!held) s.heldShot[slot] = false;

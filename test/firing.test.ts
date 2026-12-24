@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { AIPilot } from '../src/ai.ts';
-import { ships, calm, weightless, duel, hold, run, byId } from './arena.ts';
+import { ships, calm, weightless, duel, hold, run, byId, withAbility } from './arena.ts';
 import type { Ship } from '../src/sim.ts';
 import type { Input, ShipConfig, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
@@ -128,6 +128,41 @@ test('burst crystal shatters into shards on release', () => {
   for (let i = 0; i < 10; i++) w.step([{ primary: true }]);
   w.step([{}]);
   assert.equal(w.projectiles.filter((p) => p.look === 'shard').length, ability(s.cfg, 'primary', 'projectile').burst?.count);
+});
+
+/** Seconds the storm's key is held, and where the storm opens then: how far it flew (null if it is still flying), how many opened. */
+function stormHeldFor(seconds: number) {
+  const { w, s } = duel('psion_arbiter', 'iron_swarm', { rules: weightless });
+  s.angle = radians(Math.PI / 2);
+  const from = { x: s.x, y: s.y };
+  hold(w, seconds, [{ secondary: true }]);
+  const early = w.zones.length;
+  w.step([{}]);
+  return { early, zones: w.zones.length, flying: w.projectiles.length, flew: w.zones.length ? w.arena.distance(from, w.zones[0]) - s.r : null };
+}
+
+test('a psionic storm flies on while its key is held, and opens where it is let go', () => {
+  const { speed } = ability(byId('psion_arbiter'), 'secondary', 'projectile');
+  for (const seconds of [0.25, 1, 1.75]) {
+    const { early, zones, flying, flew } = stormHeldFor(seconds);
+    assert.deepEqual([early, zones, flying], [0, 1, 0], `held ${seconds} s`);
+    assert.ok(Math.abs(flew! - speed * seconds) < speed * 0.05, `held ${seconds} s, it flew ${flew}`);
+  }
+});
+
+test('a psionic storm whose key stays down opens at the end of its range, once', () => {
+  const { speed, lifetime } = ability(byId('psion_arbiter'), 'secondary', 'projectile');
+  const { early, zones, flying, flew } = stormHeldFor(lifetime + 0.5); // (long enough for a second one, if holding fired again)
+  assert.deepEqual([early, zones, flying], [1, 1, 0]);
+  assert.ok(Math.abs(flew! - speed * lifetime) < speed * 0.05, `it flew ${flew}`);
+});
+
+test('a gravity well that waits for its key opens on release too', () => {
+  const { w } = duel('singularity_frigate', 'iron_swarm', { aCfg: withAbility('singularity_frigate', 'secondary', { burstOnRelease: true }), rules: weightless });
+  hold(w, 0.2, [{ secondary: true }]);
+  assert.equal(w.wells.length, 0);
+  w.step([{}]);
+  assert.deepEqual([w.wells.length, w.projectiles.length], [1, 0]);
 });
 
 test('holding the burst crystal key keeps one crystal until release', () => {

@@ -191,6 +191,8 @@ const BOMB_LOOK_AHEAD_MAX = 6;
 const SHOT_TOUCH_ROOM = 2;
 /** Burst a crystal when it is this close to the enemy's hull... */
 const BURST_DISTANCE = 90;
+/** ...open a storm when its middle is within this share of its radius of the enemy's hull... */
+const STORM_OPEN_SHARE = 0.8;
 /** ...or this long before it would expire. */
 const BURST_BEFORE_END = 0.05;
 /** Lay a mine with an enemy within this distance. */
@@ -785,6 +787,12 @@ export class AIPilot {
     return sit.distance < sit.preferredRange * REVERSE_TOO_CLOSE && sit.closingSpeed > fast;
   }
 
+  /** Has our shot come as close to the enemy as it will, if both keep drifting as they do now? */
+  past(shot: Projectile, enemy: Ship): boolean {
+    const { arena } = this.world;
+    return timeOfClosestApproach(arena.dx(shot, enemy), arena.dy(shot, enemy), enemy.vx - shot.vx, enemy.vy - shot.vy) <= 0;
+  }
+
   /** Fire (or keep holding) a projectile weapon? */
   wantShot(slot: Slot, ab: ProjectileAbility, sit: Situation, affordable: boolean): boolean {
     const w = this.world, s = this.ship;
@@ -805,10 +813,11 @@ export class AIPilot {
     if (ab.orbit) return affordable && !!enemy && distance < ORBIT_SHOT_DISTANCE;
     if (ab.explode?.hurtsOwner && enemy && distance < ab.explode.radius + s.r + OWN_BLAST_ROOM) return false; // too close to throw a nova
     if (ab.burstOnRelease) {
-      // Hold while our crystal flies; let go when it is next to the enemy.
+      // Hold while our crystal or storm flies; let go when it is next to the enemy.
       const mine = w.projectiles.find((p) => isOwn(p, s, ab));
-      if (mine) return !!enemy && w.arena.distance(mine, enemy) > BURST_DISTANCE + enemy.r && mine.age < ab.lifetime - BURST_BEFORE_END;
-      // Our crystal is gone but the key is still down: let go so the next press fires.
+      const near = ab.zone ? ab.zone.radius * STORM_OPEN_SHARE : BURST_DISTANCE;
+      if (mine) return !!enemy && w.arena.distance(mine, enemy) > near + enemy.r && mine.age < ab.lifetime - BURST_BEFORE_END && !(ab.zone && this.past(mine, enemy));
+      // Our shot is gone but the key is still down: let go so the next press fires.
       if (s.heldShot[slot]) return false;
     }
     if (!enemy || !affordable) return false;

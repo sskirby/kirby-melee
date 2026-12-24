@@ -106,6 +106,8 @@ const rows: Row[] = [
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'holds a nova that cannot be shot down only for a shot that destroys others', press: both(enemyAt(420), shotAhead(300)), leave: both(enemyAt(420), shotAhead(300), shredding) },
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'throws a nova that cannot be shot down at an enemy that faces it, but not at one too close', press: both(enemyAt(420), turnedFromUs(0)), leave: both(enemyAt(300), turnedFromUs(0)) },
   { ship: 'shard_lattice', slot: 'primary', type: 'projectile', decision: 'holds its crystal in flight, and bursts it beside the enemy', press: both(enemyAt(600), crystalShortOfEnemyBy(300)), leave: both(enemyAt(600), crystalShortOfEnemyBy(80)) },
+  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'holds its storm in flight, and opens it over the enemy', press: both(enemyAt(600), stormShortOfEnemyBy(200)), leave: both(enemyAt(600), stormShortOfEnemyBy(80)) },
+  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'opens a storm that has missed once it is past the enemy', press: both(enemyAt(400), stormBeside(-50)), leave: both(enemyAt(400), stormBeside(50)) },
   { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'throws its claw, but not while it has the enemy hooked', press: enemyAt(300), leave: both(enemyAt(300), hooked) },
   { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays mines when the enemy is near, wherever the nose points', press: enemyAt(400, 180), leave: enemyAt(500) },
   { ship: 'talon_interceptor', slot: 'secondary', type: 'projectile', decision: 'keeps enough energy for its gun when using its second weapon', press: both(enemyAt(500), energy(10)), leave: both(enemyAt(500), energy(9)) },
@@ -228,6 +230,20 @@ function charging(share: number): Setup {
     s.holdCharge = { ab, slot: 'primary', t: ab.holdCharge!.maxTime * share };
   };
 }
+/** Our storm is in flight, with this Setup's say on where. */
+function stormAt(place: (t: Ship) => { x: number; y: number }): Setup {
+  return ({ w, s, t }) => {
+    w.useAbility(s, 'secondary');
+    s.heldShot.secondary = true;
+    s.cd.secondary = 0;
+    assert.equal(w.projectiles.length, 1);
+    Object.assign(w.projectiles[0], place(t));
+  };
+}
+/** Our storm is in flight, this far short of the enemy's hull. */
+function stormShortOfEnemyBy(gap: number): Setup { return stormAt((t) => ({ x: t.x - t.r - gap, y: t.y })); }
+/** Our storm is flying past the enemy, too far to the side to reach it, and has come this much further than it. */
+function stormBeside(further: number): Setup { return stormAt((t) => ({ x: t.x + further, y: t.y + 300 })); }
 /** Our crystal is in flight, this far short of the enemy's hull. */
 function crystalShortOfEnemyBy(gap: number): Setup {
   return ({ w, s, t }) => {
@@ -352,7 +368,7 @@ test('every type of ability, and every ship\'s special one, has a row above', ()
   assert.deepEqual(ABILITY_TYPES.filter((type) => !rows.some((r) => r.type === type)), []);
   const tested = new Set(rows.filter((r) => r.slot === 'secondary').map((r) => (typeof r.ship === 'string' ? r.ship : r.ship.id)));
   // These share every line of their decision with a ship above: a plain or homing shot.
-  const sameAsAnother = ['formic_breaker', 'psion_arbiter', 'singularity_frigate', 'torch_corvette'];
+  const sameAsAnother = ['formic_breaker', 'singularity_frigate', 'torch_corvette'];
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
 });
 

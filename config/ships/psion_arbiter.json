@@ -46,11 +46,12 @@
     "speed": 380,
     "inheritVelocity": true,
     "damage": 0,
-    "lifetime": 1,
+    "lifetime": 2,
     "radius": 7,
     "mass": 0,
     "gravity": false,
     "look": "storm",
+    "burstOnRelease": true,
     "zone": {
       "radius": 150,
       "damagePerSecond": 3,
