@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sound } from '../src/audio.ts';
 import { fakeSound, soundConfig } from './fakes/synth.ts';
-import { byId, config, duel, run, weightless } from './arena.ts';
+import { byId, calm, config, duel, oneBody, run, weightless } from './arena.ts';
 import { World } from '../src/sim.ts';
 import type { Input } from '../src/types.ts';
 
@@ -26,7 +26,7 @@ function heard(a: string, b: string, aCfg = byId(a)) {
   const play = (seconds: number, input: Partial<Input> = {}) => {
     for (let i = 0; i < seconds / w.dt; i++) { run(w, w.dt, [input]); clock.currentTime += w.dt; sound.update(w); }
   };
-  return { w, s, t, sound, synth, play };
+  return { w, s, t, sound, synth, clock, play };
 }
 
 test('a charge sound stops when the shot is let go, so quick taps never stack them', () => {
@@ -128,6 +128,88 @@ test('a gate whose sound was cut short, by a stall or a guess made afresh, is he
     const [again] = h.synth.sounding();
     assert.ok(again && Math.abs(again.end - again.start - (config.match.gate.openSeconds - 0.5)) < 0.03);
   }
+});
+
+/** What builds up to something, each heard for a moment already, and the seconds until then. `play` shows the fight at `pace`. */
+const buildUps = (['charge', 'held charge', 'spool', 'flare', 'jets', 'gate'] as const).map((what) => ({
+  what,
+  start() {
+    const hazard = what === 'flare' || what === 'jets';
+    const game = hazard ? oneBody({ ...calm, variety: config.variety }, what === 'flare' ? 'star' : 'blackHole') : weightless;
+    const w = new World(game, ['veiled_crescent', 'red_marlin', 'chrome_raider'].map(byId), { seed: 3 });
+    const [beam, shot, jump] = w.ships;
+    for (const s of w.ships) s.energy = s.cfg.energy.max;
+    const { sound, synth, clock } = fakeSound({
+      events: Object.fromEntries(['charge', 'spool', 'hazard.flare.warning', 'hazard.jets.warning', 'gate.opening'].map((e) => [e, 'whine'])), sounds: { whine: {} },
+    });
+    w.onEvent = (ev, world: World) => sound.onEvent(ev, world);
+    const pressing = [{ primary: what === 'charge' }, { primary: what === 'held charge' }, { secondary: what === 'spool' }];
+    if (hazard) w.hazards[0].t = w.dt / 2;
+    if (what === 'gate') w.gates = [{ id: 99, kind: 'gate', player: 0, x: 0, y: 0, r: 50, t: 1 }];
+    const left = () => ({
+      charge: beam.charging?.t, 'held charge': shot.holdCharge ? shot.holdCharge.ab.holdCharge!.maxTime - shot.holdCharge.t : undefined,
+      spool: jump.spool?.t, flare: w.hazards[0]?.t, jets: w.hazards[0]?.t, gate: w.gates[0]?.t,
+    })[what]!;
+    const play = (steps: number, pace = 1) => {
+      for (let i = 0; i < steps; i++) {
+        if (what === 'gate') w.gates[0].t -= w.dt; // (nobody has lost a ship: it only stands for one)
+        else w.step(pressing);
+        clock.currentTime += w.dt / pace;
+        sound.update(w, undefined, undefined, pace);
+      }
+    };
+    return { sound, synth, clock, play, left };
+  },
+}));
+const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 0.05, `${what}: ${a}, not ${b}`);
+
+test('in slow motion a build-up is heard for as long as it is seen', () => {
+  for (const { what, start } of buildUps) {
+    const h = start();
+    h.play(3, 0.5);
+    assert.equal(h.synth.played.length, 1, what);
+    near(h.synth.played[0].end - h.clock.currentTime, h.left() / 0.5, what);
+  }
+});
+
+test('slow motion that goes on or off in the middle of a build-up leaves its sound ending when it does', () => {
+  for (const { what, start } of buildUps) {
+    const h = start();
+    for (const pace of [1, 0.5, 1]) {
+      h.play(4, pace);
+      const now = h.synth.sounding();
+      assert.equal(now.length, 1, what);
+      near(now[0].end - h.clock.currentTime, h.left() / pace, what);
+    }
+    assert.equal(h.synth.played.length, 3, what);
+  }
+});
+
+test('a build-up that a stall online has silenced is heard again for the time it has left', () => {
+  for (const { what, start } of buildUps) {
+    const h = start();
+    h.play(6);
+    h.sound.reset();
+    assert.equal(h.synth.sounding().length, 0, what);
+    h.clock.currentTime += 1;
+    h.play(1);
+    const now = h.synth.sounding();
+    assert.equal(now.length, 1, what);
+    near(now[0].end - h.clock.currentTime, h.left(), what);
+  }
+});
+
+test('a build-up that has run its course is not heard again, in slow motion or not, while its charge is held', () => {
+  const { s, sound, w, synth, clock, play } = heard('red_marlin', 'iron_swarm');
+  s.energy = s.cfg.energy.max;
+  play(0.5, { primary: true });
+  s.energy = 0; // it charges no further
+  s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
+  play(2, { primary: true });
+  assert.ok(s.holdCharge);
+  clock.currentTime += w.dt;
+  sound.update(w, undefined, undefined, 0.5);
+  assert.deepEqual(synth.played.map((p) => p.fadedAt), [null]);
 });
 
 test('a gate that opens in no time is not heard opening', () => {
