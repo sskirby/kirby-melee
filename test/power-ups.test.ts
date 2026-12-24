@@ -240,6 +240,21 @@ test('a shield stops damage until it runs out, and never cuts short a longer one
   assert.ok(other.s.shield > 59);
 });
 
+test('what a power-up does for a ship lasts for as long as the config gives', () => {
+  const lasting = cfg.kinds.filter((k) => k.seconds || k.shieldSeconds);
+  assert.ok(lasting.length > 0);
+  for (const what of lasting) {
+    const { w, s } = handed(what), seconds = (what.seconds || what.shieldSeconds)!;
+    w.step();
+    run(w, seconds - 0.1);
+    assert.equal(s.boost?.what, what, `${what.name} still works just before ${seconds} s`);
+    assert.equal(s.shield > 0, Boolean(what.shieldSeconds), what.name);
+    run(w, 0.2);
+    assert.equal(s.boost, null, `${what.name} is over just after ${seconds} s`);
+    assert.ok(s.shield <= 0, what.name);
+  }
+});
+
 test('double damage also doubles what a shot does after it: shards, a storm and corrosion', () => {
   const what = kind('damageMultiplier');
   /** The enemy's crew lost to one shot of this ability, going off beside it. */
