@@ -359,7 +359,7 @@ export abstract class MatchFlow {
     const { mode, today = false, players } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
     if (this.mode === 'melee' && !this.crowd.length) this.sitDown();
-    for (const p of this.crowd) this.refit(p); // (they may be from before other tweaks)
+    this.crowd.forEach((p, i) => this.refit(p, this.localChoices.crowd?.[i]?.budget ?? this.meleeBudget)); // (they may be from before other tweaks)
     this.today = today;
     this.pair.forEach((pick, i) => {
       const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen = first.budget, target } = players[i] ?? {};
@@ -583,8 +583,8 @@ export abstract class MatchFlow {
   }
 
   /** Teams are drawn from these ships under these budget rules: draw this one again if it no longer fits. */
-  private refit(pick: PlayerPick): void {
-    const { config: { ships, teams } } = this, budget = this.withinBudgets(pick.budget);
+  private refit(pick: PlayerPick, chosen = pick.budget): void {
+    const { config: { ships, teams } } = this, budget = this.withinBudgets(chosen);
     if (budget === pick.budget && pick.team && teamFits(pick.team, budget, ships, teams)) return;
     pick.budget = budget;
     this.rollTeam(pick);

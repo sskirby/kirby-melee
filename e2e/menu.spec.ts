@@ -229,16 +229,30 @@ test('the columns of a melee hold all their buttons, on a small phone and in win
         expect(out, `${width}x${height}`).toEqual([]);
         // Nothing is cut off in the middle of a letter, or lies over what is under it.
         const spoiled = await page.evaluate(() => [...document.querySelectorAll('.player')].flatMap((column) => {
-          const worth = column.querySelector('.worth')!, w = worth.getBoundingClientRect(), room = worth.parentElement!.getBoundingClientRect();
-          const cut = w.width > 0 && w.top < room.bottom - 1 && w.right > room.right + 1;
+          const cut = [...column.querySelectorAll('.room-line')].filter((l) => [...l.querySelectorAll('.word')].some((w) => w.getBoundingClientRect().top < l.getBoundingClientRect().bottom - 1 && w.getBoundingClientRect().right > l.getBoundingClientRect().right + 1)).map((l) => l.textContent);
           const keys = column.querySelector('.keys')?.getBoundingClientRect(), budget = column.querySelector('.budget')!.getBoundingClientRect();
-          return [cut && 'points', keys && keys.height > 0 && (keys.bottom > budget.top + 1 || keys.top < column.getBoundingClientRect().top) && 'keys'].filter(Boolean);
+          return [...cut, keys && keys.height > 0 && (keys.bottom > budget.top + 1 || keys.top < column.getBoundingClientRect().top) && 'keys'].filter(Boolean);
         }));
         expect(spoiled, `${width}x${height}`).toEqual([]);
         if (width >= 900) expect(await page.locator('#players').evaluate((el) => el.scrollWidth - el.clientWidth), `${width} wide`).toBeLessThanOrEqual(0);
       }
     }
     await page.context().close();
+  }
+});
+
+test('a team battle says what each team costs and how many ships it has, with less where the window is narrow', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); k.setHuman(1, true); });
+  for (const [width, spent] of [[800, false], [1024, false], [1280, true]] as const) {
+    await page.setViewportSize({ width, height: 768 });
+    // The words that show, each of them whole.
+    const lines = await page.locator('#players .budget').evaluateAll((budgets) => budgets.map((b) => [...b.querySelectorAll('.room-line')].map((line) => {
+      const l = line.getBoundingClientRect();
+      return [...line.querySelectorAll('.word')].filter((w) => { const r = w.getBoundingClientRect(); return r.top < l.bottom - 1 && r.right <= l.right + 1; }).map((w) => w.textContent).join('');
+    }).join(' / ')));
+    for (const line of lines) expect(line, `${width} wide`).toMatch(spent ? /^[\d.]+ pts spent \/ \d+ ships?$/ : /^[\d.]+ pts( spent)? \/ \d+ ships?$/);
   }
 });
 

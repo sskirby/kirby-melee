@@ -573,6 +573,10 @@ function filterKey(g: Game, i: number, e: ReactKeyboardEvent<HTMLInputElement>) 
 /** Words left out on the narrowest phones. */
 const ROOMY = 'phone:max-[700px]:[display:none]';
 
+/** A line of words of which only those show that there is room for, whole: the others wrap to a second line, out of sight. */
+const RoomLine = ({ words }: { words: string[] }) => (
+  <span className="room-line flex h-4 flex-wrap overflow-hidden leading-4 whitespace-pre"><span className="h-4 w-0" /* (or the first would never wrap) */ />{words.map((w) => <span key={w} className="word">{w}</span>)}</span>);
+
 function TeamPick({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const n = pick.team.length;
@@ -592,8 +596,10 @@ function TeamPick({ g, i }: PlayerProps) {
         {(budgets || !melee) && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8')} title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>}
         <span className={cx('val text-center phone:min-w-9 phone:text-xl font-extrabold text-(--pc)', melee ? 'min-w-9 text-2xl phone:min-w-8!' : 'min-w-14 text-3xl')}>{pick.budget}</span>
         {(budgets || !melee) && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8')} title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>}
-        {/* (Where there is no room for it, it wraps to a second line, out of sight, rather than being cut off.) */}
-        <span className={cx('flex h-8 min-w-0 flex-1 flex-wrap overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70', melee && 'phone:[display:none]')}><span className="h-8 w-px" /><span className="worth">{scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts{!melee && <span className={ROOMY}> spent</span>}<br />{n} ship{n === 1 ? '' : 's'}</span></span>
+        <span className={cx('h-8 min-w-0 flex-1 text-xs opacity-70', melee && 'phone:[display:none]')}>
+          <RoomLine words={[`${scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts`, ...(melee ? [] : [' spent'])]} />
+          <RoomLine words={[`${n} ship${n === 1 ? '' : 's'}`]} />
+        </span>
         {(draws || !melee) && <Button className={cx('phone:px-2.5', melee && 'ml-auto px-2.5 phone:px-1.5! phone:text-xs')} title={kept.length ? 'Draw new ships for those you don\'t keep' : 'Draw a new random team'} onClick={() => g.reroll(i)}>New<span className={melee ? '[display:none]' : ROOMY}> team</span></Button>}
       </div>
       <CardList ref={ships} className="team-list min-h-0 flex-1">

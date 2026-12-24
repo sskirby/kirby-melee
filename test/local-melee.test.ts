@@ -230,6 +230,22 @@ test('looking for others online, or playing with them, leaves the teams of the s
   }
 });
 
+test('back from online play the seats follow tweaks made there, but for a budget that was chosen', async () => {
+  const { p, game } = await melee();
+  game.stepBudget(1, 1);
+  const chosen = game.crowd[1].budget;
+  goOnline(p);
+  const { teams } = game.ownConfig;
+  teams.meleeBudget = 120;
+  game.leaveOnline();
+  assert.deepEqual(game.crowd.map((s) => s.budget), [120, chosen, 120]);
+  assert.ok(game.crowd[0].team.reduce((sum, id) => sum + game.ship(id).score, 0) > chosen, 'with teams to match');
+  teams.maxBudget = 50;
+  goOnline(p);
+  game.leaveOnline();
+  assert.deepEqual(game.crowd.map((s) => s.budget), [50, 50, 50]);
+});
+
 test('only a host brings it: a guest whose menu was on it asks for nothing', async () => {
   const { game } = await melee(), sent: string[] = [];
   game.connectOnline({ send: (m: { type: string }) => sent.push(m.type), close() {} } as unknown as NetLink, 1, 'TEST');
