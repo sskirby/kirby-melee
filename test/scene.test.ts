@@ -795,6 +795,8 @@ test('on a phone, the pointers of a melee have the room of arrows, and the one t
   assert.ok(Math.abs(one.y - two.y) >= 24);
   const box = r.powerUpPointer({ x: 1500, y: 40, r: 10 } as PowerUp, w)!;
   assert.equal(667 - box.x, 80);
+  const high = r.powerUpPointer({ x: 1500, y: 700, r: 10 } as PowerUp, w)!;
+  assert.ok(667 - high.x > 200, 'clear of the boxes at the right');
   Object.assign(w.ships[2], { x: 0, y: 1200 });
   Object.assign(w.ships[1], { x: 600, y: 1200 });
   const above = r.shipPointers(w, null);
