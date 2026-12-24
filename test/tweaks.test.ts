@@ -111,7 +111,7 @@ test('TweakStore round-trips through storage, and export/import agree', () => {
 
 test('parseTweaks rejects files that are not tweak exports', () => {
   assert.throws(() => parseTweaks('nope'), /not valid JSON/);
-  assert.throws(() => parseTweaks('{"a":1}'), /not a Kirby Melee tweaks export/);
+  assert.throws(() => parseTweaks('{"a":1}'), /not a Star Melee tweaks export/);
   assert.throws(() => parseTweaks(JSON.stringify(exportTweaks({ '../evil.json': {} }))), /Unexpected file/);
   assert.throws(() => parseTweaks(JSON.stringify({ ...exportTweaks({}), version: 99 })), /newer version/);
   assert.throws(() => parseTweaks('{"format":"kirby-melee-tweaks","version":99,"tweaks":[]}'), /newer version/);

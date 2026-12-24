@@ -69,7 +69,7 @@ function usage(): never {
 }
 
 if (import.meta.main && process.argv[2] === 'times') {
-  const get = (path: string) => execFileSync('gh', ['api', `repos/sskirby/kirby-melee/actions/${path}`], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const get = (path: string) => execFileSync('gh', ['api', `repos/{owner}/{repo}/actions/${path}`], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const runs = process.argv.slice(3);
   if (!runs.length || !runs.every((r) => /^\d+$/.test(r))) usage();
   const slow = slowIn(runs.map((run) => {

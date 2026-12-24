@@ -94,7 +94,7 @@ test('a commit whose deploy came to nothing goes by the newest one', () => {
 
 const HEAD = 'a'.repeat(40), MERGED = 'b'.repeat(40);
 const STAMPED = `**Reviewed** at ${HEAD}: fine\n**Verified** at ${HEAD}: fine`;
-const PULL = { number: 7, title: 'Flak', state: 'open', draft: false, merged: false, mergeable_state: 'clean', body: STAMPED, author_association: 'OWNER', head: { sha: HEAD }, base: { ref: 'main' } };
+const PULL = { number: 7, title: 'Flak', state: 'open', draft: false, merged: false, mergeable_state: 'clean', body: STAMPED, author_association: 'OWNER', head: { sha: HEAD }, base: { ref: 'main', repo: { full_name: 'sskirby/any-name' } } };
 const GREEN = [check(1, 'unit', 'success'), check(2, 'CI passed', 'success'), check(3, 'Look for the stamps', 'success')];
 const stamps = (state: string, login = 'github-actions[bot]'): Status => ({ id: 1, context: 'Reviewed and verified', state, description: `It is ${state}`, target_url: null, creator: { login } });
 const TICKET = { id: 70, body: ticketText(7), updated_at: '2026-12-23T09:00:00Z', author_association: 'OWNER' };
@@ -123,7 +123,7 @@ async function pr(answers: Record<string, unknown[]>, ...args: string[]) {
   const folder = mkdtempSync(path.join(tmpdir(), 'kirby-gh-')), asked: string[] = [];
   try {
     const { ok, said } = await runPr(folder, (gh) => {
-      const url = gh.find((a) => a.startsWith('repos/'))!.replace('repos/sskirby/kirby-melee/', ''), list = answers[url];
+      const url = gh.find((a) => a.startsWith('repos/'))!.replace('repos/{owner}/{repo}/', ''), list = answers[url];
       asked.push(url);
       if (!list) throw new Error('gh: Not Found (HTTP 404)');
       const answer = list[Math.min(list.length, asked.filter((a) => a === url).length) - 1];
@@ -176,7 +176,7 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
     [/^Failed on aaaaaaa/, github({}, [red])],
     // The stamps' job broke, so their check goes on waiting.
     [/^Failed on aaaaaaa.*Look for the stamps/s, github({}, [[...GREEN.slice(0, 2), check(3, 'Look for the stamps', 'failure')]], { [`commits/${HEAD}/statuses?per_page=100`]: [[stamps('pending')]] })],
-    [/goes into flak, not main/, github({ base: { ref: 'flak' } }, [GREEN])],
+    [/goes into flak, not main/, github({ base: { ref: 'flak', repo: { full_name: 'sskirby/any-name' } } }, [GREEN])],
     [/is a draft/, github({ draft: true }, [GREEN])],
     [/outside the project/, github({ author_association: 'NONE' }, [GREEN])],
     [/comes from a fork/, github({ mergeable_state: 'dirty' }, [[]])], // (main can't be brought into that)

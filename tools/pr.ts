@@ -18,10 +18,9 @@ import { promisify, stripVTControlCharacters } from 'node:util';
 import { bringIn, Conflict, MESSAGE, settledIn } from './bring-in-main.ts';
 import { Place } from './merge-queue.ts';
 import type { Ask } from './merge-queue.ts';
-import { byUs, carried, hasStamp, missing, STAMPS } from './stamp.ts';
+import { byUs, carried, hasStamp, missing, REPO, STAMPS } from './stamp.ts';
 import type { Review } from './stamp.ts';
 
-const REPO = 'repos/sskirby/kirby-melee';
 const POLL_SECONDS = Number(process.env.PR_POLL_SECONDS ?? 10); // (the tests are in more of a hurry)
 const GIVE_UP_MINUTES = 20, GIVE_UP_QUEUE_MINUTES = 120;
 /** How many times to look for a check, or a deploy, that GitHub is bound to start, before its absence means something. */
@@ -194,7 +193,7 @@ const json = async <T>(url: string): Promise<T> => JSON.parse(await get(url)) as
 
 interface Pull {
   number: number; title: string; state: string; draft: boolean; merged: boolean; mergeable_state: string;
-  body: string | null; author_association: string; head: { sha: string; ref: string; repo: { full_name: string } | null }; base: { ref: string };
+  body: string | null; author_association: string; head: { sha: string; ref: string; repo: { full_name: string } | null }; base: { ref: string; repo: { full_name: string } };
 }
 const pull = (number: string) => json<Pull>(`pulls/${number}`);
 
@@ -367,7 +366,7 @@ async function withMain(number: string, head: string): Promise<string> {
   const pr = await pull(number);
   still(pr, head);
   if (pr.mergeable_state !== 'dirty' && !await behind(head)) return head;
-  if (pr.head.repo?.full_name !== REPO.replace('repos/', '')) throw new Stop(`PR ${number} comes from a fork, so merge main into it there.`);
+  if (pr.head.repo?.full_name !== pr.base.repo.full_name) throw new Stop(`PR ${number} comes from a fork, so merge main into it there.`);
   const root = clone();
   const main = run('git', ['ls-remote', 'origin', 'refs/heads/main'], root).split(/\s/)[0];
   fetch(root, 'refs/heads/main', `refs/heads/${pr.head.ref}`);

@@ -18,7 +18,9 @@
 
 import { execFileSync } from 'node:child_process';
 
-const REPO = 'repos/sskirby/kirby-melee', PULLS = `${REPO}/pulls`;
+/** `gh` fills in the repository from the checkout's remote, so that these tools work in one that was renamed too. */
+export const REPO = 'repos/{owner}/{repo}';
+const PULLS = `${REPO}/pulls`;
 
 /** The check that shows whether a commit has its stamps. It is a commit status: a job can't end as waiting. */
 export const STAMPS = 'Reviewed and verified';

@@ -158,7 +158,7 @@ export function parseTweaks(text: string, migrations?: Migration[]): { files: Tw
   try { data = JSON.parse(text); } catch (e) { throw new Error(`That file is not valid JSON: ${(e as Error).message}`); }
   const ours = isObj(data) && data.format === TWEAKS_FORMAT;
   if (ours && data.version > TWEAKS_VERSION) throw new Error('Those tweaks were saved by a newer version of the game.');
-  if (!ours || !isObj(data.files)) throw new Error('That file is not a Kirby Melee tweaks export.');
+  if (!ours || !isObj(data.files)) throw new Error('That file is not a Star Melee tweaks export.');
   checkTweakFiles(data.files);
   const m = migrateTweaks(data.files, data.configVersion ?? 1, migrations);
   if (m.newer) throw new Error('Those tweaks were made for a newer version of the game.');

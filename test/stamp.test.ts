@@ -67,7 +67,7 @@ else console.log(JSON.stringify(url.includes('/reviews') ? ${JSON.stringify(REVI
     for (const [body, state] of [['', 'pending'], [stamped, 'success']]) {
       const { passed, posted } = run(body, '--report');
       assert.ok(passed);
-      for (const arg of [`repos/sskirby/kirby-melee/statuses/${A}`, 'context=Reviewed and verified', `state=${state}`]) assert.ok(posted.includes(arg), `${arg} in ${posted}`);
+      for (const arg of [`repos/{owner}/{repo}/statuses/${A}`, 'context=Reviewed and verified', `state=${state}`]) assert.ok(posted.includes(arg), `${arg} in ${posted}`);
     }
     assert.deepEqual(run(''), { passed: false, posted: [] });
     assert.deepEqual(run(stamped), { passed: true, posted: [] });
