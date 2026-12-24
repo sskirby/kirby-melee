@@ -250,7 +250,7 @@ export function solidColors<T>(kind: ConfigFileKind, value: T): T {
     if (Array.isArray(v)) return s.items ? v.map((x) => solid(x, s.items!)) : v;
     if (!isObj(v)) return v;
     return Object.fromEntries(Object.entries(v).map(([key, x]) => {
-      const inside = s.properties && Object.hasOwn(s.properties, key) ? s.properties[key] : s.additionalProperties;
+      const inside = s.properties && Object.hasOwn(s.properties, key) ? s.properties[key] : undefined;
       return [key, inside ? solid(x, inside) : x];
     }));
   };

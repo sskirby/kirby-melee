@@ -53,6 +53,8 @@ export interface PlayerPick {
   target?: boolean;
   skill: Skill;          // how well the computer flies, when it does
   budget: number;
+  /** The budget this player chose at this keyboard; without one theirs is the usual one, however that is tweaked. `budget` is this within the limits. Never sent online. */
+  chosen?: number;
   team: string[];
   /** Which ships of the team stay when a new one is drawn, by their places. Counts only for the team it was said of (`of`): keptOf. Never sent online. */
   keep?: { of: string; places: number[] };
@@ -347,9 +349,8 @@ export abstract class MatchFlow {
   /** The menu was changed here: remember it for the next visit, unless it is for playing online. */
   rememberChoices(): void {
     if (this.online) return;
-    // A budget left at the default isn't a choice: it follows the default if that is tweaked.
-    const { crowd, localChoices: { crowd: before } } = this, seats = crowd.length ? crowd.map(({ human, skill, budget }) => ({ human, skill, ...(budget !== this.meleeBudget ? { budget } : {}) })) : before;
-    this.localChoices = { mode: this.mode, ...(this.today && { today: true }), ...(seats && { crowd: seats }), players: this.pair.map(({ ship, human, target, skill, budget, sort }, i) => ({ ship, human, ...(target ? { target } : {}), skill, sort, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
+    const { crowd, localChoices: { crowd: before } } = this, seats = crowd.length ? crowd.map(({ human, skill, chosen }) => ({ human, skill, ...(chosen !== undefined && { budget: chosen }) })) : before;
+    this.localChoices = { mode: this.mode, ...(this.today && { today: true }), ...(seats && { crowd: seats }), players: this.pair.map(({ ship, human, target, skill, chosen, sort }) => ({ ship, human, ...(target ? { target } : {}), skill, sort, ...(chosen !== undefined && { budget: chosen }) })) };
     // With the player's tweaks off for this visit, a ship of theirs may be missing from the menu: that is no reason to forget it.
     if (!(this.tweaks.tweaksOff && this.tweaks.saved)) saveLocalChoices(this.localChoices);
   }
@@ -359,13 +360,13 @@ export abstract class MatchFlow {
     const { mode, today = false, players } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
     if (this.mode === 'melee' && !this.crowd.length) this.sitDown();
-    this.crowd.forEach((p) => this.refit(p, this.chosenBudget(p))); // (they may be from before other tweaks)
+    this.crowd.forEach((p) => this.refit(p, p.chosen ?? this.meleeBudget)); // (they may be from before other tweaks)
     this.today = today;
     this.pair.forEach((pick, i) => {
-      const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen = first.budget, target } = players[i] ?? {};
-      const budget = this.withinBudgets(chosen);
+      const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen, target } = players[i] ?? {};
+      const budget = this.withinBudgets(chosen ?? first.budget);
       const redraw = budget !== pick.budget || !pick.team.length || !teamFits(pick.team, budget, ships, teams);
-      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, target, skill, budget, sort, filter: '' });
+      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, target, skill, budget, chosen, sort, filter: '' });
       if (redraw) this.rollTeam(pick);
     });
     if (this.pair[1].target) { this.pair[0].human = true; this.pair[1].human = false; }
@@ -534,19 +535,16 @@ export abstract class MatchFlow {
   }
 
   /** A new player of a melee: a person, or the computer. */
-  newcomer(human: boolean, { skill = 'normal', budget = this.meleeBudget }: Partial<SeatChoice> = {}): PlayerPick {
-    const pick: PlayerPick = { ...this.firstChoice(human ? 0 : 1), human, skill, budget: this.withinBudgets(budget), team: [], filter: '' };
+  newcomer(human: boolean, { skill = 'normal', budget: chosen }: Partial<SeatChoice> = {}): PlayerPick {
+    const pick: PlayerPick = { ...this.firstChoice(human ? 0 : 1), human, skill, budget: this.withinBudgets(chosen ?? this.meleeBudget), chosen, team: [], filter: '' };
     this.rollTeam(pick);
     return pick;
   }
 
-  private get meleeBudget(): number { return this.withinBudgets(this.config.teams.meleeBudget); }
+  /** What a player's team may cost who hasn't chosen. */
+  private usualBudget(pick: PlayerPick): number { return this.pair.includes(pick) ? this.withinBudgets(this.config.teams.defaultBudget) : this.meleeBudget; }
 
-  /** The budget of a player at this keyboard, in a team battle or a melee: the usual one, however that is tweaked, unless they chose another. */
-  private chosenBudget(pick: PlayerPick): number {
-    const { players, crowd } = this.localChoices, seat = this.crowd.indexOf(pick), i = this.pair.indexOf(pick);
-    return seat < 0 ? players[i]?.budget ?? this.firstChoice(i).budget : crowd?.[seat]?.budget ?? this.meleeBudget;
-  }
+  private get meleeBudget(): number { return this.withinBudgets(this.config.teams.meleeBudget); }
 
   /** Offline: take the seats of a melee as they were left, or at first with two computers. Player 1 is a person, and by touch the only one. */
   private sitDown(): void {
@@ -619,6 +617,7 @@ export abstract class MatchFlow {
     const b = this.withinBudgets(pick.budget + dir * this.config.teams.budgetStep);
     if (b === pick.budget) return false;
     pick.budget = b;
+    pick.chosen = b === this.usualBudget(pick) ? undefined : b;
     this.rollTeam(pick);
     return true;
   }
@@ -739,7 +738,7 @@ export abstract class MatchFlow {
     this.teamMatch = this.gauntlet = null; // its ships may not exist in this config
     for (const p of [...this.pair, ...this.crowd]) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
-      this.refit(p, this.online ? p.budget : this.chosenBudget(p));
+      this.refit(p, this.online ? p.budget : p.chosen ?? this.usualBudget(p));
     }
     this.render();
   }

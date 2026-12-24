@@ -980,7 +980,7 @@ export class AIPilot {
     const theirs = (b: { owner: Ship }) => b.owner.side !== s.side;
     const shots = w.projectiles.filter((p) => theirs(p) && (ab.shootable || p.destroysProjectiles));
     // A shot that steers comes for us, so it crosses the bomb's path.
-    if (shots.some(steers) || (ab.shootable && this.visibleEnemies().some((e) => (e === enemy || arena.distance(s, e) < abilityRange(ab)) && this.gunsBear(e)))) return true;
+    if (shots.some(steers) || (ab.shootable && this.visibleEnemies().some((e) => this.gunsBear(e, e === enemy ? undefined : arena.distance(s, e) - ab.explode!.radius)))) return true;
 
     const ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
     const bomb = { ...arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
@@ -1012,11 +1012,12 @@ export class AIPilot {
     return arena.distance(bomb, us) < ab.explode.radius + s.r + OWN_BLAST_ROOM;
   }
 
-  /** Can the enemy hit something coming from us without turning far? It can turn its guns that far (or its nose) in the time a bomb takes to get clear of us. */
-  gunsBear(enemy: Ship): boolean {
+  /** Can the enemy hit something coming from us without turning far? It can turn its guns that far (or its nose) in the time a bomb takes to get clear of us. With `distance`, only what reaches that far counts. */
+  gunsBear(enemy: Ship, distance?: number): boolean {
     const offNose = normAngle(this.world.arena.bearing(enemy, this.ship) - enemy.angle);
     const bears = (side: Degrees) => within(normAngle(offNose - toRadians(side)), GUNS_AWAY);
     return ([enemy.cfg.primary, enemy.cfg.secondary]).some((ab) => {
+      if (distance !== undefined && (ab?.type === 'area' ? ab.radius : abilityRange(ab) || -Infinity) < distance) return false;
       if (ab?.type === 'beam' && ab.autoAim) return true;
       if (ab?.type === 'area' && ab.subvert) return true; // it turns the bomb round
       if (ab?.type === 'projectile' && (ab.spread ?? 0) >= WIDE_SPREAD) return true;
@@ -1097,13 +1098,23 @@ export class AIPilot {
     return (['primary', 'secondary'] as const).some((slot) => {
       const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
-      const touches = distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance); // it starts at the enemy's nose
+      const touches = distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance) && ((isBeam(beam) && beam.pierces) || !this.behindAShip(enemy, distance)); // it starts at the enemy's nose
       // (Lightning can also get to us from an asteroid or a drone that it hits first.)
       if (!touches && !(isBeam(beam) && this.lightningFinds(enemy, beam))) return false;
       if (enemy.charging?.ab === beam) return true;
       if (enemy.sweep?.ab === beam && !enemy.sweep.hit.has(s.id)) return true; // it hits each ship once, but the next sweep may follow at once
       if (enemy.status.shutdown > BEAM_THREAT_TIME || (beam.type === 'beam' && (enemy.spool || enemy.charging))) return false;
       return isPowered(w, enemy, slot) && enemy.cd[slot] <= BEAM_THREAT_TIME;
+    });
+  }
+
+  /** Is another ship, which its beams don't pass through, between this enemy and the middle of ours? */
+  behindAShip(enemy: Ship, distance: number): boolean {
+    const { arena, ships } = this.world, toUs = arena.bearing(enemy, this.ship);
+    return ships.some((o) => {
+      if (o === this.ship || !o.alive || o.side === enemy.side) return false;
+      const d = arena.distance(enemy, o);
+      return d < distance && within(normAngle(arena.bearing(enemy, o) - toUs), angularRadius(o.r, d));
     });
   }
 

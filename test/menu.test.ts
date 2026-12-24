@@ -180,6 +180,25 @@ test('the budgets of a team battle follow a tweak of the default at once, but fo
   assert.deepEqual(game.localChoices.players.map((c) => c?.budget), [undefined, chosen]);
 });
 
+for (const [mode, usual] of [['team', 'defaultBudget'], ['melee', 'meleeBudget']] as const) test(`a budget chosen for a ${mode} outlives a tweak that makes it the usual one, or no longer allows it`, async () => {
+  const p = await openGame(), { game } = p;
+  game.setMode(mode);
+  const { game: rules, ships, teams } = game.config, before = game.picks[0].budget;
+  game.stepBudget(0, 1);
+  const chosen = game.picks[0].budget, others = game.picks.slice(1).map(() => before);
+  for (const tweak of [{ [usual]: chosen }, { maxBudget: before - 10 }, { minBudget: chosen + 50 }]) {
+    game.useGameConfig({ game: rules, ships, teams: { ...teams, ...tweak } });
+    game.setSkill(1, game.picks[1].skill === 'hard' ? 'easy' : 'hard'); // any change saves the menu
+    game.useGameConfig({ game: rules, ships, teams });
+    assert.deepEqual(game.picks.map((c) => c.budget), [chosen, ...others], JSON.stringify(tweak));
+  }
+  game.stepBudget(0, -1); // back at the usual one: no choice any more
+  game.useGameConfig({ game: rules, ships, teams: { ...teams, [usual]: chosen } });
+  assert.equal(game.picks[0].budget, chosen);
+  game.useGameConfig({ game: rules, ships, teams });
+  assert.equal(game.picks[0].budget, before);
+});
+
 test('online there is no computer player, so no skill to choose', async () => {
   const p = await openGame();
   assert.match(p.text('players'), /Easy ?Normal ?Hard/);

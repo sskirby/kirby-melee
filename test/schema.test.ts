@@ -358,7 +358,7 @@ test('a list of more ships than the picker has room for is refused before any is
 test('colors lose their transparency, which the 3D scene cannot draw, wherever they are', async () => {
   const { game, ships } = await load({
     [GAME]: { render: { playerColors: ['#4fd1ff80', '#f75c'] }, powerUps: { kinds: [{ name: '#beef', weight: 1, color: '#ff0000ff', shieldSeconds: 3 }] } },
-    [TALON]: { model: { color: '#12345678' }, primary: { color: '#abc' } },
+    [TALON]: { model: { color: '#12345678' }, primary: { color: '#abcd' } },
   });
   assert.deepEqual(game.render.playerColors, ['#4fd1ff', '#f75']);
   assert.deepEqual(game.powerUps.kinds.map(({ name, color }) => [name, color]), [['#beef', '#ff0000']], 'only colors');
