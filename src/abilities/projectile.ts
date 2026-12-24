@@ -66,6 +66,9 @@ export function shotsPerUse(ab: ProjectileAbility): number {
   return (ab.maxActive ? Math.min(volley, ab.maxActive) : volley) * Math.max(1, ab.salvo?.count ?? 1) * (1 + (ab.burst?.count ?? 0));
 }
 
+/** Does letting go of the key end its shots' flight? (A charged shot is only fired then, and a blast goes off in its own time.) */
+export const endsOnRelease = (ab: ProjectileAbility): boolean => !!ab.burstOnRelease && !ab.holdCharge && !ab.explode && !ab.flak && !!(ab.burst || ab.well || ab.zone);
+
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
 function sidesWords(sides: number[]): string {
   const named: Record<string, string> = { 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };
@@ -106,7 +109,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (b) => [['Bursts into', `${b.count} × ${b.damage} dmg`]],
     },
     well: {
-      doc: 'Opens a gravity well where it stops: { strength, radius, duration (s), softening }.',
+      doc: 'Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening }.',
       card: (w) => [['Gravity well', `${w.radius} wide for ${w.duration}s`]],
     },
     tether: {
@@ -135,7 +138,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (_, ab) => [['Beamed in within', ab.range]],
     },
     zone: {
-      doc: 'Leaves a damaging field where it stops: { radius, damagePerSecond, duration (s) }.',
+      doc: 'Leaves a damaging field where it stops (or on release, with burstOnRelease): { radius, damagePerSecond, duration (s) }.',
       card: (z) => [['Leaves a storm', `${z.damagePerSecond}/s for ${z.duration}s`]],
     },
     orbit: {
@@ -167,7 +170,10 @@ export const projectile = defineAbility<ProjectileAbility>({
     destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
     triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
     maxActive: { doc: 'Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don\'t count, and stolen ones it turns back can take it past the limit.' },
-    burstOnRelease: { doc: 'With burst: one shot per press, held until the key is let go, then it bursts.' },
+    burstOnRelease: {
+      doc: 'With burst, well or zone: one shot per press, which flies on while the key is held (for its `lifetime` at most). Letting go bursts it, or opens its well or zone, where it is. Letting go does nothing with holdCharge, explode or flak.',
+      card: (_, ab) => (endsOnRelease(ab) ? [['Flies until', 'you let go']] : []),
+    },
     fuse: { doc: 'With explode: goes off only at the end of its life, not on contact.' },
   },
 });
