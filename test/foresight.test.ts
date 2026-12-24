@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, type Room } from './room.ts';
 import { byId, duel } from './arena.ts';
+import { ability } from './helpers.ts';
+import { radians } from '../src/angles.ts';
+import { spawnProjectile } from '../src/sim/projectiles.ts';
 import type { Input } from '../src/types.ts';
 import type { World } from '../src/sim.ts';
 import type { SimEvent } from '../src/entities.ts';
@@ -172,6 +175,23 @@ test('a ship that a guess leaves without crew flies on, and says so', () => {
   w.spares = true;
   w.damageShip(s, 1000);
   assert.deepEqual([s.alive, s.crew, w.spared], [true, 0, true]);
+});
+
+test('a guess has the same blasts as the truth when a molecular disruptor destroys a ship, or one beside it would be shown twice', () => {
+  const [truth, guess] = [false, true].map((spares) => {
+    const { w, s, t } = duel('formic_breaker', 'talon_interceptor');
+    w.spares = spares;
+    const at = (owner: typeof s, x: number, y: number) => spawnProjectile(w, owner, { x, y, angle: radians(0), speed: 0, ab: ability(owner.cfg, 'secondary', 'projectile') });
+    const bomb = at(s, 0, 900);
+    bomb.age = bomb.lifetime - w.dt / 2;
+    at(t, 0, 960);
+    Object.assign(t, { x: 60, y: 900, crew: 3 });
+    w.step([]);
+    assert.equal(t.alive, spares);
+    return w.events.flatMap((e) => (e.type === 'explosion' && e.what === 'blast' ? [[e.x, e.y]] : []));
+  });
+  assert.equal(truth.length, 3);
+  assert.deepEqual(guess, truth);
 });
 
 test('the guest\'s own pause stops what it sees at once, and going on starts it again', async () => {
