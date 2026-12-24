@@ -459,11 +459,14 @@ export class AIPilot {
 
   /** The enemy ship, unless it is cloaked and too far off to notice. */
   visibleEnemy(): Ship | null {
-    const w = this.world, s = this.ship;
-    const enemy = w.enemyOf(s);
-    if (enemy && enemy.cloak > 0 && w.arena.distance(s, enemy) > CLOAK_SPOTTING_RANGE + enemy.r) return null;
-    return enemy;
+    const enemy = this.world.enemyOf(this.ship);
+    return enemy && this.sees(enemy) ? enemy : null;
   }
+
+  sees(enemy: Ship): boolean { return enemy.cloak <= 0 || this.world.arena.distance(this.ship, enemy) <= CLOAK_SPOTTING_RANGE + enemy.r; }
+
+  /** Every enemy ship we can see: in a melee the one we fight, the nearest, isn't the only one that can hurt us. */
+  visibleEnemies(): Ship[] { return this.world.ships.filter((e) => e.alive && e.side !== this.ship.side && this.sees(e)); }
 
   /** Priority 1: if we are too close to the central body, or soon will be, head out sideways. */
   avoidCentralBody(sit: Situation, steer: Steering): void {
@@ -697,7 +700,7 @@ export class AIPilot {
       case 'shield':
         if (affordable && sit.flareArriving) return true;
         if (!affordable || !enemy) return false;
-        return this.incoming(SHIELD_WARNING) || this.beamOnMe(enemy);
+        return this.incoming(SHIELD_WARNING) || this.beamOnMe();
       case 'blink':
         return affordable && this.wantBlink(ab, sit, other);
       case 'teleport':
@@ -870,7 +873,7 @@ export class AIPilot {
       if (s.energy >= ab.energyCost + RAM_SPARE_ENERGY) sit.ramming = true;
       return sit.noseWithin(RAM_AIM);
     }
-    if (ab.evadeChance) return this.incoming(EVADE_WARNING) || (guardLeft(s) < EVADE_WARNING && this.beamOnMe(enemy));
+    if (ab.evadeChance) return this.incoming(EVADE_WARNING) || (guardLeft(s) < EVADE_WARNING && this.beamOnMe());
     if (ab.zeroVelocity) return sit.fallingIntoCentralBody(1);
     if (danger) { sit.thrustOverride = true; return true; }
     return !!enemy && distance > BOOST_DISTANCE && sit.aimedWithin(BOOST_AIM);
@@ -967,7 +970,7 @@ export class AIPilot {
   }
 
   /**
-   * Would the blast of this bomb, thrown now, catch us too? Either because the enemy can shoot it down on the
+   * Would the blast of this bomb, thrown now, catch us too? Either because an enemy can shoot it down on the
    * way, or because it meets something (or runs out of time) while we are near, if everything keeps drifting
    * as it does now. (Takes it to leave the nose, straight ahead.)
    */
@@ -977,7 +980,7 @@ export class AIPilot {
     const theirs = (b: { owner: Ship }) => b.owner.side !== s.side;
     const shots = w.projectiles.filter((p) => theirs(p) && (ab.shootable || p.destroysProjectiles));
     // A shot that steers comes for us, so it crosses the bomb's path.
-    if (shots.some(steers) || (ab.shootable && this.gunsBear(enemy))) return true;
+    if (shots.some(steers) || (ab.shootable && this.visibleEnemies().some((e) => (e === enemy || arena.distance(s, e) < abilityRange(ab)) && this.gunsBear(e)))) return true;
 
     const ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
     const bomb = { ...arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
@@ -1084,9 +1087,11 @@ export class AIPilot {
     return threats;
   }
 
-  /** Is a beam of the enemy's bearing on us, in range and able to fire? */
-  beamOnMe(enemy: Ship | null): boolean {
-    if (!enemy) return false;
+  /** Is a beam of any enemy we can see bearing on us, in range and able to fire? */
+  beamOnMe(): boolean { return this.visibleEnemies().some((e) => this.beamOf(e)); }
+
+  /** Is a beam of this one? */
+  beamOf(enemy: Ship): boolean {
     const w = this.world, s = this.ship;
     const distance = w.arena.distance(s, enemy);
     return (['primary', 'secondary'] as const).some((slot) => {

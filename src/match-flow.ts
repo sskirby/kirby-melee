@@ -359,7 +359,7 @@ export abstract class MatchFlow {
     const { mode, today = false, players } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
     if (this.mode === 'melee' && !this.crowd.length) this.sitDown();
-    this.crowd.forEach((p, i) => this.refit(p, this.chosenBudget(i))); // (they may be from before other tweaks)
+    this.crowd.forEach((p) => this.refit(p, this.chosenBudget(p))); // (they may be from before other tweaks)
     this.today = today;
     this.pair.forEach((pick, i) => {
       const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen = first.budget, target } = players[i] ?? {};
@@ -542,8 +542,11 @@ export abstract class MatchFlow {
 
   private get meleeBudget(): number { return this.withinBudgets(this.config.teams.meleeBudget); }
 
-  /** The budget of seat i of this keyboard's melee: the usual one, however that is tweaked, unless its player chose another. */
-  private chosenBudget(i: number): number { return this.localChoices.crowd?.[i]?.budget ?? this.meleeBudget; }
+  /** The budget of a player at this keyboard, in a team battle or a melee: the usual one, however that is tweaked, unless they chose another. */
+  private chosenBudget(pick: PlayerPick): number {
+    const { players, crowd } = this.localChoices, seat = this.crowd.indexOf(pick), i = this.pair.indexOf(pick);
+    return seat < 0 ? players[i]?.budget ?? this.firstChoice(i).budget : crowd?.[seat]?.budget ?? this.meleeBudget;
+  }
 
   /** Offline: take the seats of a melee as they were left, or at first with two computers. Player 1 is a person, and by touch the only one. */
   private sitDown(): void {
@@ -736,8 +739,7 @@ export abstract class MatchFlow {
     this.teamMatch = this.gauntlet = null; // its ships may not exist in this config
     for (const p of [...this.pair, ...this.crowd]) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
-      const seat = this.online ? -1 : this.crowd.indexOf(p);
-      this.refit(p, seat < 0 ? p.budget : this.chosenBudget(seat));
+      this.refit(p, this.online ? p.budget : this.chosenBudget(p));
     }
     this.render();
   }

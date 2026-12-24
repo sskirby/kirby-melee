@@ -986,3 +986,29 @@ test('the pilot starts to line up in the same thought as it folds', () => {
   const { secondary, left, right } = think(at);
   assert.deepEqual({ secondary, left, right }, { secondary: true, left: false, right: true });
 });
+
+/** What it does with an enemy that can do it no harm (yet) `near` to its right, and another ship just further off, behind it, with its nose on it. */
+function withASecondEnemy(id: string, near: string, distance: number, second: string, setup: (s: Ship) => void = () => {}): Input {
+  const w = new World(exact, [byId(id), byId(near), byId(second)], { seed: 2 }), [s, t, other] = w.ships;
+  w.time = 10;
+  Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+  Object.assign(t, { x: distance, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+  Object.assign(other, { x: -distance - 1, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+  setup(other);
+  return new AIPilot(w, s).think();
+}
+
+test('in a melee the computer pilot shields against a beam of any enemy it can see, not only of the nearest', () => {
+  const shields = (setup?: (s: Ship) => void) => withASecondEnemy('tomb_scythe', 'dominion_wedge', 400, 'veiled_crescent', setup).secondary;
+  assert.equal(shields(), true);
+  assert.equal(shields((s) => { s.angle = radians(Math.PI); }), false, 'turned away');
+  assert.equal(shields((s) => { s.cloak = 5; }), false, 'cloaked, and too far off to notice');
+  assert.equal(shields((s) => { s.alive = false; }), false, 'a wreck');
+});
+
+test('in a melee the computer pilot does not throw a nova that another enemy near by would shoot down', () => {
+  const throws = (setup?: (s: Ship) => void) => withASecondEnemy('nova_ascendant', 'dominion_wedge', 420, 'dominion_wedge', setup).secondary;
+  assert.equal(throws(), false);
+  assert.equal(throws((s) => { s.angle = radians(Math.PI); }), true, 'its guns point away');
+  assert.equal(throws((s) => { s.x = -1800; }), true, 'too far off to matter');
+});

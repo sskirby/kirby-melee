@@ -168,6 +168,18 @@ test('a bigger budget comes back with a team worth it, and one left alone follow
   assert.ok(small <= 60, `${small}`);
 });
 
+test('the budgets of a team battle follow a tweak of the default at once, but for one that was chosen', async () => {
+  const p = await openGame(), { game } = p;
+  game.setMode('team');
+  game.stepBudget(1, 1);
+  const chosen = game.picks[1].budget, { game: rules, ships, teams } = game.config;
+  game.useGameConfig({ game: rules, ships, teams: { ...teams, defaultBudget: 150 } });
+  assert.deepEqual(game.picks.map((c) => c.budget), [150, chosen]);
+  assert.ok(worth(p)[0] > 100, 'with a team to match');
+  game.setSkill(1, 'hard'); // any change saves the menu
+  assert.deepEqual(game.localChoices.players.map((c) => c?.budget), [undefined, chosen]);
+});
+
 test('online there is no computer player, so no skill to choose', async () => {
   const p = await openGame();
   assert.match(p.text('players'), /Easy ?Normal ?Hard/);
