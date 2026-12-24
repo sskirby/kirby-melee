@@ -21,6 +21,7 @@ export class FakeGame extends MatchFlow {
   awaiting: { reason: string; broker: BrokerState } | null = null;
   lobby = {
     open: (code?: string) => { this.joining = code ?? null; },
+    seated() {},
     comeBack: (code: string) => { this.joining = code; },
     reopen: (_link: NetLink, _code: string, reason: string, broker: BrokerState) => { this.awaiting = { reason, broker }; },
     cancel() {},

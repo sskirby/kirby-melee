@@ -59,7 +59,8 @@ picker, and a guest who is lost in the middle of a match and comes back to it wi
 none of what it knew. The lockstep is abstracted to "a copy can only play on while the other
 side does". Switching between duel and team battle works just as
 the hazard level does, so the level stands for both. It leaves out spectators,
-leaving (so a guest who never comes back) and pausing.
+leaving (so a guest who never comes back) and pausing, and melees (`src/melee.ts`), in which the host alone says who has which seat and what
+is played: `test/melee-property.test.ts` tries those in random orders.
 
 | Property | Meaning |
 | --- | --- |
