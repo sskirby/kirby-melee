@@ -517,3 +517,26 @@ test('battering ram: not even another ship\'s ramming hurts the nose, but it doe
   assert.equal(lost(0), 0);
   assert.ok(lost(90) > 0);
 });
+
+test('bank shot: a bomb that has bounced spares its own ship in the blast too', () => {
+  const lost = (rockX: number) => {
+    const { w, s, t, rock } = atRock('nova_ascendant', ['bank'], -500, 400, { x: rockX, y: 400, r: 30 });
+    w.useAbility(s, 'secondary');
+    let blasts = 0;
+    for (let i = 0; i < 5 / w.dt; i++) { hold(w, w.dt, [], s, t, rock); blasts += w.drainEvents().filter((e) => e.type === 'explosion').length; }
+    assert.ok(blasts, 'it went off');
+    return s.cfg.crew - s.crew;
+  };
+  for (const x of [200, 300, 400, 500]) assert.equal(lost(x), 0, `the rock at ${x}`);
+});
+
+test('bank shot: a chain beam hits a ship with its arc or its bounce, not both', () => {
+  const lost = (...ids: string[]) => {
+    const { w, t } = atRock('psion_arbiter', ids, 120, 530);
+    const { crew } = t;
+    w.step(FIRE);
+    return crew - t.crew;
+  };
+  assert.ok(lost() > 0);
+  assert.equal(lost('bank'), lost());
+});

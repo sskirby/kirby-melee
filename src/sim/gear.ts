@@ -83,6 +83,7 @@ export function bankOff(world: World, p: Projectile, body: Body | CentralBody): 
   if (way !== null) setCourse(p, way, speedOf(p));
   if (!p.fuse && !p.orbit) p.age = 0;
   p.noFriendly = true;
+  if (p.explode?.hurtsOwner) p.explode = { ...p.explode, hurtsOwner: false };
 }
 
 // ---------------------------------------------------------------- ram
