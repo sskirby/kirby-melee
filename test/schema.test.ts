@@ -188,6 +188,8 @@ test('settings that contradict each other are pointed out, but can be played wit
   const { gauntlet } = await load({}), [a, b] = gauntlet.upgrades, fight = gauntlet.fights[0];
   assert.equal(await harmless({ 'config/gauntlet.json': { fights: [{ ...fight, score: [20, 10] }], upgrades: [a, b, { ...b, id: a.id }] } }),
     'config/gauntlet.json: fights[0].score[0] (20) must not be more than fights[0].score[1] (10)\nconfig/gauntlet.json: upgrades[2].id is the same as upgrades[0].id, so the two share one limit');
+  const { multiply: _, ...bare } = a;
+  assert.equal(await harmless({ 'config/gauntlet.json': { upgrades: [b, bare, { ...bare, id: 'c', fit: {} }] } }), [1, 2].map((i) => `config/gauntlet.json: upgrades[${i}] ("${a.name}") does nothing, so it is never offered: it needs multiply or fit`).join('\n'));
 });
 
 test('a key that does nothing, or two things, is pointed out', async () => {

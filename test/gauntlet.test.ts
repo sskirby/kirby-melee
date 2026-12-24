@@ -231,6 +231,8 @@ test('every shipped upgrade suits every ship, and none is offered that would do 
   const bare: ShipConfig = { ...talon, primary: layer, secondary: undefined }; // its only weapon lays mines
   const useless = gauntlet.upgrades.filter((u) => !suits(bare, u)).map((u) => u.id);
   assert.deepEqual(useless, ['bank', 'mines']);
+  const transporter: ShipConfig = { ...talon, primary: shipById(ships, 'ragnarok_ark').secondary }; // its shots appear at the enemy
+  assert.deepEqual(gauntlet.upgrades.filter((u) => !suits(transporter, u)).map((u) => u.id), ['split']);
   const run = new GauntletRun(bare, ships, { ...gauntlet, choices: 6, upgrades: gauntlet.upgrades.filter((u) => u.fit) }, 1);
   run.record(bare.crew);
   assert.deepEqual(names(run).sort(), ['exhaust', 'ram', 'split']);

@@ -2,12 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { byId, duel, hold, run, ships, weightless, withAbility } from './arena.ts';
-import { readJson } from './helpers.ts';
+import { ability, readJson } from './helpers.ts';
 import { loadConfig } from '../src/config.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
-import { fromDegrees } from '../src/angles.ts';
+import { fromDegrees, normAngle, radians, toDegrees } from '../src/angles.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
-import { World } from '../src/sim.ts';
+import { World, type Drone } from '../src/sim.ts';
+import { scorch } from '../src/sim/fields.ts';
+import { layMine } from '../src/sim/gear.ts';
+import { ricochet } from '../src/sim/projectiles.ts';
 import type { FittedShip, Gear, ShipConfig } from '../src/types.ts';
 
 const { gauntlet } = await loadConfig(readJson);
@@ -20,7 +23,7 @@ const pair = (ship: ShipConfig | string, ids: string[], foe = 'bastion_carrier')
 const FIRE = [{ primary: true }], SPECIAL = [{ secondary: true }], THRUST = [{ thrust: true }];
 const at = (x: number, y: number, r: number) => ({ x, y, r, vx: 0, vy: 0 });
 
-test('split shot: every other use of the main gun sends a shot out either side as well', () => {
+test('split shot: every other volley of the main gun sends a shot out either side as well', () => {
   const { w, s, t } = pair('talon_interceptor', ['split']);
   t.x = -900;
   const volleys: number[] = [];
@@ -115,8 +118,8 @@ test('bank shot: a shot bounces twice, off the central body too, and then no mor
   assert.ok(!p.alive);
 });
 
-test('bank shot: a mine and a storm still stay where they are', () => {
-  for (const id of ['mire_leech', 'psion_arbiter']) {
+test('bank shot: mines, storms, gravity wells and bombs that appear at the enemy do not bank', () => {
+  for (const id of ['mire_leech', 'psion_arbiter', 'singularity_frigate', 'ragnarok_ark']) {
     const { w, s } = pair(id, ['bank']);
     w.useAbility(s, 'secondary');
     assert.equal(w.projectiles[0].banks, undefined, id);
@@ -255,4 +258,262 @@ test('a fight with every one of them comes out the same from a saved world', () 
   for (const x of [w, copy]) run(x, 1.5, keys);
   assert.equal(hashWorld(copy), hashWorld(w));
   assert.deepEqual(copy.ships[0].gear, w.ships[0].gear);
+});
+
+/** How the extra shots of a ship's first volley leave: degrees off the nose, smallest first. */
+const extras = (w: World) => w.projectiles.filter((p) => p.extra).map((p) => Math.round(toDegrees(normAngle(radians(p.angle - w.ships[0].angle))))).sort((a, b) => a - b);
+
+test('split shot: the extra shots leave outside a fan, or either side of the nose if the gun fires all round', () => {
+  const { angle } = gearOf('split').splitShot!;
+  const fan = pair(withAbility('talon_interceptor', 'primary', { spread: 40, count: 3 }), ['split']);
+  fan.w.useAbility(fan.s, 'primary');
+  assert.deepEqual(extras(fan.w), [-20 - angle, 20 + angle]);
+  const ring = pair('bastion_carrier', ['split']);
+  ring.w.useAbility(ring.s, 'primary');
+  assert.deepEqual(extras(ring.w), [-angle, angle]);
+});
+
+test('split shot: the extra shots of a charged gun are as big and strong as the rest', () => {
+  const { w, s } = pair('red_marlin', ['split']);
+  for (let i = 0; i < 4 / w.dt && !w.projectiles.length; i++) w.step(i < 1 / w.dt ? FIRE : []);
+  assert.equal(w.projectiles.length, 3);
+  const plain = duel('red_marlin', 'bastion_carrier', { rules: weightless });
+  plain.w.step(FIRE); for (let i = 0; i < 1 / w.dt && !plain.w.projectiles.length; i++) plain.w.step([]);
+  assert.ok(w.projectiles[0].damage > plain.w.projectiles[0].damage, 'charged');
+  for (const p of w.projectiles) assert.deepEqual([p.damage, p.r, p.mult], [w.projectiles[0].damage, w.projectiles[0].r, w.projectiles[0].mult]);
+  assert.ok(s.alive);
+});
+
+test('split shot: only the main gun splits', () => {
+  const { w, s } = pair('talon_interceptor', ['split']);
+  w.useAbility(s, 'secondary');
+  assert.equal(w.projectiles.length, 1);
+});
+
+test('split shot: only a caught disc of the ship\'s own gives energy back, not the extra ones', () => {
+  const back = (...ids: string[]) => {
+    const { w, s } = pair('grid_lightjet', ids);
+    w.ships[1].x = -2000; w.ships[1].y = -900;
+    s.energy = 10;
+    w.useAbility(s, 'primary');
+    const paid = s.energy;
+    let caught = 0, got = 0;
+    for (let i = 0; i < 6 / w.dt; i++) {
+      const was = s.energy;
+      w.step([]);
+      const n = w.drainEvents().filter((e) => e.type === 'catch').length;
+      if (n) { caught += n; got += Math.round(s.energy - was); }
+    }
+    assert.ok(paid < 10);
+    return [caught, got];
+  };
+  const [one, refund] = back();
+  assert.equal(one, 1);
+  assert.deepEqual(back('split'), [3, refund]);
+});
+
+test('split shot: more knives than the circle has places each get one of their own', () => {
+  const { w, s, t } = pair('polite_disagreement', ['split']);
+  t.x = 2000; t.y = -900;
+  hold(w, 9, FIRE, t);
+  s.energy = s.cfg.energy.max;
+  const most = ability(s.cfg, 'primary', 'projectile').maxActive!, knives = w.projectiles.filter((p) => p.orbit && !p.launched);
+  assert.ok(knives.length > most, `${knives.length}`);
+  for (const p of knives) for (const q of knives) assert.ok(p === q || w.arena.distance(p, q) > p.r, 'on top of each other');
+  assert.equal(knives.filter((p) => !p.extra).length, most);
+});
+
+/** The ship flies nowhere, with a rock 200 ahead of it and the enemy at (x, y). */
+function atRock(ship: ShipConfig | string, ids: string[], x: number, y: number, rockAt = { x: 200, y: 400, r: 30 }) {
+  const { w, s, t } = pair(ship, ids);
+  const rock = w.spawnAsteroid(at(rockAt.x, rockAt.y, rockAt.r));
+  rock.hp = rock.maxHp = 1e6;
+  t.x = x; t.y = y;
+  return { w, s, t, rock };
+}
+
+test('bank shot: a shot that has bounced doesn\'t hurt the ship that fired it', () => {
+  for (const [ship, x] of [['starwing_brawler', 500], ['starwing_brawler', -500], ['torch_corvette', -500]] as const) { // hidden behind the rock, or behind the ship
+    const { w, s, t, rock } = atRock(ship, ['bank'], x, 400);
+    hold(w, 2, ship === 'torch_corvette' ? SPECIAL : FIRE, s, t, rock);
+    assert.equal(s.crew, s.cfg.crew, `${ship}, the enemy at ${x}`);
+  }
+});
+
+test('bank shot: what goes through rocks still does, and a bomb made to break them does that', () => {
+  const lost = (ship: string, slot: 'primary' | 'secondary', ...ids: string[]) => {
+    const { w, s, t, rock } = atRock(ship, ids, 350, 400);
+    w.useAbility(s, slot);
+    const { crew } = t;
+    hold(w, 1, [], s, t);
+    return [crew - t.crew, rock.alive];
+  };
+  for (const [ship, slot] of [['teardrop_probe', 'primary'], ['formic_breaker', 'secondary']] as const) {
+    const plain = lost(ship, slot);
+    assert.ok((plain[0] as number) > 0, ship);
+    assert.deepEqual(lost(ship, slot, 'bank'), plain, ship);
+  }
+});
+
+test('bank shot: a needle that goes through rocks does bounce off the central body', () => {
+  const { w, s, t } = pair('teardrop_probe', ['bank']);
+  s.x = -400; s.y = 0; t.x = -300; t.y = 300;
+  const { crew } = t;
+  w.useAbility(s, 'primary');
+  hold(w, 1.5, [], s, t);
+  assert.ok(t.crew < crew);
+});
+
+test('bank shot: a knife bounces once it is thrown, not from its circle, and strikes for no longer than others', () => {
+  const { w, s, t } = pair('polite_disagreement', ['bank']);
+  t.x = 2000; t.y = -900;
+  w.useAbility(s, 'primary');
+  w.step([]);
+  const [knife] = w.projectiles, { x, y } = knife;
+  const rock = w.spawnAsteroid(at(x, y, 15));
+  rock.hp = rock.maxHp = 1e6;
+  run(w, 0.2);
+  assert.ok(!knife.alive);
+  assert.equal(rock.maxHp - rock.hp, knife.damage);
+
+  s.cd.primary = 0;
+  w.useAbility(s, 'primary');
+  const strike = w.projectiles[0];
+  strike.launched = true;
+  strike.age = strike.lifetime - 1;
+  const { age } = strike;
+  ricochet(w, strike, rock);
+  assert.deepEqual([strike.banks, strike.age], [1, age]);
+});
+
+test('bank shot: any other shot has all its time again', () => {
+  const { w, s, rock } = atRock('talon_interceptor', ['bank'], 100, 700);
+  w.useAbility(s, 'primary');
+  const [p] = w.projectiles;
+  p.age = p.lifetime * 0.9;
+  ricochet(w, p, rock);
+  assert.equal(p.age, 0);
+});
+
+test('bank shot: shots and beams turn on a decoy that looks nearer than the ship', () => {
+  for (const ship of ['talon_interceptor', 'concord_explorer']) {
+    const { w, s, t } = pair(ship, ['bank'], 'red_marlin');
+    const rock = w.spawnAsteroid(at(200, 400, 30));
+    rock.hp = rock.maxHp = 1e6;
+    t.x = 100; t.y = 800;
+    w.useAbility(t, 'secondary');
+    const [decoy] = w.drones;
+    decoy.x = 100; decoy.y = 250; decoy.crew = 99;
+    const { crew } = t;
+    hold(w, 0.6, FIRE, s, t, rock, decoy);
+    assert.ok(decoy.crew < 99, `${ship}: the decoy is hit`);
+    assert.equal(t.crew, crew);
+  }
+});
+
+test('bank shot: beams bounce off the central body too, but once, and held ones not at all', () => {
+  const beams = (ship: ShipConfig | string, place: (w: World) => void) => {
+    const { w, s, t } = pair(ship, ['bank']);
+    s.x = -400; s.y = 0; t.x = -300; t.y = 300;
+    place(w);
+    const { crew } = t;
+    w.step(FIRE);
+    return { bounced: w.drainEvents().filter((e) => e.type === 'beam' && e.arc).length, lost: crew - t.crew };
+  };
+  const off = beams('concord_explorer', () => {});
+  assert.equal(off.bounced, 1);
+  assert.ok(off.lost > 0);
+  // A rock on the way from the body to the enemy: that is where it ends.
+  const twice = beams('concord_explorer', (w) => { const body = w.centralBody.r, r = w.spawnAsteroid(at((-body - 300) / 2, 150, 30)); r.hp = 1e6; });
+  assert.deepEqual(twice, { bounced: 1, lost: 0 });
+  const { w, s, t } = pair('zealot_lantern', ['bank']);
+  s.x = -400; s.y = 0; t.x = -300; t.y = 300;
+  hold(w, 1, SPECIAL, s, t);
+  assert.equal(t.crew, t.cfg.crew);
+});
+
+test('bank shot: a beam that goes through the enemy and bounces hits it once', () => {
+  const lost = (...ids: string[]) => {
+    const { w, s, t } = pair('fold_navigator', ids);
+    s.x = -500; s.y = 0; t.x = -300; t.y = 0;
+    const { crew } = t;
+    w.step(FIRE);
+    return crew - t.crew;
+  };
+  assert.ok(lost() > 0);
+  assert.equal(lost('bank'), lost());
+});
+
+test('bank shot: a sweeping beam goes on bouncing off a rock for as long as it is on it', () => {
+  const { w, s, t, rock } = atRock('umbral_weaver', ['bank'], 150, 750, { x: 200, y: 400, r: 60 });
+  let bounced = 0;
+  for (let i = 0; i < 2 / w.dt; i++) {
+    hold(w, w.dt, i ? [] : FIRE, s, t, rock);
+    bounced += w.drainEvents().filter((e) => e.type === 'beam' && e.arc).length;
+  }
+  assert.ok(bounced > 5, `${bounced}`);
+});
+
+test('mine layer: with no room for a mine at the central body, none is laid, and none is lost', () => {
+  const { w, s, t } = pair('tomb_scythe', ['mines']);
+  t.x = 2000; t.y = -900;
+  s.x = w.centralBody.r + s.r + 5; s.y = 0; s.angle = fromDegrees(0);
+  layMine(w, s);
+  assert.deepEqual([w.projectiles.length, s.gear!.mine], [0, 0]);
+  s.x += 100;
+  layMine(w, s);
+  assert.equal(w.projectiles.length, 1);
+});
+
+test('mine layer: a mine can be shot down', () => {
+  const { w, s, t } = pair('tomb_scythe', ['mines'], 'concord_explorer');
+  layMine(w, s);
+  const [mine] = w.projectiles;
+  s.y = -900;
+  t.x = mine.x - 300; t.y = mine.y; t.angle = fromDegrees(0);
+  for (let i = 0; i < 1 / w.dt; i++) w.step([{}, { primary: true }]);
+  assert.ok(!mine.alive);
+  assert.equal(t.crew, t.cfg.crew);
+});
+
+test('hot exhaust: bits of fire come so far apart, and each burns a drone once', () => {
+  const { w, s, t } = pair('talon_interceptor', ['exhaust']);
+  t.x = 2000; t.y = -900;
+  run(w, 1, THRUST);
+  const { every, damage } = gearOf('exhaust').hotExhaust!;
+  assert.equal(w.zones.length, Math.ceil(1 / every - 1e-6));
+  const [z] = w.zones, crew = 50;
+  const d = { kind: 'drone', id: w.nextId++, owner: t, x: z.x, y: z.y, vx: 0, vy: 0, r: 7, crew, alive: true } as unknown as Drone; // (only what fire reads)
+  w.drones.push(d);
+  for (let i = 0; i < 20; i++) scorch(w, z);
+  assert.equal(crew - d.crew, damage);
+  assert.ok(s.alive);
+});
+
+test('hot exhaust: a light wall laid with the fire hurts as much as without it', () => {
+  const lost = (...ids: string[]) => {
+    const { w, t } = pair('grid_lightjet', ids, 'kharr_raptor');
+    t.x = 0; t.y = -900;
+    run(w, 1.5, [{ thrust: true, secondary: true }]);
+    const wall = w.walls.at(-4)!;
+    t.x = wall.x; t.y = wall.y - 60; t.vx = 0; t.vy = 300;
+    run(w, 0.5);
+    return t.cfg.crew - t.crew;
+  };
+  assert.ok(lost() >= 3);
+  assert.ok(lost('exhaust') > lost());
+});
+
+test('battering ram: not even another ship\'s ramming hurts the nose, but it does the side', () => {
+  const rammer = ships.find((s) => s.secondary?.type === 'buff' && s.secondary.ramDamage)!;
+  const lost = (off: number) => {
+    const { w, s, t } = pair('talon_interceptor', ['ram'], rammer.id);
+    w.useAbility(t, 'secondary');
+    s.vx = 250; s.angle = fromDegrees(off);
+    run(w, 1.5);
+    assert.ok(!t.buff, 'it hit');
+    return s.cfg.crew - s.crew;
+  };
+  assert.equal(lost(0), 0);
+  assert.ok(lost(90) > 0);
 });

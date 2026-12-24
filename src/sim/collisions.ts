@@ -7,7 +7,7 @@ import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnSh
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
-import { builtInRam } from './gear.ts';
+import { banks, builtInRam } from './gear.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
@@ -109,11 +109,12 @@ function shipsBump(world: World, ships: Ship[]): void {
       world.emit({ type: 'bump', x: a.x, y: a.y, speed: sp });
       const dmg = collisionDamage(world, sp);
       // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent. Allies only bump.
+      // Behind a built-in ram, not even another ship's ramming hurts.
       const hard = sp >= world.game.collisions.minDamageSpeed && a.side !== b.side;
       const ramA = hard && ramDamage(world, a, b), ramB = hard && ramDamage(world, b, a);
-      if (ramA) { damageShip(world, b, ramA + dmg); spendRam(a); world.emit({ type: 'ram', id: a.id, x: b.x, y: b.y }); }
+      if (ramA) { if (!builtInRam(world, b, a)) damageShip(world, b, ramA + dmg); spendRam(a); world.emit({ type: 'ram', id: a.id, x: b.x, y: b.y }); }
       else if (dmg && !ramB) damageShip(world, b, dmg);
-      if (ramB) { damageShip(world, a, ramB + dmg); spendRam(b); world.emit({ type: 'ram', id: b.id, x: a.x, y: a.y }); }
+      if (ramB) { if (!builtInRam(world, a, b)) damageShip(world, a, ramB + dmg); spendRam(b); world.emit({ type: 'ram', id: b.id, x: a.x, y: a.y }); }
       else if (dmg && !ramA) damageShip(world, a, dmg);
     }
   }
@@ -200,7 +201,7 @@ function shotsHitShots(world: World): void {
 function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   const combat = world.game.combat;
   if (world.arena.touching(p, world.centralBody)) {
-    if (p.banks || p.bounces > 0 || p.returns) { ricochet(world, p, world.centralBody); return; }
+    if (banks(p, world.centralBody) || p.bounces > 0 || p.returns) { ricochet(world, p, world.centralBody); return; }
     stopShot(world, p);
     return;
   }
@@ -240,8 +241,8 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   for (const a of world.solidAsteroids()) {
     if (!a.alive || p.hits?.has(a.id)) continue;
     if (world.arena.touching(p, a)) {
-      if ((p.explode || p.flak) && !p.banks) { goOff(world, p); break; }
-      if (p.banks || p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }
+      if ((p.explode || p.flak) && !banks(p, a)) { goOff(world, p); break; }
+      if (banks(p, a) || p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }
       push(a, p);
       world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
       damageAsteroid(world, a, p.damage);

@@ -72,6 +72,7 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
   }
   const buff = s.buff?.ab;
   s.wallHitCooldown = Math.max(0, s.wallHitCooldown - dt);
+  if (s.burnCooldown) s.burnCooldown = Math.max(0, s.burnCooldown - dt);
   for (const k of Object.keys(s.status) as (keyof Ship['status'])[]) s.status[k] = Math.max(0, s.status[k] - dt);
   updateDots(world, s);
   if (s.status.shutdown > 0) s.holdCharge = null; // a charge being built up drains away

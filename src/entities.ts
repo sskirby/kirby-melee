@@ -98,6 +98,8 @@ export interface Ship extends Body {
   wallLast: [number, number] | null;
   /** Seconds until a light wall or a trail of fire can hurt it again. */
   wallHitCooldown: number;
+  /** Seconds until the fire of a hot exhaust burns it again. Only on a ship that has been in one. */
+  burnCooldown?: number;
   /** Recent [x, y, vx, vy, angle] samples, kept only by ships that can rewind time. */
   trail: [number, number, number, number, Radians][] | null;
   trailTimer: number;

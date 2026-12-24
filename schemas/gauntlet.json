@@ -320,7 +320,9 @@
        "$ref": "#/definitions/Positive"
       },
       "arc": {
-       "$ref": "#/definitions/Degrees"
+       "$ref": "#/definitions/Degrees",
+       "minimum": 1,
+       "maximum": 360
       }
      },
      "required": [

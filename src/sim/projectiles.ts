@@ -6,7 +6,7 @@ import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward 
 import { afterTurns, isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
-import { bankOff, canBank, splitsNow } from './gear.ts';
+import { bankOff, banks, canBank, splitsNow } from './gear.ts';
 import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, BLAST } from './damage.ts';
@@ -33,7 +33,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     const d = hypot(tx, ty);
     if (d < o.r + p.r + 4) {
       p.alive = false;
-      o.energy = Math.min(o.cfg.energy.max, o.energy + (p.returns!.refund ?? 0));
+      o.energy = Math.min(o.cfg.energy.max, o.energy + (p.extra ? 0 : p.returns!.refund ?? 0));
       world.emit({ type: 'catch', id: o.id, x: p.x, y: p.y, color: p.color });
       return;
     }
@@ -162,8 +162,9 @@ function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
   for (let n = 1; n < places; n++) {
     if (!circling.some((p) => within(normAngle(p.theta - place(n)), gap / 2))) return place(n);
   }
-  if (circling.length >= places) return place(circling.length); // every place is taken: with no maxActive, they double up
-  // Knives thrown before the other slot's came out are between places, and can be in the way of two: into the widest gap.
+  if (circling.length >= places && !s.cfg.gear?.splitShot) return place(circling.length); // every place is taken: with no maxActive, they double up
+  // Knives thrown before the other slot's came out are between places, and can be in the way of two, and those of a split
+  // throw are more than there are places: into the widest gap.
   let widest = 0, middle = turned(s.angle, HALF_TURN);
   for (const p of circling) {
     const toNext = Math.min(FULL_TURN, ...circling.map((q) => normAngle(q.theta - p.theta - HALF_TURN) + HALF_TURN).filter((by) => by > 1e-9));
@@ -227,9 +228,10 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   }
 }
 
-/** The two extra shots of a split volley, one either side of it. */
+/** The two extra shots of a split volley, one either side of it, or of the nose if it goes all round. */
 function fireBeside(world: World, s: Ship, ab: ProjectileAbility, angle: Degrees, mult: number, size: number): void {
-  const off = turned(toRadians(angle), times(toRadians(ab.spread ?? degrees(0)), 0.5));
+  const spread = toRadians(ab.spread ?? degrees(0));
+  const off = spread >= FULL_TURN - 1e-6 ? toRadians(angle) : turned(toRadians(angle), times(spread, 0.5));
   const share = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
   for (const side of ab.sides?.length ? ab.sides : [degrees(0)]) {
     const middle = turned(s.angle, toRadians(side));
@@ -410,7 +412,7 @@ export function ricochet(world: World, p: Projectile, body: Body | CentralBody):
   if (away < 0) kick(p, nx, ny, -2 * away);
   const out = body.r + p.r + 1 - d;
   if (out > 0) world.arena.shift(p, nx * out, ny * out);
-  if (p.banks) { p.banks--; bankOff(world, p, body); }
+  if (banks(p, body)) { p.banks!--; bankOff(world, p, body); }
   else if (p.bounces > 0) p.bounces--;
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
 }

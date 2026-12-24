@@ -45,18 +45,24 @@ function shine(
   let stopT = ab.range;
   let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from
   const dodged = new Set<number>(); // ships that dodged this beam, which its arcs can't hit either
+  const met = hitSet ?? new Set<number>(); // what it has hit or been dodged by, which it doesn't hit again once it has bounced
   const dmg = ab.damage * mult;
   for (const h of beamHits(world, s, ab, ray, drawn, allShots)) {
     if (h.at > stopT) break;
     if (h.t === off) continue;
     if (h.t.kind === 'centralBody') { stopT = h.at; stopped = h.t; break; }
     const t = h.t;
-    if (hitSet?.has(t.id)) { if (!ab.pierces) { stopT = h.at; break; } continue; }
+    if (met.has(t.id)) {
+      if (ab.pierces) continue;
+      stopT = h.at;
+      if (t.kind === 'asteroid') stopped = t;
+      break;
+    }
     const { x: hx, y: hy } = ray.pointAt(h.at);
     // A ship behind a holo-field may not be where the beam thinks it is.
-    if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { hitSet?.add(h.t.id); dodged.add(h.t.id); continue; }
+    if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { met.add(h.t.id); dodged.add(h.t.id); continue; }
     if (!ab.pierces) { stopT = h.at; if (t.kind === 'asteroid') stopped = t; }
-    hitSet?.add(h.t.id);
+    met.add(h.t.id);
     // (A held beam does no damage between its ticks.)
     if (t.kind === 'projectile' || dmg > 0) afterTurns(world, () => beamHit(world, s, ab, t, dmg, mult, hx, hy));
     if (t.kind !== 'projectile' && dmg > 0) first ??= t;
@@ -67,7 +73,7 @@ function shine(
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet, dodged);
   if (stopped && emit && s.cfg.gear?.bankShot) {
     const at = ray.pointAt(stopT), way = bankCourse(world, s, at, stopped);
-    if (way !== null) shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet, visualDuration, mult, width, emit, allShots }, stopped);
+    if (way !== null) shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, allShots }, stopped);
   }
   return stopT;
 }

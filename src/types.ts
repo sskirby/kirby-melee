@@ -533,7 +533,11 @@ export interface Gear {
     /** @minimum 0.05 */
     every: number;
   };
-  ram?: { damage: Positive; arc: Degrees };
+  ram?: {
+    damage: Positive;
+    /** @minimum 1 @maximum 360 */
+    arc: Degrees;
+  };
 }
 
 /** A ship as it flies: with what the gauntlet's upgrades built into it, if any. */

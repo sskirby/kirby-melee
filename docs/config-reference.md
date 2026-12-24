@@ -660,9 +660,9 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].multiply.abilityCost` | The energy both abilities take, for a use and while held, and what a caught disc gives back. Below 1 is cheaper. A cannon that pours in the whole battery (scalesWithEnergy) still does, and does more damage for it. |
 | `upgrades[].fit` | What it builds into the ship that changes how it plays. A ship it would do nothing for is never offered it, and picking the same one twice adds nothing, so give it a limit of 1. |
 | `upgrades[].fit.splitShot` | The main gun splits in three: an extra shot or beam, as strong as the rest, goes out either side. |
-| `upgrades[].fit.splitShot.every` | It splits on every so-manieth use, starting with the first: 1 is always, 2 is every other one. |
-| `upgrades[].fit.splitShot.angle` | How far to each side the extra ones go, in degrees off the outermost of the usual ones. |
-| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. Mines, held beams and shots that open a storm or a gravity well do not. |
+| `upgrades[].fit.splitShot.every` | It splits on every so-manieth volley, starting with the first: 1 is always, 2 is every other one. (A gun that fires a burst of volleys with each use counts each of them.) |
+| `upgrades[].fit.splitShot.angle` | How far to each side the extra ones go, in degrees off the outermost of the usual ones, or off the nose for a gun that fires all round. |
+| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body. A shot that has bounced can't hurt the ship that fired it. Mines, held beams and shots that open a storm or a gravity well do not. |
 | `upgrades[].fit.bankShot.bounces` | How many times a shot can do that. A beam does it once. |
 | `upgrades[].fit.mineLayer` | Using the special leaves a mine behind the ship, which hangs where it was laid. |
 | `upgrades[].fit.mineLayer.damage` | Crew a mine kills on each enemy ship or drone near it when it goes off. |
@@ -674,7 +674,7 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].fit.hotExhaust.radius` | How wide the trail is, from its middle to its edge. |
 | `upgrades[].fit.hotExhaust.lifetime` | Seconds each bit of it burns. |
 | `upgrades[].fit.hotExhaust.every` | Seconds between two bits of it. Too long leaves gaps. |
-| `upgrades[].fit.ram` | A ram on the nose: what the front of the ship hits at speed takes damage, and the ship takes none. Its sides, its tail and the central body hurt as before. |
+| `upgrades[].fit.ram` | A ram on the nose: what the front of the ship hits at speed takes damage, and the ship takes none, not even from another ship's ramming. Its sides, its tail and the central body hurt as before. |
 | `upgrades[].fit.ram.damage` | Crew a rammed ship loses, or health an asteroid does, on top of the knock itself. |
 | `upgrades[].fit.ram.arc` | How much of the ship's outline the ram covers, in degrees, half to each side of the nose. |
 

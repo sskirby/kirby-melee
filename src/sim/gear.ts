@@ -39,9 +39,11 @@ const behind = (world: World, s: Ship, radius: number): Point => world.arena.poi
 export function layMine(world: World, s: Ship): void {
   const mine = s.cfg.gear?.mineLayer;
   if (!mine || s.gear!.mine > 0) return;
+  const at = behind(world, s, MINE_RADIUS);
+  if (world.arena.touching({ ...at, r: MINE_RADIUS }, world.centralBody)) return; // (no room between the two)
   s.gear!.mine = mine.every;
   const ab: ShotLaunch['ab'] = { damage: mine.damage, radius: MINE_RADIUS, lifetime: mine.lifetime, triggerRadius: mine.triggerRadius, color: MINE_COLOR, look: 'mine', gravity: false, mass: 0, shootable: true };
-  spawnProjectile(world, s, { ...behind(world, s, MINE_RADIUS), angle: turned(s.angle, HALF_TURN), speed: 0, ab, noFriendly: true });
+  spawnProjectile(world, s, { ...at, angle: turned(s.angle, HALF_TURN), speed: 0, ab, noFriendly: true });
 }
 
 // ---------------------------------------------------------------- split shots
@@ -49,7 +51,7 @@ export function layMine(world: World, s: Ship): void {
 /** Whether a gun can be split: shots or a beam that leave from the ship. */
 export const canSplit = (ab: Ability): boolean => ab.type === 'beam' || (ab.type === 'projectile' && ab.spawnAt !== 'enemy');
 
-/** The main gun fires: if it is this use's turn to be split in three, how. Counts the use. */
+/** The main gun fires: if it is this volley's turn to be split in three, how. Counts the volley. */
 export function splitsNow(s: Ship, ab: Ability): Gear['splitShot'] | null {
   const split = s.cfg.gear?.splitShot;
   return split && ab === s.cfg.primary && s.gear!.shots++ % split.every === 0 ? split : null;
@@ -60,6 +62,13 @@ export function splitsNow(s: Ship, ab: Ability): Gear['splitShot'] | null {
 /** Whether an ability's shots can bank: beams, and shots that don't lie in wait or open something where they stop. */
 export const canBank = (ab: Ability): boolean => ab.type === 'beam' || (ab.type === 'projectile' && !ab.triggerRadius && !ab.well && !ab.zone && ab.spawnAt !== 'enemy');
 
+/**
+ * Whether a shot banks off this body. What goes through rocks still does, as does breaking them with a bomb made for that:
+ * only the central body turns those back. A knife on its circle isn't flying anywhere yet.
+ */
+export const banks = (p: Projectile, body: Body | CentralBody): boolean =>
+  !!p.banks && !(p.orbit && !p.launched) && (body.kind === 'centralBody' || !(p.pierces || p.explode?.chain));
+
 /** The way from `at`, on the surface of `body`, to the enemy (or a decoy). Null if that is cloaked or behind the body. */
 export function bankCourse(world: World, owner: Ship, at: Point, body: Asteroid | CentralBody): Radians | null {
   const target = lureOf(world, owner, at);
@@ -68,11 +77,12 @@ export function bankCourse(world: World, owner: Ship, at: Point, body: Asteroid 
   return cos(normAngle(way - world.arena.bearing(body, at))) > 0 ? way : null;
 }
 
-/** A shot has bounced off a body: it turns on the enemy, if that is on this side of it, and has all its time again. */
+/** A shot has bounced off a body: it turns on the enemy, if that is on this side of it, and has all its time again (but a knife only what is left of its strike). It can't hurt its own ship any more. */
 export function bankOff(world: World, p: Projectile, body: Body | CentralBody): void {
   const way = bankCourse(world, p.owner, p, body as Asteroid | CentralBody);
   if (way !== null) setCourse(p, way, speedOf(p));
-  if (!p.fuse) p.age = 0;
+  if (!p.fuse && !p.orbit) p.age = 0;
+  p.noFriendly = true;
 }
 
 // ---------------------------------------------------------------- ram

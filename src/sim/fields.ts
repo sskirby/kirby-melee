@@ -51,12 +51,12 @@ export function flakHits(world: World, z: Zone): void {
 const BURN_EVERY = 0.3;
 
 /** The fire a hot exhaust left: it burns the enemy ships in it again and again, and each drone once. */
-function scorch(world: World, z: Zone): void {
+export function scorch(world: World, z: Zone): void {
   for (const t of world.hostileTargets(z.owner)) {
     if (world.arena.distance(z, t) > z.radius + t.r) continue;
     if (t.kind === 'ship') {
-      if (t.wallHitCooldown > 0) continue;
-      t.wallHitCooldown = BURN_EVERY;
+      if (t.burnCooldown) continue;
+      t.burnCooldown = BURN_EVERY;
     } else if (z.hit[t.id]) continue;
     z.hit[t.id] = true;
     damage(world, t, z.damage, t.x, t.y, z.owner, FIRE);
