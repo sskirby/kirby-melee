@@ -161,6 +161,17 @@ test('pressing the mouse on a button and letting go elsewhere leaves no focus on
   }
 });
 
+test('a click leaves no focus ring on the button the next screen gives the focus', async ({ page }) => {
+  await openGame(page);
+  const ring = () => page.locator('#btn-how-close').evaluate((el) => getComputedStyle(el).outlineStyle);
+  await page.locator('#btn-how').click();
+  expect(await focused(page)).toBe('btn-how-close');
+  expect(await ring()).toBe('none');
+  await press(page, 'Tab');
+  await page.keyboard.press('Shift+Tab');
+  expect(await ring()).toBe('solid');
+});
+
 test('the sound button can be pressed by key, and the key that turns the sound on does not mute it', async ({ page }) => {
   await openGame(page);
   const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);

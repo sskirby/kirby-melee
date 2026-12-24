@@ -65,6 +65,18 @@ const PAUSE_BIT = 32, RESUME_BIT = 64;
 const ALL_BITS = 127;
 /** The ship's controls alone, without a pause or resume request. */
 const CONTROL_BITS = 31;
+/** The keys that use an ability. */
+export const FIRE_BITS = BITS.primary | BITS.secondary;
+/** The keys someone goes on holding after a tick with this packed input: what they asked for with it, they asked once. */
+export const controlsOf = (packed: number): number => packed & CONTROL_BITS;
+/** The requests to pause or resume alone. */
+export const requestsOf = (packed: number): number => packed & (PAUSE_BIT | RESUME_BIT);
+
+/**
+ * Which player's packed input pauses the match, or goes on with it if it is `paused`: -1 if neither's does. A request only
+ * changes anything if the match isn't already that way, so both players asking at once is fine.
+ */
+export const pauseFlip = (packed: readonly number[], paused: boolean): number => packed.findIndex((b) => (b & (paused ? RESUME_BIT : PAUSE_BIT)) !== 0);
 
 
 /** One of the two players, by number. */
@@ -426,8 +438,7 @@ export class Lockstep {
     const t = this.tick;
     const inTime = this.me !== 0 || this.settle();
     const ins = [this.inputs[0].get(t)!, this.inputs[1].get(t)!];
-    // A request only changes anything if the match isn't already that way, so both players asking at once is fine.
-    const flip = ins.findIndex((b) => (b & (this.paused ? RESUME_BIT : PAUSE_BIT)) !== 0);
+    const flip = pauseFlip(ins, this.paused);
     if (flip >= 0) {
       this.paused = !this.paused;
       this.pausedBy = flip;
@@ -452,11 +463,11 @@ export class Lockstep {
     }
   }
 
-  /** This player's turns already scheduled but not yet played here: left counts +1, right -1. */
-  queuedTurns(): number {
+  /** This player's turns already scheduled but not yet played here, from tick `from` on: left counts +1, right -1. */
+  queuedTurns(from = this.tick): number {
     if (this.watching) return 0;
     let n = 0;
-    for (let t = this.tick; t < this.scheduledTo; t++) {
+    for (let t = from; t < this.scheduledTo; t++) {
       const b = this.own.get(t);
       if (b === undefined) continue;
       const i = unpackInput(b);

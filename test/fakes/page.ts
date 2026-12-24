@@ -75,14 +75,14 @@ function memory(saved: Record<string, string>) {
   };
 }
 
-/** Go to a new page, in place of the one before. `saved`: what the browser remembers (localStorage). */
-export function newPage(saved: Record<string, string> = {}) {
+/** Go to a new page, in place of the one before. `saved`: what the browser remembers (localStorage). `userAgent`: what it calls itself. */
+export function newPage(saved: Record<string, string> = {}, userAgent = 'Node') {
   const location = new PageLocation();
   const page = {
     window: new PageWindow(), document: new PageDocument(), localStorage: memory(saved), sessionStorage: memory({}), location,
     history: { state: null, replaceState(_state: unknown, _title: string, to: string) { location.url = new URL(to, location.url); } },
   };
-  const globals = { ...page, navigator: { userAgent: 'Node', language: 'en' }, Worker: IdleWorker };
+  const globals = { ...page, navigator: { userAgent, language: 'en' }, Worker: IdleWorker };
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   // Nothing here is one of these, but the game asks.
   for (const name of ['HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement']) Object.assign(globalThis, { [name]: class {} });

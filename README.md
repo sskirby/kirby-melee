@@ -135,8 +135,8 @@ so one phone is one player.
 
 Play with the phone held sideways. The first tap asks for full screen where
 the browser allows it (Android, iPads), and a button on the menu and the pause screen asks
-again after you leave it; on an iPhone, Share → Add to Home Screen opens
-it full screen. On a phone the menu leaves out the config editor, which needs a bigger screen, and on most phones the ship lists' sort and filter box too.
+again after you leave it; on an iPhone, Share → Add to Home Screen
+(in Safari 26 and later, Share is usually behind the ••• button) opens it full screen. On a phone the menu leaves out the config editor, which needs a bigger screen, and on most phones the ship lists' sort and filter box too.
 The controls show after a touch and hide again when a key is
 pressed, so a laptop with a touch screen keeps the keyboard.
 
@@ -378,10 +378,11 @@ Only key presses cross the network. Both browsers run the same simulation from t
 same seed. The host sets the pace: it plays on with the keys it has, never waiting for the
 guest's, and tells the guest which keys counted, so the fight is identical everywhere. Each key press
 takes effect a moment later (the input delay). The host's delay is always short. The guest's covers
-the way to the host and back, as measured over the last ten seconds, so on a laggy link the guest's controls
-are softer than the host's, but the fight plays on smoothly for both. A key that still comes too late counts
-as soon as it is there. The bottom of the screen shows
-the ping and the delay. Once a second the
+the way to the host and back, as measured over the last ten seconds, but the guest doesn't see it:
+its screen shows the fight that far ahead of the host's word, played with its own keys and a guess that the host holds
+on to the same ones. After a wrong guess the ships glide to where they really are, and a ship is only seen to
+blow up once the host says so. A key that still comes too late counts as soon as it is there. The bottom of the
+screen shows the ping, and the host's delay. Once a second the
 two sides compare a fingerprint of the world; if they disagree (different browsers
 can round floating-point maths differently) the host's world is copied to the guest.
 Both players need the same release of the game and the same config files, or the game refuses to start and

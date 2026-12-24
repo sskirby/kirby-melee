@@ -14,7 +14,7 @@ import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } fr
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { keyLabel } from './input.ts';
+import { isTextBox, keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, unsentNews } from './gauntlet-ui.tsx';
@@ -24,7 +24,7 @@ import { gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
-import { canGoFullScreen, goFullScreen } from './screen.ts';
+import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
 import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
@@ -65,6 +65,14 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
   container.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat && onButton(e)) e.preventDefault(); });
   // The mouse never gives a button the focus (and takes it from where it was), or Enter and Space would press that button again.
   container.addEventListener('mousedown', (e) => { if (onButton(e)) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); } });
+  // Screens give a button the focus for the keyboard, and browsers ring it even after a tap or a click. styles.css leaves
+  // the ring out while a pointer was used last. A touch screen starts that way: no key has been pressed yet.
+  const page = document.documentElement;
+  if (window.matchMedia('(pointer: coarse)').matches) page.dataset.pointer = 'touch';
+  window.addEventListener('pointerdown', (e) => { page.dataset.pointer = e.pointerType; }, true);
+  // A phone's keyboard on the screen sends keys too, to a text box. Only Tab from one says there is a real keyboard.
+  const onScreen = (e: KeyboardEvent) => e.key !== 'Tab' && isTextBox(e.target) && ['touch', 'pen'].includes(page.dataset.pointer ?? '');
+  window.addEventListener('keydown', (e) => { if (!onScreen(e)) delete page.dataset.pointer; }, true);
   // Once the "could not start" screen has taken over, whatever the game still does draws nothing.
   return { render: () => { if (mounted === root) draw(); } };
 }
@@ -348,8 +356,8 @@ const FullScreenButton = ({ g, className, children }: GameProps & { className?: 
 /** An iPhone has no full-screen button, so say how to get it, until the player closes this. */
 const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
   ? (
-    <p className="home-hint m-0 flex items-center gap-1.5 text-gold">
-      <span>For full screen: Share → Add to Home Screen</span>
+    <p className="home-hint m-0 flex items-center gap-1.5 text-gold phone:max-[680px]:max-w-64" /* clear of the sound button */>
+      <span>For full screen: {homeScreenSteps()}</span>
       <Button aria-label="Close this hint" className="shrink-0 border-transparent bg-transparent px-2.5" onClick={() => g.closeHomeHint()}>✕</Button>
     </p>)
   : null);
@@ -587,7 +595,7 @@ function Pause({ g }: GameProps) {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   return (
-    <Overlay id="pause" bar={!!g.online} clear={g.world ? g.renderer.shipSpots(g.world) : []}>
+    <Overlay id="pause" bar={!!g.online} clear={g.shown ? g.renderer.shipSpots(g.shown) : []}>
       {/* The menu in the middle, each fighting ship's full sheet beside it on its player's side; on a narrower screen (with room for a scrollbar) the sheets go side by side below it. */}
       <div className="flex max-w-full flex-wrap items-start justify-center gap-x-6 gap-y-3.5 px-3">
         <div className="flex basis-full flex-col items-center gap-3.5 xl:basis-auto">
@@ -604,8 +612,8 @@ function Pause({ g }: GameProps) {
 
 /** Online: who paused the match, and why if they only looked away. */
 function pauseNote(g: Game): string {
-  const o = g.online, by = o?.lock?.pausedBy;
-  if (!o || by === undefined) return '';
+  const o = g.online, by = o?.pausedBy;
+  if (!o?.lock || by === undefined) return '';
   const what = o.wentAway[by] ? 'switched away, so the game is paused.' : 'paused the game.';
   if (o.watching) return o.resumed ? `${o.nameOf(1)} is back. The game goes on once a player resumes it.` : `${o.nameOf(by)} ${what}`;
   if (o.theirAway) return `${o.opponent} switched away. You can go on once they are back.`;
@@ -992,8 +1000,8 @@ const pingText = (rtt: number) => `${Math.round(rtt)} ms ping`;
 export function netInfoText(o: OnlineSession): string {
   const parts = [`${o.watching ? 'Watching' : 'Online'}${o.code ? ` · room ${o.code}` : ''}`];
   if (o.rtt != null) parts.push(pingText(o.rtt));
-  // How long after a key press it takes effect (it follows the ping: net.adaptiveDelay).
-  if (o.lock && !o.lock.watching) parts.push(`${Math.round(o.lock.delayTicks * o.lock.world.dt * 1000)} ms delay`);
+  // Host: how long after a key press it takes effect. A guest sees its own at once (src/foresight.ts).
+  if (o.lock && !o.lock.watching && o.me === 0) parts.push(`${Math.round(o.lock.delayTicks * o.lock.world.dt * 1000)} ms delay`);
   const n = o.watcherCount;
   if (n) parts.push(`${n} watching`);
   if (o.lock?.resyncs) parts.push(`resynced ${o.lock.resyncs}×`);

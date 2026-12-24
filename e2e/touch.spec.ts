@@ -895,7 +895,7 @@ test('opened from its home screen icon, the game has no full-screen button and a
 });
 
 test.describe('on an iPhone', () => {
-  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
   test.use({ userAgent: SAFARI });
 
   test('Safari says how to get the game full screen, until told not to', async ({ page }) => {
@@ -906,6 +906,11 @@ test.describe('on an iPhone', () => {
     await expect(page.locator('.btn-fullscreen')).toHaveCount(0);
     await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
     await expect(page.locator('#pause .home-hint')).toBeVisible();
+    for (const width of [568, 605, 660]) {
+      await page.setViewportSize({ width, height: 232 });
+      const close = (await hint.getByRole('button').boundingBox())!, sound = (await page.locator('#sound-toggle').boundingBox())!;
+      expect(close.x + close.width, `its ✕ is clear of the sound button, ${width} px wide`).toBeLessThan(sound.x - 5);
+    }
     await page.evaluate(() => window.kirbyMelee.quitMatch());
     await hint.getByRole('button').tap();
     await expect(hint).toHaveCount(0);
@@ -1123,4 +1128,43 @@ test('on the pause screen a tap on the speaker opens the volume slider, the only
   await speaker.tap();
   await expect(slider).toBeVisible();
   expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(false);
+});
+
+test('a tap leaves no focus ring behind, and a key brings it back', async ({ page }) => {
+  await openGame(page);
+  const ring = (sel: string) => page.locator(sel).evaluate((el) => getComputedStyle(el).outlineStyle);
+  // Before anything is touched: what a screen focuses as it comes up.
+  await page.locator('#btn-how').focus();
+  expect(await ring('#btn-how')).toBe('none');
+  await page.locator('#btn-how').tap();
+  await expect(page.locator('#btn-how-close')).toBeFocused(); // (still there for a keyboard or a screen reader)
+  expect(await ring('#btn-how-close')).toBe('none');
+  await page.keyboard.press('Shift');
+  expect(await ring('#btn-how-close')).toBe('solid');
+  await page.locator('#btn-how-close').tap();
+
+  // The pause's own highlight, on the button Enter would press, goes the same way.
+  await page.evaluate(() => window.kirbyMelee.startMatch());
+  await tick(page);
+  await page.locator('#touch-pause').tap();
+  expect(await ring('#btn-resume')).toBe('none');
+  await page.keyboard.press('Shift');
+  expect(await ring('#btn-resume')).toBe('solid');
+  await page.locator('#btn-quit').tap();
+
+  // A text box keeps its ring, and what is typed on the phone's own keyboard brings none to the buttons.
+  await page.locator('#btn-online').tap();
+  await page.locator('#lobby-name').tap();
+  await page.keyboard.type('Ada');
+  expect(await ring('#lobby-name')).not.toBe('none');
+  await page.keyboard.press('Enter');
+  await page.locator('#btn-host').focus();
+  expect(await ring('#btn-host')).toBe('none');
+  // A pen writes on that keyboard just the same.
+  await page.locator('#lobby-name').dispatchEvent('pointerdown', { pointerType: 'pen' });
+  await page.locator('#lobby-name').focus();
+  await page.keyboard.type('m');
+  await page.keyboard.press('Enter');
+  await page.locator('#btn-host').focus();
+  expect(await ring('#btn-host')).toBe('none');
 });
