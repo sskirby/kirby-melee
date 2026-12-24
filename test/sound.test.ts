@@ -131,7 +131,7 @@ test('the end of a match plays the sound for how it ended, or plain "over" in a 
 test('only the ships flown from this screen are heard refusing a shot or running low on crew; any shield is heard running out', () => {
   const { w, s, t } = duel('tomb_scythe', 'tomb_scythe');
   const { sound, names } = named({ refused: 'click', lowCrew: 'alarm', shieldDown: 'down' });
-  sound.ownShips = new Set([s.id]);
+  sound.ownSeats = new Set([s.player]);
   for (const ship of [s, t]) {
     sound.onEvent({ type: 'refused', id: ship.id, slot: 'primary' }, w);
     ship.shield = 1;
@@ -145,7 +145,7 @@ test('only the ships flown from this screen are heard refusing a shot or running
 test('what happened before sound was on is not heard once it is', () => {
   const { w, s } = duel('tomb_scythe', 'iron_swarm');
   const { sound, names } = named({ lowCrew: 'alarm' });
-  sound.ownShips = new Set([s.id]);
+  sound.ownSeats = new Set([s.player]);
   sound.update(w);
   const { ctx } = sound;
   sound.ctx = null;
@@ -159,7 +159,7 @@ test('what happened before sound was on is not heard once it is', () => {
 test('a pause does not set the low crew alarm off again; a new fight starts afresh', () => {
   const { w, s } = duel('bastion_carrier', 'iron_swarm');
   const { sound, names } = named({ lowCrew: 'alarm' });
-  sound.newFight(new Set([s.id]));
+  sound.newFight(new Set([s.player]));
   const at = (share: number) => { s.crew = s.cfg.crew * share; sound.update(w); };
   at(1); at(0.2); at(0.3);
   sound.reset();
@@ -170,7 +170,7 @@ test('a pause does not set the low crew alarm off again; a new fight starts afre
   at(0.2);
   assert.deepEqual(names, ['alarm', 'alarm'], 'crew lost as play resumes');
   at(1);
-  sound.newFight(new Set([s.id]));
+  sound.newFight(new Set([s.player]));
   at(0.1);
   assert.deepEqual(names, ['alarm', 'alarm']);
 });

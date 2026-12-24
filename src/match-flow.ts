@@ -525,10 +525,10 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel } = {}): void {
+  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][] } = {}): void {
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills,
-      options: { crew: start.crew, energy: start.energy, hazardLevel: start.hazards ?? this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
+      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, hazardLevel: start.hazards ?? this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;

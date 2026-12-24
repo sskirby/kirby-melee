@@ -64,19 +64,22 @@ test('going to another moment is unheard and leaves no events, and is where it w
 });
 
 test('what a computer pilot carries from step to step is all in its memory, which leads a long fight the same way', () => {
-  const setup = { game: config, ships: [byId('talon_interceptor'), byId('bastion_carrier')], humans: [false, false], skills: ['easy', 'easy'] as Skill[], options: {} };
-  const world = new World(config, setup.ships, { seed: 3 });
+  // (With a second ship each, which their pilots take over.)
+  const options = { reserves: [[byId('red_marlin')], [byId('talon_interceptor')]] };
+  const setup = { game: config, ships: [byId('talon_interceptor'), byId('bastion_carrier')], humans: [false, false], skills: ['easy', 'easy'] as Skill[], options };
+  const world = new World(config, setup.ships, { ...options, seed: 3 });
   const pilots = world.ships.map((s) => new AIPilot(world, s, 'easy'));
   const recording = new Recording(setup, world);
   const fields = () => Object.fromEntries(Object.entries(pilots[0]).filter(([, v]) => typeof v !== 'object' || v === pilots[0].decision).map(([k, v]) => [k, JSON.stringify(v)]));
   const first = fields(), changed = new Set<string>(), hashes: number[] = [];
-  while (!world.over && hashes.length < 60 / world.dt) {
+  while (!world.over && hashes.length < 90 / world.dt) {
     const inputs = pilots.map((p) => p.update());
     recording.addInputs(inputs);
     world.step(inputs);
     hashes.push(hashWorld(world));
     for (const [k, v] of Object.entries(fields())) if (v !== first[k]) changed.add(k);
   }
+  assert.ok(world.ships.some((s) => s.nth === 1), 'a second ship came');
   assert.deepEqual([...changed].sort(), Object.keys(pilots[0].memory()).sort());
   const replay = new Replay(recording);
   replay.seek(1);

@@ -191,7 +191,7 @@ export class ShipView implements EntityView<Ship> {
       this.ram = new THREE.Mesh(new THREE.RingGeometry(RAM_INNER, RAM_OUTER, 32, 1, -arc / 2, arc), new THREE.MeshBasicMaterial({ color: RAM_COLOR, transparent: true, opacity: RAM_OPACITY, depthWrite: false }));
       model.root.add(this.ram);
     }
-    if (r.showWayOut && host.ownShips.has(e.id)) {
+    if (r.showWayOut && host.ownSeats.has(e.player)) {
       this.arrow = new WayOutArrow(this.reach, model.root.scale.x);
       model.root.add(this.arrow.mesh);
     }
@@ -277,7 +277,7 @@ export class ShipView implements EntityView<Ship> {
   /** The arrow out of the central body's well. A cloaked ship has none, since it would give the ship away, nor one nobody steers. */
   showWayOut(e: Ship, world: World, cloaked: boolean, frameDt: number): void {
     if (!this.arrow) return;
-    const never = cloaked || !this.host.steered.has(e.id);
+    const never = cloaked || !this.host.steered.has(e.player);
     const way = never ? null : wayOut(world, e, this.lastWay);
     this.lastWay = { side: way?.side ?? this.lastWay.side, shown: !!way };
     if (never) this.arrow.hide(); // (a stopped match's time stands still, so it couldn't fade)

@@ -52,7 +52,7 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
 }
 
 /** Whether a ship's shield or invulnerability stops whatever hits it. */
-export const isGuarded = (s: Ship): boolean => s.shield > 0 || s.invuln > 0;
+export const isGuarded = (s: Ship): boolean => s.shield > 0 || s.invuln > 0 || s.arriving > 0;
 
 /** Every ship has done this part of its turn: do what waited for that (afterTurns), and then what waited for that in turn. */
 export function settle(world: World, turns: Turns): void {
@@ -79,6 +79,7 @@ export function together(world: World, act: () => void): void {
 
 function destroyShip(world: World, s: Ship, crash: Ship['crashedInto']): void {
   s.alive = false;
+  s.lostFor = 0;
   s.crashedInto = crash;
   s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; endBursts(s); s.spool = null;
   world.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });

@@ -365,6 +365,8 @@ export interface GameConfig {
     startOrbiting: boolean;
     endDelay: NonNegative;
     replaySeconds: Positive;
+    /** How a player's next ship comes into a fight that goes on. */
+    gate: { waitSeconds: NonNegative; openSeconds: NonNegative; speed: NonNegative; guardSeconds: NonNegative };
   };
   ai: {
     aimErrorDegrees: Degrees;

@@ -9,7 +9,7 @@ import { lureOf } from './drones.ts';
 import { bankOff, canBank, splitsNow } from './gear.ts';
 import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
-import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
+import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, BLAST } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import { volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
@@ -373,7 +373,7 @@ export function openWell(world: World, p: Projectile): void {
 
 /** Corrosion and status effects a shot leaves on the ship it hit. */
 export function afflict(world: World, s: Ship, p: Projectile): void {
-  if (!s.alive || s.crew <= 0 || s.shield > 0 || s.invuln > 0) return;
+  if (!s.alive || s.crew <= 0 || isGuarded(s)) return;
   if (p.corrode) s.dots.push({ damage: p.corrode.damage * p.mult, left: p.corrode.ticks, interval: p.corrode.interval, next: p.corrode.interval, color: p.color });
   applyStatus(world, s, p.status, p.color);
 }

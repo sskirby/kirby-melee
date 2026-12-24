@@ -13,6 +13,7 @@ import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { circleMeetsBox } from './ui-layout.ts';
+import { shipsToCome } from './sim/gates.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { isPowered } from './sim/abilities.ts';
 import { times, turnIn } from './angles.ts';
@@ -33,8 +34,8 @@ import type { SimEvent } from './entities.ts';
 import type { ResultCue } from './fight-cues.ts';
 import type { Color, Config, Input, ShipConfig, Slot, TweakFiles } from './types.ts';
 
-/** No ships, for `Renderer.revealCloaked` outside a local pause. */
-const NO_SHIPS: ReadonlySet<number> = new Set();
+/** No ships, for `Renderer.revealCloaked` outside a local pause, and nobody, for `Renderer.steered`. */
+const NO_SHIPS: ReadonlySet<number> = new Set(), NOBODY = NO_SHIPS;
 
 /** How long a frame may spend getting a replay to the part it shows, in milliseconds. */
 const REPLAY_CATCH_UP_MS = 40;
@@ -140,12 +141,16 @@ export class Game extends MatchFlow {
     this.screenLight.keepOn(this.spectating || (this.lobby.role === 'host' && !!this.lobby.pending));
   }
 
-  /** Have the next match's ships built while a menu is up, so that it starts without a wait. */
+  /** Have the ships that come next built ahead: the next match's while a menu is up, so that it starts without a wait. */
   orderShips(): void {
     const { shipYard } = this.renderer;
-    if (this.state === 'playing' || this.state === 'paused' || this.replay) { shipYard.stop(); return; }
-    if (!this.world || this.manual || !this.rendering) return; // (the demo comes first)
-    shipYard.order(this.nextShips());
+    const fighting = this.state === 'playing' || this.state === 'paused' || !!this.replay;
+    const world = this.shown, moreToCome = fighting && !!world?.ships.some((s) => shipsToCome(world, s) > 0);
+    if (fighting && !moreToCome) { shipYard.stop(); return; }
+    if (!world || this.manual || !this.rendering) return; // (the demo comes first)
+    // In a fight, each player's next ship: it has to be there the moment its gate lets it out. And those that the first frame is still to take.
+    const inFight = () => world.ships.flatMap((s) => [...(this.renderer.views.has(s.id) ? [] : [s.cfg]), ...world.fleets[s.player].slice(s.nth + 1, s.nth + 2)]);
+    shipYard.order(fighting ? inFight() : this.nextShips());
   }
 
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
@@ -273,8 +278,8 @@ export class Game extends MatchFlow {
   fightReady(world: World): void {
     this.renderer.reset();
     this.renderer.setTheme(world.theme);
-    this.renderer.ownShips = new Set(this.playersHere().map((i) => world.ships[i].id));
-    this.sound.newFight(this.renderer.ownShips);
+    this.renderer.ownSeats = new Set(this.playersHere());
+    this.sound.newFight(this.renderer.ownSeats);
     this.renderer.updateCamera(world, 0, true);
   }
 
@@ -510,7 +515,7 @@ export class Game extends MatchFlow {
     this.acc = 0;
     this.renderer.reset();
     this.renderer.updateCamera(world, 0, true);
-    this.sound.newFight(this.renderer.ownShips); // (the same ids: it is the same fight)
+    this.sound.newFight(this.renderer.ownSeats); // (it is the same fight)
   }
 
   pauseReplay(): void {
@@ -537,7 +542,7 @@ export class Game extends MatchFlow {
         this.resultWorld = this.world;
         this.switchWorld(world);
         this.setOverlay('replay');
-      } else this.sound.newFight(this.renderer.ownShips);
+      } else this.sound.newFight(this.renderer.ownSeats);
       this.renderer.cut(world, replay.rockOrigins);
       replay.land(this.rendering ? (dt) => this.renderer.runOn(world, dt) : undefined);
       this.acc = 0;
@@ -831,7 +836,7 @@ export class Game extends MatchFlow {
     const passed = (!running && !this.choosing /* the last explosion still fades */) || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownShips : NO_SHIPS;
+    this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownSeats : NOBODY;
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
     const world = this.shown, ahead = world !== this.world ? this.online!.ahead! : null;
     if (passed && this.world) this.stepShare = ahead ? ahead.share : rampUp(this.acc, this.world.dt);
@@ -845,8 +850,8 @@ export class Game extends MatchFlow {
       this.sound.update(world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) }, this.world?.ships);
     }
     this.updateHud();
-    // Redraw the UI when something that changes on its own does: what is held (Esc or a button), the countdown between duels, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
-    const live = [this.onlinePaused, this.hold && this.holdProgress(this.hold.action), this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled]].join('|');
+    // Redraw the UI when something that changes on its own does: which ship each player has, what is held (Esc or a button), the countdown between duels, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
+    const live = [this.world?.ships.map((s) => s.id), this.onlinePaused, this.hold && this.holdProgress(this.hold.action), this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 

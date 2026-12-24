@@ -16,17 +16,18 @@ import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
 import { damage, damageShip, damageAsteroid, together } from './sim/damage.ts';
-import { followSight, framedShips, newSight, type Sight } from './framing.ts';
+import { followSight, framed, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
+import { shipsToCome, updateGates } from './sim/gates.ts';
 import { powerUpWait, updatePowerUps } from './sim/power-ups.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { takeTurns, updateTether } from './sim/ships.ts';
 import { hypot } from './trig.ts';
-import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, Slot } from './types.ts';
-import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, PowerUp, Projectile, Ship, SimEvent, Target, Turns, Wall, Well, Zone } from './entities.ts';
+import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot } from './types.ts';
+import type { Asteroid, Drone, Gate, Hazard, Moving, CentralBody, Point, PowerUp, Projectile, Ship, SimEvent, Target, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -43,6 +44,8 @@ export interface WorldOptions {
   energy?: (number | null | undefined)[];
   /** Which side each player fights for (default: everyone for themselves). */
   sides?: readonly number[];
+  /** The ships each player has after the first, which come through a gate one by one as they lose them (default: none). */
+  reserves?: readonly (readonly ShipConfig[])[];
   /** The most things there may be in it: creating more throws (default: no limit). */
   maxBodies?: number;
 }
@@ -60,9 +63,9 @@ export class WorldFullError extends Error {}
 const WALLS_PER_BODY = 10;
 
 /** How many things there are in a world, or a saved one. */
-export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'asteroidRespawnTimers', unknown[]>): number {
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'asteroidRespawnTimers', unknown[]>): number {
   return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
-    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.asteroidRespawnTimers.length;
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length;
 }
 
 export class World {
@@ -84,7 +87,10 @@ export class World {
   readonly maxBodies: number;
   nextId = 1;
   events: SimEvent[] = [];
+  /** Each player's ship: the one that is flying, or the wreck of the last. */
   ships: Ship[] = [];
+  /** All the ships each player brought, in the order they fly. */
+  readonly fleets: readonly (readonly ShipConfig[])[];
   projectiles: Projectile[] = [];
   drones: Drone[] = [];
   asteroids: Asteroid[] = [];
@@ -100,6 +106,8 @@ export class World {
   powerUps: PowerUp[] = [];
   /** Seconds until the next one starts to arrive, while there is none. */
   powerUpTimer: number;
+  /** The gates that ships are coming through. */
+  gates: Gate[] = [];
   asteroidRespawnTimers: number[] = [];
   /** Where the players' cameras are looking, followed here so shower rocks leave only out of sight (src/framing.ts). */
   sight: Sight;
@@ -125,7 +133,7 @@ export class World {
   /** Called as each step begins (the renderer remembers where everything was: src/between-steps.ts). */
   beforeStep?: () => void;
 
-  /** `game` is config/game.json (with defaults applied); `ships` is one ship config per player. */
+  /** `game` is config/game.json (with defaults applied); `ships` is one ship config per player, the first that each flies. */
   constructor(game: GameConfig, ships: FittedShip[], opts: WorldOptions = {}) {
     this.maxBodies = opts.maxBodies ?? Infinity;
     game = withHazardLevel(game, opts.hazardLevel ?? 'normal');
@@ -151,6 +159,7 @@ export class World {
     const hazard = makeHazard(this);
     if (hazard) this.add(this.hazards, hazard);
 
+    this.fleets = ships.map((cfg, i) => [cfg, ...(opts.reserves?.[i] ?? [])]);
     // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
     const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
     ships.forEach((cfg, i) => {
@@ -166,8 +175,9 @@ export class World {
     this.powerUpTimer = powerUpWait(this, true);
   }
 
-  /** A ship pays for an ability. */
+  /** A ship pays for an ability. One that has just come through a gate can be hurt from then on. */
   useEnergy(s: Ship, amount: number): void {
+    s.arriving = 0;
     s.energy -= amount;
     this.energyUsed[s.player] = (this.energyUsed[s.player] ?? 0) + amount;
   }
@@ -188,13 +198,13 @@ export class World {
     // Moved just inside or outside the belt if it would start in it.
     const at = startClearOfBelt(this, start, biggestHull);
     const ship: Ship = {
-      id: this.nextId++, kind: 'ship', player, side, cfg,
+      id: this.nextId++, kind: 'ship', player, nth: 0, side, cfg,
       x: at.x, y: at.y, vx: 0, vy: 0,
       angle: toRadians(start.angle ?? degrees(0)),
       r: cfg.radius, mass: cfg.mass,
       crew: cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,
       cd: { primary: 0, secondary: 0 },
-      shield: 0, invuln: 0, cloak: 0,
+      shield: 0, invuln: 0, arriving: 0, cloak: 0,
       buff: null, boost: null, charging: null, sweep: null, salvo: { primary: null, secondary: null }, spool: null,
       channel: null, tractorTarget: null, ranDry: { primary: false, secondary: false }, channelAcc: 0, channelLength: 0,
       tether: null,
@@ -208,7 +218,7 @@ export class World {
       trail: null, trailTimer: 0, trailMax: 0,
       prev: EMPTY_INPUT,
       heldShot: { primary: false, secondary: false },
-      centralBodyHitCooldown: 0, crashedInto: null, thrusting: false, alive: true, muzzleIndex: 0,
+      centralBodyHitCooldown: 0, crashedInto: null, lostFor: 0, thrusting: false, alive: true, muzzleIndex: 0,
     };
     if (cfg.gear) ship.gear = { mine: 0, fire: 0, shots: 0 };
     const rewind = abilityOfType(cfg, 'rewind');
@@ -319,11 +329,16 @@ export class World {
     this.arena.shift(e, e.vx * dt, e.vy * dt);
   }
 
-  /** The nearest living enemy ship of `ship`'s side, measured from `from` (the ship itself unless something it launched is asking). */
+  /**
+   * The nearest living enemy ship of `ship`'s side, measured from `from` (the ship itself unless something it launched is asking).
+   * A cloaked one only if all of them are, or it would hide the others from whoever looks for an enemy.
+   */
   enemyOf(ship: { side: number } & Point, from: Point = ship): Ship | null {
     let best: Ship | null = null, bestD = Infinity;
+    const isEnemy = (s: Ship) => s !== ship && s.alive && s.side !== ship.side;
+    const seen = this.ships.some((s) => isEnemy(s) && s.cloak <= 0);
     for (const s of this.ships) {
-      if (s === ship || !s.alive || s.side === ship.side) continue;
+      if (!isEnemy(s) || (seen && s.cloak > 0)) continue;
       const d = this.arena.distance(from, s);
       if (d < bestD) { bestD = d; best = s; }
     }
@@ -357,7 +372,7 @@ export class World {
     takeTurns(this, inputs);
     together(this, () => { for (const p of this.projectiles) if (p.alive) updateProjectile(this, p); });
     together(this, () => { for (const d of this.drones) if (d.alive) updateDrone(this, d); });
-    followSight(this.sight, this.arena, framedShips(this), this.camera, this.dt);
+    followSight(this.sight, this.arena, framed(this), this.camera, this.dt);
     moveAsteroids(this);
     updatePowerUps(this);
     for (const s of this.ships) if (s.tether) updateTether(this, s);
@@ -369,11 +384,12 @@ export class World {
     this.asteroids = this.asteroids.filter((a) => a.alive);
     this.walls = this.walls.filter((w) => w.alive);
     updateAsteroidSupply(this);
+    updateGates(this);
     this.checkEnd();
   }
 
-  /** The sides that still have a ship. */
-  sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive).map((s) => s.side))]; }
+  /** The sides that still have a ship, or one to come. */
+  sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive || shipsToCome(this, s) > 0).map((s) => s.side))]; }
 
   checkEnd(): void {
     if (this.over) return;

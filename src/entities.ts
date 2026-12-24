@@ -46,6 +46,8 @@ export interface Ship extends Body {
   kind: 'ship';
   /** Whose ship it is: its place in World.ships, and its player's colour and keys. */
   player: number;
+  /** Which of its player's ships it is (World.fleets): 0 for the one that player started with. */
+  nth: number;
   /** Which side it fights for. Ships on one side are allies: their weapons, drones and computer pilots leave each other alone. */
   side: number;
   cfg: FittedShip;
@@ -59,6 +61,8 @@ export interface Ship extends Body {
   cd: Record<Slot, number>;
   shield: number;
   invuln: number;
+  /** Seconds until it can be hurt, for a ship that has just come through a gate: over at once when it uses an ability. */
+  arriving: number;
   cloak: number;
   buff: { ab: BuffAbility; t: number } | null;
   /** The power-up that is still working for it, for `t` more seconds of `duration`. */
@@ -105,6 +109,8 @@ export interface Ship extends Body {
   centralBodyHitCooldown: number;
   /** Set when a crash finished the ship off: what it hit and how fast (see src/roast.ts). */
   crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
+  /** Seconds since it was lost. */
+  lostFor: number;
   thrusting: boolean;
   muzzleIndex: number;
 }
@@ -295,6 +301,18 @@ export interface Wall extends Point {
   damage: number;
   color: Color;
   alive: boolean;
+}
+
+/** A gate that a player's next ship comes through (src/sim/gates.ts). It opens a while before that, and then closes behind the ship. */
+export interface Gate {
+  id: number;
+  kind: 'gate';
+  player: number;
+  x: number;
+  y: number;
+  r: number;
+  /** Seconds until the ship comes through: below 0, since it did. */
+  t: number;
 }
 
 /** What an enemy weapon can hurt. */
