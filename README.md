@@ -320,12 +320,12 @@ Every `config/teams.json` setting is in [docs/config-reference.md](docs/config-r
 
 ## Melee
 
-An online match in which two to four players all fight at once. The host picks **Melee** at the top of the menu once someone
+An online match in which two to four players all fight at once. Any player picks **Melee** at the top of the menu once someone
 has joined. The first three people to join have a seat beside the host, and whoever comes after them watches until one is free.
 The host can give an open seat to a computer pilot with **Add computer**, which makes room again for a person who comes.
 
 Everyone gets a random team that fits a budget (`meleeBudget` in `config/teams.json`, 60 to start with), and keeps or
-redraws ships as in a team battle. Only the host changes the budgets, the hazards and the mode. The match starts once everyone is ready.
+redraws ships as in a team battle. Any player can change the mode, and only the host the budgets and the hazards. The match starts once everyone is ready.
 When a ship is lost, its player's next one comes in through a gate, and the last player with ships left wins.
 
 The match never waits for a guest. The computer flies for whoever loses the connection or has the game out of sight, until they are
