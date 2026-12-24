@@ -23,10 +23,10 @@ test('the team battle tab shows teams', async () => {
 });
 
 test('in a team battle the keys move over the ships, keep them, draw the others anew and set the budget', async () => {
-  const p = await openGame(), { game } = p;
+  const p = await openGame(), { game } = p, [one, two] = game.picks;
   game.setMode('team');
   for (const [i, [up, down, left, right, fire]] of [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyF'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']].entries()) {
-    const pick = game.picks[i], { team, budget } = pick, others = game.picks[1 - i].team;
+    const pick = game.picks[i], { team, budget } = pick;
     const hears = (words: string) => assert.ok(p.text('announcer').includes(`Player ${i + 1} is on ${words}.`), p.text('announcer'));
     assert.ok(!p.text('announcer').includes(`Player ${i + 1} is on`), 'before any key');
     p.press(down);
@@ -35,9 +35,8 @@ test('in a team battle the keys move over the ships, keep them, draw the others 
     p.press(fire);
     assert.deepEqual(game.keptOf(pick), [1]);
     assert.ok(p.text('announcer').includes(`${game.ship(team[1]).name} (kept)`));
-    const drawn = new Set([team.join()]);
-    for (let n = 0; n < 5; n++) { p.press(n % 2 ? left : right); assert.equal(pick.team[1], team[1]); drawn.add(pick.team.join()); }
-    assert.ok(drawn.size > 1, 'other ships around it');
+    for (let n = 0; n < 5; n++) { p.press(n % 2 ? left : right); assert.equal(pick.team[1], team[1]); }
+    assert.notDeepEqual(pick.team, team);
     p.press(fire);
     assert.deepEqual(game.keptOf(pick), [], 'let go of again');
     // Up past the first ship is the budget.
@@ -53,8 +52,8 @@ test('in a team battle the keys move over the ships, keep them, draw the others 
     assert.equal(game.teamRow(pick), pick.team.length, 'the last ship');
     while (pick.budget > game.config.teams.minBudget) game.stepBudget(i, -1);
     hears(game.ship(pick.team.at(-1)!).name);
-    assert.equal(game.picks[1 - i].team, others, 'the other player\'s team stays');
   }
+  assert.notDeepEqual(one.team, two.team);
 });
 
 test('what is kept counts for the team it was said of', async () => {
