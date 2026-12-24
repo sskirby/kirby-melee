@@ -464,6 +464,15 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `match.startPositions[].x` | Start position, across. |
 | `match.startPositions[].y` | Start position, up. |
 | `match.startPositions[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
+| `match.teamStartPositions` | Where the players start in a melee of two teams: each team has a side of the central body. |
+| `match.teamStartPositions.blue` | The blue team's places, one per player, as in startPositions. |
+| `match.teamStartPositions.blue[].x` | Start position, across. |
+| `match.teamStartPositions.blue[].y` | Start position, up. |
+| `match.teamStartPositions.blue[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
+| `match.teamStartPositions.orange` | The orange team's places, one per player, as in startPositions. |
+| `match.teamStartPositions.orange[].x` | Start position, across. |
+| `match.teamStartPositions.orange[].y` | Start position, up. |
+| `match.teamStartPositions.orange[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
 | `match.startOrbiting` | Ships start on a circular orbit round the central body (counter-clockwise), so nobody falls straight in. |
 | `match.endDelay` | Seconds the match keeps running after the loss that decides it, before the result shows. |
 | `match.replaySeconds` | How long before that loss "Watch replay" on the result screen starts, in seconds. Its timeline goes back to the rest of the fight. |
@@ -498,6 +507,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.starCount` | Background stars. |
 | `render.showGravityRings` | Faint rings round the central body hinting at its pull. |
 | `render.playerColors` | Each player's colour (#hex): their ring, their panel, their name, the lights of their drones, the exhaust of homing shots that have one, and the ring round shots with the look `mine`. |
+| `render.teamColors` | The colours of the players in a melee of two teams, used wherever playerColors are in other fights. The orange team's rings are diamonds, too. |
+| `render.teamColors.blue` | The blue team's colours, one per player. |
+| `render.teamColors.orange` | The orange team's colours, one per player. |
 | `render.showPlayerRings` | The coloured ring under each ship that shows whose it is. |
 | `render.showShipGauges` | Crew (green, left) and energy (blue, right) as thin arcs just outside each ship's ring, so players needn't look at the corner panels. |
 | `render.showWayOut` | An arrow by a player's ship that is too deep in the central body's pull to climb out, pointing the way to burn. It turns green once the ship points near enough that way. |

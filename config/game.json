@@ -486,6 +486,42 @@
         "angle": -30
       }
     ],
+    "teamStartPositions": {
+      "blue": [
+        {
+          "x": -540,
+          "y": -450,
+          "angle": 30
+        },
+        {
+          "x": -540,
+          "y": 450,
+          "angle": -30
+        },
+        {
+          "x": -900,
+          "y": 0,
+          "angle": 0
+        }
+      ],
+      "orange": [
+        {
+          "x": 540,
+          "y": 450,
+          "angle": 210
+        },
+        {
+          "x": 540,
+          "y": -450,
+          "angle": 150
+        },
+        {
+          "x": 900,
+          "y": 0,
+          "angle": 180
+        }
+      ]
+    },
     "startOrbiting": true,
     "endDelay": 2.5,
     "replaySeconds": 10,
@@ -518,6 +554,18 @@
       "#8be36b",
       "#ff8fd0"
     ],
+    "teamColors": {
+      "blue": [
+        "#4fd1ff",
+        "#6f8dff",
+        "#3fe0c5"
+      ],
+      "orange": [
+        "#ff7a59",
+        "#ffc14d",
+        "#ff7fa8"
+      ]
+    },
     "showPlayerRings": true,
     "showShipGauges": true,
     "showWayOut": true,

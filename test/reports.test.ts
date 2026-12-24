@@ -34,6 +34,10 @@ test('a melee at one keyboard is counted too', async () => {
   game.setMode('melee');
   game.startMatch({ seed: 1 });
   assert.deepEqual(counted, ['match/melee/vs-ai']);
+  game.showMenu();
+  game.setTwoTeams(true);
+  game.startMatch({ seed: 1 });
+  assert.equal(counted.at(-1), 'match/melee-teams/vs-ai');
 });
 
 test('a fight of the gauntlet is told apart from a duel, with the upgrades of the ship', async () => {

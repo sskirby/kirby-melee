@@ -36,12 +36,15 @@ export interface LocalChoices {
   mode?: Mode;
   /** In the gauntlet, today's run rather than a ship of the player's own. */
   today?: boolean;
+  /** A melee is between two teams, and how much more each side may spend than usual. */
+  twoTeams?: boolean;
+  extras?: number[];
   players: Partial<PlayerChoice>[];
   /** The seats of a melee, once they were changed. */
   crowd?: Partial<SeatChoice>[];
 }
 /** What is remembered of one seat of a melee. */
-export type SeatChoice = Pick<PlayerPick, 'human' | 'skill' | 'budget'>;
+export type SeatChoice = Pick<PlayerPick, 'human' | 'skill' | 'budget' | 'side'>;
 
 function read(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -130,6 +133,8 @@ export function parseLocalChoices(text: string | null): LocalChoices {
   return {
     ...(isMode(saved?.mode) ? { mode: saved.mode } : {}),
     ...(saved?.today === true ? { today: true } : {}),
+    ...(saved?.twoTeams === true ? { twoTeams: true } : {}),
+    ...(Array.isArray(saved?.extras) && saved.extras.length === 2 && saved.extras.every(Number.isFinite) ? { extras: saved.extras } : {}),
     players: players.map((p: any) => ({
       ...parseSeat(p),
       ...(typeof p?.ship === 'string' ? { ship: p.ship } : {}),
@@ -144,6 +149,7 @@ const parseSeat = (p: any): Partial<SeatChoice> => ({
   ...(typeof p?.human === 'boolean' ? { human: p.human } : {}),
   ...(isSkill(p?.skill) ? { skill: p.skill } : {}),
   ...(Number.isFinite(p?.budget) ? { budget: p.budget } : {}),
+  ...(p?.side === 0 || p?.side === 1 ? { side: p.side } : {}),
 });
 
 /** The online seat this page last had, for when nothing can be saved. */
