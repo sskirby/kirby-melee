@@ -349,6 +349,56 @@ test('a mouse or trackpad on a touch screen picks a ship from under its own stat
   await expect(find).not.toBeFocused();
 });
 
+test('a stylus taps a ship\'s stat card open and shut as a finger does, and hovers as a mouse does', async ({ page }) => {
+  await page.setViewportSize({ width: 893, height: 533 }); // narrow enough that the card lies over the list
+  await openGame(page);
+  const cards = page.locator('.ships').first().locator('.ship-card'), tip = page.locator('#ship-tip');
+  const pick = () => page.evaluate(() => window.kirbyMelee.picks[0].ship);
+  const id = (await cards.nth(1).getAttribute('data-id'))!;
+  await page.evaluate(() => window.kirbyMelee.choose(0, 'random'));
+  const b = (await cards.nth(1).boundingBox())!, x = b.x + 10, y = b.y + b.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const pen = (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', px: number, py: number) => cdp.send('Input.dispatchMouseEvent',
+    { type, x: px, y: py, pointerType: 'pen', ...(type === 'mouseMoved' ? { buttons: 0 } : { button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }) });
+  const tap = async (px: number, py: number) => { await pen('mousePressed', px, py); await pen('mouseReleased', px, py); };
+  const right = b.x + b.width - 10, other = (await cards.nth(0).boundingBox())!; // (beyond the card; another ship's row)
+
+  // A tap picks the ship and opens its card; a tap on the card only closes it.
+  await tap(x, y);
+  await expect(tip).toContainText('Tap to close');
+  expect(await pick()).toBe(id);
+  await page.evaluate(() => window.kirbyMelee.choose(0, 'random'));
+  await tap(x, y);
+  await expect(tip).toHaveCount(0);
+  expect(await pick()).toBe('random');
+  await pen('mouseMoved', x + 2, y); // (a stylus lifting off is still over the ship)
+  await expect(tip).toHaveCount(0);
+  await pen('mouseMoved', right, other.y + other.height - 4);
+
+  // The same for a card it opened by hovering, however soon the press follows.
+  await pen('mouseMoved', x + 1, y);
+  await expect(tip).toBeVisible();
+  await expect(tip).not.toContainText('Tap to close');
+  await tap(x + 1, y);
+  await expect(tip).toHaveCount(0);
+  expect(await pick()).toBe('random');
+
+  // After a tap it still hovers, and coming down on a tapped card doesn't close it before the tap does.
+  await tap(right, y);
+  await expect(tip).toContainText('Tap to close');
+  await page.evaluate(() => window.kirbyMelee.choose(0, 'random'));
+  await pen('mouseMoved', x, y);
+  await pen('mouseMoved', x + 1, y);
+  await expect(tip).toContainText('Tap to close');
+  await tap(x + 1, y);
+  await expect(tip).toHaveCount(0);
+  expect(await pick()).toBe('random');
+  await pen('mouseMoved', right, other.y + other.height - 4);
+  await pen('mouseMoved', right, y);
+  await expect(tip).toBeVisible();
+  await expect(tip).not.toContainText('Tap to close');
+});
+
 test('the pause button works while a thumb is on the stick or a button, and a tap on its own pauses once', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
