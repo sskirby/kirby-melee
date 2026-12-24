@@ -24,7 +24,7 @@ import { gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
-import { canGoFullScreen, goFullScreen } from './screen.ts';
+import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
 import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
@@ -356,8 +356,8 @@ const FullScreenButton = ({ g, className, children }: GameProps & { className?: 
 /** An iPhone has no full-screen button, so say how to get it, until the player closes this. */
 const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
   ? (
-    <p className="home-hint m-0 flex items-center gap-1.5 text-gold">
-      <span>For full screen: Share → Add to Home Screen</span>
+    <p className="home-hint m-0 flex items-center gap-1.5 text-gold phone:max-[680px]:max-w-64" /* clear of the sound button */>
+      <span>For full screen: {homeScreenSteps()}</span>
       <Button aria-label="Close this hint" className="shrink-0 border-transparent bg-transparent px-2.5" onClick={() => g.closeHomeHint()}>✕</Button>
     </p>)
   : null);
@@ -1207,19 +1207,34 @@ function ShipCards({ g }: GameProps) {
   };
   const hide = () => show(null);
   useEffect(() => {
-    let touch = false; // the last pointer was a finger: a tap also fires mouseover, which must not open the card. (A pen counts as a mouse.)
-    const pointer = (e: PointerEvent) => { touch = e.pointerType === 'touch'; };
+    // A finger taps and a mouse hovers. A pen does both: it taps as a finger does when it presses, and hovers as a mouse does above the screen.
+    let touch = false, pen = false; // (`touch`: the last pointer tapped. A tap also fires mouseover, which must not open the card.)
+    const pointer = (e: PointerEvent) => {
+      // Coming over something counts only for a press, which a pen is first heard of that way, before the mouseover. The browser
+      // makes up the rest when the page changes under a still pointer, after a tap has closed a card for one.
+      if (e.type === 'pointerover' && !(e.pointerType === 'touch' || (e.buttons & 1) > 0 && e.pointerType === 'pen')) return;
+      pen = e.pointerType === 'pen';
+      touch = e.pointerType === 'touch' || (pen && (e.type === 'pointerdown' || (e.buttons & 1) > 0)); // (1 is the tip: the button on its side still hovers)
+    };
     // A card the mouse opened lets a finger through to what's under it. A tap on the card only closes it, as on any other.
     const onMouseCard = (e: MouseEvent) => {
       const card = touch && !byTap.current ? tip.current?.getBoundingClientRect() : undefined;
       return !!card && e.clientX >= card.left && e.clientX < card.right && e.clientY >= card.top && e.clientY < card.bottom;
     };
     const press = (e: MouseEvent) => { if (onMouseCard(e)) e.preventDefault(); }; // (or a text box under it takes the focus)
+    // A tap that closes a card keeps it closed while a stylus stays above the ship under it.
+    let closed: Element | null = null;
+    const shut = ({ clientX, clientY }: MouseEvent) => {
+      const under = pen ? document.elementsFromPoint(clientX, clientY).find((n) => n.matches('[data-tip-ship]')) : null;
+      hide();
+      closed = under ?? null;
+    };
     const tap = (e: MouseEvent) => {
       if (!touch) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
-      if (onMouseCard(e)) { e.stopPropagation(); hide(); return; }
-      if (!el || (el === shown.current && byTap.current)) { hide(); return; }
+      // But a stylus hovers on its way to a tap, over the card it is opening: on that ship's own row, the tap is the ship's.
+      if (!(pen && el === shown.current) && onMouseCard(e)) { e.stopPropagation(); shut(e); return; }
+      if (!el || (el === shown.current && byTap.current)) { shut(e); return; }
       show(el, true);
     };
     // After a key press the mouse counts again once it moves: until then, only the list may be moving, under it.
@@ -1228,12 +1243,15 @@ function ShipCards({ g }: GameProps) {
       const at = `${e.screenX} ${e.screenY}`;
       if (at !== mouse) resting = false;
       mouse = at;
-      if (touch || resting) return;
+      // (A pen on its way to tap a card shut mustn't close it first, and leave the tap to what's under it.)
+      if (touch || resting || (pen && byTap.current && tip.current?.contains(e.target as Node))) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
+      if (el !== closed) closed = null;
+      else if (pen && el) return;
       if (el === shown.current) return;
       show(el);
     };
-    for (const type of ['pointerdown', 'pointermove'] as const) document.addEventListener(type, pointer, true);
+    for (const type of ['pointerover', 'pointerdown', 'pointermove'] as const) document.addEventListener(type, pointer, true);
     document.addEventListener('mousedown', press, true);
     document.addEventListener('click', tap, true);
     const key = () => { resting = true; hide(); };
@@ -1242,15 +1260,16 @@ function ShipCards({ g }: GameProps) {
     // The wheel moves the list under a still mouse on purpose.
     const wheel = () => { resting = false; };
     document.addEventListener('wheel', wheel, { passive: true });
-    document.documentElement.addEventListener('mouseleave', hide);
+    const leave = () => { closed = null; hide(); };
+    document.documentElement.addEventListener('mouseleave', leave);
     return () => {
-      for (const type of ['pointerdown', 'pointermove'] as const) document.removeEventListener(type, pointer, true);
+      for (const type of ['pointerover', 'pointerdown', 'pointermove'] as const) document.removeEventListener(type, pointer, true);
       document.removeEventListener('mousedown', press, true);
       document.removeEventListener('click', tap, true);
       for (const type of ['mouseover', 'mousemove'] as const) document.removeEventListener(type, over);
       document.removeEventListener('keydown', key, true);
       document.removeEventListener('wheel', wheel);
-      document.documentElement.removeEventListener('mouseleave', hide);
+      document.documentElement.removeEventListener('mouseleave', leave);
     };
   }, []);
   // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.
