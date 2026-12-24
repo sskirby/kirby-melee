@@ -123,8 +123,9 @@ test.describe('the little fights with a flare and with jets', () => {
     await open();
     expect(await close()).toEqual(before);
 
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    // The setting can change while they play.
     await open();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await fights(page, 0.3); // (a shader may still have been building)
     const still = await fights(page, 0.1);
     expect((await fights(page, 0.5)).every((pixels, i) => pixels === still[i]), 'they stand still').toBe(true);
