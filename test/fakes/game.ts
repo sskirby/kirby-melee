@@ -4,6 +4,8 @@
 // editor) is tested in test/online-screens.test.ts and test/online-tweaks.test.ts, against one of these.
 import { MatchFlow, type Leaving, type PlayerPick, type TweakInfo } from '../../src/match-flow.ts';
 import type { BrokerState, Channel, NetLink } from '../../src/net.ts';
+import type { SimEvent } from '../../src/entities.ts';
+import type { World } from '../../src/sim.ts';
 import type { Release } from '../../src/release.ts';
 import type { Config, Input } from '../../src/types.ts';
 
@@ -49,7 +51,7 @@ export class FakeGame extends MatchFlow {
   render(): void {}
   rulesChanged(): void {}
   fightReady(): void {}
-  happened(): void {}
+  happened(_ev: SimEvent, _world: World): void {}
   duelOver(): void {}
   trackMatch(): void { this.tracked++; }
   endTracking(): void {}

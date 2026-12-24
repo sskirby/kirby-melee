@@ -11,6 +11,7 @@ import { normAngle, times, turned, type Radians } from './angles.ts';
 import { lerp } from './curves.ts';
 import { drawables } from './views/index.ts';
 import type { World } from './sim.ts';
+import type { Drift } from './foresight.ts';
 
 /** How far something can be pushed or carried in one step on top of its own speed, in arena units. What goes further has jumped (a blink), and is drawn where it is now. */
 const PUSH = 15;
@@ -81,8 +82,26 @@ export class BetweenSteps {
     return move;
   }
 
-  /** Call `draw` with the world as it was a `share` (0 to 1) of the way from the step before the last to the last. */
-  draw(share: number, draw: () => void): void {
+  /**
+   * Call `draw` with the world as it was a `share` (0 to 1) of the way from the step before the last to the last, and
+   * each ship in `drift` that far from its place.
+   */
+  draw(share: number, draw: () => void, drift?: ReadonlyMap<number, Drift>): void {
+    this.drawBetween(share, drift?.size ? () => this.drawAside(draw, drift) : draw);
+  }
+
+  private drawAside(draw: () => void, drift: ReadonlyMap<number, Drift>): void {
+    const { ships, arena } = this.world, now = ships.map((s) => ({ x: s.x, y: s.y, angle: s.angle }));
+    for (const s of ships) {
+      const d = drift.get(s.id);
+      if (!d) continue;
+      arena.place(s, s.x + d.x, s.y + d.y);
+      s.angle = turned(s.angle, d.angle);
+    }
+    try { draw(); } finally { ships.forEach((s, i) => { ({ x: s.x, y: s.y, angle: s.angle } = now[i]); }); }
+  }
+
+  private drawBetween(share: number, draw: () => void): void {
     const { world, moves } = this;
     if (share >= 1 || !this.count || this.loads !== world.loads) { draw(); return; }
     const known = this.count, { time, dt } = world;

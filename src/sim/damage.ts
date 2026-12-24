@@ -45,6 +45,7 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });
   if (s.cloak > 0) decloak(world, s);
   if (s.crew > 0) return;
+  if (world.spares) { world.spared = true; return; }
   if (world.turns) world.turns.dying.add(s);
   else destroyShip(world, s, crash);
 }

@@ -102,6 +102,17 @@ test('low crew is noticed as it falls below a quarter, and again only once it ha
   assert.deepEqual([0.5, 0.2].map(at), [[], ['lowCrew']]);
 });
 
+test('the alarm goes by the crew that the host tells of, and a shield by what is on screen', () => {
+  const { s } = duel('tomb_scythe', 'iron_swarm'), watch = new ShipWatch(), told = { ...s } as typeof s;
+  const look = (seen: number, real: number, shield: number) => {
+    Object.assign(s, { crew: s.cfg.crew * seen, shield });
+    told.crew = s.cfg.crew * real;
+    told.shield = 1;
+    return watch.look([s], [told]).map((c) => c.cue);
+  };
+  assert.deepEqual([look(1, 1, 1), look(0.1, 1, 1), look(1, 0.1, 1), look(1, 0.1, 0)], [[], [], ['lowCrew'], ['shieldDown']]);
+});
+
 test('a ship that starts a duel low on crew, or blows up, sets off nothing; nor does a new world whose ships have the same ids', () => {
   const { s } = duel('tomb_scythe', 'iron_swarm');
   const watch = new ShipWatch();
