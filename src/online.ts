@@ -583,6 +583,8 @@ export class OnlineSession {
   timing = new KeyTiming();
   /** Seconds that our own page stood still for since the last frame, beyond what the frame plays (Game.frame)... */
   asleep = 0;
+  /** Whether it did before the last frame, too. */
+  slept = false;
   /** ...and those of them we have yet to make up for: the host played on, so a guest or spectator plays them at once. */
   missed = 0;
   /** How much faster than time (or slower: below 0) we play for the moment (dropOwed, takeUpSlack). */
@@ -1849,8 +1851,9 @@ export class OnlineSession {
     // Don't bank more than this while waiting, or we'd fast-forward in a burst.
     g.acc = Math.min(g.acc + dt, OWED_SECONDS);
     this.missed = this.me === 0 ? 0 : Math.min(this.missed + this.asleep, MISSED_SECONDS);
-    const missed = this.asleep;
+    const missed = this.asleep, hiccup = !this.slept; // (if every frame is that long, it is no hiccup: the keys need the time)
     this.asleep = 0;
+    this.slept = missed > 0;
     this.dropOwed(world.dt, dt);
     g.acc += dt * this.hurry;
     let steps = 0, waiting = false;
@@ -1861,7 +1864,7 @@ export class OnlineSession {
     const from = lock.tick;
     const played = this.playable(() => this.work.run(() => {
       while ((g.acc >= world.dt || this.missed >= world.dt || behind()) && steps < 30) {
-        this.timing.catchingUp = this.missed >= world.dt;
+        this.timing.catchingUp = hiccup && this.missed >= world.dt;
         if (!lock.advance(this.localInput())) { waiting = true; break; }
         if (this.missed >= world.dt) this.missed -= world.dt;
         else g.acc = Math.max(0, g.acc - world.dt);

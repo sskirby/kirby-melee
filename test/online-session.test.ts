@@ -2515,15 +2515,19 @@ test('the guest\'s keys are in time on screens of any two speeds, and when its p
 });
 
 test('a guest whose page stands still again and again, or has under 10 frames a second, keeps up with the host', async () => {
-  for (const [name, slow, stands] of [['0.2 s every 3 s', 1, (at: number, p: number) => p === 1 && at % 3 < 0.2], ['7.5 frames a second', 8, () => false]] as const) {
+  for (const [name, slow, stands] of [['0.2 s every 3 s', 1, (at: number, p: number) => p === 1 && at % 3 < 0.2], ['7.5 frames a second', 8, () => false], ['5 frames a second', 12, () => false]] as const) {
+    const slowed = slow > 1 ? Math.round(120 / (60 / slow)) : 0; // ticks in one of its frames
     const r = await room();
     r.host.online!.setReady();
     r.guest.online!.setReady();
     const behind: number[] = [];
     r.play(30, 60, 0.015, () => { if (r.guest.online!.lock) behind.push(r.host.online!.lock!.tick - r.guest.online!.lock.tick); }, slow, 1, stands);
     const usual = behind.slice(behind.length / 2).sort((a, b) => a - b)[Math.floor(behind.length / 4)];
-    assert.ok(usual <= 20, `${name}: usually ${usual} ticks behind the host`);
-    assert.ok(r.guest.online!.lock!.delayTicks <= 30, `${name}: a delay of ${r.guest.online!.lock!.delayTicks} ticks`);
+    assert.ok(usual <= 20 + slowed / 2, `${name}: usually ${usual} ticks behind the host`);
+    assert.ok(r.guest.online!.lock!.delayTicks <= 16 + slowed, `${name}: a delay of ${r.guest.online!.lock!.delayTicks} ticks`);
+    const { lateTicks } = r.host.online!.lock!;
+    r.play(10, 60, 0.015, () => {}, slow);
+    assert.ok(r.host.online!.lock!.lateTicks - lateTicks < 24, `${name}: ${r.host.online!.lock!.lateTicks - lateTicks} of 1200 ticks without its keys`);
   }
 });
 

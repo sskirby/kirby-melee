@@ -137,7 +137,7 @@ export class KeyTiming {
   /** It plays what the page stood still for, all at once: how late the keys that go with those ticks are says nothing. */
   catchingUp = false;
 
-  /** The host's word: with a delay of `needed` ticks the last keys it had would have come just in time, and we have `backlog` ticks still to play. */
+  /** The host's word: with a delay of `needed` ticks the keys that came since its last word would have been just in time, and we have `backlog` ticks still to play. */
   add(needed: number, backlog: number): void {
     this.#backlogs.push(backlog - this.owing);
     if (this.#backlogs.length > RECENT_WORDS) this.#backlogs.shift();
