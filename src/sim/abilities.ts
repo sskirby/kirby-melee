@@ -231,12 +231,9 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
 export function release(world: World, s: Ship, slot: Slot): void {
   const ab = s.cfg[slot];
   if (ab?.type === 'projectile' && endsOnRelease(ab)) {
-    // (They burst, or open what they carry, even if they are shot down in the same step. But one with a blast goes off
-    // as any that is shot down does, so it waits to see if it is, whichever ship comes first.)
-    for (const p of world.projectiles.filter((q) => q.alive && isOwn(q, s, ab))) {
-      const blast = !!(p.explode || p.flak);
-      afterTurns(world, () => { if (p.alive || !blast) runOut(world, p); }, blast ? 2 : 1);
-    }
+    // (They burst, or open what they carry, even if they are shot down in the same step.)
+    const out = world.projectiles.filter((p) => p.alive && isOwn(p, s, ab));
+    afterTurns(world, () => { for (const p of out) runOut(world, p); });
   }
 }
 

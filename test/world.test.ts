@@ -12,7 +12,7 @@ import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, weightless, byId, duel, run, withAbility } from './arena.ts';
 import type { Drone, Projectile, Ship } from '../src/sim.ts';
-import type { Ability, Input, ShipConfig, Slot } from '../src/types.ts';
+import type { Input, ShipConfig, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
 
 test('every ship config loads with both abilities', () => {
@@ -147,15 +147,6 @@ test('a shot let go of bursts in the step it is shot down in, and a pulse turns 
   const { count } = ability(lattice, 'primary', 'projectile').burst!;
   assert.deepEqual(shards('nova_ascendant', FIRE, 'a'), [count, count], 'shot down by a laser');
   assert.deepEqual(shards('polite_disagreement', { secondary: true }, 'b'), [count, count], 'turned by an effector');
-  // One with a blast (only a mod has it) goes off instead, as any that is shot down does.
-  const bomb = { ...lattice, primary: { ...lattice.primary, explode: { radius: 20, damage: 1 } } as Ability };
-  const ends = bothWays(bomb, byId('nova_ascendant'), [{}, FIRE], (s, w) => [w.projectiles.filter((p) => p.look === 'shard' && p.owner === s).length, w.events.filter((e) => e.type === 'explosion').length], (a, b, w) => {
-    w.useAbility(a, 'primary');
-    a.prev = FIRE;
-    b.x = a.x + (b.x > a.x ? 160 : -160);
-    w.projectiles[0].x = (a.x + b.x) / 2;
-  });
-  assert.deepEqual(ends.map((r) => r.a), [[0, 1], [0, 1]]);
 });
 
 test('a ship that fires as it cloaks, jumps or dives fires first, from where it was, and one that boosts or shields does so first', () => {

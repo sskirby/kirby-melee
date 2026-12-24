@@ -165,7 +165,7 @@ test('a gravity well that waits for its key opens on release too', () => {
   assert.deepEqual([w.wells.length, w.projectiles.length], [1, 0]);
 });
 
-test('a shot that lets go of its storm as its key comes up ends as when its time is up, and a charged one flies on', () => {
+test('letting go does not end the flight of a storm that was charged up, or that carries a blast', () => {
   const ends = (patch: object, seconds: number) => {
     const { w } = duel('psion_arbiter', 'iron_swarm', { aCfg: withAbility('psion_arbiter', 'secondary', { lifetime: 0.5, ...patch }), rules: weightless });
     w.ships[0].angle = radians(Math.PI / 2);
@@ -174,7 +174,8 @@ test('a shot that lets go of its storm as its key comes up ends as when its time
     return { zones: w.zones.length, blasts: w.events.filter((e) => e.type === 'explosion').length, flying: w.projectiles.length };
   };
   const bomb = { explode: { radius: 50, damage: 1 } };
-  assert.deepEqual(ends(bomb, 0.2), { zones: 0, blasts: 1, flying: 0 });
+  assert.deepEqual(ends(bomb, 0.2), { zones: 0, blasts: 0, flying: 1 });
+  assert.deepEqual(ends(bomb, 0.6), { zones: 0, blasts: 1, flying: 0 });
   assert.deepEqual(ends({ holdCharge: { maxTime: 1, maxMultiplier: 2 } }, 0.2), { zones: 0, blasts: 0, flying: 1 });
 });
 
