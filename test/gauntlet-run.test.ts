@@ -250,9 +250,7 @@ test('each fight has the crew, pilot, hazards and seed the run says, whatever th
   assert.deepEqual(seen, want);
   const [me] = game.world!.ships;
   assert.ok(me.crew < me.cfg.crew, 'hurt');
-  // The player flies, though the computer had the seat in a duel: the pause screen tells their keys.
-  p.press('Escape');
-  assert.match(p.text('pause-keys'), /Player 1/);
+  assert.ok('human' in game.controllers[0], 'the player flies, though the computer had the seat in a duel');
 });
 
 test('a fight that failed to start can be tried again', async () => {

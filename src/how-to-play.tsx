@@ -1,4 +1,4 @@
-// The How to play screen, opened from the menu: what a new player needs to know before the first fight.
+// The How to play screen, opened from the menu or the pause screen: what a new player needs to know before the first fight.
 // It says how the shipped config plays, apart from the keys and the power-ups, which are the ones in use. The README's
 // opening and Controls sections say the same at more length: keep the two in step.
 
@@ -94,7 +94,7 @@ export function HowToPlay({ g }: { g: Game }) {
       </div>
       {/* Always in view, however far a small window has to scroll. It reaches down over the overlay's own padding, so that no text shows under it. */}
       <div className={cx('sticky z-1 flex w-full shrink-0 justify-center', g.online ? '-bottom-14 -mb-14 pb-14' : '-bottom-3 -mb-3 pb-3 phone:-bottom-1.5 phone:-mb-1.5 phone:pb-1.5', scrolls && 'bg-veil/90')}>
-        <Button id="btn-how-close" big ref={back} className={BAR_BUTTON} onClick={() => g.showHowToPlay(false)}>Back to the menu {!g.touchUi && <small>(Esc)</small>}</Button>
+        <Button id="btn-how-close" big ref={back} className={BAR_BUTTON} onClick={() => g.showHowToPlay(false)}>{g.overlay === 'menu' ? 'Back to the menu' : 'Back'} {!g.touchUi && <small>(Esc)</small>}</Button>
       </div>
     </Overlay>);
 }

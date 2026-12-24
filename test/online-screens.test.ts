@@ -75,9 +75,8 @@ for (const [me, [seat, sit]] of SEATS.entries()) test(`a duel on the ${seat}'s s
   r.run(20);
   assert.equal(them.onlinePaused, true);
   assert.match(p.text('pause'), /You paused/);
-  assert.match(p.text('pause-keys'), new RegExp(`Player ${me + 1} \\(you\\)`));
-  assert.match(p.text('pause-keys'), /W or ↑Thrust/);
-  assert.doesNotMatch(p.text('pause-keys'), new RegExp(`Player ${2 - me}`));
+  game.showHowToPlay(true);
+  assert.match(p.text('how-to-play'), /Online, use either set/);
   const frozen = game.world!.ships.map((s) => s.x);
   r.run(20);
   assert.deepEqual(game.world!.ships.map((s) => s.x), frozen);
@@ -110,7 +109,7 @@ test('someone who joins after the guest watches the match live, with the host\'s
   assert.equal(game.config.game.arena.width, 3000);
   r.run(2);
   assert.match(p.text('pause'), /Player 2 paused/);
-  assert.deepEqual([p.shows('btn-resume'), p.shows('pause-keys')], [false, false]);
+  assert.deepEqual([p.shows('btn-resume'), p.shows('btn-pause-how')], [false, true]);
   r.guest.togglePause();
   r.run(150); // over two fingerprint checks
   assert.equal(p.shows('pause'), false);

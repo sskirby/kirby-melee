@@ -204,6 +204,11 @@ test('a melee at one keyboard: its seats are filled and emptied, and the fight s
   const [one, two, three] = await Promise.all([0, 1, 2].map(async (i) => (await page.locator(`#hud .p${i}`).boundingBox())!));
   expect(one.x + one.width).toBeLessThan(two.x);
   expect(three.y).toBeGreaterThanOrEqual(two.y + two.height);
+  // The pause screen leaves room under its buttons for a sheet of each ship.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  for (const i of [0, 1, 2]) expect((await page.locator(`#pause .pause-ship.p${i}`).boundingBox())!.y).toBeLessThan(330);
 });
 
 test('the columns of a melee hold all their buttons, on a small phone and in windows of any width', async ({ browser }) => {

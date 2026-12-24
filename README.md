@@ -102,7 +102,7 @@ Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevel
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human, computer or target, skill, and how their ship list is sorted.
 **Target**, beside Human and Computer for player 2 in a duel, is for practising: it drifts and never shoots, and when it is destroyed
 another comes through a gate, as you do if you lose your own ship. N and B, or the buttons on the screen, change to the next ship of your list and the one before. Quit to menu on the pause screen (Esc) leaves.
-**How to play** on the menu opens a screen with the basics; it is pointed out on a browser's first visit.
+**How to play** on the menu and the pause screen opens a screen with the keys and the basics; it is pointed out on a browser's first visit.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. A local match that someone is flying in also pauses by itself when you
 switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the

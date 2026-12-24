@@ -168,8 +168,6 @@ test('the fight: every whole team at once, flown by the people with their own ke
   assert.deepEqual([0, 1, 2, 3].map((i) => box(i).includes('w-[260px]')), [true, true, false, false]);
   const label = (i: number) => /<[^>]*data-slot="primary"[^>]*>/.exec(box(i))![0].includes('flex-row-reverse');
   assert.deepEqual([label(0), label(1)], [false, true]);
-  game.togglePause();
-  assert.match(p.text('pause-keys'), /Player 1.*Player 2/);
 });
 
 test('the result of a melee has no score of the duels before it', async () => {
