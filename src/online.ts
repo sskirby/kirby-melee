@@ -1646,6 +1646,11 @@ export class OnlineSession {
     const g = this.game;
     if (msg.mode === 'melee') { this.showMelee(msg); return; }
     if (!Array.isArray(msg.picks) || msg.picks.length !== 2 || !isMode(msg.mode) || (!this.watching && !this.inMelee)) return;
+    if (this.me >= 0 && g.state === 'over') { // our result can't stay: it is of a match we have a seat in
+      g.showMenu();
+      if (this.gone) return; // as in playWith
+      g.toast('Another player went back to a mode for two, so you watch.');
+    }
     this.me = SPECTATOR; // (we may have had a seat in a melee until now)
     if (this.inMelee) this.meleeOver();
     // The host went back to the picker (after a match; the host is never in it during one).

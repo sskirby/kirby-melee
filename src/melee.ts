@@ -4,8 +4,8 @@
 // Game.crowd, from the host on, and when one leaves the picker those after them move up.
 //
 // The host tells everyone of the picker with 'view', which says whose seat is whose, and of each match with 'match'. A
-// player says what they picked with 'pick', and sends keys as a duel's guest does. Only the host changes the mode, the hazards, what teams
-// may cost, and the computers' seats.
+// player says what they picked with 'pick', and sends keys as a duel's guest does. Any of them can ask for
+// another mode ('ask-mode'). Only the host changes the hazards, what teams may cost, and the computers' seats.
 //
 // A match waits for nobody. The computer flies for a player who is lost, looks elsewhere or falls too far behind (Lockstep.leave),
 // until they are back: then they get the match as it stands, and go on. Who joins again with the token they had their seat with is the same

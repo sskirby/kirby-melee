@@ -203,6 +203,22 @@ test('a guest still reading the result sees it as it was, though the host has ch
   assert.deepEqual(read(), before);
 });
 
+test('the host, reading the result, is not told that the wrong player changed the next match', async () => {
+  const { p, r, everyone } = await melee(3, 0), [, , third] = everyone;
+  ready(r, everyone);
+  r.run(20);
+  lose(r, p, [1, 2]);
+  third.showMenu();
+  third.setMode('duel');
+  r.settle();
+  assert.deepEqual([p.game.state, p.game.mode], ['over', 'duel']);
+  assert.match(p.text('over'), /Another player has changed the next match\./);
+  assert.doesNotMatch(p.text('over'), /Bo is back in the picker/);
+  r.guest.showMenu();
+  r.settle();
+  assert.match(p.text('over'), /Bo is back in the picker, and has changed/);
+});
+
 test('a fight that stands still says whom the host waits for, and by touch a guest can leave it', async () => {
   const { p, r, everyone } = await melee(3, 0);
   ready(r, everyone);

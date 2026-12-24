@@ -770,7 +770,8 @@ function rematchNote(g: Game): string {
   if (o.watching) return o.waiting ? 'The other player left: take their place, or stay and watch whoever does.' : 'Waiting for the players to start the next match...';
   if (g.picks[o.me].ready) return waitingForThem(o);
   if (!o.matches) return `${o.names[1 - o.me] || 'Someone else'} has joined, and is in the picker.`;
-  if (!o.sameAgain) return `${o.opponent} is back in the picker, and has changed the next match.`;
+  // (After a melee it may have been someone who only watches now.)
+  if (!o.sameAgain) return o.themInPicker ? `${o.opponent} is back in the picker, and has changed the next match.` : 'Another player has changed the next match.';
   if (g.picks[1 - o.me].ready) return `${o.opponent} wants a rematch.`;
   if (o.theirAway) return `${o.opponent} switched away.`;
   return o.themInPicker ? `${o.opponent} is back in the picker.` : '';

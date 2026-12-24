@@ -148,6 +148,28 @@ test('a player asks for a duel while the host still reads the result of a melee'
   assert.equal(r.host.world!.ships.length, 2);
 });
 
+test('a guest who asks for a melee as a duel starts plays the duel', async () => {
+  const r = await room();
+  r.guest.online!.setReady();
+  r.settle();
+  r.guest.setMode('melee');
+  r.host.online!.setReady(); // starts it before that comes
+  r.run(30);
+  assert.deepEqual(r.all((g) => [g.state, g.mode]), [['playing', 'duel'], ['playing', 'duel']]);
+});
+
+test('who reads the result of a melee as another player goes back to duels is told why they watch now', async () => {
+  const r = await melee(3), third = r.watchers[0];
+  ready(r);
+  r.run(30);
+  finish(r);
+  r.guest.showMenu();
+  r.guest.setMode('duel');
+  r.settle();
+  assert.deepEqual([third.state, third.online!.me], ['menu', SPECTATOR]);
+  assert.match(third.toastText ?? '', /so you watch/);
+});
+
 test('a duel setting that crosses the host\'s switch to a melee gives way to it', async () => {
   const r = await room();
   r.host.setMode('melee');
