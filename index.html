@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- No zooming: a phone zoomed in by accident had no way back out. An iPhone lets fingers zoom all the same (touch-action
+       in styles.css stops them), but heeds this when it would zoom in on a text box. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Kirby Melee</title>
   <!-- Added to a phone's home screen, the game opens full screen and sideways. -->
   <link rel="manifest" href="manifest.webmanifest">
