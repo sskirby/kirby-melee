@@ -105,7 +105,7 @@ class Party {
       case 'reload': if (g !== host) { this.vanish(g); this.come(this.tokens.get(g)); } break;
       case 'notice': { const [gone] = this.unnoticed; if (gone) this.notice(gone); break; }
       // (Not without a guest: whoever watches then joins again to play, which is another room's test.)
-      case 'another mode': if (host.state === 'menu' && !host.online!.linkLost && !host.online!.waiting) host.setMode(host.mode === 'melee' ? 'duel' : 'melee'); break;
+      case 'another mode': if (host.state === 'menu' && !host.online!.linkLost && !host.online!.waiting) g.setMode(g.mode === 'melee' ? 'duel' : 'melee'); break;
       case 'more budget': if (host.state === 'menu') host.stepBudget(who % host.picks.length, who % 2 ? 1 : -1); break;
       case 'add a computer': if (host.state === 'menu') host.online!.melee?.addComputer(); break;
       case 'remove a computer': if (host.state === 'menu') host.online!.melee?.removeComputer(host.crowd.findIndex((p) => !p.human)); break;

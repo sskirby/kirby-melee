@@ -51,13 +51,13 @@ test('the host\'s menu has a column for each player, budgets for all, and button
   assert.match(p.text('announcer'), /Computer 3: .*skill Hard/);
 });
 
-test('a guest\'s menu: only their own team is theirs to change, and the host\'s switches are off', async () => {
+test('a guest\'s menu: their own team and the mode are theirs to change, and the host\'s switches are off', async () => {
   const { p, r } = await melee(3, 2);
   assert.match(columns(p)[2], /^Player 3 \(you\)/);
   assert.match(columns(p)[0], /^AnaHost, choosing/);
   assert.equal(p.all('title="Bigger budget"').length, 0);
   assert.equal(p.all('title="Draw ').length, 1);
-  assert.match(p.html('id="mode-tabs"'), /disabled=""[^>]*>Duel/);
+  assert.doesNotMatch(p.html('id="mode-tabs"'), /disabled=""/);
   assert.match(p.html('id="hazard-level"'), /disabled=""[^>]*>High/);
   assert.match(p.text('open-seats'), /1 open seat.*TEST/);
   assert.deepEqual(p.buttons('open-seats'), []);

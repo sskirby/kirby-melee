@@ -62,9 +62,9 @@ test('each player draws their own team, which the others see', async () => {
   for (const g of r.all((g) => g)) assert.deepEqual(teams(g), teams(third));
 });
 
-test('only the host changes the mode, the hazards and the budgets of a melee, and a new budget draws a new team and takes back ready', async () => {
+test('only the host changes the hazards and the budgets of a melee, and a new budget draws a new team and takes back ready', async () => {
   const r = await melee(3), third = r.watchers[0];
-  for (const g of [r.guest, third]) { g.setMode('duel'); g.setHazardLevel('high'); g.stepBudget(g.online!.me, 1); }
+  for (const g of [r.guest, third]) { g.setHazardLevel('high'); g.stepBudget(g.online!.me, 1); }
   r.settle();
   for (const g of r.all((g) => g)) assert.deepEqual([g.mode, g.hazardLevel, g.crowd[2].budget], ['melee', 'normal', 60]);
   ready(r, [third]);
@@ -80,6 +80,72 @@ test('only the host changes the mode, the hazards and the budgets of a melee, an
   r.host.setHazardLevel('high');
   r.settle();
   assert.deepEqual(r.all((g) => [g.hazardLevel, !!g.crowd[2].ready]), [['high', false], ['high', false], ['high', false]]);
+});
+
+test('any player can pick a melee, or another mode in one, but whoever watches can not', async () => {
+  const r = await room(), modes = () => r.all((g) => g.mode);
+  r.guest.setMode('melee');
+  assert.equal(r.guest.mode, 'duel', 'only once the host has changed it');
+  r.settle();
+  assert.deepEqual([modes(), seats(r)], [['melee', 'melee'], [0, 1]]);
+  for (let i = 0; i < 3; i++) r.watch(await browser());
+  r.settle();
+  const [third, , fifth] = r.watchers;
+  assert.deepEqual(seats(r), [0, 1, 2, 3, SPECTATOR]);
+  fifth.setMode('duel');
+  r.settle();
+  assert.deepEqual(modes(), Array(5).fill('melee'));
+  assert.deepEqual([fifth.mayPickMode, third.mayPickMode, third.maySetHazards], [false, true, false]);
+  third.setMode('team');
+  r.settle();
+  assert.deepEqual([modes(), seats(r)], [Array(5).fill('team'), [0, 1, SPECTATOR, SPECTATOR, SPECTATOR]]);
+  third.setMode('melee'); // (they only watch now)
+  r.settle();
+  assert.deepEqual(modes(), Array(5).fill('team'));
+});
+
+test('a mode asked for as the host changes it, or as a melee starts, changes nothing more', async () => {
+  const r = await melee(3), third = r.watchers[0];
+  third.setMode('duel');
+  r.host.setMode('team');
+  r.settle();
+  assert.deepEqual(r.all((g) => g.mode), ['team', 'team', 'team']);
+  r.guest.setMode('melee');
+  r.host.setMode('melee');
+  r.settle();
+  assert.deepEqual([r.all((g) => g.mode), seats(r)], [['melee', 'melee', 'melee'], [0, 1, 2]]);
+  ready(r, [r.guest, third]);
+  r.guest.setMode('duel');
+  r.host.online!.setReady(); // starts it before that comes
+  r.run(30);
+  together(r);
+  assert.equal(r.host.mode, 'melee');
+});
+
+test('a player can ask for another mode once whoever joined first has left: they join again to play', async () => {
+  const r = await melee(3), third = r.watchers[0];
+  r.guest.leaveOnline();
+  r.settle();
+  third.setMode('duel');
+  r.settle();
+  assert.equal(third.joining, 'TEST');
+  assert.equal(r.host.awaiting!.reason, 'C joins again to play against you.');
+});
+
+test('a player asks for a duel while the host still reads the result of a melee', async () => {
+  const r = await melee(3), third = r.watchers[0];
+  ready(r);
+  r.run(30);
+  finish(r);
+  third.showMenu();
+  third.setMode('duel');
+  r.settle();
+  assert.equal(r.host.state, 'over');
+  assert.deepEqual([r.all((g) => g.mode), seats(r)], [['duel', 'duel', 'duel'], [0, 1, SPECTATOR]]);
+  r.ready();
+  r.run(60);
+  assert.deepEqual(r.all((g) => g.state), ['playing', 'playing', 'playing']);
+  assert.equal(r.host.world!.ships.length, 2);
 });
 
 test('a duel setting that crosses the host\'s switch to a melee gives way to it', async () => {
@@ -656,13 +722,10 @@ test('a word on the mode by a player who never had a say does not count as one o
   assert.deepEqual(r.all((g) => g.mode), ['team', 'team', 'team']);
 });
 
-test('the mode key skips a melee for a guest, who may not pick it, and does nothing in one', async () => {
-  const r = await room(), pressed = (g: FakeGame) => { const seen = []; for (let i = 0; i < 3; i++) { g.setMode(g.nextMode); seen.push(g.mode); r.settle(); } return seen; };
-  assert.deepEqual(pressed(r.guest), ['team', 'duel', 'team']);
-  assert.deepEqual(pressed(r.host), ['melee', 'duel', 'team']);
-  r.host.setMode('melee');
-  r.settle();
-  assert.equal(r.guest.nextMode, 'melee');
+test('the mode key goes round all the modes for a guest as for the host', async () => {
+  const r = await room(), pressed = (g: FakeGame) => { const seen = []; for (let i = 0; i < 3; i++) { g.setMode(g.nextMode); r.settle(); seen.push(g.mode); } return seen; };
+  assert.deepEqual(pressed(r.guest), ['team', 'melee', 'duel']);
+  assert.deepEqual(pressed(r.host), ['team', 'melee', 'duel']);
 });
 
 test('a computer\'s ships can\'t be kept: there would be nothing to show for it', async () => {

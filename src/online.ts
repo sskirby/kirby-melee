@@ -1486,6 +1486,11 @@ export class OnlineSession {
         this.sendPick();
         break;
       }
+      case 'ask-mode':
+        // (In a melee: MeleeRoom.receive. One that asks for a mode for two came after the host had left the melee.)
+        if (this.me !== 0) this.outOfTurn(msg);
+        else if (this.betweenMatches && msg.mode === 'melee') g.setMode('melee');
+        break;
       case 'hazards': {
         if (this.watching) break;
         if (!this.hostMovedOn()) break; // or we would miss the level
@@ -1847,6 +1852,9 @@ export class OnlineSession {
     this.sendSetting(what);
     this.sendPick();
   }
+
+  /** Player, but for the host: this mode is a melee, or the one now is. Nothing changes here until the host has changed it. */
+  askMode(mode: Mode): void { if (mode !== 'gauntlet') this.link.send({ type: 'ask-mode', mode }); }
 
   sendSetting(what: 'mode' | 'hazards'): void {
     const g = this.game, n = this.guestChanges[what];

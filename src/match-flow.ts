@@ -369,7 +369,10 @@ export abstract class MatchFlow {
 
   setMode(mode: unknown, { fromNet = false } = {}): void {
     if (!isMode(mode) || mode === (this.online ? 'gauntlet' : 'melee')) return;
-    if (!fromNet && mode !== this.mode && !this.maySetUp(mode)) return;
+    if (!fromNet && mode !== this.mode) {
+      if (!this.mayPickMode) return;
+      if (this.online && this.online.me !== 0 && (mode === 'melee' || this.mode === 'melee')) { this.online.askMode(mode); return; }
+    }
     if (mode !== this.mode) {
       this.mode = mode;
       for (const p of this.picks) p.ready = false;
@@ -395,16 +398,14 @@ export abstract class MatchFlow {
   /** The modes there are to pick from here. */
   get modes(): readonly Mode[] { return MODES.filter((m) => m !== (this.online ? 'gauntlet' : 'melee')); }
 
-  /** Whether the mode (to `mode`) and the hazards are this browser's to change: online the players', and of a melee the host's. */
-  maySetUp(mode: Mode = this.mode): boolean {
-    return !this.online || this.online.me === 0 || (!this.spectating && this.mode !== 'melee' && mode !== 'melee');
-  }
+  /** Whether the mode is this browser's to change: online any player's. */
+  get mayPickMode(): boolean { return !this.spectating; }
 
-  /** The mode that the key goes on to: the next that this browser may pick. */
-  get nextMode(): Mode {
-    const mine = this.modes.filter((m) => this.maySetUp(m));
-    return mine[(mine.indexOf(this.mode) + 1) % mine.length] ?? this.mode;
-  }
+  /** ...and the hazards, which in a melee are the host's. */
+  get maySetHazards(): boolean { return !this.online || this.online.me === 0 || (!this.spectating && this.mode !== 'melee'); }
+
+  /** The mode that the key goes on to. */
+  get nextMode(): Mode { return this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]; }
 
   /** Whether player i's column is this browser's to change: online its own, and in a melee the host's the computers' too. */
   mayPick(i: number): boolean {
@@ -420,7 +421,7 @@ export abstract class MatchFlow {
   /** Pick the hazard level: here, or from the other player online (which isn't saved as this browser's own choice). */
   setHazardLevel(level: unknown, { fromNet = false } = {}): void {
     if (!isHazardLevel(level)) return;
-    if (!fromNet && !this.maySetUp()) return;
+    if (!fromNet && !this.maySetHazards) return;
     if (level !== this.hazardLevel) {
       this.hazardLevel = level;
       for (const p of this.picks) p.ready = false;

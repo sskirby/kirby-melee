@@ -245,7 +245,10 @@ export class MeleeRoom {
         if (this.playing) { if (msg.away) this.flyFor(i); else this.giveBack(i); }
         else this.tell();
         return true;
-      // The modes and the hazards are the host's: they chose before they heard that this is a melee.
+      case 'ask-mode':
+        if (pick && !this.playing && (msg.mode === 'duel' || msg.mode === 'team')) session.game.setMode(msg.mode);
+        return true;
+      // The hazards are the host's, and a mode is asked for in a melee (above): they chose before they heard that this is a melee.
       case 'mode': case 'hazards':
         if (ch === session.link) session.settingCounts(msg.type, msg.n); // (the only one who had a say)
         if (!this.playing) ch.send(session.view(ch));
