@@ -171,7 +171,9 @@ function BestRuns({ g, day, className }: GameProps & { day?: number; className: 
 
 /** The name that finished runs are sent under, to change it or to clear it: without one the result screen asks. It stays as long as the list, or typing in it could end up as keys for the menu. */
 const SendAs = ({ g }: GameProps) => (
-  <label id="send-as" className="mb-1.5 flex flex-none items-center gap-2 text-sm phone:text-xs">Send my runs as <PlayerNameBox g={g} id="board-name" label="Send my runs as" className="h-7 min-w-0 flex-1" next={() => document.getElementById('btn-resend')} /></label>);
+  <label id="send-as" onBlur={() => { if (document.hasFocus()) g.nameGiven(); }} /* (not as the window is left, half way through a name) */
+         onMouseDown={(e) => { if (!(e.target as Element).matches('input')) e.preventDefault(); }} /* (nor by a click on these words) */
+         className="mb-1.5 flex flex-none items-center gap-2 text-sm phone:text-xs">Send my runs as <PlayerNameBox g={g} id="board-name" label="Send my runs as" className="h-7 min-w-0 flex-1" next={() => document.getElementById('btn-resend')} /></label>);
 
 /** Every player's best runs, those from this browser marked, each with the balance version it was flown on. */
 export function SharedRuns({ g, className }: GameProps & { className: string }) {
