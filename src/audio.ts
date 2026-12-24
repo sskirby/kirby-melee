@@ -555,8 +555,8 @@ export class Sound {
   /** Charge and spool-up sounds under way: `${event}:${shipId}`, and the slot of a charge. They stop short when the ship does (updateBuildUps). */
   buildUps = new Map<string, BuildUp>();
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
-  /** The ships flown from this screen: only their pilots hear that they are low on crew or energy. */
-  ownShips: ReadonlySet<number> = new Set();
+  /** The players flying from this screen: only they hear that their ship is low on crew or energy. */
+  ownSeats: ReadonlySet<number> = new Set();
   watch = new ShipWatch();
   /** True while the demo plays behind the menu. */
   ambient = false;
@@ -731,14 +731,14 @@ export class Sound {
     else g.setTargetAtTime(v, this.ctx.currentTime, this.paused ? PAUSE_FADE / 4 : 0.05);
   }
 
-  /** Another fight starts, with these ships flown from this screen. */
-  newFight(ownShips: ReadonlySet<number>): void {
+  /** Another fight starts, with these players flying from this screen. */
+  newFight(ownSeats: ReadonlySet<number>): void {
     this.reset();
     // Left from the pause screen, the last fight's sounds must not go on in this one.
     // (Once a pause: a replay's timeline comes here on every frame of a drag, and making the echo again takes too long for that.)
     if (this.paused && this.ctx && !this.dropped) { this.connect(this.ctx); this.dropped = true; }
     this.watch.reset();
-    this.ownShips = ownShips;
+    this.ownSeats = ownSeats;
   }
 
   /** Stop every running loop and build-up (new match, menu, hidden page, a stalled online match). */
@@ -771,7 +771,7 @@ export class Sound {
       }
       case 'over': return; // the game says when, and how it ended for the players here: see `result`
       case 'refused':
-        if (this.ownShips.has(ev.id)) this.play(ev2sound.refused, world.ships.find((s) => s.id === ev.id)?.x);
+        for (const s of world.ships) if (s.id === ev.id && this.ownSeats.has(s.player)) this.play(ev2sound.refused, s.x);
         return;
       case 'charge': case 'spool':
         this.buildUp(ev, world);
@@ -852,7 +852,7 @@ export class Sound {
     if (!this.ready) return;
     this.letGo();
     if (view) this.listener = { x: view.x, halfWidth: Math.max(200, (view.width ?? world.arena.width) / 2), arena: world.arena };
-    for (const { cue, ship } of cues) if (cue !== 'lowCrew' || this.ownShips.has(ship.id)) this.play(this.cfg.events[cue], ship.x);
+    for (const { cue, ship } of cues) if (cue !== 'lowCrew' || this.ownSeats.has(ship.player)) this.play(this.cfg.events[cue], ship.x);
     const want = new Set<string>();
     for (const s of world.ships) {
       if (!s.alive) continue;

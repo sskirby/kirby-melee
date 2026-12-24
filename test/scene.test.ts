@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
+import { duel } from './arena.ts';
 import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
@@ -571,4 +572,64 @@ test('a local pause shows only the players\' own ships when cloaked, not the com
   const { game: k } = await openGame();
   k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
   assert.deepEqual([...k.playersShips()], [k.world!.ships[0].id]);
+});
+
+test('a player\'s next ship: its gate opens in their colour, the ship comes out with its own overlays, and the gate closes', async () => {
+  const { game: k } = await openGame(), { ships, game: { match: { gate }, render } } = k.config;
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
+  k.newWorld([ships[0], ships[1]], [true, true], 2, { reserves: [[ships[2], ships[3]], []] });
+  k.setRendering(true);
+  const w = k.world!, r = k.renderer;
+  play(k, 1);
+  const lost = w.ships[0].id;
+  w.damageShip(w.ships[0], 1000);
+  play(k, Math.ceil((gate.waitSeconds - gate.openSeconds + 0.1) * 60));
+  const [g] = w.gates, portal = r.views.get(g.id)!.obj as Mesh<never, ShaderMaterial>, { uniforms } = portal.material;
+  assert.equal(`#${uniforms.uColor.value.getHexString()}`, render.playerColors[0]);
+  const early = uniforms.uOpen.value;
+  near(portal.position.x, g.x, 1);
+  play(k, 60);
+  assert.ok(early < uniforms.uOpen.value && uniforms.uOpen.value > 0.8, `${early}, then ${uniforms.uOpen.value}`);
+  play(k, 30);
+  const [s] = w.ships, view = r.shipView(s.id)!;
+  assert.equal(s.cfg, ships[2]);
+  assert.ok(view.obj.visible && view.arrow, 'drawn, and with the arrow that the player\'s ships have');
+  assert.equal(r.shipView(lost), undefined);
+  assert.equal(view.highlight?.mesh.visible, false);
+  play(k, 60);
+  assert.equal(r.views.has(g.id), false);
+});
+
+test('a view of a ship or a gate fits no other player\'s, nor their next ship', async () => {
+  const { builtFrom } = await import('../src/views/index.ts'); // (at the top, it would be loaded before there is a page, and paint pictures after all)
+  const w = duel('talon_interceptor', 'talon_interceptor').w, [s, t] = w.ships;
+  assert.notEqual(builtFrom(s), builtFrom(t));
+  assert.notEqual(builtFrom(s), builtFrom({ ...s, nth: 1 }));
+  const gate = { id: 9, kind: 'gate', x: 0, y: 0, r: 40, t: 1 } as const;
+  assert.notEqual(builtFrom({ ...gate, player: 0 }), builtFrom({ ...gate, player: 1 }));
+});
+
+test('in a fight with more ships to come, the next ones are built ahead, with the first ones kept, and the HUD names the ship that came', async () => {
+  const p = await openGame(), k = p.game, { ships } = k.config, { shipYard } = k.renderer;
+  const have = () => [...shipYard.ready, ...shipYard.waiting].map((m) => (JSON.parse(m.key) as [string])[0]).sort(), ids = (...of: number[]) => of.map((i) => ships[i].id).sort();
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
+  k.setRendering(true);
+  shipYard.order([ships[0], ships[1]]);
+  while (shipYard.buildNext());
+  const built = shipYard.ready.map((m) => m.model);
+  k.manual = false;
+  k.newWorld([ships[0], ships[1]], [true, true], 2, { reserves: [[ships[2], ships[2]], []] });
+  k.beginPlaying();
+  assert.deepEqual(have(), ids(0, 1, 2));
+  play(k, 1);
+  const w = k.world!;
+  assert.ok(w.ships.every((s) => built.includes(k.renderer.shipView(s.id)!.model)));
+  while (shipYard.buildNext());
+  const second = shipYard.ready.find((m) => m.key.includes(ships[2].id))!.model;
+  w.damageShip(w.ships[0], 1000);
+  play(k, 60 * 3 + 10);
+  assert.equal(k.renderer.shipView(w.ships[0].id)!.model, second);
+  assert.ok(p.text('hud').includes(ships[2].name));
+  assert.deepEqual(have(), ids(2), 'and the one after it, though it is the same');
+  shipYard.stop();
 });

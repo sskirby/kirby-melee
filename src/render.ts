@@ -114,8 +114,8 @@ export class Renderer {
   view: { x: number; y: number; h: number };
   shake = 0;
   revealCloaked: ReadonlySet<number> = new Set();
-  /** The ships flown from this screen: an ability refused for want of energy shows on these. */
-  ownShips: ReadonlySet<number> = new Set();
+  /** The players flying from this screen: an ability refused for want of energy shows on their ships. */
+  ownSeats: ReadonlySet<number> = new Set();
   /** Those of them being steered (see ViewHost). */
   steered: ReadonlySet<number> = new Set();
   /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
@@ -327,7 +327,7 @@ export class Renderer {
     return maxViewHeight(this.arena, this.aspect);
   }
 
-  /** Frame the ships in play (framedShips, taking the short way across the wrap), easing toward the target. */
+  /** Frame the ships in play (framed, taking the short way across the wrap), easing toward the target. */
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
     if (world) followWorld(this.view, world, this.camCfg, this.aspect, dt, snap);
     else follow(this.view, this.arena, [], this.camCfg, this.aspect, dt, snap);
@@ -474,7 +474,7 @@ export class Renderer {
           this.shipView(e.id)?.hit(e.amount, e.by?.look === 'beam');
           break;
         case 'refused':
-          if (this.ownShips.has(e.id)) this.shipView(e.id)?.refuse();
+          if (world.ships.some((s) => s.id === e.id && this.ownSeats.has(s.player))) this.shipView(e.id)?.refuse();
           break;
         case 'deflect': {
           const s = world.ships.find((sh) => sh.id === e.id);
