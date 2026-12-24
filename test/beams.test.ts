@@ -232,6 +232,42 @@ test('lightning arcs on from where it strikes the central body, but not through 
   assert.equal(struck(0, 1), false, 'round the side');
 });
 
+test('lightning does not go through the central body from a rock either', () => {
+  const hit = (degreesRound: number) => {
+    const { w, s, t } = duel('psion_arbiter', 'talon_interceptor');
+    const { r } = w.centralBody, rock = 10;
+    Object.assign(s, { x: -r - 300, y: 0 });
+    Object.assign(w.spawnAsteroid({ r: rock, x: -r - rock - 20, y: 0, vx: 0, vy: 0 }), { hp: 99 });
+    const out = r + t.r + 5, way = toRadians(degrees(degreesRound));
+    Object.assign(t, { x: Math.cos(way) * out, y: Math.sin(way) * out });
+    // Far enough for any place round the body.
+    w.fireBeam(s, { ...ability(s.cfg, 'primary', 'beam'), chain: { jumps: 5, range: 999 } }, s.angle);
+    return t.crew < t.cfg.crew;
+  };
+  assert.deepEqual([140, 90, 0, -90, -140].map(hit), [true, false, false, false, true]);
+});
+
+test('a piercing beam does not hit a ship again with the arc from what it went through first', () => {
+  const beam = ability(byId('psion_arbiter'), 'primary', 'beam');
+  const { w, s, t } = duel('psion_arbiter', 'talon_interceptor', { aCfg: withAbility('psion_arbiter', 'primary', { pierces: true }) });
+  w.spawnAsteroid({ r: 15, x: 130, y: 400, vx: 0, vy: 0 });
+  w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+  assert.equal(t.crew, t.cfg.crew - beam.damage);
+});
+
+test('a sweeping beam arcs on from the central body once, not at every step', () => {
+  const { w, s, t } = duel('psion_arbiter', 'talon_interceptor', { aCfg: withAbility('psion_arbiter', 'primary', { sweepArc: degrees(10), sweepTime: 0.5 }), rules: weightless });
+  const { r } = w.centralBody;
+  Object.assign(s, { x: -r - s.r - 150, y: 0 }); t.x = 1500;
+  const rocks = Array.from({ length: 16 }, (_, i) => w.spawnAsteroid({ r: 6, x: -r - 10 - 14 * (i % 4), y: (i < 8 ? 1 : -1) * (60 + 14 * (Math.floor(i / 4) % 2)), vx: 0, vy: 0 }));
+  for (const a of rocks) a.hp = a.maxHp = 99;
+  let arcs = 0;
+  w.onEvent = (e: SimEvent) => { if (e.type === 'beam' && e.arc) arcs++; };
+  w.step([{ primary: true }]);
+  hold(w, 0.6, [{}], s, t, ...rocks);
+  assert.equal(arcs, 5);
+});
+
 test('a light wall burns a ship that flies through it and stops shots', () => {
   const { w, s, t } = duel('grid_lightjet', 'talon_interceptor');
   s.y = 600; s.vx = 300;

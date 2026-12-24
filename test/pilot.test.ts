@@ -271,6 +271,10 @@ const rows: Row[] = [
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'knows how far lightning arcs on from a shielded enemy, from hull to hull', press: both(enemyAt(300), besideEnemy(179), enemyShield(3)), leave: both(enemyAt(300), besideEnemy(181), enemyShield(3)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at an asteroid that it would arc on to the enemy from', press: both(enemyAt(330, 40), rockAt(250)), leave: enemyAt(330, 40) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'does not fire its lightning at an asteroid when it would only arc on to a shield', press: both(enemyAt(330, 40), rockAt(250)), leave: both(enemyAt(330, 40), rockAt(250), enemyShield(3)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'does not count a drone that its lightning would reach only straight from a shielded enemy, not by way of an asteroid', press: both(enemyAt(330, 40), rockAt(250), besideEnemy(110)), leave: both(enemyAt(330, 40), rockAt(250), besideEnemy(110), enemyShield(3)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'does not fire its lightning by way of an asteroid at a shield while it is after a decoy', press: both(enemyAt(330, 40), rockAt(250), decoyAside), leave: both(enemyAt(330, 40), rockAt(250), decoyAside, enemyShield(3)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a missile that it would arc on to the enemy from', press: both(enemyAt(330, 40), missileAhead(true)), leave: both(enemyAt(330, 40), missileAhead(false)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at the central body when it would arc on to the enemy from there', press: byTheBody(130), leave: byTheBody(-130) },
   { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires its beam at a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches its decoy near a shielded enemy too', press: both(enemyAt(200), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
@@ -412,6 +416,19 @@ function chargesFirst(degreesOff: number): Setup {
 /** A Mire Leech's mine this far from us, coming at us at 250. */
 function mineAt(distance: number): Setup {
   return shotAt(distance, { ...ability(byId('mire_leech'), 'secondary', 'projectile'), speed: 250 });
+}
+/** One of the enemy's decoys, well off our nose and nearer than the enemy. */
+function decoyAside(at: Scene): void { droneAt(0, 'decoy')(at); at.w.arena.placeFrom(at.w.drones[0], at.s, fromDegrees(-60), 240); }
+/** An enemy shot hanging 250 ahead of us, which can be shot down or not. */
+function missileAhead(shootable: boolean): Setup { return (at) => { shotAhead(250, 0)(at); at.w.projectiles[0].shootable = shootable; }; }
+/** We are 200 off the central body's surface and face it; the enemy is this far round it from where our beam strikes, near to us (or on its far side, if negative). */
+function byTheBody(aside: number): Setup {
+  return ({ w, s, t }) => {
+    const { centralBody } = w;
+    w.arena.placeFrom(s, centralBody, fromDegrees(180), centralBody.r + 200);
+    const strikes = w.arena.pointFrom(centralBody, fromDegrees(180), centralBody.r);
+    w.arena.placeFrom(t, strikes, fromDegrees(aside > 0 ? 120 : 60), Math.abs(aside));
+  };
 }
 /** One of the enemy's drones beyond it, with this much room between their hulls. */
 function besideEnemy(gap: number): Setup {

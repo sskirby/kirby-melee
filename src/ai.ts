@@ -1036,8 +1036,8 @@ export class AIPilot {
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
     const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
     if (distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance)) return true;
-    // Lightning gets to it as well from a rock, a drone, a shot or the central body.
-    return !ab.sweepArc && ab.chargeTime <= 0 && arcsOnTo(w, s, ab, s.angle, ab.width, enemy);
+    // Lightning gets to it as well from a rock, a drone, a shot or the central body, which is no use while it is shielded.
+    return guardLeft(enemy) <= 0 && arcsOnTo(w, s, ab, s.angle, ab.width, enemy);
   }
 
   /** Is there the energy to start holding this ability, or are we holding it already? */
