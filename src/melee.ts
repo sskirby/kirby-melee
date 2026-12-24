@@ -107,8 +107,8 @@ export class MeleeRoom {
    * it is somebody else, from another tab of the same browser: `seatLate`.
    */
   private maybeSeated(ch: Channel): boolean {
-    const seat = ch.token ? this.seats.find((s) => s.ch && s.token === ch.token) : undefined;
-    return !!seat && this.session.heardFrom(seat.ch!) <= this.session.cameAt(ch);
+    const { session } = this;
+    return !!ch.token && this.seats.some((s) => s.ch && s.token === ch.token && session.heardFrom(s.ch) <= session.cameAt(ch));
   }
 
   /** Every now and then: a seat for whoever had to wait until we knew that they are somebody else. */

@@ -239,6 +239,7 @@ test('once the room code no longer works, the host\'s menu does not offer it', a
   p.game.render();
   assert.match(p.text('open-seats'), /Your room code has stopped working: host again to let others in/);
   assert.doesNotMatch(p.text('open-seats'), /TEST|Copy link/);
+  assert.doesNotMatch(p.text('net-info'), /TEST/);
   p.game.lobby.brokerChanged(r.hostLink as unknown as NetLink, 'gone');
   assert.match(p.text('toast'), /nobody else can join/);
 });

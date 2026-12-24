@@ -1060,7 +1060,7 @@ function Online({ g }: GameProps) {
 const pingText = (rtt: number) => `${Math.round(rtt)} ms ping`;
 
 export function netInfoText(o: OnlineSession): string {
-  const parts = [`${o.watching ? 'Watching' : 'Online'}${o.code ? ` · room ${o.code}` : ''}`];
+  const parts = [`${o.watching ? 'Watching' : 'Online'}${o.code && !(o.melee && o.codeGone) ? ` · room ${o.code}` : ''}`];
   if (o.rtt != null) parts.push(pingText(o.rtt));
   // Host: how long after a key press it takes effect. A guest sees its own at once (src/foresight.ts).
   if (o.lock && !o.lock.watching && o.me === 0) parts.push(`${Math.round(o.lock.delayTicks * o.lock.world.dt * 1000)} ms delay`);

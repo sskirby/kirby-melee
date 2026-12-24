@@ -762,3 +762,43 @@ test('two players in one browser, whose pages bring the same token, each have a 
   r.pass(3);
   assert.deepEqual([r.watchers[0].online!.me, twin.online!.me], [2, 3]);
 });
+
+test('of two players in one browser, one whose page died and is back before the host missed it has one seat', async () => {
+  const r = await melee(2), first = await again(r);
+  r.settle();
+  const second = await browser(), end = r.watch(second, { token: 'token-2' });
+  r.settle();
+  r.pass(3);
+  assert.deepEqual([first.online!.me, second.online!.me], [2, 3]);
+  end.loses = () => true; // the second page has died
+  r.guest.leaveOnline(); // and there is room for one more
+  r.settle();
+  const back = await again(r);
+  r.pass(3);
+  assert.deepEqual([r.host.crowd.length, back.online!.me], [3, SPECTATOR]);
+  end.drop();
+  r.settle();
+  assert.deepEqual([r.host.crowd.length, back.online!.me], [3, 2]);
+});
+
+test('back to duels with a player whose page is back already on another connection: that one is offered the seat', async () => {
+  const r = await melee(4);
+  r.guest.leaveOnline();
+  r.settle();
+  r.ends[0].loses = () => true;
+  const back = await again(r);
+  r.settle();
+  r.host.setMode('duel');
+  r.settle();
+  assert.equal(back.joining, 'TEST');
+});
+
+test('back to duels with the first who joined gone, and the room code dead: the host is told of nobody who comes', async () => {
+  const r = await melee(3);
+  r.guest.leaveOnline();
+  r.settle();
+  r.hostLink.broker = 'gone';
+  r.host.setMode('duel');
+  r.settle();
+  assert.match(r.host.left!.reason!, /^Whoever joined first has left\. Your room code has stopped working too/);
+});

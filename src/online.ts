@@ -1013,7 +1013,9 @@ export class OnlineSession {
       this.melee.tell();
       return;
     }
-    const last = this.melee!, seat = last.seats.findIndex((s) => !!s.ch && s.ch !== this.link), first = this.spectators.find((sp) => seat > 0 && last.seatOf(sp.ch) === seat);
+    const last = this.melee!, seat = last.seats.findIndex((s) => !!s.ch && s.ch !== this.link), token = last.seats[seat]?.token;
+    // (Their latest connection: one of the page before it may be there still, dead.)
+    const first = seat > 0 ? this.spectators.filter((sp) => last.seatOf(sp.ch) === seat || (!!token && sp.ch.token === token && last.seatOf(sp.ch) < 0)).at(-1) : undefined;
     const other = this.linkLost ? undefined : this.game.crowd[last.seatOf(this.link)]; // (without a seat, they are about to say: leaveMelee)
     const who = this.nameOf(seat);
     this.names = [this.game.myName, other?.name ?? ''];
@@ -1022,7 +1024,7 @@ export class OnlineSession {
     this.game.crowd = [];
     if (this.linkLost) { // those left came to watch, as far as their connections go: the first of them joins again to play
       this.linkLost = false;
-      this.guestLeft(first ? `${who} joins again to play against you.` : 'Everyone else has left.');
+      this.guestLeft(!first ? 'Everyone else has left.' : this.codeGone ? 'Whoever joined first has left.' : `${who} joins again to play against you.`);
       const room = this.game.online;
       if (first && room?.maySit) room.offerSeat(first);
       return;
