@@ -208,6 +208,9 @@
     },
     "abilityCost": {
      "$ref": "#/definitions/Positive"
+    },
+    "primaryCost": {
+     "$ref": "#/definitions/Positive"
     }
    },
    "additionalProperties": false,
@@ -223,19 +226,20 @@
   "Gear": {
    "type": "object",
    "properties": {
-    "splitShot": {
+    "swing": {
      "type": "object",
      "properties": {
-      "every": {
-       "$ref": "#/definitions/Count"
-      },
       "angle": {
        "$ref": "#/definitions/Degrees"
+      },
+      "shots": {
+       "$ref": "#/definitions/Count",
+       "minimum": 3
       }
      },
      "required": [
-      "every",
-      "angle"
+      "angle",
+      "shots"
      ],
      "additionalProperties": false,
      "patternProperties": {

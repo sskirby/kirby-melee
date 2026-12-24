@@ -5,7 +5,8 @@ import { byId, duel, hold, run, ships, weightless, withAbility } from './arena.t
 import { ability, readJson } from './helpers.ts';
 import { loadConfig } from '../src/config.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
-import { fromDegrees, normAngle, radians, toDegrees } from '../src/angles.ts';
+import { fromDegrees, normAngle, toDegrees } from '../src/angles.ts';
+import { courseOf } from '../src/motion.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { World, type Drone } from '../src/sim.ts';
 import { scorch } from '../src/sim/fields.ts';
@@ -23,57 +24,70 @@ const pair = (ship: ShipConfig | string, ids: string[], foe = 'bastion_carrier')
 const FIRE = [{ primary: true }], SPECIAL = [{ secondary: true }], THRUST = [{ thrust: true }];
 const at = (x: number, y: number, r: number) => ({ x, y, r, vx: 0, vy: 0 });
 
-test('split shot: every other volley of the main gun sends a shot out either side as well', () => {
-  const { w, s, t } = pair('talon_interceptor', ['split']);
-  t.x = -900;
-  const volleys: number[] = [];
-  for (let i = 0; i < 4; i++) {
-    const before = w.projectiles.length;
-    s.cd.primary = 0;
+/** How far off the nose each of the next volleys or beams of a ship's main gun goes, in degrees, whatever the ship turns to in between. */
+function aims(ship: ShipConfig | string, ids: string[], n: number): number[] {
+  const { w, s, t } = pair(ship, ids);
+  t.x = -900; t.y = -900;
+  return Array.from({ length: n }, () => {
+    s.angle = fromDegrees(20); s.energy = s.cfg.energy.max; s.cd.primary = 0;
+    w.projectiles = []; w.drainEvents();
     w.useAbility(s, 'primary');
-    volleys.push(w.projectiles.length - before);
-  }
-  assert.deepEqual(volleys, [3, 1, 3, 1]);
-  const [, left, right] = w.projectiles;
-  assert.ok(left.vy > 0 && right.vy < 0 && Math.abs(left.vy + right.vy) < 1e-9);
-  assert.equal(left.damage, w.projectiles[0].damage);
+    for (let i = 0; s.charging && i < 5 / w.dt; i++) { s.angle = fromDegrees(20); w.step([]); }
+    const [p] = w.projectiles, beam = w.drainEvents().find((e) => e.type === 'beam');
+    return toDegrees(normAngle((p ? courseOf(p) : (beam as { angle: number }).angle) - fromDegrees(20)));
+  });
+}
+
+test('swinging gun: shots and beams swing to both sides and back in a sine wave, the first one straight ahead', () => {
+  const { angle, shots } = gearOf('swing').swing!;
+  const wave = Array.from({ length: shots + 2 }, (_, i) => angle * Math.sin((i / shots) * 2 * Math.PI));
+  assert.ok(Math.max(...wave) === angle && Math.min(...wave) < -angle * 0.99);
+  const beams = ships.filter((s) => s.primary?.type === 'beam' && !s.primary.sweepArc && !s.primary.autoAim).map((s) => s.id);
+  assert.ok(beams.some((id) => ability(byId(id), 'primary', 'beam').chargeTime), 'one that charges up too');
+  for (const id of ['starwing_brawler', ...beams]) aims(id, ['swing'], wave.length).forEach((at, i) => assert.ok(Math.abs(at - wave[i]) < 1e-6, `${id}, shot ${i}: ${at}, not ${wave[i]}`));
+  assert.ok(aims('starwing_brawler', [], 5).every((at) => Math.abs(at) < 1e-9));
 });
 
-test('split shot: a beam splits in three, which reaches an enemy off to the side', () => {
-  const lost = (...ids: string[]) => {
-    const { w, s, t } = pair('concord_explorer', ids, 'kharr_raptor');
-    t.x = 300 * Math.cos(fromDegrees(13)); t.y = s.y + 300 * Math.sin(fromDegrees(13));
-    const { crew } = t;
-    w.step(FIRE);
-    return crew - t.crew;
+test('swinging gun: a volley swings as one, and each volley of a burst is a step of its own', () => {
+  const angles = (ship: string, ...ids: string[]) => {
+    const { w, s, t } = pair(withAbility(ship, 'primary', { jitter: 0 }), ids);
+    t.x = -900; t.y = -900;
+    w.useAbility(s, 'primary');
+    for (let i = 0; i < 0.5 / w.dt; i++) w.step([]);
+    return w.projectiles.map((p) => toDegrees(courseOf(p)));
   };
-  assert.equal(lost(), 0);
-  assert.equal(lost('split'), 2);
+  const step = gearOf('swing').swing!.angle * Math.SQRT1_2;
+  const [a, b, c] = angles('variable_kestrel', 'swing');
+  for (const [got, want] of [[a, 0], [b, step], [c, 2 * step * Math.SQRT1_2]]) assert.ok(Math.abs(got - want) < 1e-6, `${got}, not ${want}`);
+
+  const { w, s } = pair('dominion_wedge', ['swing']), plain = pair('dominion_wedge', []);
+  s.gear!.shots = 1;
+  w.useAbility(s, 'primary'); plain.w.useAbility(plain.s, 'primary');
+  assert.ok(w.projectiles.length > 1);
+  w.projectiles.forEach((p, i) => assert.ok(Math.abs(toDegrees(courseOf(p)) - toDegrees(courseOf(plain.w.projectiles[i])) - step) < 1e-6));
 });
 
-test('split shot: beams that charge up, sweep or aim themselves split too', () => {
-  const beams = (id: string) => {
-    const { w, s } = pair(id, ['split']);
-    let most = 0;
-    for (let i = 0; i < 3 / w.dt && !most; i++) { w.step(i ? [] : FIRE); most = w.drainEvents().filter((e) => e.type === 'beam' && e.owner === s.id && !e.arc).length; }
-    return most;
-  };
-  const guns = ships.filter((s) => s.primary?.type === 'beam');
-  assert.ok(guns.some((s) => s.primary!.type === 'beam' && s.primary!.chargeTime) && guns.some((s) => s.primary!.type === 'beam' && s.primary!.sweepArc) && guns.some((s) => s.primary!.type === 'beam' && s.primary!.autoAim));
-  for (const { id } of guns) assert.equal(beams(id), 3, id);
-});
-
-test('split shot: every ship with a gun that shoots sends out two more to a side, and they take no place of its own', () => {
-  for (const cfg of ships) {
-    const { primary } = cfg;
-    if (primary?.type !== 'projectile') continue;
-    const count = (...ids: string[]) => { const { w } = pair(cfg, ids); for (let i = 0; i < 30 && !w.projectiles.length; i++) w.step(i < 5 ? FIRE : []); return w.projectiles.length; };
-    assert.equal(count('split') - count(), 2 * (primary.orbit ? 1 : primary.sides?.length || 1), cfg.id);
+test('swinging gun: a sweeping beam sweeps a little to one side, and one that aims itself is a little off', () => {
+  for (const { id } of ships.filter((s) => s.primary?.type === 'beam' && (s.primary.sweepArc || s.primary.autoAim))) {
+    const first = (shots: number) => {
+      const { w, s } = pair(id, ['swing']);
+      s.gear!.shots = shots;
+      w.step(FIRE); w.step([]);
+      return (w.drainEvents().find((e) => e.type === 'beam') as { angle: number }).angle;
+    };
+    assert.ok(Math.abs(toDegrees(normAngle(first(2) - first(0))) - gearOf('swing').swing!.angle) < 1e-6, id);
   }
-  const { w, s } = pair('grid_lightjet', ['split']); // two discs out at most
-  for (let i = 0; i < 2; i++) { s.cd.primary = 0; assert.ok(w.useAbility(s, 'primary')); }
-  s.cd.primary = 0;
-  assert.ok(!w.useAbility(s, 'primary'));
+});
+
+test('swinging gun: the main gun costs less, and the special neither costs less nor swings', () => {
+  const plain = byId('talon_interceptor'), ship = fitted(plain, 'swing');
+  assert.ok(Math.abs(ship.primary!.energyCost / plain.primary!.energyCost - 0.8) < 1e-9);
+  assert.equal(ship.secondary!.energyCost, plain.secondary!.energyCost);
+  const { w, s } = pair(plain, ['swing']);
+  s.gear!.shots = 2;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(courseOf(w.projectiles[0])) < 1e-9);
+  assert.equal(s.gear!.shots, 2);
 });
 
 /** The ship shoots at a rock to its right, with the enemy out of its line, up and to the left of the rock. Returns the crew it lost. */
@@ -250,7 +264,7 @@ test('battering ram: it adds to a ship\'s own ramming buff, and leaves other buf
 });
 
 test('a fight with every one of them comes out the same from a saved world', () => {
-  const { w } = pair('talon_interceptor', ['split', 'bank', 'mines', 'exhaust', 'ram']);
+  const { w } = pair('talon_interceptor', ['swing', 'bank', 'mines', 'exhaust', 'ram']);
   const keys = [{ thrust: true, primary: true, secondary: true, left: true }];
   run(w, 1.5, keys);
   const copy = new World(w.game, w.ships.map((s) => s.cfg), { seed: 2 });
@@ -258,69 +272,6 @@ test('a fight with every one of them comes out the same from a saved world', () 
   for (const x of [w, copy]) run(x, 1.5, keys);
   assert.equal(hashWorld(copy), hashWorld(w));
   assert.deepEqual(copy.ships[0].gear, w.ships[0].gear);
-});
-
-/** How the extra shots of a ship's first volley leave: degrees off the nose, smallest first. */
-const extras = (w: World) => w.projectiles.filter((p) => p.extra).map((p) => Math.round(toDegrees(normAngle(radians(p.angle - w.ships[0].angle))))).sort((a, b) => a - b);
-
-test('split shot: the extra shots leave outside a fan, or either side of the nose if the gun fires all round', () => {
-  const { angle } = gearOf('split').splitShot!;
-  const fan = pair(withAbility('talon_interceptor', 'primary', { spread: 40, count: 3 }), ['split']);
-  fan.w.useAbility(fan.s, 'primary');
-  assert.deepEqual(extras(fan.w), [-20 - angle, 20 + angle]);
-  const ring = pair('bastion_carrier', ['split']);
-  ring.w.useAbility(ring.s, 'primary');
-  assert.deepEqual(extras(ring.w), [-angle, angle]);
-});
-
-test('split shot: the extra shots of a charged gun are as big and strong as the rest', () => {
-  const { w, s } = pair('red_marlin', ['split']);
-  for (let i = 0; i < 4 / w.dt && !w.projectiles.length; i++) w.step(i < 1 / w.dt ? FIRE : []);
-  assert.equal(w.projectiles.length, 3);
-  const plain = duel('red_marlin', 'bastion_carrier', { rules: weightless });
-  plain.w.step(FIRE); for (let i = 0; i < 1 / w.dt && !plain.w.projectiles.length; i++) plain.w.step([]);
-  assert.ok(w.projectiles[0].damage > plain.w.projectiles[0].damage, 'charged');
-  for (const p of w.projectiles) assert.deepEqual([p.damage, p.r, p.mult], [w.projectiles[0].damage, w.projectiles[0].r, w.projectiles[0].mult]);
-  assert.ok(s.alive);
-});
-
-test('split shot: only the main gun splits', () => {
-  const { w, s } = pair('talon_interceptor', ['split']);
-  w.useAbility(s, 'secondary');
-  assert.equal(w.projectiles.length, 1);
-});
-
-test('split shot: only a caught disc of the ship\'s own gives energy back, not the extra ones', () => {
-  const back = (...ids: string[]) => {
-    const { w, s } = pair('grid_lightjet', ids);
-    w.ships[1].x = -2000; w.ships[1].y = -900;
-    s.energy = 10;
-    w.useAbility(s, 'primary');
-    const paid = s.energy;
-    let caught = 0, got = 0;
-    for (let i = 0; i < 6 / w.dt; i++) {
-      const was = s.energy;
-      w.step([]);
-      const n = w.drainEvents().filter((e) => e.type === 'catch').length;
-      if (n) { caught += n; got += Math.round(s.energy - was); }
-    }
-    assert.ok(paid < 10);
-    return [caught, got];
-  };
-  const [one, refund] = back();
-  assert.equal(one, 1);
-  assert.deepEqual(back('split'), [3, refund]);
-});
-
-test('split shot: more knives than the circle has places each get one of their own', () => {
-  const { w, s, t } = pair('polite_disagreement', ['split']);
-  t.x = 2000; t.y = -900;
-  hold(w, 9, FIRE, t);
-  s.energy = s.cfg.energy.max;
-  const most = ability(s.cfg, 'primary', 'projectile').maxActive!, knives = w.projectiles.filter((p) => p.orbit && !p.launched);
-  assert.ok(knives.length > most, `${knives.length}`);
-  for (const p of knives) for (const q of knives) assert.ok(p === q || w.arena.distance(p, q) > p.r, 'on top of each other');
-  assert.equal(knives.filter((p) => !p.extra).length, most);
 });
 
 /** The ship flies nowhere, with a rock 200 ahead of it and the enemy at (x, y). */

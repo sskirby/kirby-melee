@@ -1,14 +1,14 @@
 // What the gauntlet's upgrades build into a ship that changes how it plays (Gear in src/types.ts, set in
-// config/gauntlet.json): split shots, bank shots, mines, burning exhaust and a ram.
+// config/gauntlet.json): a gun that swings, bank shots, mines, burning exhaust and a ram.
 
-import { HALF_TURN, normAngle, times, toRadians, turned, within, type Radians } from '../angles.ts';
+import { FULL_TURN, HALF_TURN, normAngle, radians, times, toRadians, turned, within, type Radians } from '../angles.ts';
 import { setCourse, speedOf } from '../motion.ts';
-import { cos } from '../trig.ts';
+import { cos, sin } from '../trig.ts';
 import { isCloaked, type ShotLaunch } from './common.ts';
 import { lureOf } from './drones.ts';
 import { spawnProjectile } from './projectiles.ts';
 import type { World } from '../sim.ts';
-import type { Ability, Gear } from '../types.ts';
+import type { Ability } from '../types.ts';
 import type { Asteroid, Body, CentralBody, Point, Projectile, Ship } from '../entities.ts';
 
 const MINE_COLOR = '#ffb347';
@@ -46,15 +46,16 @@ export function layMine(world: World, s: Ship): void {
   spawnProjectile(world, s, { ...at, angle: turned(s.angle, HALF_TURN), speed: 0, ab, noFriendly: true });
 }
 
-// ---------------------------------------------------------------- split shots
+// ---------------------------------------------------------------- swinging gun
 
-/** Whether a gun can be split: shots or a beam that leave from the ship. */
-export const canSplit = (ab: Ability): boolean => ab.type === 'beam' || (ab.type === 'projectile' && ab.spawnAt !== 'enemy');
-
-/** The main gun fires: if it is this volley's turn to be split in three, how. Counts the volley. */
-export function splitsNow(s: Ship, ab: Ability): Gear['splitShot'] | null {
-  const split = s.cfg.gear?.splitShot;
-  return split && ab === s.cfg.primary && s.gear!.shots++ % split.every === 0 ? split : null;
+/**
+ * How far off its aim a volley or beam goes: none, but for a main gun that swings. That goes from side to side in a sine
+ * wave, a step with each volley, so that a player can see where the next will go. Counts the volley.
+ */
+export function swing(s: Ship, ab: Ability): Radians {
+  const by = s.cfg.gear?.swing;
+  if (!by || ab !== s.cfg.primary) return radians(0);
+  return times(toRadians(by.angle), sin((s.gear!.shots++ % by.shots) / by.shots * FULL_TURN));
 }
 
 // ---------------------------------------------------------------- bank shots

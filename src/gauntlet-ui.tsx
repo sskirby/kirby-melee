@@ -207,7 +207,7 @@ const crewLine = ({ crew, ship, gained }: GauntletRun): string => `${ship.name}:
 const nextLine = ({ fight }: GauntletRun): string => `${fight.ship.name}, ${SKILL_NAMES[fight.skill]} pilot, balance score ${scoreText(fight.ship.score)}`;
 
 const STAT_NAMES: Record<keyof UpgradeStats, string> = {
-  crew: 'crew', energy: 'energy', regen: 'energy refill', abilityCost: 'ability costs', thrust: 'thrust', maxSpeed: 'top speed', turnRate: 'turning',
+  crew: 'crew', energy: 'energy', regen: 'energy refill', abilityCost: 'ability costs', primaryCost: 'main gun cost', thrust: 'thrust', maxSpeed: 'top speed', turnRate: 'turning',
 };
 
 /** The upgrades the ship has, each with how often it was picked, and what they come to: "energy refill +56%, turning +6%". Null without any. */

@@ -51,7 +51,7 @@ export interface Ship extends Body {
   /** Which side it fights for. Ships on one side are allies: their weapons, drones and computer pilots leave each other alone. */
   side: number;
   cfg: FittedShip;
-  /** For a ship with gear (src/sim/gear.ts): seconds until it can lay its next mine and its next bit of fire, and how often its main gun has fired. */
+  /** For a ship with gear (src/sim/gear.ts): seconds until it can lay its next mine and its next bit of fire, and how many volleys its swinging gun has fired. */
   gear?: { mine: number; fire: number; shots: number };
   angle: Radians;
   crew: number;
@@ -70,7 +70,7 @@ export interface Ship extends Body {
   /** A beam charging up. */
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
   /** A sweeping beam: each target is hit once. */
-  sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number; /** What the two beams beside it have hit, when it is split. */ sides?: Set<number>[] } | null;
+  sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number; /** How far off its aim it goes, from a gun that swings. */ off?: Radians } | null;
   /** A burst of shots under way in each slot: the volleys still to come, and the time to the next. */
   salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number } | null>;
   /** A jump drive spooling. */
@@ -96,7 +96,7 @@ export interface Ship extends Body {
   holdCharge: { ab: ProjectileAbility; slot: Slot; t: number } | null;
   /** Where the light wall being laid got to. */
   wallLast: [number, number] | null;
-  /** Seconds until a light wall or a trail of fire can hurt it again. */
+  /** Seconds until a light wall can hurt it again. */
   wallHitCooldown: number;
   /** Seconds until the fire of a hot exhaust burns it again. Only on a ship that has been in one. */
   burnCooldown?: number;
@@ -184,8 +184,6 @@ export interface Projectile extends Body {
   bounces: number;
   /** How many times it can still bounce and turn on the enemy (a bank shot). */
   banks?: number;
-  /** One of the two beside a split shot, which don't count towards maxActive. */
-  extra?: boolean;
   noFriendly: boolean;
   /** Id of the ship that has already dodged this shot (holo-field). */
   missed?: number | null;

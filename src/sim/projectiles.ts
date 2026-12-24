@@ -1,12 +1,12 @@
 // Shots: launching volleys, flying (homing, orbiting, returning), and what
 // they do when they burst, explode, stop or hit.
 
-import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Degrees, type Radians } from '../angles.ts';
+import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Radians } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { afterTurns, isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
-import { bankOff, banks, canBank, splitsNow } from './gear.ts';
+import { bankOff, banks, canBank, swing } from './gear.ts';
 import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, BLAST } from './damage.ts';
@@ -33,7 +33,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     const d = hypot(tx, ty);
     if (d < o.r + p.r + 4) {
       p.alive = false;
-      o.energy = Math.min(o.cfg.energy.max, o.energy + (p.extra ? 0 : p.returns!.refund ?? 0));
+      o.energy = Math.min(o.cfg.energy.max, o.energy + (p.returns!.refund ?? 0));
       world.emit({ type: 'catch', id: o.id, x: p.x, y: p.y, color: p.color });
       return;
     }
@@ -138,7 +138,6 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     noFriendly: !!(o.noFriendly || ab.orbit || ab.returns),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
-  if (o.extra) p.extra = true;
   const { bankShot } = owner.cfg.gear ?? {};
   if (bankShot && o.ability && canBank(o.ability)) p.banks = bankShot.bounces;
   world.add(world.projectiles, p);
@@ -162,9 +161,8 @@ function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
   for (let n = 1; n < places; n++) {
     if (!circling.some((p) => within(normAngle(p.theta - place(n)), gap / 2))) return place(n);
   }
-  if (circling.length >= places && !s.cfg.gear?.splitShot) return place(circling.length); // every place is taken: with no maxActive, they double up
-  // Knives thrown before the other slot's came out are between places, and can be in the way of two, and those of a split
-  // throw are more than there are places: into the widest gap.
+  if (circling.length >= places) return place(circling.length); // every place is taken: with no maxActive, they double up
+  // Knives thrown before the other slot's came out are between places, and can be in the way of two: into the widest gap.
   let widest = 0, middle = turned(s.angle, HALF_TURN);
   for (const p of circling) {
     const toNext = Math.min(FULL_TURN, ...circling.map((q) => normAngle(q.theta - p.theta - HALF_TURN) + HALF_TURN).filter((by) => by > 1e-9));
@@ -175,11 +173,11 @@ function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
 
 export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1): void {
   if (ab.spawnAt === 'enemy') { beamIn(world, s, ab, mult); return; }
-  const split = splitsNow(s, ab);
   if (ab.orbit) {
-    for (let i = 0; i < (split ? 3 : 1); i++) spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: freeOrbitPlace(world, s, ab), extra: i > 0 });
+    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: freeOrbitPlace(world, s, ab) });
     return;
   }
+  const aside = swing(s, ab);
   const noseX = cos(s.angle), noseY = sin(s.angle);
   const count = ab.count ?? 1;
   const spread = toRadians(ab.spread ?? degrees(0));
@@ -208,7 +206,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
         if (ab.jitter) off += toRadians(times(ab.jitter, world.rng() * 2 - 1));
         // Side-by-side shots line up across the firing direction.
         const mx = ring ? 0 : m.x - fs * lateral, my = m.y + fc * lateral;
-        const a = radians(s.angle + side + off);
+        const a = turned(radians(s.angle + side + off), aside);
         const startR = ring ? s.r + ab.radius + 2 : 0;
         spawnProjectile(world, s, {
           x: s.x + mx * noseX - my * noseY + cos(a) * startR,
@@ -220,22 +218,10 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
       }
     }
   }
-  if (split) fireBeside(world, s, ab, split.angle, mult, size);
   if (ab.recoil && ab.mass) {
     // Momentum goes both ways: the shot's push shoves the ship backwards.
     const k = (ab.recoil * ab.mass * ab.speed) / s.mass;
     afterTurns(world, () => kick(s, kickX, kickY, -k));
-  }
-}
-
-/** The two extra shots of a split volley, one either side of it, or of the nose if it goes all round. */
-function fireBeside(world: World, s: Ship, ab: ProjectileAbility, angle: Degrees, mult: number, size: number): void {
-  const spread = toRadians(ab.spread ?? degrees(0));
-  const off = spread >= FULL_TURN - 1e-6 ? toRadians(angle) : turned(toRadians(angle), times(spread, 0.5));
-  const share = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
-  for (const side of ab.sides?.length ? ab.sides : [degrees(0)]) {
-    const middle = turned(s.angle, toRadians(side));
-    for (const way of [1, -1]) spawnProjectile(world, s, { ...world.arena.pointFrom(s, middle, s.r), angle: turned(middle, times(off, way)), vx: s.vx * share, vy: s.vy * share, ab, ability: ab, mult, size, extra: true });
   }
 }
 

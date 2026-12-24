@@ -25,7 +25,6 @@ export interface ShotLaunch {
   mult?: number;
   theta?: Radians;
   noFriendly?: boolean;
-  extra?: boolean;
 }
 
 /** What fireBeam needs: a beam ability, or a held channel beam. */

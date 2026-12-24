@@ -12,7 +12,7 @@ import { times } from './angles.ts';
 import { hashText } from './net.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { Skill } from './skill.ts';
-import { canBank, canSplit } from './sim/gear.ts';
+import { canBank } from './sim/gear.ts';
 import type { Ability, Config, FittedShip, GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
 
 /** What a win offers: crew back, or an upgrade. */
@@ -161,10 +161,10 @@ export function combined(upgrades: readonly GauntletUpgrade[]): UpgradeStats {
   return all;
 }
 
-/** Whether an upgrade would do anything for this ship: a gun to split, a shot to bounce, a special to leave mines with. */
+/** Whether an upgrade would do anything for this ship: a main gun to change, a shot to bounce, a special to leave mines with. */
 export function suits({ primary, secondary }: ShipConfig, { multiply, fit = {} }: GauntletUpgrade): boolean {
-  return !!multiply || !!fit.hotExhaust || !!fit.ram
-    || (!!fit.splitShot && !!primary && canSplit(primary))
+  return Object.keys(multiply ?? {}).some((stat) => stat !== 'primaryCost' || !!primary) || !!fit.hotExhaust || !!fit.ram
+    || (!!fit.swing && !!primary)
     || (!!fit.bankShot && [primary, secondary].some((ab) => !!ab && canBank(ab)))
     || (!!fit.mineLayer && !!secondary);
 }
@@ -187,9 +187,8 @@ export function upgraded(ship: FittedShip, m: UpgradeStats): FittedShip {
     maxSpeed: ship.maxSpeed * (m.maxSpeed ?? 1),
     turnRate: times(ship.turnRate, m.turnRate ?? 1),
   };
-  const cost = m.abilityCost ?? 1;
   for (const slot of ['primary', 'secondary'] as const) {
-    const ab = ship[slot];
+    const ab = ship[slot], cost = (m.abilityCost ?? 1) * (slot === 'primary' ? m.primaryCost ?? 1 : 1);
     if (ab && cost !== 1) copy[slot] = cheaper(ab, cost);
   }
   return copy;

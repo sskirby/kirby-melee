@@ -5,8 +5,8 @@ import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
-import { bankCourse, splitsNow } from './gear.ts';
-import { angleOf, times, toRadians, turned, type Radians } from '../angles.ts';
+import { bankCourse } from './gear.ts';
+import { angleOf, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -25,13 +25,6 @@ export function fireBeam(
     { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; allShots?: boolean } = {},
 ): number {
   return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, allShots });
-}
-
-/** Fire a beam ability's beam and, if the ship's gun splits this time, one either side of it. */
-export function fireMain(world: World, s: Ship, ab: BeamAbility, angle: Radians, opts: Parameters<typeof fireBeam>[4]): void {
-  fireBeam(world, s, ab, angle, opts);
-  const split = splitsNow(s, ab);
-  if (split) for (const way of [1, -1]) fireBeam(world, s, ab, turned(angle, times(toRadians(split.angle), way)), opts);
 }
 
 /** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off`. */

@@ -9,8 +9,8 @@ import { endsOnRelease } from '../abilities/projectile.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
-import { layMine, splitsNow } from './gear.ts';
-import { fireBeam, fireMain, inRange, autoTarget } from './beams.ts';
+import { layMine, swing } from './gear.ts';
+import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -177,9 +177,9 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
     case 'projectile': fireShots(world, s, ab, slot, mult); break;
     case 'beam':
       if (ab.chargeTime > 0) { endBursts(s); s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
-      else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult, ...(splitsNow(s, ab) ? { sides: [new Set<number>(), new Set<number>()] } : {}) };
-      else if (aim) fireMain(world, s, ab, world.arena.bearing(s, aim), { mult, allShots: true });
-      else fireMain(world, s, ab, s.angle, { mult });
+      else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult, ...(s.cfg.gear?.swing ? { off: swing(s, ab) } : {}) };
+      else if (aim) fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), swing(s, ab)), { mult, allShots: true });
+      else fireBeam(world, s, ab, turned(s.angle, swing(s, ab)), { mult });
       break;
     case 'shield':
       s.shield = ab.duration;
@@ -243,7 +243,7 @@ export function release(world: World, s: Ship, slot: Slot): void {
 /** How many of the shots and drones it launched with an ability a ship has out, for maxActive. Stolen ones don't count. */
 export function countActive(world: World, s: Ship, ab: Ability): number {
   let n = 0;
-  for (const p of world.projectiles) if (p.alive && !p.extra && isOwn(p, s, ab)) n++;
+  for (const p of world.projectiles) if (p.alive && isOwn(p, s, ab)) n++;
   for (const d of world.drones) if (d.alive && isOwn(d, s, ab)) n++;
   return n;
 }

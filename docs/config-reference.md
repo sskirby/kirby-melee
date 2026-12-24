@@ -658,10 +658,11 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].multiply.maxSpeed` | Top speed. |
 | `upgrades[].multiply.turnRate` | How fast the ship turns. |
 | `upgrades[].multiply.abilityCost` | The energy both abilities take, for a use and while held, and what a caught disc gives back. Below 1 is cheaper. A cannon that pours in the whole battery (scalesWithEnergy) still does, and does more damage for it. |
+| `upgrades[].multiply.primaryCost` | The same for the main gun alone. With abilityCost too, both count. |
 | `upgrades[].fit` | What it builds into the ship that changes how it plays. A ship it would do nothing for is never offered it, and picking the same one twice adds nothing, so give it a limit of 1. |
-| `upgrades[].fit.splitShot` | The main gun splits in three: an extra shot or beam, as strong as the rest, goes out either side. |
-| `upgrades[].fit.splitShot.every` | It splits on every so-manieth volley, starting with the first: 1 is always, 2 is every other one. (A gun that fires a burst of volleys with each use counts each of them.) |
-| `upgrades[].fit.splitShot.angle` | How far to each side the extra ones go, in degrees off the outermost of the usual ones, or off the nose for a gun that fires all round. |
+| `upgrades[].fit.swing` | The aim of the main gun swings from side to side in a sine wave, a step with each volley. The first goes straight. Knives that circle the ship first do so as before. |
+| `upgrades[].fit.swing.angle` | How far to each side it swings, in degrees. |
+| `upgrades[].fit.swing.shots` | How many volleys (or beams) it takes to swing to both sides and back. |
 | `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body. A shot that has bounced can't hurt the ship that fired it. Mines, held beams and shots that open a storm or a gravity well do not. |
 | `upgrades[].fit.bankShot.bounces` | How many times a shot can do that. A beam does it once. |
 | `upgrades[].fit.mineLayer` | Using the special leaves a mine behind the ship, which hangs where it was laid. |

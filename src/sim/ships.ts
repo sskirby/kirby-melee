@@ -7,8 +7,8 @@ import { SLOTS } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
 import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
 import { continueSalvo, endBursts, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
-import { updateGear } from './gear.ts';
-import { fireBeam, fireMain } from './beams.ts';
+import { swing, updateGear } from './gear.ts';
+import { fireBeam } from './beams.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Ability, Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
@@ -225,7 +225,7 @@ export function updateOngoing(world: World, s: Ship): void {
       const { ab, mult = 1 } = s.charging;
       s.charging = null;
       // A beam fed by the whole battery is wider as well as harder-hitting.
-      fireMain(world, s, ab, s.angle, { mult, width: (ab.width ?? 3) * Math.sqrt(mult) });
+      fireBeam(world, s, ab, turned(s.angle, swing(s, ab)), { mult, width: (ab.width ?? 3) * Math.sqrt(mult) });
     }
   }
   if (s.sweep) {
@@ -233,9 +233,7 @@ export function updateOngoing(world: World, s: Ship): void {
     sw.t += dt;
     const k = rampUp(sw.t, sw.ab.sweepTime);
     const angle = turned(s.angle, toRadians(degrees(sw.ab.sweepArc / 2 - sw.ab.sweepArc * k)));
-    fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult });
-    const { splitShot } = s.cfg.gear ?? {};
-    if (splitShot) sw.sides?.forEach((hitSet, i) => fireBeam(world, s, sw.ab, turned(angle, times(toRadians(splitShot.angle), i ? -1 : 1)), { hitSet, visualDuration: dt * 2.5, mult: sw.mult }));
+    fireBeam(world, s, sw.ab, sw.off ? turned(angle, sw.off) : angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult });
     if (k >= 1) s.sweep = null;
   }
   for (const slot of SLOTS) continueSalvo(world, s, slot);

@@ -513,11 +513,16 @@ export interface UpgradeStats {
   maxSpeed?: Positive;
   turnRate?: Positive;
   abilityCost?: Positive;
+  primaryCost?: Positive;
 }
 
 /** What an upgrade of the gauntlet builds into a ship that changes how it plays (src/sim/gear.ts). */
 export interface Gear {
-  splitShot?: { every: Count; angle: Degrees };
+  swing?: {
+    angle: Degrees;
+    /** @minimum 3 */
+    shots: Count;
+  };
   bankShot?: { bounces: Count };
   mineLayer?: {
     damage: Positive;
