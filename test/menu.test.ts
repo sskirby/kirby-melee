@@ -2,6 +2,7 @@
 // laid out: e2e/menu.spec.ts.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { openGame, words, type BareGame } from './bare-game.ts';
 import type { NetLink } from '../src/net.ts';
 
@@ -12,6 +13,17 @@ const shown = ({ game }: BareGame) => ({ mode: game.mode, picks: game.picks.map(
 /** What each player's team is worth. */
 const worth = ({ game }: BareGame) => game.picks.map((pick) => pick.team.reduce((n, id) => n + game.ship(id).score, 0));
 const PICKS = 'kirbyMelee.picks';
+
+test('the game has the same name everywhere, and nowhere its old one', async () => {
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const page = read('index.html'), app = JSON.parse(read('public/manifest.webmanifest')) as Record<string, string>;
+  const p = await openGame();
+  const title = /<title>(.*)<\/title>/.exec(page)?.[1], loading = words(/<h1.*<\/h1>/.exec(page)![0]);
+  assert.deepEqual([title, app.name, app.short_name, loading], ['Star Melee', 'Star Melee', 'Star Melee', 'STAR MELEE']);
+  assert.ok(p.text('menu').includes('STAR MELEE'), p.text('menu').slice(0, 100));
+  const files = readdirSync(new URL('../src/', import.meta.url), { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f));
+  assert.deepEqual(files.filter((f) => /kirby melee/i.test(read(`src/${f}`))), []);
+});
 
 test('the team battle tab shows teams', async () => {
   const p = await openGame();

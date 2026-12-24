@@ -18,7 +18,7 @@ import { promisify, stripVTControlCharacters } from 'node:util';
 import { bringIn, Conflict, MESSAGE, settledIn } from './bring-in-main.ts';
 import { Place } from './merge-queue.ts';
 import type { Ask } from './merge-queue.ts';
-import { byUs, carried, hasStamp, missing, REPO, STAMPS } from './stamp.ts';
+import { byUs, carried, GH_FROM, hasStamp, missing, REPO, STAMPS } from './stamp.ts';
 import type { Review } from './stamp.ts';
 
 const POLL_SECONDS = Number(process.env.PR_POLL_SECONDS ?? 10); // (the tests are in more of a hurry)
@@ -104,7 +104,7 @@ const CHECKS = /^(\.github\/workflows\/|tools\/(pr|stamp|merge-queue|bring-in-ma
 
 // ---- Cleaning up after a merge ----
 
-const run = (cmd: string, args: string[], cwd?: string): string => execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }).trim();
+const run = (cmd: string, args: string[], cwd?: string): string => execFileSync(cmd, args, { ...(cmd === 'gh' ? GH_FROM : { cwd }), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }).trim();
 const succeeds = (cmd: string, args: string[], cwd?: string): boolean => spawnSync(cmd, args, { cwd }).status === 0;
 
 /** The process ids of the game's servers (tools/serve.ts) running in a folder or one inside it. */
@@ -180,7 +180,7 @@ async function get(url: string): Promise<string> {
 const ask: Ask = async <T>(method: string, url: string, fields: Record<string, string> = {}) => {
   for (let tries = 1; ; tries++) {
     try {
-      const { stdout } = await promisify(execFile)('gh', ['api', '-X', method, `${REPO}/${url}`, ...Object.entries(fields).flatMap(([k, v]) => ['-f', `${k}=${v}`])], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+      const { stdout } = await promisify(execFile)('gh', ['api', '-X', method, `${REPO}/${url}`, ...Object.entries(fields).flatMap(([k, v]) => ['-f', `${k}=${v}`])], { ...GH_FROM, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
       return (stdout.trim() ? JSON.parse(stdout) : undefined) as T;
     } catch (e) {
       const why = (e as { stderr?: string }).stderr?.trim() || String(e);
@@ -406,7 +406,7 @@ async function finishMove(pr: Pull): Promise<boolean> {
 }
 
 async function clean(branch: string): Promise<void> {
-  const pulls = await json<{ merged_at: string | null; head: { sha: string }; number: number }[]>(`pulls?state=all&head=sskirby:${encodeURIComponent(branch)}&per_page=100`);
+  const pulls = await json<{ merged_at: string | null; head: { sha: string }; number: number }[]>(`pulls?state=all&head={owner}:${encodeURIComponent(branch)}&per_page=100`);
   if (branch === 'main' || !pulls.length || !pulls[0].merged_at) throw new Stop(`The newest PR of ${branch} isn't merged, so it stays.`);
   const root = clone();
   // GitHub has deleted the branch by now, but keeps the PR's commits under this name.

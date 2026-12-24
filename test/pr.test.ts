@@ -179,7 +179,9 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
     [/goes into flak, not main/, github({ base: { ref: 'flak', repo: { full_name: 'sskirby/any-name' } } }, [GREEN])],
     [/is a draft/, github({ draft: true }, [GREEN])],
     [/outside the project/, github({ author_association: 'NONE' }, [GREEN])],
-    [/comes from a fork/, github({ mergeable_state: 'dirty' }, [[]])], // (main can't be brought into that)
+    // (Main can't be brought into a fork, whether it is still there or not.)
+    [/comes from a fork/, github({ mergeable_state: 'dirty', head: { sha: HEAD, repo: { full_name: 'someone/any-name' } } }, [[]])],
+    [/comes from a fork/, github({ mergeable_state: 'dirty', head: { sha: HEAD, repo: null } }, [[]])],
     [/changes \.github\/workflows\/test\.yml/, github({}, [GREEN], files({ filename: '.github/workflows/test.yml' }))],
     [/changes old\.yml/, github({}, [GREEN], files({ filename: 'old.yml', previous_filename: '.github/workflows/test.yml' }))],
     [/changes tools\/stamp\.ts/, github({}, [GREEN], { ...files(...many), 'pulls/7/files?per_page=100&page=2': [[{ filename: 'tools/stamp.ts' }]] })],
