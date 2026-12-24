@@ -429,7 +429,7 @@ export class AIPilot {
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
     // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy.)
-    if (sit.fetch && !sit.danger && !s.charging && !s.sweep) this.fetch(sit.fetch, steer);
+    if (sit.fetch && !sit.danger && !s.charging && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
 
     out.primary = out.primary || (this.mayUse('primary', sit) && this.want('primary', sit));
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
@@ -583,16 +583,17 @@ export class AIPilot {
     sit.noseOff = normAngle(angleOf(dx, dy) - s.angle);
     const preferred = sit.preferredRange = c.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE;
     const closingSpeed = sit.closingSpeed = speedToward(s.vx, s.vy, dx, dy, Math.max(distance, 1));
-    if (sit.danger) return;
+    if (sit.danger) { this.gunFirst = false; return; }
 
     steer.heading = aim;
     let linedUp = sit.aimedWithin(CLOSE_IN_AIM);
     // Burning with a gun that points backwards aimed at them would take us away: fly there nose first, and turn round in time to arrive gun first.
     if (Math.abs(gunAngle) > QUARTER_TURN) { // (not a broadside, at a quarter turn)
-      const turnTime = Math.abs(gunAngle) / toRadians(times(c.turnRate, statMultiplier(s, 'turnMultiplier')));
+      const turnRate = toRadians(times(c.turnRate, statMultiplier(s, 'turnMultiplier')));
+      const turnTime = turnRate > 0 ? Math.abs(gunAngle) / turnRate : 0; // (a modded ship may not turn at all)
       const nearing = speedToward(s.vx - target.vx, s.vy - target.vy, dx, dy, Math.max(distance, 1));
-      // (It finishes turning round before it thinks again: its own burn brings that moment nearer, so it would swing to and fro.)
-      this.gunFirst = (this.gunFirst && !linedUp) || distance <= preferred + (nearing > 0 ? nearing * turnTime : 0);
+      // (Once begun, it turns the gun nearly to them before it thinks again: its own burn brings that moment nearer, so it would swing to and fro.)
+      this.gunFirst = (this.gunFirst && turnRate > 0 && !linedUp) || distance <= preferred + (nearing > 0 ? nearing * turnTime : 0);
       if (!this.gunFirst) steer.heading = this.leadFor(undefined, target);
       linedUp = !this.gunFirst && within(sit.noseOff, CLOSE_IN_AIM);
     }

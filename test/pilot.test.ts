@@ -557,12 +557,32 @@ test('the computer Ravager Hulk finishes turning its gun to an enemy, even if th
   assert.equal(turns(140, 0), 'right', 'once it has been round, it may fly there again');
 });
 
+test('the computer Ravager Hulk forgets a turn that something else interrupted', () => {
+  const interrupted = (interrupt: Setup) => {
+    const at = scene(byId('ravager_hulk')), pilot = new AIPilot(at.w, at.s);
+    enemyAt(200)(at);
+    pilot.think();
+    assert.equal(pilot.gunFirst, true);
+    interrupt(at);
+    pilot.think();
+    return pilot.gunFirst;
+  };
+  assert.equal(interrupted(() => {}), true);
+  assert.equal(interrupted(falling(0)), false, 'by a fall');
+  assert.equal(interrupted(({ w, s }) => { w.powerUps.push({ id: w.nextId++, kind: 'powerUp', what: w.game.powerUps.kinds.find((k) => k.shieldSeconds)!, r: 12, t: 20, duration: 20, alive: true, x: s.x, y: s.y + 100, vx: 0, vy: 0 }); }), false, 'by a power-up to fetch');
+});
+
 test('with a gun that points backwards, the computer counts on its turn rate as it is now, and closes in even if it cannot turn', () => {
   const hulk = byId('ravager_hulk'), arriving = both(enemyAt(500), drifting(150));
   const quick: Setup = ({ s }) => { s.buff = { ab: { ...ability(byId('basilica_dreadnought'), 'secondary', 'buff'), ramDamage: 0, turnMultiplier: 3 }, t: 5 }; };
   const thrusts = (cfg: ShipConfig, setup: Setup) => { const at = scene(cfg); setup(at); return think(at).thrust; };
   assert.deepEqual([thrusts(hulk, arriving), thrusts(hulk, both(arriving, quick))], [false, true]);
   assert.equal(thrusts({ ...hulk, turnRate: degrees(0) }, enemyAt(700)), true);
+  const stuck = scene({ ...hulk, turnRate: degrees(0) }), pilot = new AIPilot(stuck.w, stuck.s);
+  enemyAt(200)(stuck);
+  pilot.think();
+  both(enemyAt(700), drifting(50))(stuck);
+  assert.equal(pilot.think().thrust, true, 'and even after being near');
 });
 
 test('with a gun that points a little backwards, the computer stops burning when it is time to turn it to the enemy', () => {

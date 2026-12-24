@@ -64,8 +64,8 @@ test('going to another moment is unheard and leaves no events, and is where it w
 });
 
 test('what a computer pilot carries from step to step is all in its memory, which leads a long fight the same way', () => {
-  // (With a second ship each, which their pilots take over.)
-  const options = { reserves: [[byId('red_marlin')], [byId('talon_interceptor')]] };
+  // (With a second ship each, which their pilots take over: the first one's has a gun that points backwards.)
+  const options = { reserves: [[byId('ravager_hulk')], [byId('talon_interceptor')]] };
   const setup = { game: config, ships: [byId('talon_interceptor'), byId('bastion_carrier')], humans: [false, false], skills: ['easy', 'easy'] as Skill[], options };
   const world = new World(config, setup.ships, { ...options, seed: 3 });
   const pilots = world.ships.map((s) => new AIPilot(world, s, 'easy'));
