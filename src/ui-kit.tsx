@@ -6,7 +6,7 @@
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
 import { useEffect, useRef } from 'react';
-import type { ComponentProps, CSSProperties, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
+import type { ComponentProps, CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
 import type { Game } from './main.ts';
@@ -156,12 +156,16 @@ export function HoldButton({ g, action, hotkey, className, children, ...props }:
   return (
     <Button {...props} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
             style={filled ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled}%, transparent ${filled}%)` } : undefined}
-            onPointerDown={(e) => { if (!e.button) start(e.pointerId); }} onPointerLeave={(e) => { if (e.pointerId === pressedBy.current) g.releaseButton(); /* not a mouse resting where a key's button was */ }} onBlur={() => g.releaseButton()}
+            onPointerDown={(e) => { if (!e.button) { letSlide(e); start(e.pointerId); } }} onPointerLeave={(e) => { if (e.pointerId === pressedBy.current) g.releaseButton(); /* not a mouse resting where a key's button was */ }} onBlur={() => g.releaseButton()}
             onKeyDown={(e) => { if (isPress(e) && !e.repeat) start(); }} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */}>
       {children}
       {/* On a touch screen the bar says it. */}
       {!off && <small className={cx(g.touchUi && 'sr-only')}> (hold{hotkey && !g.touchUi && ` ${hotkey}`})</small>}
     </Button>);
+}
+/** A browser ties a finger to what it came down on, so that sliding off that says nothing (pointerleave) until it lifts. Untie it. */
+function letSlide({ target, pointerId }: ReactPointerEvent): void {
+  if (target instanceof Element && target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
 }
 const isPress = (e: { key: string }) => e.key === 'Enter' || e.key === ' ';
 

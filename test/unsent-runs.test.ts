@@ -5,6 +5,7 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
 import { goodRun } from './gauntlet-player.ts';
+import { MAX_HELD } from '../src/held-runs.ts';
 import { parseUnsent } from '../src/unsent-runs.ts';
 import type { SentRun } from '../src/sent-run.ts';
 
@@ -494,4 +495,99 @@ test('a run that sends itself and arrives says nothing, and an older one that is
   await settle();
   assert.equal(game.leaderboard.sending, 'taken');
   assert.match(p.text('send-run'), /^An earlier run hasn't reached the leaderboard yet\./);
+});
+
+/** A finished run with no name given, as its page leaves it behind. */
+async function nameless(): Promise<{ p: BareGame; mine: SentRun }> {
+  const p = await goodRun(), { game } = p;
+  assert.equal(game.myName, '');
+  assert.equal(asked.length, 0);
+  return { p, mine: game.runToSend! };
+}
+const HELD = 'kirbyMelee.heldRuns';
+
+test('a run finished with no name is kept, and goes once one is given on the menu', async () => {
+  const { p, mine } = await nameless(), { game } = p;
+  answer = taken;
+  game.nameGiven();
+  await pass(3);
+  assert.equal(asked.length, 0, 'still no name');
+  game.setMyName('Ann');
+  game.nameGiven();
+  await pass(3);
+  assert.deepEqual(asked, [[mine.seed, 'Ann']]);
+  assert.equal(p.page.localStorage.getItem(HELD), null);
+  game.nameGiven();
+  await pass(1000);
+  assert.equal(asked.length, 1);
+});
+
+test('held runs go as the next run starts, or with a run that is sent, and not just because the page opens', async () => {
+  const { p, mine } = await nameless();
+  answer = taken;
+  const next = await menu(p.page.localStorage.all()); // (the name may be half of one, the page closed as it was typed)
+  next.game.leaderboard.resume();
+  await pass(1000);
+  assert.equal(asked.length, 0);
+  next.game.startMatch({ seed: 3 });
+  await pass(3);
+  assert.deepEqual(asked, [[mine.seed, 'Ann']]);
+
+  asked = [];
+  const other = await menu(p.page.localStorage.all());
+  await other.game.leaderboard.send(run(99), 'Ann');
+  await pass(10);
+  assert.deepEqual(asked.map(([seed]) => seed).sort((a, b) => a - b), [mine.seed, 99].sort((a, b) => a - b));
+});
+
+test('leaving the name box with nothing held does not hurry the runs that are unsent', async () => {
+  const p = await menu(), { game } = p;
+  await game.leaderboard.send(run(1), 'Ann');
+  for (let n = 0; n < 4; n++) { game.nameGiven(); await pass(2); }
+  assert.equal(asked.length, 1, 'the next try is after ten seconds');
+  await pass(2);
+  assert.equal(asked.length, 2);
+});
+
+test('sending the held run on screen sends it once', async () => {
+  const { p, mine } = await nameless(), { game } = p;
+  answer = taken;
+  game.setMyName('Ann');
+  game.sendRun();
+  await settle();
+  game.nameGiven();
+  await pass(1000);
+  assert.deepEqual(asked, [[mine.seed, 'Ann']]);
+});
+
+test('held runs are dropped after a week and by deleting, and only the newest are kept', async () => {
+  const old = await menu(saved());
+  old.page.localStorage.setItem(HELD, JSON.stringify([{ run: run(1), at: AT - 8 * DAY }, { run: run(2), at: AT - 6 * DAY }]));
+  old.game.nameGiven();
+  assert.deepEqual(inBrowser(old).map((u) => [u.run.seed, u.at]), [[2, AT - 6 * DAY]], 'as old as it is');
+  answer = taken;
+  await pass(3);
+  assert.deepEqual(asked, [[2, 'Ann']]);
+
+  const { leaderboard } = old.game;
+  for (let seed = 1; seed <= MAX_HELD + 2; seed++) leaderboard.hold(run(seed));
+  assert.deepEqual(leaderboard.held.all.map((h) => h.run.seed), Array.from({ length: MAX_HELD }, (_, i) => i + 3));
+  await leaderboard.deleteSent();
+  assert.deepEqual(leaderboard.held.all, []);
+});
+
+test('a held run released while others are being sent follows them shortly', async () => {
+  const p = await menu(), { game } = p;
+  let arrive!: (said: object) => void;
+  answer = () => new Promise((resolve) => { arrive = resolve; });
+  game.leaderboard.unsent.add(run(1), 'Ann');
+  game.leaderboard.resume();
+  await pass(3);
+  game.leaderboard.hold(run(2));
+  game.nameGiven();
+  answer = taken;
+  arrive({ taken: true });
+  await settle();
+  await pass(3);
+  assert.deepEqual(asked.map(([seed]) => seed), [1, 2]);
 });

@@ -193,7 +193,7 @@ export const GAME_DOCS: FileDocs = {
     'render.cameraFov': 'The camera\'s field of view, in degrees (smaller is flatter, more like a map).',
     'render.starCount': 'Background stars.',
     'render.showGravityRings': 'Faint rings round the central body hinting at its pull.',
-    'render.playerColors': 'Each player\'s colour (#hex): their ring, their panel and their name.',
+    'render.playerColors': 'Each player\'s colour (#hex): their ring, their panel, their name, the lights of their drones, the exhaust of homing shots that have one, and the ring round shots with the look `mine`.',
     'render.showPlayerRings': 'The coloured ring under each ship that shows whose it is.',
     'render.showShipGauges': 'Crew (green, left) and energy (blue, right) as thin arcs just outside each ship\'s ring, so players needn\'t look at the corner panels.',
     'render.showWayOut': 'An arrow by a player\'s ship that is too deep in the central body\'s pull to climb out, pointing the way to burn. It turns green once the ship points near enough that way.',

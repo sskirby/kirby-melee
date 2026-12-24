@@ -108,6 +108,40 @@ test('the special button holds the ship\'s special for as long as it is pressed'
   await expect.poll(() => held(page)).toMatchObject({ primary: false, secondary: false });
 });
 
+test('on the practice range a tap changes ships with a thumb on the stick, clear of the other controls', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 }); // (now: a tap makes the page full screen, which has its own size)
+  await openGame(page);
+  await page.evaluate(() => { window.kirbyMelee.setTarget(); window.kirbyMelee.startMatch(); });
+  await tick(page);
+  const flown = () => page.evaluate(() => window.kirbyMelee.world!.ships[0].cfg.id), first = await flown();
+  const cdp = await page.context().newCDPSession(page), stick = { x: 100, y: 230, id: 1 };
+  await touch(cdp, 'touchStart', [stick]);
+  const next = { ...await centre(page, '#btn-ship-next'), id: 2 };
+  await touch(cdp, 'touchStart', [stick, next]);
+  await touch(cdp, 'touchEnd', [next]);
+  await expect.poll(flown).not.toBe(first);
+  await touch(cdp, 'touchEnd', []);
+  const bar = (await page.locator('#practice-bar').boundingBox())!;
+  for (const sel of ['#touch-pause', '#touch-secondary', '#touch-primary', '#hud .p0', '#hud .p1']) {
+    const b = (await page.locator(sel).boundingBox())!;
+    expect(b.x + b.width <= bar.x || b.x >= bar.x + bar.width || b.y + b.height <= bar.y || b.y >= bar.y + bar.height, sel).toBe(true);
+  }
+});
+
+test('the practice range\'s buttons are clear of the panels on a small tablet too', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 520 });
+  await openGame(page);
+  await page.evaluate(() => { window.kirbyMelee.setTarget(); window.kirbyMelee.startMatch(); });
+  await tick(page);
+  // (The line that a power-up adds to a panel.)
+  await page.locator('#hud .boost').evaluateAll((lines) => { for (const line of lines) { (line as HTMLElement).hidden = false; line.textContent = 'Overdrive 5'; } });
+  const bar = (await page.locator('#practice-bar').boundingBox())!;
+  for (const sel of ['#touch-pause', '#hud .p0', '#hud .p1']) {
+    const b = (await page.locator(sel).boundingBox())!;
+    expect(b.y + b.height, sel).toBeLessThanOrEqual(bar.y);
+  }
+});
+
 test('an ability button stays held until the last finger on it lifts', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
@@ -642,8 +676,8 @@ test('on a phone the menu fits the screen, with Fight! at the bottom and the lis
   const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
   for (const [width, height] of [[932, 430], [844, 390], [740, 343], [667, 331], [640, 360], [568, 320]]) {
     await page.setViewportSize({ width, height });
-    for (const [mode, list, least] of [['duel', '.ships', 90], ['team', '.team-list', 55]] as const) {
-      await page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
+    for (const [mode, list, least, target] of [['duel', '.ships', 90], ['duel', '.ships', 90, true], ['team', '.team-list', 55]] as const) {
+      await page.evaluate(([m, target]) => { const k = window.kirbyMelee; k.setMode(m); if (target) k.setTarget(); else k.setHuman(1, false); }, [mode, target] as const);
       const at = `${mode} at ${width}x${height}`;
       const fight = await box('#btn-fight'), players = await box('#players'), hazards = await box('#hazard-level'), sound = await box('#sound-toggle'), online = await box('#btn-online');
       expect(await page.locator('#menu').evaluate((el) => el.scrollHeight - el.clientHeight), `${at}: scrolls`).toBe(0);
@@ -708,9 +742,16 @@ test('on a phone the lists fill the height however little is in them', async ({ 
 
 test('on a phone with a keyboard the menu fits too, and picking by key keeps the card clear of the buttons', async ({ page }) => {
   await openGame(page);
-  await page.evaluate(() => window.kirbyMelee.setHuman(1, true));
   await page.setViewportSize({ width: 640, height: 360 });
+  // Until a key shows that there is a keyboard, only one of the two is human. (Clicks, as the first tap would go full screen.)
+  const human = (i: number) => page.locator(`.player[data-player="${i}"]`).getByRole('button', { name: 'Human' });
+  await human(1).click();
+  await expect(human(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(human(0)).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('KeyS');
+  await human(0).click();
+  await expect(human(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(human(1)).toHaveAttribute('aria-pressed', 'true');
   await tick(page);
   expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), 'scrolls sideways').toBe(0);
   const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;

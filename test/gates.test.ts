@@ -5,7 +5,7 @@ import { MAX_BODIES, World, type WorldOptions } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { framed } from '../src/framing.ts';
 import { hashWorld, loadWorld, saveWorld, type WorldState } from '../src/netstate.ts';
-import { CLOSING_SECONDS } from '../src/sim/gates.ts';
+import { CLOSING_SECONDS, swapShip } from '../src/sim/gates.ts';
 import { afflict, spawnProjectile } from '../src/sim/projectiles.ts';
 import { normAngle, radians } from '../src/angles.ts';
 import { speedOf } from '../src/motion.ts';
@@ -340,4 +340,85 @@ test('a computer pilot flies its player\'s next ship, and holds none of the last
   let pressed = false;
   for (let i = 0; i < 3 / w.dt; i++) { const keys = pilot.update(); pressed ||= keys.thrust || keys.left || keys.right; w.step([keys]); }
   assert.ok(pressed && w.arena.distance(w.ships[0], { x, y }) > 100);
+});
+
+test('in an endless fight whoever is lost comes back in the same ship, however often, and it is never over', () => {
+  const w = new World(weightless, [TALON, RAIDER], { seed: 3, endless: true });
+  for (let n = 1; n <= 3; n++) {
+    lose(w, 0);
+    lose(w, 1);
+    run(w, waitSeconds + 0.1);
+    assert.deepEqual(w.ships.map((s) => [s.cfg, s.alive, s.nth]), [[TALON, true, n], [RAIDER, true, n]]);
+  }
+  assert.deepEqual([w.over, w.endTimer], [false, null]);
+});
+
+test('a ship swapped in flight goes on where the old one was, fresh, and what belonged to that goes', () => {
+  const carrier = ships.find((c) => c.primary?.type === 'summon' || c.secondary?.type === 'summon')!, slot = carrier.primary?.type === 'summon' ? 'primary' : 'secondary';
+  const w = new World(weightless, [carrier, RAIDER], { seed: 3, endless: true });
+  w.useAbility(w.ships[0], slot);
+  run(w, 0.5);
+  assert.ok(w.drones.length > 0);
+  Object.assign(w.ships[0], { crew: 1, vx: 50, vy: -20 });
+  const { id, x, y, vx, vy, angle } = w.ships[0];
+  swapShip(w, 0, MARLIN);
+  const [s] = w.ships;
+  assert.deepEqual([s.x, s.y, s.vx, s.vy, s.angle], [x, y, vx, vy, angle]);
+  assert.deepEqual([s.cfg, s.crew, s.energy, s.alive, s.player], [MARLIN, MARLIN.crew, MARLIN.energy.max, true, 0]);
+  assert.notEqual(s.id, id);
+  run(w, 0.1, [{ primary: true }]);
+  assert.equal(w.drones.length, 0);
+  lose(w, 0);
+  run(w, waitSeconds + 0.1);
+  assert.equal(w.ships[0].cfg, MARLIN, 'the new one comes back');
+});
+
+test('a ship swapped while its player waits for the gate is the one that comes through it', () => {
+  for (const wait of [0.1, waitSeconds - 0.2 /* the gate is open */]) {
+    const w = new World(weightless, [TALON, RAIDER], { seed: 3, endless: true });
+    lose(w, 0);
+    run(w, wait);
+    swapShip(w, 0, MARLIN);
+    assert.equal(w.ships[0].alive, false);
+    run(w, waitSeconds + 0.1 - wait);
+    assert.deepEqual([w.ships[0].cfg, w.ships[0].alive], [MARLIN, true]);
+  }
+});
+
+test('in an endless fight a new ship sets off on an orbit, as at the start: nobody may be there to brake it', () => {
+  const w = new World(calm, [TALON, RAIDER], { seed: 3, endless: true }), start = speedOf(w.ships[1]);
+  lose(w, 1);
+  while (!w.ships[1].alive) w.step([]);
+  const s = w.ships[1], out = w.arena.distance(s, w.centralBody);
+  assert.ok(start > 0);
+  // (It has been pulled at for a part of a step at most.)
+  assert.ok(Math.abs(speedOf(s) - Math.sqrt(w.GM / out)) < 1, `${speedOf(s)} at ${out}`);
+  run(w, 20);
+  assert.ok(w.ships[1] === s && Math.abs(w.arena.distance(s, w.centralBody) - out) < out * 0.05, 'still on it');
+});
+
+test('a gate that is open already fits the ship swapped in for the one it opened for', () => {
+  const w = new World(weightless, [byId('iron_swarm'), RAIDER], { seed: 3, endless: true });
+  lose(w, 0);
+  run(w, waitSeconds - 0.5);
+  const [{ id, r, x, y, t }] = w.gates, wedge = byId('dominion_wedge');
+  swapShip(w, 0, wedge);
+  assert.equal(w.gates.length, 1);
+  const [gate] = w.gates;
+  assert.deepEqual([gate.r / r, gate.x, gate.y, gate.t], [wedge.radius / byId('iron_swarm').radius, x, y, t]);
+  assert.notEqual(gate.id, id, 'drawn anew');
+});
+
+test('in an endless fight mines go with the ship that laid them, swapped or lost', () => {
+  const leech = byId('mire_leech'), slot = leech.primary?.type === 'projectile' && !leech.primary.lifetime ? 'primary' : 'secondary';
+  const w = new World(weightless, [leech, RAIDER], { seed: 3, endless: true });
+  const lay = () => { w.useAbility(w.ships[0], slot); run(w, 0.1); return w.projectiles.filter((p) => p.alive).length; };
+  assert.equal(lay(), 1);
+  swapShip(w, 0, leech);
+  run(w, 0.1);
+  assert.equal(w.projectiles.length, 0);
+  assert.equal(lay(), 1);
+  lose(w, 0);
+  run(w, waitSeconds + 0.1);
+  assert.equal(w.projectiles.length, 0);
 });

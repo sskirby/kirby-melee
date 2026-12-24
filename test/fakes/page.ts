@@ -18,13 +18,15 @@ class Target {
   }
 }
 
-class Media extends Target { matches = false; }
+class Media extends Target { matches: boolean; constructor(matches: boolean) { super(); this.matches = matches; } }
 
 class PageWindow extends Target {
   innerWidth = 1400;
   innerHeight = 900;
   devicePixelRatio = 1;
-  matchMedia = () => new Media();
+  /** A phone or tablet, rather than something with a mouse. */
+  touch = false;
+  matchMedia = (query: string) => new Media(this.touch && query === '(pointer: coarse)');
 }
 
 /** The two elements of index.html that the Game itself looks for. */
@@ -76,12 +78,13 @@ function memory(saved: Record<string, string>) {
 }
 
 /** Go to a new page, in place of the one before. `saved`: what the browser remembers (localStorage). `userAgent`: what it calls itself. */
-export function newPage(saved: Record<string, string> = {}, userAgent = 'Node') {
+export function newPage(saved: Record<string, string> = {}, userAgent = 'Node', touch = false) {
   const location = new PageLocation();
   const page = {
     window: new PageWindow(), document: new PageDocument(), localStorage: memory(saved), sessionStorage: memory({}), location,
     history: { state: null, replaceState(_state: unknown, _title: string, to: string) { location.url = new URL(to, location.url); } },
   };
+  page.window.touch = touch;
   const globals = { ...page, navigator: { userAgent, language: 'en' }, Worker: IdleWorker };
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   // Nothing here is one of these, but the game asks.
