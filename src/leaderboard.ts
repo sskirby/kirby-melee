@@ -61,7 +61,7 @@ export class Leaderboard {
   /** The list couldn't be loaded the last time. (An older one may still be in `runs`.) */
   down = false;
   sending: Sending = null;
-  /** That run went without the player pressing anything. */
+  /** That run went without the player pressing anything, and nothing has gone wrong with it. */
   byItself = false;
   /** The run that `sending` is about: an answer about an earlier one says nothing about the one on screen. */
   private onScreen: SentRun | null = null;
@@ -311,7 +311,11 @@ export class Leaderboard {
       if (tries === TRIES_ALONE) reportError(new Error('A run can\'t be sent to the leaderboard'), { why: outcome });
       this.unsent.change(run, { tries });
     }
-    if (onScreen) this.sending = outcome;
+    if (onScreen) {
+      this.sending = outcome;
+      // (What went wrong is said, so how it ends is too.)
+      if (outcome !== 'taken' && outcome !== 'sent-before') this.byItself = false;
+    }
     this.changed();
     return outcome;
   }
