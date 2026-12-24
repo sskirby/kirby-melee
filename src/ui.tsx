@@ -1204,9 +1204,9 @@ function ShipCards({ g }: GameProps) {
     const pointer = (e: PointerEvent) => {
       // Coming over something counts only for a press, which a pen is first heard of that way, before the mouseover. The browser
       // makes up the rest when the page changes under a still pointer, after a tap has closed a card for one.
-      if (e.type === 'pointerover' && !(e.pointerType === 'touch' || e.buttons > 0 && e.pointerType === 'pen')) return;
+      if (e.type === 'pointerover' && !(e.pointerType === 'touch' || (e.buttons & 1) > 0 && e.pointerType === 'pen')) return;
       pen = e.pointerType === 'pen';
-      touch = e.pointerType === 'touch' || (pen && (e.type === 'pointerdown' || e.buttons > 0));
+      touch = e.pointerType === 'touch' || (pen && (e.type === 'pointerdown' || (e.buttons & 1) > 0)); // (1 is the tip: the button on its side still hovers)
     };
     // A card the mouse opened lets a finger through to what's under it. A tap on the card only closes it, as on any other.
     const onMouseCard = (e: MouseEvent) => {
@@ -1215,15 +1215,17 @@ function ShipCards({ g }: GameProps) {
     };
     const press = (e: MouseEvent) => { if (onMouseCard(e)) e.preventDefault(); }; // (or a text box under it takes the focus)
     // A tap that closes a card keeps it closed while a stylus stays above the ship under it.
+    let closed: Element | null = null;
     const shut = ({ clientX, clientY }: MouseEvent) => {
       const under = pen ? document.elementsFromPoint(clientX, clientY).find((n) => n.matches('[data-tip-ship]')) : null;
       hide();
-      shown.current = (under as HTMLElement | undefined) ?? null;
+      closed = under ?? null;
     };
     const tap = (e: MouseEvent) => {
       if (!touch) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
-      if (onMouseCard(e)) { e.stopPropagation(); shut(e); return; }
+      // But a stylus hovers on its way to a tap, over the card it is opening: on that ship's own row, the tap is the ship's.
+      if (!(pen && el === shown.current) && onMouseCard(e)) { e.stopPropagation(); shut(e); return; }
       if (!el || (el === shown.current && byTap.current)) { shut(e); return; }
       show(el, true);
     };
@@ -1236,6 +1238,8 @@ function ShipCards({ g }: GameProps) {
       // (A pen on its way to tap a card shut mustn't close it first, and leave the tap to what's under it.)
       if (touch || resting || (pen && byTap.current && tip.current?.contains(e.target as Node))) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
+      if (el !== closed) closed = null;
+      else if (pen && el) return;
       if (el === shown.current) return;
       show(el);
     };

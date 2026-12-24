@@ -375,13 +375,24 @@ test('a stylus taps a ship\'s stat card open and shut as a finger does, and hove
   await expect(tip).toHaveCount(0);
   await pen('mouseMoved', right, other.y + other.height - 4);
 
-  // The same for a card it opened by hovering, however soon the press follows.
+  // Hovering opens a card on the way to a tap: on the ship's own row, under that card, one tap still picks it.
   await pen('mouseMoved', x + 1, y);
   await expect(tip).toBeVisible();
   await expect(tip).not.toContainText('Tap to close');
   await tap(x + 1, y);
+  await expect(tip).toContainText('Tap to close');
+  expect(await pick()).toBe(id);
+  await tap(x + 1, y);
   await expect(tip).toHaveCount(0);
-  expect(await pick()).toBe('random');
+
+  // Anywhere else on a card opened by hovering, a tap only closes it.
+  await pen('mouseMoved', right, other.y + other.height - 4);
+  await pen('mouseMoved', x + 2, y);
+  await expect(tip).toBeVisible();
+  await tap(x, other.y + other.height - 4);
+  await expect(tip).toHaveCount(0);
+  expect(await pick()).toBe(id);
+  await page.evaluate(() => window.kirbyMelee.choose(0, 'random'));
 
   // After a tap it still hovers, and coming down on a tapped card doesn't close it before the tap does.
   await tap(right, y);
