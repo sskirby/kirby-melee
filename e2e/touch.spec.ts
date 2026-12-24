@@ -748,6 +748,8 @@ test('fingers can not zoom the page, on the menu, in a fight or on the pause scr
     expect(html, 'an iPhone needs this not to zoom in on a small text box').toContain(limit);
     await route.fulfill({ response, body: html.replace(limit, '') });
   });
+  // A touch makes the game full screen, where Chromium never zooms: an iPhone has no full screen.
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new Error('refused')); });
   await openGame(page);
   const cdp = await page.context().newCDPSession(page);
   /** Drags one finger, or two apart, 100 px in small steps, as a browser only takes slow moves for a scroll or a pinch. */
