@@ -1015,7 +1015,7 @@ export class OnlineSession {
     }
     const last = this.melee!, seat = last.seats.findIndex((s) => !!s.ch && s.ch !== this.link), token = last.seats[seat]?.token;
     // (Their latest connection: one of the page before it may be there still, dead.)
-    const first = seat > 0 ? this.spectators.filter((sp) => last.seatOf(sp.ch) === seat || (!!token && sp.ch.token === token && last.seatOf(sp.ch) < 0)).at(-1) : undefined;
+    const first = seat > 0 ? this.spectators.filter((sp) => last.seatOf(sp.ch) === seat || (sp.ch.token === token && last.seatOf(sp.ch) < 0 && last.maybeSeated(sp.ch))).at(-1) : undefined;
     const other = this.linkLost ? undefined : this.game.crowd[last.seatOf(this.link)]; // (without a seat, they are about to say: leaveMelee)
     const who = this.nameOf(seat);
     this.names = [this.game.myName, other?.name ?? ''];

@@ -802,3 +802,15 @@ test('back to duels with the first who joined gone, and the room code dead: the 
   r.settle();
   assert.match(r.host.left!.reason!, /^Whoever joined first has left\. Your room code has stopped working too/);
 });
+
+test('back to duels with a second tab of a player\'s browser watching: the player is offered the seat, not that one', async () => {
+  const r = await melee(5), [player] = r.watchers;
+  r.guest.leaveOnline();
+  r.settle();
+  const tab = await again(r);
+  r.pass(3);
+  assert.deepEqual([player.online!.me, tab.online!.me], [1, SPECTATOR]);
+  r.host.setMode('duel');
+  r.settle();
+  assert.deepEqual([player.joining, tab.joining], ['TEST', null]);
+});

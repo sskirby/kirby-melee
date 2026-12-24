@@ -106,7 +106,7 @@ export class MeleeRoom {
    * Whoever is at the other end of `ch` may have a seat still, on a connection that we have yet to miss (`left`). Once we hear from that one again
    * it is somebody else, from another tab of the same browser: `seatLate`.
    */
-  private maybeSeated(ch: Channel): boolean {
+  maybeSeated(ch: Channel): boolean {
     const { session } = this;
     return !!ch.token && this.seats.some((s) => s.ch && s.token === ch.token && session.heardFrom(s.ch) <= session.cameAt(ch));
   }
