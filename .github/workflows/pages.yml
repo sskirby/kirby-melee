@@ -1,6 +1,6 @@
 name: Deploy to GitHub Pages
 
-# Builds the game with Vite and publishes dist/ at https://sskirby.github.io/kirby-melee/.
+# Builds the game with Vite and publishes dist/ at https://sskirby.github.io/star-melee/.
 # Needs Settings > Pages > Source set to "GitHub Actions".
 
 on:

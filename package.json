@@ -1,5 +1,5 @@
 {
-  "name": "kirby-melee",
+  "name": "star-melee",
   "private": true,
   "type": "module",
   "description": "Top-down 3D space duel game for the browser",

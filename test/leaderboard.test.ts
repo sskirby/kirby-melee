@@ -278,7 +278,7 @@ function gitHub(t: TestContext) {
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     await it.answers;
     if (new URL(url).hostname.endsWith('.sentry.io')) { it.reports.push(JSON.parse((init.body as string).split('\n')[2]).message); return new Response('{}'); }
-    const headers = new Headers(init.headers), at = url.split('https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml')[1];
+    const headers = new Headers(init.headers), at = url.split('https://api.github.com/repos/sskirby/star-melee/actions/workflows/leaderboard-check.yml')[1];
     assert.ok(headers.get('user-agent'));
     assert.equal(headers.get('authorization'), 'Bearer secret');
     if (at === '/runs?per_page=1' && !init.method) return it.status === 204 ? Response.json({ workflow_runs: it.latest ? [{ status: it.latest, conclusion: it.latest === 'completed' ? it.conclusion : null }] : [] }) : new Response(null, { status: it.status });
@@ -602,7 +602,7 @@ test('the run that the check tries itself on is good', (t) => {
     // CI has only the newest commit, so it takes main's history from GitHub, into a folder of its own.
     from = mkdtempSync(path.join(os.tmpdir(), 'kirby-main-')); main = 'main';
     t.after(() => rmSync(from, { recursive: true, force: true }));
-    const { status, stderr } = git('clone', '-q', '--bare', '--filter=blob:none', '--single-branch', '--branch', main, 'https://github.com/sskirby/kirby-melee', from);
+    const { status, stderr } = git('clone', '-q', '--bare', '--filter=blob:none', '--single-branch', '--branch', main, git('remote', 'get-url', 'origin').stdout.trim(), from);
     if (status !== 0 && !process.env.CI) { t.skip('no history and no network'); return; }
     assert.equal(status, 0, stderr);
   }
