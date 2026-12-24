@@ -25,6 +25,8 @@ export interface SentRun {
 /** One line of the list, as the service gives it out. */
 export interface ShownRun {
   id: number; name: string; ship: string; points: number; won: number; of: number; upgrades: string[]; repairs: number; at: number;
+  /** The first characters (MARK_LENGTH) of the hash (hashOf) of the secret it was sent with, by which the browser that sent it knows it again. */
+  mark?: string | null;
   /** The balance version it was flown on (tools/balance.ts), if that is known. */
   balance: number | null;
 }
@@ -46,6 +48,14 @@ const MAX_PICKS = 50;
 export const MAX_DELETED = 200;
 /** Is this the secret of a run (src/sent-runs.ts), with which its player can delete it? */
 export const isSecret = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s);
+
+/** What is kept of a run's secret (the service's `secret_hash`): enough to know it again, and no help to anyone who sees it. */
+export async function hashOf(secret: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+/** How much of that hash the list gives out with each run. Every run has a secret of its own, so marks don't say that two runs are one player's. */
+export const MARK_LENGTH = 16;
 
 const whole = (n: unknown, most: number): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= most;
 

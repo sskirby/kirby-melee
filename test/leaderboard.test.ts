@@ -11,7 +11,7 @@ import { nameToShow } from '../leaderboard/names.ts';
 import { check, prepare, readVerdicts, releaseProblem, remove, reportRuns, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
 import { goodRun } from './gauntlet-player.ts';
-import { SEASON, type SentRun, type ShownRun } from '../src/sent-run.ts';
+import { SEASON, type SentRun, type ShownRun, hashOf, MARK_LENGTH } from '../src/sent-run.ts';
 
 const RUN: SentRun = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 7, picks: [0, 2], keys: 'AAAA', points: 120 };
 const NOW = Date.UTC(2026, 11, 23), DAY = 24 * 60 * 60 * 1000;
@@ -49,8 +49,8 @@ test('a run is on the list once its replay came to the same points, the best fir
   await save(s.query, [passes(1, RUN.points, SEASON, null), passes(2, 300, SEASON, 3)]);
   assert.deepEqual(await take(s.query, NOW), []);
   assert.deepEqual((await s.list()).map(({ at, ...r }) => r), [
-    { id: 2, name: 'Ann', ship: RUN.ship, points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, balance: 3 },
-    { id: 1, name: 'Sean', ship: RUN.ship, points: 120, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, balance: null },
+    { id: 2, name: 'Ann', ship: RUN.ship, points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, balance: 3, mark: null }, // (sent without a secret)
+    { id: 1, name: 'Sean', ship: RUN.ship, points: 120, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, balance: null, mark: null },
   ]);
   // A minute goes by before a Worker looks again, and it knows no season that is yet to come.
   await s.query(`UPDATE runs SET season = ${SEASON + 1} WHERE id = 1`);
@@ -195,6 +195,15 @@ test('a player can erase the runs whose secrets they have, and no others', async
   await save(s.query, [passes(3)]);
   assert.equal((await s.list()).length, 1);
   assert.deepEqual((await s.del([secret(7)])).body, { deleted: [] });
+});
+
+test('each run on the list has the mark of the secret it was sent with, by which its browser knows it', async () => {
+  const s = service(), secret = 'a'.repeat(32);
+  await s.post({ ...RUN, name: 'Sean', secret });
+  await save(s.query, [passes(1)]);
+  const [{ mark }] = await s.list();
+  assert.equal(mark, (await hashOf(secret)).slice(0, MARK_LENGTH));
+  assert.deepEqual((await s.del([mark])).body, { error: 'secrets' }, 'it deletes nothing');
 });
 
 test('runs that the owner removed before removing erased them are erased too', async () => {
@@ -539,7 +548,7 @@ test('each run is played again with the release it was played on, which needs no
   // A git that is killed once is not the run's doing either. (While it adds a worktree, it leaves half a release and a lock behind.) It works again for the next run.
   const bin = path.join(repo, '.git', 'bin'), { PATH } = process.env;
   mkdirSync(bin);
-  for (const command of ['cat-file', 'worktree']) {
+  for (const command of ['cat-file', 'worktree', 'rev-parse']) {
     const once = path.join(bin, command);
     writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nPATH='${PATH}'\nif [ "$1" = ${command} ] && [ ! -e '${once}' ]; then\n  touch '${once}'\n  [ "$2" = add ] && git "$@" --lock && rm -r "$6/src"\n  kill -9 $$\nfi\nexec git "$@"\n`, { mode: 0o755 });
     process.env.PATH = `${bin}:${PATH}`;

@@ -34,9 +34,12 @@ export function updateGates(world: World): void {
     if (over || shipsToCome(world, s) <= 0) return;
     let gate = world.gates.find((g) => g.player === s.player && g.t > -world.dt);
     if (!gate && s.lostFor >= waitSeconds - openSeconds) gate = open(world, s, Math.max(0, waitSeconds - s.lostFor));
-    if (gate && gate.t <= 0) arrived.push(world.ships[seat] = nextShip(world, s, gate));
+    if (!gate || gate.t > 0) return;
+    const next = world.ships[seat] = nextShip(world, s, gate);
+    shootOut(world, next); // (at once, as a gate that opens in this step keeps away from where it is going)
+    arrived.push(next);
   });
-  // (Only once all are there, so that of two that arrive together both have the other to aim at.)
+  // (And again once all are there, so that of two that arrive together both have the other to aim at.)
   for (const s of arrived) shootOut(world, s);
 }
 
