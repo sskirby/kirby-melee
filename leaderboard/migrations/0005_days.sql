@@ -9,5 +9,7 @@ CREATE UNIQUE INDEX runs_once_a_day ON runs (day, fingerprint) WHERE day IS NOT 
 -- The list of all runs has no daily ones, and is not to read them either.
 DROP INDEX runs_shown;
 DROP INDEX runs_shown_by_balance;
+-- (For whatever else asks by status: the runs that wait, and those that failed.)
+CREATE INDEX runs_by_status ON runs (status);
 CREATE INDEX runs_shown ON runs (status, season, points DESC, id) WHERE day IS NULL;
 CREATE INDEX runs_shown_by_balance ON runs (status, season, balance, points DESC, id) WHERE day IS NULL;

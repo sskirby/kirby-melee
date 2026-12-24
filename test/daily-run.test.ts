@@ -187,6 +187,10 @@ test('while the service is down as a day ends, an open menu asks less and less o
   const other = await openToday();
   await sleep(1);
   assert.deepEqual([errors.length, logs.map((l) => l.line)], [1, ['The daily run could not be reached']], 'a lost connection is no error of ours');
+  days = () => ({ error: 'broken' });
+  await other.game.daily.loadToday();
+  await sleep(1);
+  assert.equal(errors.length, 2, 'and does not hide one');
   other.game.setToday(false);
   asked = [];
   clock += HOUR;
@@ -205,10 +209,29 @@ test('a day that has gone leads back to today, and trouble with one day says not
   await loaded(p);
   assert.match(p.text('gauntlet'), /can't be reached right now\. Try again/);
   days = () => ({ today: DAY + 1, left: HOUR, run: null, runs: [] });
-  daily.go(-1);
-  await sleep(0);
-  assert.match(p.text('gauntlet'), /Loading…|Nobody is on the list/);
+  daily.go(2);
   await loaded(p);
+  const { fetch } = globalThis;
+  let answer = () => {};
+  globalThis.fetch = async (...asks) => { await new Promise<void>((resolve) => { answer = resolve; }); return fetch(...asks); };
+  daily.go(-2);
+  await sleep(1);
+  assert.match(p.text('gauntlet'), /Loading…/, 'another try, which may do better');
+  answer();
+  await loaded(p);
+  assert.match(p.text('gauntlet'), /Nobody is on the list of that day/);
+});
+
+test('while today\'s run can\'t be loaded, the player is left alone with an earlier day', async (t) => {
+  const p = await openToday(), { daily } = p.game, ended = daily.ends + 1;
+  t.mock.method(Date, 'now', () => ended);
+  days = (day) => (day === undefined ? new Error('offline') : { today: DAY + 1, left: HOUR, run: { ...RUN, day }, runs: [] });
+  daily.go(-1);
+  await loaded(p);
+  p.tick();
+  await loaded(p);
+  assert.deepEqual([daily.day, daily.down, daily.listDown], [DAY - 1, true, false]);
+  assert.match(p.text('players'), /can't be reached right now\. Try again/);
   assert.match(p.text('gauntlet'), /Nobody is on the list of that day/);
 });
 

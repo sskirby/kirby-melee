@@ -35,12 +35,12 @@ export class Daily {
   private looking: number | null = null;
   /** What is being loaded. */
   private underWay: { day: number | null } | null = null;
-  /** The last try to load something failed. */
-  down = false;
+  /** The days whose last try to load failed (null: today's). */
+  private readonly failed = new Set<number | null>();
   /** So many tries failed since the last that didn't, and no other is made by itself before this time. */
   private failures = 0;
   private waitUntil = 0;
-  private reported = false;
+  private readonly reported = new Set<string>();
   private readonly changed: () => void;
   /** Done before a list is seen. */
   private readonly prepare: (today: number) => Promise<void>;
@@ -50,6 +50,10 @@ export class Daily {
   get loading(): boolean { return !!this.underWay; }
   /** What everyone flies now. Null until it is known, and again once the day is over. */
   get run(): DayRun | null { return this.today !== null && Date.now() < this.ends ? this.days.get(this.today)?.run ?? null : null; }
+  /** Today's run couldn't be loaded the last time. */
+  get down(): boolean { return this.failed.has(null); }
+  /** Nor could the list on show. */
+  get listDown(): boolean { return this.failed.has(this.looking); }
   /** The day on show. */
   get day(): number | null { return this.looking ?? this.today; }
   /** Its list, once it is loaded. */
@@ -62,24 +66,25 @@ export class Daily {
     if (!this.has(step)) return;
     const day = this.day! + step;
     this.looking = day === this.today ? null : day;
-    this.down = false; // (that was about another day)
+    this.failed.delete(this.looking); // (that was some time ago)
     void this.load();
   }
 
   /** Today's run is on screen: when the day is over, see what the next one brings. */
-  keepUp(): void { if (!this.run && !this.underWay && Date.now() >= this.waitUntil) void this.loadToday(); }
+  keepUp(): void { if (!this.run && !this.underWay && Date.now() >= this.waitUntil) void this.load(undefined, null); }
 
-  /** The first time that it goes wrong, say so. */
+  /** Say what went wrong, each kind of trouble once. */
   private report(cause: unknown, answered: boolean): void {
-    if (this.reported) return;
-    this.reported = true;
-    if (answered) reportError(new Error('The daily run can\'t be loaded', { cause }), { why: String(cause) });
-    else reportPlayerProblem(new Error('The daily run could not be reached', { cause }), {});
+    const message = answered ? 'The daily run can\'t be loaded' : 'The daily run could not be reached';
+    if (this.reported.has(message)) return;
+    this.reported.add(message);
+    if (answered) reportError(new Error(message, { cause }), { why: String(cause) });
+    else reportPlayerProblem(new Error(message, { cause }), {});
   }
 
-  /** Load the day on show, again if it is there already. `cache`: whether one that the browser has kept will do. */
-  async load(cache?: RequestCache): Promise<void> {
-    const mine = { day: this.looking };
+  /** Load the day on show, or this one (null: today), again if it is there already. `cache`: whether one that the browser has kept will do. */
+  async load(cache?: RequestCache, day = this.looking): Promise<void> {
+    const mine = { day };
     if (this.underWay && this.underWay.day === mine.day) return;
     this.underWay = mine;
     await null; // the screen that asks is still being drawn
@@ -87,6 +92,7 @@ export class Daily {
     let failed = false, answered = false;
     try {
       const res = await fetch(`${LEADERBOARD_URL}/daily${mine.day === null ? '' : `?day=${mine.day}`}`, { cache, signal: AbortSignal.timeout(GIVE_UP_MS) });
+      const text = await res.text();
       answered = true;
       if (res.status === 400 && mine.day !== null) { // that day has just gone
         if (this.underWay !== mine) return;
@@ -94,15 +100,20 @@ export class Daily {
         await this.loadToday();
         return;
       }
-      const { today, left, run, runs } = readDay(await res.json());
+      const { today, left, run, runs } = readDay(JSON.parse(text));
       await this.prepare(today);
       this.days.set(mine.day ?? today, { run, runs });
       // (An answer about another day may be older than the one that said when today ends.)
-      if (this.today === null || today >= this.today) { this.today = today; this.ends = Date.now() + left; }
+      if (this.today === null || today >= this.today) {
+        if (mine.day === null && today !== this.today) this.looking = null; // a new day has begun
+        this.today = today;
+        this.ends = Date.now() + left;
+      }
     } catch (e) { failed = true; this.report(e, answered); }
     if (this.underWay !== mine) return; // the player went on to another day
     this.underWay = null;
-    this.down = failed;
+    if (!failed) this.failed.delete(mine.day);
+    else this.failed.add(mine.day);
     if (failed) this.waitUntil = Date.now() + RETRY_MS[Math.min(this.failures++, RETRY_MS.length - 1)];
     else this.failures = 0;
     this.changed();

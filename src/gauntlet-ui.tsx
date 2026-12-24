@@ -113,7 +113,7 @@ function DayRuns({ g, shared, className }: GameProps & { shared: boolean; classN
 
 function SharedDay({ g, day, list, className }: GameProps & { day: number; list: DayList | null; className: string }) {
   const { daily, leaderboard } = g, { balance, mine, gone } = leaderboard, today = day === daily.today;
-  if (!list) return <NoRuns>{daily.down ? <>The leaderboard can't be reached right now. <Button className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={daily.loading} onClick={() => void daily.load()}>Try again</Button></> : 'Loading…'}</NoRuns>;
+  if (!list) return <NoRuns>{daily.listDown ? <>The leaderboard can't be reached right now. <Button className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={daily.loading} onClick={() => void daily.load()}>Try again</Button></> : 'Loading…'}</NoRuns>;
   const runs = list.runs.filter((r) => !gone.has(r.id));
   if (!runs.length) return <NoRuns>{today ? 'Nobody is on it yet today. Finish the run with a win or more to be the first.' : 'Nobody is on the list of that day.'}</NoRuns>;
   // Runs from before a release that changed the balance are dimmed. A day of the past is only compared with itself.

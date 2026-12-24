@@ -132,6 +132,7 @@ test('each day\'s list is kept apart, and the list of all runs reads no daily on
   const shown = `SELECT id FROM runs WHERE status = 'shown' AND season = 1 AND day IS NULL`;
   assert.match(await plan(`${shown} ORDER BY points DESC, id`), /USING .*INDEX runs_shown \(status=\? AND season=\?\)$/);
   assert.match(await plan(`${shown} AND balance = 1 ORDER BY points DESC, id`), /USING .*INDEX runs_shown_by_balance \([^)]*\)$/);
+  for (const status of ['unchecked', 'failed']) assert.match(await plan(`SELECT COUNT(*) FROM runs WHERE status = '${status}'`), /^SEARCH /, 'nor does counting the runs that wait read them all');
   assert.equal((await s.query(`SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE 'runs_shown%' AND sql LIKE '%WHERE day IS NULL'`))[0].n, 2);
 });
 
