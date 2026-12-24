@@ -720,7 +720,7 @@ export class AIPilot {
         return this.stoppedByShield(ab, sit, ab.holdCharge ? ab.holdCharge.maxTime * CHARGED_ENOUGH : 0);
       }
       case 'beam':
-        if (ab.chain && this.hostileWithin(ab.chain.range, enemy)) return false; // it arcs on to those
+        if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
         return guard > ab.chargeTime && (ab.autoAim ? w.autoTarget(s, ab) === enemy : aimed);
       case 'channel':
         return ab.damagePerSecond > 0 && !ab.trail && aimed;
@@ -743,7 +743,7 @@ export class AIPilot {
     const { enemy, target } = sit;
     if (!enemy || ab.tether || ab.well) return false;
     // A bomb on a timer goes off at the end of it, whatever it meets.
-    if (ab.fuse || ab.spawnAt === 'enemy') return guardLeft(enemy) > wait + (ab.lifetime || Infinity);
+    if (ab.fuse || ab.spawnAt === 'enemy') return (target === enemy || ab.spawnAt === 'enemy') && guardLeft(enemy) > wait + (ab.lifetime || Infinity);
     return target === enemy && guardLeft(enemy) > wait + this.flightTime(ab, enemy);
   }
 
@@ -755,13 +755,14 @@ export class AIPilot {
     const fleeing = speedToward(enemy.vx, enemy.vy, dx, dy, distance);
     const launch = ab.speed + (ab.inheritVelocity ? speedToward(s.vx, s.vy, dx, dy, distance) * (ab.inheritFraction ?? 1) : 0);
     const engine = ab.homing ?? ab.drift;
-    if (!engine) return gap / Math.max(1, launch - fleeing);
+    const start = ab.homing ? Math.min(launch, ab.homing.maxSpeed) : launch; // (a mine may start faster than its engine could push it)
+    if (!engine || engine.acceleration <= 0 || start >= engine.maxSpeed) return gap / Math.max(1, start - fleeing);
     // One with an engine speeds up to its top speed, and then keeps that.
-    const start = Math.min(launch, engine.maxSpeed), speedingUp = (engine.maxSpeed - start) / Math.max(1, engine.acceleration);
+    const speedingUp = (engine.maxSpeed - start) / engine.acceleration;
     const covered = ((start + engine.maxSpeed) / 2 - fleeing) * speedingUp;
     if (covered < gap) return speedingUp + (gap - covered) / Math.max(1, engine.maxSpeed - fleeing);
     const closing = start - fleeing; // gap = closing * t + acceleration / 2 * t * t
-    return (Math.sqrt(closing * closing + 2 * engine.acceleration * gap) - closing) / Math.max(1, engine.acceleration);
+    return (Math.sqrt(closing * closing + 2 * engine.acceleration * gap) - closing) / engine.acceleration;
   }
 
   /** Would what this launches appear in a firing ion jet, which burns it up? (A flare is past too soon to wait for.) */
@@ -1021,11 +1022,17 @@ export class AIPilot {
     return gap < ab.range && gap > Math.max(s.r + enemy.r + TRACTOR_HULL_GAP, sit.preferredRange);
   }
 
-  /** Is any enemy shot or drone within `range` of us (or of somewhere else)? */
-  hostileWithin(range: number, from: Point = this.ship): boolean {
+  /** Is any enemy shot or drone within `range` of us? */
+  hostileWithin(range: number): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.side !== s.side && w.arena.distance(from, p) < range)
-      || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(from, d) < range);
+    return w.projectiles.some((p) => p.owner.side !== s.side && w.arena.distance(s, p) < range)
+      || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(s, d) < range);
+  }
+
+  /** Does this enemy have a drone, or a shot that can be shot down, near enough for lightning to arc on to from it? */
+  arcsOnFrom(enemy: Ship, range: number): boolean {
+    const w = this.world, s = this.ship;
+    return [...w.drones, ...w.projectiles.filter((p) => p.shootable)].some((e) => e.owner.side !== s.side && w.arena.distance(enemy, e) < range);
   }
 
   /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
