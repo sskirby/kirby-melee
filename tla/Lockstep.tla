@@ -316,6 +316,9 @@ Deliver(c, m, s2, out, sr) ==
   /\ specReady' = sr
   /\ UNCHANGED <<joined, keyVars, hostVars, presses, drifts>>
 
+(* Among other guests, what this one asked for more than Alone ticks ago does not count: the others have played on. *)
+TooOld(t) == Company /\ node[H].tick - t > Alone /\ node[H].tick > t
+
 (* Lockstep.receive 'in': the guest's keys for the next tick the host has none for (takeKeys). *)
 RecvKey ==
   LET k == own[theirsTo]
@@ -325,8 +328,9 @@ RecvKey ==
      /\ begun' = TRUE
      /\ IF theirsTo >= node[H].tick
           THEN node' = [node EXCEPT ![H].inp[1][theirsTo] = Ask(k)] /\ UNCHANGED late
-          ELSE late' = (IF k = "N" THEN late ELSE k) /\ UNCHANGED node
-     /\ UNCHANGED <<chan, specReady, joined, keyVars, heard, asked, presses, drifts>>
+          ELSE late' = (IF k = "N" \/ TooOld(theirsTo) THEN late ELSE k) /\ UNCHANGED node
+     /\ own' = IF TooOld(theirsTo) THEN [own EXCEPT ![theirsTo] = "N"] ELSE own \* (as if it had not asked, for RequestsCount)
+     /\ UNCHANGED <<chan, specReady, joined, sent, heard, asked, presses, drifts>>
 
 (* ...and the tick the guest says it is at. *)
 HearFrom ==
@@ -402,7 +406,9 @@ Drop ==
 Hold ==
   /\ link = "down" /\ node[H].tick < MaxTick
   /\ link' = "held"
-  /\ UNCHANGED <<node, chan, specReady, joined, keyVars, hostVars, presses, drifts, drops>>
+  /\ IF Company THEN node' = [node EXCEPT ![H].inp[1] = Forget(node[H].tick)] /\ late' = "N" \* (Lockstep.leave)
+     ELSE UNCHANGED <<node, late>>
+  /\ UNCHANGED <<chan, specReady, joined, keyVars, theirsTo, heard, begun, asked, presses, drifts, drops>>
 
 (* The others have played on for so long that the host would soon lack ticks this guest has yet to hear of: it goes on
    without it (Lockstep.leave). The guest has to join again, which its page does as if it had been lost. *)
@@ -494,6 +500,11 @@ LeadBound == Together =>
 RequestsCount ==
   link = "up" /\ node[G].started /\ theirsTo = sent /\ late = "N" /\ node[H].tick >= sent =>
     \A t \in TickRange : own[t] \in {"P", "R"} /\ (\A u \in TickRange : u > t => own[u] \in {None, "N"}) => asked = own[t]
+
+(* Once the others play on without a guest, nothing it had scheduled or asked for is played, nor once it is back. *)
+LeftIsForgotten == Company =>
+  /\ link = "held" => late = "N"
+  /\ \A t \in TickRange : t >= node[H].tick /\ (link = "held" \/ t >= theirsTo) => node[H].inp[1][t] = {None}
 
 (* A resync's replay always finds the inputs it needs. *)
 ReplayComplete == \A n \in Nodes : ~node[n].broken

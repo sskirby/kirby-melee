@@ -940,7 +940,7 @@ test('an online pause that lands in the middle of a frame leaves the ships clear
   k.renderer.updateCamera(w, 0, true);
   k.acc = 0;
   lock.request = 'pause';
-  lock.pauseFrom = lock.tick + 12;
+  lock.guests[0].pauseFrom = lock.tick + 12;
   const at = () => w.ships.map((s) => k.renderer.shipView(s.id)!.obj.position.x), frame = 10 * w.dt; // the pause takes effect two steps into the second one
   k.tick(frame);
   assert.equal(lock.paused, false);
