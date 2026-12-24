@@ -2463,6 +2463,30 @@ test('after no word has come for a moment, the guest is soon as close behind the
   }
 });
 
+test('on a network with many short gaps, the guest keeps the ticks in hand that carry it over them', async () => {
+  const gap = 0.1;
+  const r = await room();
+  r.host.online!.setReady();
+  r.guest.online!.setReady();
+  r.play(10, 60, 0.03);
+  const gaps: number[] = [];
+  let seed = 1;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let t = 0; t < 40; t += gap) gaps.push(t += 0.1 + random() * 1.9);
+  // Nothing gets through a gap: it all comes at its end.
+  const lag = (at: number) => {
+    const start = gaps.find((from) => at >= from && at < from + gap);
+    return start === undefined ? 0.03 : start + gap - at + 0.03;
+  };
+  const lock = r.guest.online!.lock!;
+  let frames = 0, still = 0, last = lock.tick;
+  r.play(40, 60, lag, () => {
+    if (++frames > 600 && lock.tick === last) still++; // (it has ten seconds to get used to them)
+    last = lock.tick;
+  });
+  assert.ok(still <= 20, `the guest's fight stood still for ${still} of ${frames - 600} frames`);
+});
+
 test('a host whose page stands still again and again costs the guest\'s keys no more time', async () => {
   const r = await room();
   r.host.online!.setReady();

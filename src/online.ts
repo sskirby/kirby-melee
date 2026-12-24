@@ -97,6 +97,8 @@ const nothingOwed = () => ({ seconds: 0, frames: 0, waits: [] as number[], least
 const OWED_SECONDS = 0.25;
 /** With this many more ticks in hand than usual all through a second, we have fallen behind (takeUpSlack). */
 const SLIP_TICKS = 5;
+/** Being held up is an exception, not how this network or page always is, if it hasn't happened for this long. */
+const CALM_SECONDS = 10;
 /** The most seconds that our own page stood still for that we make up for. */
 const MISSED_SECONDS = 1;
 
@@ -591,6 +593,10 @@ export class OnlineSession {
   hiccup = false;
   /** ...and those of them we have yet to make up for: the host played on, so a guest or spectator plays them at once. */
   missed = 0;
+  /** Guest: seconds since we last stood still for longer than we catch up on by ourselves (OWED_SECONDS)... */
+  sinceHeldUp = Infinity;
+  /** ...and whether it was the first time in a while, and is still to be made up for (takeUpSlack). */
+  heldUp = false;
   /** How much faster than time (or slower: below 0) we play for the moment (dropOwed, takeUpSlack). */
   hurry = 0;
   /** Guest: the fewest ticks it had in hand in each of the last seconds. */
@@ -1789,6 +1795,8 @@ export class OnlineSession {
     this.stalled = this.waitShown = this.hurry = this.missed = this.asleep = 0;
     this.owed = nothingOwed();
     this.spares = [];
+    this.sinceHeldUp = Infinity;
+    this.heldUp = false;
     this.resumed = false;
     g.beginPlaying();
     if (!back && isPlayer(this.me) && this.away[this.me]) { this.lock.pauseNow(); this.flushFeed(); } // it began while we were looking elsewhere
@@ -1831,16 +1839,18 @@ export class OnlineSession {
 
   /**
    * Guest, once a second: what we had in hand all through it was more than we needed, and every tick of it shows the
-   * host's fight that much later. Play a little faster until it is gone. (dropOwed is what gets us more.) If it is far more
-   * than in any of the seconds before, something held us up, the network or our page: we make up for that at once.
+   * host's fight that much later. Play a little faster until it is gone. (dropOwed is what gets us more.) But if we
+   * have just been held up, by the network or our page, and it is far more than in any of the seconds before, we make up
+   * for that at once. (Not if it happens again and again: then what we have in hand carries us over the next time.)
    */
   takeUpSlack(step: number): void {
     this.timing.secondOver(Math.max(1, this.tuning().delayWindowSeconds));
     const { spare, seconds, frames } = this.owed, slip = this.spares.length ? spare - Math.max(...this.spares) : 0;
     // (On a slow screen it goes up and down by as much as a frame.)
-    if (slip >= Math.max(SLIP_TICKS, seconds / frames / step)) {
+    if (this.heldUp && slip >= Math.max(SLIP_TICKS, seconds / frames / step)) {
       this.missed = Math.min(slip * step, MISSED_SECONDS);
       this.hiccup = true;
+      this.heldUp = false;
       return;
     }
     this.spares.push(spare);
@@ -1867,6 +1877,13 @@ export class OnlineSession {
     this.asleep = 0;
     if (missed) this.hiccup = !this.slept;
     this.slept = missed > 0;
+    if (Math.max(this.stalled, missed + dt) >= OWED_SECONDS) {
+      if (this.sinceHeldUp > CALM_SECONDS) this.heldUp = true;
+      this.sinceHeldUp = 0;
+    } else {
+      this.sinceHeldUp += dt;
+      if (this.sinceHeldUp > SPARE_SECONDS) this.heldUp = false;
+    }
     this.dropOwed(world.dt, dt);
     g.acc += dt * this.hurry;
     let steps = 0, waiting = false;
