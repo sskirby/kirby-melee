@@ -7,6 +7,7 @@ import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import { beamReach } from '../src/beam-shape.ts';
 import { attachTether } from '../src/sim/ships.ts';
+import { arcsOnTo } from '../src/sim/beams.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
 import type { Ability, Input } from '../src/types.ts';
 import { radians, degrees, toRadians } from '../src/angles.ts';
@@ -253,6 +254,28 @@ test('a piercing beam does not hit a ship again with the arc from what it went t
   w.spawnAsteroid({ r: 15, x: 130, y: 400, vx: 0, vy: 0 });
   w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
   assert.equal(t.crew, t.cfg.crew - beam.damage);
+});
+
+test('arcsOnTo foresees that a piercing beam does not arc to what it goes through', () => {
+  for (const second of [210, 160]) { // where the second rock is: on the beam's line, or 40 above it
+    const { w, s, t } = duel('psion_arbiter', 'talon_interceptor', { aCfg: withAbility('psion_arbiter', 'primary', { pierces: true, chain: { jumps: 5, range: 110 } }), rules: weightless });
+    Object.assign(t, { x: 270, y: 470 });
+    for (const [x, y] of [[90, 400], [second, second === 210 ? 400 : 440]]) Object.assign(w.spawnAsteroid({ r: 10, x, y, vx: 0, vy: 0 }), { hp: 99 });
+    const beam = ability(s.cfg, 'primary', 'beam'), foreseen = arcsOnTo(w, s, beam, s.angle, beam.width, t);
+    w.fireBeam(s, beam, s.angle);
+    assert.equal(t.crew < t.cfg.crew, foreseen);
+    assert.equal(foreseen, second === 160);
+  }
+});
+
+test('lightning reaches a ship that is in front of the central body', () => {
+  const { w, s, t } = duel('psion_arbiter', 'talon_interceptor');
+  const { r } = w.centralBody;
+  Object.assign(s, { x: -r - 400, y: 0 });
+  Object.assign(w.spawnAsteroid({ r: 10, x: -r - 200, y: 0, vx: 0, vy: 0 }), { hp: 99 });
+  Object.assign(t, { x: -r - 60, y: 20 });
+  w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+  assert.ok(t.crew < t.cfg.crew);
 });
 
 test('a sweeping beam arcs on from the central body once, not at every step', () => {

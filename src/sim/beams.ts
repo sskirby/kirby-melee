@@ -177,10 +177,13 @@ function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, 
 /** Would a chain beam, fired now this way and `width` wide, arc on to `target` from whatever it hits first? */
 export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship, allShots = false): boolean {
   if (!ab.chain) return false;
-  const ray = fromNose(world, s, angle), hit = beamHits(world, s, ab, ray, width, allShots)[0];
+  const ray = fromNose(world, s, angle), hits = beamHits(world, s, ab, ray, width, allShots), hit = hits[0];
   if (!hit || hit.t === target) return false;
   const from = hit.t.kind === 'centralBody' ? { ...ray.pointAt(hit.at), r: 0 } : hit.t;
-  for (const next of arcs(world, s, ab.chain, from, [])) if (next === target) return true;
+  // What the beam goes through itself, no arc goes to.
+  const pierced = new Set<number>();
+  if (ab.pierces) for (const { t } of hits) { if (t.kind === 'centralBody') break; pierced.add(t.id); }
+  for (const next of arcs(world, s, ab.chain, from, pierced)) if (next === target) return true;
   return false;
 }
 
