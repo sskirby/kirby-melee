@@ -344,7 +344,9 @@ export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'ov
   if (!menu && !(g.gauntlet?.over && g.runToSend && !mayPress(sending))) return '';
   if (stuck) {
     if (nameless && menu) return SENT.nameless;
-    const reached = others && waiting.some((u) => !u.badName && u.tries >= TRIES_ALONE) ? `${others === 1 ? 'A run you sent hasn\'t' : `${others} runs you sent haven't`} reached the leaderboard yet.` : '';
+    // (With no line for the run on screen, "a run" would seem to be that one.)
+    const one = !menu && unsaid(leaderboard) ? 'An earlier run' : 'A run you sent';
+    const reached = others && waiting.some((u) => !u.badName && u.tries >= TRIES_ALONE) ? `${others === 1 ? `${one} hasn't` : `${others} runs you sent haven't`} reached the leaderboard yet.` : '';
     const refused = badNames && menu ? `The leaderboard refuses the name on ${badNames === 1 ? 'a run' : `${badNames} runs`} you sent. Try another.` : '';
     return [reached, refused].filter(Boolean).join(' ') || (badNames ? '' : 'Sending…');
   }

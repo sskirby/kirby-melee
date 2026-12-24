@@ -102,6 +102,11 @@ test('with a name, a finished run is sent by itself, and nothing asks the player
   await answered(() => game.leaderboard.sending === 'sending');
   assert.match(p.text('send-run'), /can't be reached/);
   assert.match(p.text('announcer'), /can't be reached/);
+  // Once something has been said to go wrong, so is that the run arrived after all.
+  answer = { status: 202, body: { taken: true } };
+  await game.leaderboard.resend('Sean');
+  assert.match(p.text('send-run'), /^Sent! /);
+  assert.match(p.text('announcer'), /Sent! /);
   // A name the leaderboard refuses: there is the box for another, and the button.
   game.leaderboard.nextRun();
   answer = { status: 400, body: { error: 'name' } };
