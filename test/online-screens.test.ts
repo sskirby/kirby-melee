@@ -938,3 +938,21 @@ test('an online pause that lands in the middle of a frame leaves the ships clear
   for (const s of spots) assert.ok(p.html('id="pause"').includes(`at ${Math.round(s.x)}px ${Math.round(s.y)}px`), 'the dimming has a hole at the ship');
   for (let i = 0; i < 10; i++) { k.tick(1 / 90); assert.deepEqual(at(), first, 'the ships hold still'); }
 });
+
+test('a guest whose page stood still for a moment plays what it missed at once', async () => {
+  const { p: { game }, r } = await dueling(joined);
+  r.run(30);
+  const lock = game.online!.lock!;
+  const loop = Object.assign(globalThis, { requestAnimationFrame: () => 0 });
+  try {
+    game.manual = false;
+    game.frame(game.last + 1000 / 60);
+    // (The host plays on, and its word waits for our page.)
+    for (let i = 0; i < 30; i++) r.host.tick(1 / 60);
+    r.settle();
+    const { tick, backlog } = lock;
+    assert.ok(backlog >= 55, `${backlog}`);
+    for (const ms of [500, 1000 / 60, 1000 / 60]) game.frame(game.last + ms);
+    assert.ok(lock.tick - tick >= 55, `${lock.tick - tick} ticks in three frames`);
+  } finally { Reflect.deleteProperty(loop, 'requestAnimationFrame'); }
+});

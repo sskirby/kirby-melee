@@ -183,9 +183,102 @@ test('a request to pause or go on that came too late counts with the next tick, 
   hear(PAUSE);
   play(1);
   play(2);
-  hear(0, RESUME, PAUSE); // the last of them is for the next tick, so just in time
-  play(1);
+  hear(...Array(h.tick - h.theirsTo - 1).fill(0), PAUSE, RESUME); // the last of them is for the next tick, so just in time
+  play(3);
+  assert.ok(!h.paused);
+  hear(...Array(h.tick - h.theirsTo - 1).fill(0), PAUSE, RESUME);
+  assert.deepEqual(play(1), [RESUME], 'and nothing of the other, or this would pause it');
+  assert.ok(!h.paused);
+});
+
+test('a key let go of and pressed again in keys that were too late is let go of for a tick first', () => {
+  const { hear, play } = hosting();
+  hear(FIRE | THRUST);
+  play(6);
+  hear(FIRE | THRUST, THRUST, FIRE | THRUST, FIRE | THRUST);
+  assert.deepEqual(play(4), [THRUST, FIRE | THRUST, FIRE | THRUST, FIRE | THRUST]);
+  hear(...Array(5).fill(FIRE | THRUST), THRUST, FIRE | THRUST, FIRE | THRUST); // the last of these are in time
+  assert.deepEqual(play(3), [THRUST, FIRE | THRUST, FIRE | THRUST]);
+  hear(THRUST, FIRE | THRUST, THRUST); // only a tap
+  assert.deepEqual(play(3), [THRUST, FIRE | THRUST, THRUST]);
+});
+
+test('what the guest asked for once is not asked for again while its keys are late', () => {
+  const { h, hear, play } = hosting();
+  hear(PAUSE);
+  assert.deepEqual(play(3), [PAUSE, 0, 0], 'in time');
+  hear(0, 0, RESUME | THRUST);
+  assert.deepEqual(play(3), [RESUME | THRUST, THRUST, THRUST], 'too late');
+  assert.ok(!h.paused);
+});
+
+test('ticks played while the match is paused do not count as flown, nor as played without the guest\'s keys', () => {
+  const { h, hear, play } = hosting();
+  hear(0, 0);
+  play(5);
+  assert.deepEqual([h.flownTicks, h.lateTicks], [5, 3]);
+  h.pauseFor(1);
+  play(20);
+  assert.deepEqual([h.flownTicks, h.lateTicks], [5, 3]);
+});
+
+test('a guest that never says it has our ticks, however many keys it sends, stops the host before it lacks them itself', () => {
+  const { h } = hosting();
+  let longest = 0;
+  h.send = (m) => { if (m.type === 'ticks') longest = Math.max(longest, m.b.length / 2); };
+  for (let i = 0; i < 4000; i++) {
+    h.receive({ type: 'in', w: h.seed, t: h.theirsTo, b: [0, 0, 0, 0], at: 0, ack: 0 });
+    h.advance(NO_KEYS);
+    h.advance(NO_KEYS);
+    h.flush();
+  }
+  assert.equal(h.tick, 1200);
+  assert.equal(longest, 1200);
+});
+
+test('starting again from a tick, a host knows nothing of what the guest held or asked for, and waits until it begins', () => {
+  const { h, hear, play } = hosting();
+  hear(FIRE);
+  play(4);
+  hear(FIRE, RESUME, FIRE);
+  h.request = 'resume';
+  h.startAt(h.tick, true, 0);
+  assert.equal(h.advance(NO_KEYS), false);
+  hear();
+  assert.deepEqual(play(3), [0, 0, 0]);
   assert.ok(h.paused);
+});
+
+test('nonsense about how far the other side is counts for nothing', () => {
+  const { h, hear, play } = hosting();
+  hear(0);
+  play(3);
+  h.receive({ type: 'in', w: h.seed, t: 1, b: [0], at: 1e6, ack: 2 });
+  assert.deepEqual([h.lastRemoteTick, h.theirsTo], [0, 1]);
+  const g = new Lockstep({ world: new World(game, [ships[2], ships[5]], { seed: 77 }), me: 1, delayTicks: 4, hashEvery: 60, send: () => {} });
+  g.receive({ type: 'ticks', w: g.seed, t: 0, b: Array(2 * 1201).fill(0), ack: 0 });
+  assert.equal(g.backlog, 0, 'more than we keep');
+  g.receive({ type: 'ticks', w: g.seed, t: 0, b: [0, 0], ack: 0 });
+  assert.equal(g.backlog, 1);
+  assert.ok(g.owesAck, 'and says so, or the host would send it for ever');
+});
+
+test('a host that pauses as its page goes out of sight does so once, and forgets that it was to wait with it', () => {
+  const { h, hear, play } = hosting();
+  hear(0, 0, 0, 0, 0, 0);
+  play(1);
+  h.pauseAgain();
+  h.pauseNow();
+  assert.deepEqual([h.paused, h.tick], [true, 2]);
+  h.pauseNow();
+  assert.equal(h.tick, 2);
+});
+
+test('neither side keeps more of its own keys than it may still need', () => {
+  const { sides, run } = pair();
+  run(1500);
+  for (const s of sides) assert.ok(Math.max(...[...s.inputs, s.own, s.scheduledAt].map((m) => m.size)) <= 1300);
+  assert.ok(sides[1].scheduledAt.size < 100);
 });
 
 test('the host begins once the guest has, and waits for one who says nothing for a second', () => {
@@ -224,10 +317,12 @@ test('what the host says was played is what the guest plays, whatever it asked f
 test('the delay a guest needs is measured: what would have brought its keys just in time, in the slowest second but one', () => {
   const t = new KeyTiming();
   assert.equal(t.needed, null);
-  const second = (...ticks: number[]) => { for (const n of ticks) t.add(n); t.secondOver(3); };
+  const second = (...ticks: number[]) => { for (const n of ticks) t.add(n + inHand, inHand); t.secondOver(3); };
+  let inHand = 0;
   second(8);
   assert.equal(t.needed, 8);
   second(9);
+  assert.equal(t.needed, 9, 'with only two, the slowest');
   second(30); // one bad second
   assert.equal(t.needed, 9);
   second(31);
@@ -236,12 +331,12 @@ test('the delay a guest needs is measured: what would have brought its keys just
   second(6);
   second(6);
   assert.equal(t.needed, 6, 'only the last seconds count');
-  t.fellBehind(3);
-  assert.equal(t.needed, 9, 'our clock runs later, so our keys do too');
-  second(9);
-  second(9);
-  second(9);
-  assert.equal(t.needed, 9);
+  inHand = 3;
+  second(...Array(30).fill(6));
+  assert.equal(t.needed, 9, 'we play that much further behind the host, so our keys go out later');
+  inHand = -2;
+  second(...Array(30).fill(6));
+  assert.equal(t.needed, 4, 'and the host fell behind us: nothing it cost counts on');
 });
 
 test('the host says how the guest\'s keys fare, and with the delay that calls for they are just in time', () => {

@@ -375,11 +375,12 @@ How it works: the two browsers talk directly over WebRTC. A signalling broker on
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
 server, and the PeerJS library loads (from the game's own site) the first time you go online.
 Only key presses cross the network. Both browsers run the same simulation from the
-same seed, and each key press takes effect a moment later on both screens (the input
-delay), so the fight is identical everywhere and neither player is favoured. The delay
-follows the lag: each player's is half the slowest round trip of the last ten seconds
-(but one, which is more often a long frame than the network), plus a margin, so a game on a laggy link plays on smoothly with softer controls rather
-than stuttering, and one on a quick link feels snappier. The bottom of the screen shows
+same seed. The host sets the pace: it plays on with the keys it has, never waiting for the
+guest's, and tells the guest which keys counted, so the fight is identical everywhere. Each key press
+takes effect a moment later (the input delay). The host's delay is always short. The guest's covers
+the way to the host and back, as measured over the last ten seconds, so on a laggy link the guest's controls
+are softer than the host's, but the fight plays on smoothly for both. A key that still comes too late counts
+as soon as it is there. The bottom of the screen shows
 the ping and the delay. Once a second the
 two sides compare a fingerprint of the world; if they disagree (different browsers
 can round floating-point maths differently) the host's world is copied to the guest.

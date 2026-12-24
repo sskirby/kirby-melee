@@ -229,16 +229,26 @@ export class Room<H extends Player = FakeGame, G extends Player = FakeGame, W ex
   /**
    * Everyone plays for this long on a screen of `rate` frames a second, with each message (pings too) under way for `lag`
    * seconds, or as long as it says for one sent then. `seen` is called after each frame.
-   * The guest draws only every `guestFrames`th of them, and the host every `hostFrames`th.
+   * The guest draws only every `guestFrames`th of them, and the host every `hostFrames`th. While `stands` says so, the
+   * page of player 0 or 1 stands still, and then has one long frame, as the real loop plays it (Game.frame).
    */
-  play(seconds: number, rate: number, lag: number | ((at: number) => number), seen: () => void = () => {}, guestFrames = 1, hostFrames = 1): void {
+  play(seconds: number, rate: number, lag: number | ((at: number) => number), seen: () => void = () => {}, guestFrames = 1, hostFrames = 1, stands: (at: number, player: number) => boolean = () => false): void {
+    const missed = [0, 0];
+    const tick = (p: 0 | 1, dt: number) => {
+      if (stands(i / rate, p)) { missed[p] += dt; return; }
+      const g = p ? this.guest : this.host, passed = missed[p] + dt;
+      missed[p] = 0;
+      if (g.online) g.online.asleep += Math.max(0, passed - 0.1);
+      g.tick(Math.min(0.1, passed));
+    };
+    let i = 0;
     const due = new Map<RoomLink, number[]>(this.links.map((l) => [l, l.sending.map(() => 0)]));
-    for (let i = 0; i < seconds * rate; i++) {
+    for (; i < seconds * rate; i++) {
       const at = i / rate;
       wait(1000 / rate);
-      if (i % hostFrames === 0) this.host.tick(hostFrames / rate);
+      if (i % hostFrames === 0) tick(0, hostFrames / rate);
       for (const g of this.watchers) g.tick(1 / rate);
-      if (i % guestFrames === 0) this.guest.tick(guestFrames / rate);
+      if (i % guestFrames === 0) tick(1, guestFrames / rate);
       for (const [l, times] of due) {
         while (times.length < l.sending.length) times.push(at + (typeof lag === 'number' ? lag : lag(at)));
         while (times.length && times[0] <= at) { times.shift(); l.deliver(); }

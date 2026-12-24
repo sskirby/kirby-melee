@@ -238,7 +238,7 @@ const HIGH_DELAY_MS = 100;
 const AWAY_MS = 3000;
 
 /** What a Lockstep counts. */
-type FoughtDuel = { me: number; tick: number; resyncs: number; lateTicks: number };
+type FoughtDuel = { me: number; flownTicks: number; resyncs: number; lateTicks: number };
 
 /**
  * How one online match held up for a player: time spent waiting for the other
@@ -268,7 +268,7 @@ export class NetStats {
   /** The running wait's share of playMs and highDelayMs: counted once it ends, unless the other player was away. */
   private waitHigh = 0;
   /** Host: ticks played, and those played without the guest's keys for them, over the duels before this one. */
-  private hosted = { tick: 0, lateTicks: 0 };
+  private hosted = { flownTicks: 0, lateTicks: 0 };
   private duel: FoughtDuel | null = null;
   private resyncsBefore = 0;
 
@@ -277,8 +277,8 @@ export class NetStats {
 
   /** Host: the share of ticks played without the guest's keys, which had not come in time; null for a guest. */
   get lateShare(): number | null {
-    const now = this.duel ?? { me: 1, tick: 0, lateTicks: 0 };
-    return now.me === 0 ? (this.hosted.lateTicks + now.lateTicks) / Math.max(1, this.hosted.tick + now.tick) : null;
+    const now = this.duel ?? { me: 1, flownTicks: 0, lateTicks: 0 };
+    return now.me === 0 ? (this.hosted.lateTicks + now.lateTicks) / Math.max(1, this.hosted.flownTicks + now.flownTicks) : null;
   }
 
   /**
@@ -289,7 +289,7 @@ export class NetStats {
   frame(ms: number, played: number, waited: boolean, delayMs: number, duel: FoughtDuel): void {
     if (duel !== this.duel) {
       this.resyncsBefore = this.resyncs;
-      if (this.duel) this.hosted = { tick: this.hosted.tick + this.duel.tick, lateTicks: this.hosted.lateTicks + this.duel.lateTicks };
+      if (this.duel) this.hosted = { flownTicks: this.hosted.flownTicks + this.duel.flownTicks, lateTicks: this.hosted.lateTicks + this.duel.lateTicks };
       this.duel = duel;
     }
     const high = delayMs > HIGH_DELAY_MS + 0.5 ? ms : 0; // (12 ticks of 0.008333 s is 100 ms, give or take)

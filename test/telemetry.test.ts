@@ -32,7 +32,7 @@ test('match stats count drawn frames and stutter, not hidden-tab gaps', () => {
 test('online match stats: play lost waiting on the other player, hitches, ping, delay and resyncs over every duel', () => {
   const net = new NetStats();
   const s = new MatchStats({ mode: 'team', players: 'online' }, net);
-  const duel1 = { me: 0, tick: 1000, resyncs: 0, lateTicks: 10 }, duel2 = { me: 0, tick: 3000, resyncs: 0, lateTicks: 50 }; // the host's
+  const duel1 = { me: 0, flownTicks: 1000, resyncs: 0, lateTicks: 10 }, duel2 = { me: 0, flownTicks: 3000, resyncs: 0, lateTicks: 50 }; // the host's
   // Frames of 20 ms that play `played` ms of the match; short of 20 means it waited.
   let delay = 50;
   const play = (frames: number, played: number, duel: typeof duel1) => {
@@ -66,7 +66,7 @@ test('online match stats: play lost waiting on the other player, hitches, ping, 
     high_delay_share: Math.round((11 / 92) * 1000) / 1000, // 11 of them with a delay of 117 ms
   });
   const guest = new NetStats();
-  guest.frame(20, 20, false, 50, { me: 1, tick: 100, resyncs: 0, lateTicks: 0 });
+  guest.frame(20, 20, false, 50, { me: 1, flownTicks: 100, resyncs: 0, lateTicks: 0 });
   assert.ok(!('late_keys_share' in onlineNumbers(new MatchStats({ mode: 'duel' }, guest))!), 'only the host knows');
   assert.equal(onlineNumbers(new MatchStats({ mode: 'duel' })), null, 'only online matches have them');
 });

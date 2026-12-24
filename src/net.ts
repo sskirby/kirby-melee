@@ -105,31 +105,47 @@ export function inputDelayFor(rttMs: number, net: Pick<DelayTuning, 'minInputDel
 /** The share of moments in a second at which a guest's keys may be late for the host (KeyTiming). */
 const LATE_KEYS_SHARE = 0.05;
 
+/** The host's word is this many messages old, about half a second, before how far behind it we play is no longer counted from it (KeyTiming). */
+const RECENT_WORDS = 30;
+/** ...and what one message calls for is set against the last few, so that a slip of either clock upsets no more than those. */
+const LAST_WORDS = 5;
+
+/** The value that `share` of `ticks` are at most. */
+const atMost = (ticks: readonly number[], share: number) => ticks.slice().sort((a, b) => a - b)[Math.floor((ticks.length - 1) * share)];
+
 /**
  * Guest: the input delay its keys need to reach the host in time, measured rather than worked out from the ping, so
- * that frames, jitter and how far behind the host it plays are all in it. The slowest second but one of the
- * last few counts (a single bad one is more often a long frame here or there, compiling shaders say, than the network).
+ * that frames, jitter and how far behind the host it plays are all in it. There are two parts to it, as the clocks of
+ * both slip when a browser stops for a moment, and the network knows nothing of that:
+ * - how long the way there and back takes. The slowest second but one of the last few counts (a single
+ *   bad one is more often a long frame here or there, compiling shaders say, than the network). Of the first
+ *   two the slowest counts, as the clocks are still finding each other;
+ * - how far behind the host's word this screen plays, as it is now.
  */
 export class KeyTiming {
-  /** What each message of the last second called for, in ticks. */
+  /** What each message of the last second called for, in ticks, beyond the ticks we then had in hand. */
   #second: number[] = [];
-  /** What each of the last seconds called for. */
+  /** What each of the last seconds called for, likewise. */
   #seconds: number[] = [];
+  /** The ticks in hand after each of the last messages. */
+  #backlogs: number[] = [];
 
-  /** How many ticks this screen's clock has fallen behind since the match began. All of the above are as if it had not. */
-  #behind = 0;
+  /** How many ticks this screen's clock has fallen behind since the match began. */
+  behind = 0;
+  /** How many ticks it still owes, waiting for the host's word: it goes on scheduling keys for those (Lockstep.scheduleNext). */
+  owing = 0;
 
-  /** The host's word: with a delay of `ticks` the last keys it had would have come just in time. */
-  add(ticks: number): void { this.#second.push(ticks - this.#behind); }
-
-  /** This screen's clock fell `ticks` further behind the host's (or caught up: below 0), so every key needs that much more delay from now on. */
-  fellBehind(ticks: number): void { this.#behind += ticks; }
+  /** The host's word: with a delay of `needed` ticks the last keys it had would have come just in time, and we have `backlog` ticks still to play. */
+  add(needed: number, backlog: number): void {
+    this.#backlogs.push(backlog - this.owing);
+    if (this.#backlogs.length > RECENT_WORDS) this.#backlogs.shift();
+    this.#second.push(needed - atMost(this.#backlogs.slice(-LAST_WORDS), 0.5));
+  }
 
   /** A second has gone by: count it, and only the last `keep` of them. */
   secondOver(keep: number): void {
     if (!this.#second.length) return;
-    const sorted = this.#second.sort((a, b) => a - b);
-    this.#seconds.push(sorted[Math.floor((sorted.length - 1) * (1 - LATE_KEYS_SHARE))]);
+    this.#seconds.push(atMost(this.#second, 1 - LATE_KEYS_SHARE));
     this.#second = [];
     if (this.#seconds.length > keep) this.#seconds.splice(0, this.#seconds.length - keep);
   }
@@ -138,7 +154,7 @@ export class KeyTiming {
   get needed(): number | null {
     if (!this.#seconds.length) return null;
     const slowest = this.#seconds.slice().sort((a, b) => b - a);
-    return slowest[Math.min(1, slowest.length - 1)] + this.#behind;
+    return slowest[slowest.length > 2 ? 1 : 0] + atMost(this.#backlogs, 0.5);
   }
 }
 
@@ -176,8 +192,8 @@ export class Lockstep {
   inputs: [Map<number, number>, Map<number, number>] = [new Map(), new Map()];
   /** This player's own keys as scheduled: the host's are among the inputs, the guest's only a wish until the host has played them. */
   own: Map<number, number>;
-  /** Guest: how far ahead each of its keys was scheduled. */
-  scheduledAhead = new Map<number, number>();
+  /** Guest: when it scheduled the keys for each tick, by its own clock: the tick it was at, and how far it had fallen behind (KeyTiming). */
+  scheduledAt = new Map<number, number>();
   /** Guest: told what input delay its keys need, whenever the host says how they fare. */
   timing: KeyTiming | null = null;
   /** One past the last tick this player's input is scheduled for. */
@@ -190,7 +206,13 @@ export class Lockstep {
   held = 0;
   /** Host: what the guest pressed, or asked for, in keys that came after their tick was played. It counts with the next tick. */
   late = 0;
-  /** Host: ticks played without the guest's keys for them. */
+  /**
+   * Host: what the guest had let go of in keys that came too late, while we played on as if they still held it. If they
+   * press it again before we play a tick without it, the ship would never know that they had let go.
+   */
+  lapsed = 0;
+  /** Host: ticks the ships flew, and those of them played without the guest's keys. */
+  flownTicks = 0;
   lateTicks = 0;
   /** Host: the guest has begun this match, so there is someone to play it with. */
   begun = false;
@@ -227,6 +249,8 @@ export class Lockstep {
   pauseFrom = 0;
   /** The last advance found its tick already scheduled (the delay had just shrunk), so it sent no keys. */
   skipped = false;
+  /** Keys pressed while that was so. They go with the next ones, or a tap as short as that would be lost. */
+  waiting = 0;
   /** Called (not during a resync replay) when the match pauses or resumes. */
   onPause: () => void = () => {};
   /** Called with both players' packed inputs as each tick is played (not during a resync replay), once it is known whether the match is paused. */
@@ -256,9 +280,9 @@ export class Lockstep {
     this.paused = paused;
     this.pausedBy = isPlayer(by) ? by : -1;
     if (this.watching) return;
-    for (const m of [...this.inputs, this.own, this.scheduledAhead]) m.clear();
+    for (const m of [...this.inputs, this.own, this.scheduledAt]) m.clear();
     this.scheduledTo = this.acked = this.theirsTo = this.lastRemoteTick = n;
-    this.held = this.late = 0;
+    this.held = this.late = this.lapsed = this.waiting = 0;
     this.owesAck = this.skipped = this.begun = false;
     this.request = null;
   }
@@ -268,10 +292,13 @@ export class Lockstep {
 
   /**
    * Host: whether to play on: the guest is in the match, and has got on with it lately. Or there is still something
-   * of theirs to play: the pause of a page out of sight, say, which plays no more itself.
+   * of theirs to play: the pause of a page out of sight, say, which plays no more itself. (But never so long that we
+   * no longer have the ticks it lacks.)
    */
   get accompanied(): boolean {
-    return this.begun && (this.tick - this.lastRemoteTick < Math.round(ALONE_SECONDS / this.world.dt) || this.theirsTo > this.tick || this.late !== 0);
+    const alone = this.tick - this.lastRemoteTick;
+    if (!this.begun || alone >= HISTORY_TICKS) return false;
+    return alone < Math.round(ALONE_SECONDS / this.world.dt) || this.theirsTo > this.tick || this.late !== 0;
   }
 
   /** Try to simulate one tick. `local` is this player's input right now. Returns false if it can't be yet: the host has not said how it went, or waits for a guest who has gone silent. */
@@ -296,12 +323,14 @@ export class Lockstep {
     const t = now + this.delayTicks;
     let next = this.scheduledTo;
     // After the delay shrinks, ticks up to t are already scheduled: this tick's keys wait for the next.
+    const bits = packInput(local);
     this.skipped = next > t;
-    if (this.skipped) return;
+    if (this.skipped) { this.waiting |= bits & ~(this.own.get(next - 1) ?? 0); return; }
     // After it grows, the keys held last carry on through the gap (without asking to pause again).
     const held = (this.own.get(next - 1) ?? 0) & CONTROL_BITS;
     for (; next < t; next++) this.schedule(next, held, now);
-    this.schedule(t, packInput(local) | (this.me === 1 ? this.takeRequest() : 0), now);
+    this.schedule(t, bits | this.waiting | (this.me === 1 ? this.takeRequest() : 0), now);
+    this.waiting = 0;
   }
 
   /** The request that goes with the input for the next tick. */
@@ -345,22 +374,26 @@ export class Lockstep {
 
   schedule(t: number, bits: number, now: number): void {
     this.own.set(t, bits);
-    if (this.me === 1) this.scheduledAhead.set(t, t - now);
+    if (this.me === 1) this.scheduledAt.set(t, now + (this.timing?.behind ?? 0));
     this.scheduledTo = t + 1;
   }
 
-  /** Host: decide on both players' input for this tick, with what is here. */
-  settle(): void {
+  /** Host: decide on both players' input for this tick, with what is here. Returns whether the guest's keys for it are. */
+  settle(): boolean {
     const t = this.tick, [mine, theirs] = this.inputs;
     const ask = t >= this.pauseFrom ? this.takeRequest() : 0;
     mine.set(t, (mine.get(t) ?? 0) | ask);
     const came = theirs.get(t);
-    if (came === undefined) this.lateTicks++;
-    else this.held = came & CONTROL_BITS;
+    if (came !== undefined) this.held = came & CONTROL_BITS;
     // (Asked for something else since, in time, they mean that.)
     const late = came !== undefined && came & ~CONTROL_BITS ? this.late & CONTROL_BITS : this.late;
-    theirs.set(t, (came ?? this.held) | late);
-    this.late = 0;
+    const bits = (came ?? this.held) | late;
+    // Let go of and pressed again, all too late: a tick without it first, and the press with the next.
+    const again = bits & this.lapsed;
+    theirs.set(t, bits & ~again);
+    this.late = again;
+    this.lapsed = 0;
+    return came !== undefined;
   }
 
   /**
@@ -382,7 +415,7 @@ export class Lockstep {
 
   stepOnce(): void {
     const t = this.tick;
-    if (this.me === 0) this.settle();
+    const inTime = this.me !== 0 || this.settle();
     const ins = [this.inputs[0].get(t)!, this.inputs[1].get(t)!];
     // A request only changes anything if the match isn't already that way, so both players asking at once is fine.
     const flip = ins.findIndex((b) => (b & (this.paused ? RESUME_BIT : PAUSE_BIT)) !== 0);
@@ -392,7 +425,11 @@ export class Lockstep {
       if (!this.replaying) this.onPause();
     }
     if (!this.replaying) this.onTick?.(t, ins[0], ins[1]);
-    if (!this.paused) this.world.step([unpackInput(ins[0]), unpackInput(ins[1])]);
+    if (!this.paused) {
+      if (!this.replaying) this.flownTicks++;
+      if (!inTime) this.lateTicks++;
+      this.world.step([unpackInput(ins[0]), unpackInput(ins[1])]);
+    }
     this.tick++;
     // Keep a few seconds of history so a resync can replay from the host's snapshot.
     const old = this.tick - HISTORY_TICKS;
@@ -469,10 +506,11 @@ export class Lockstep {
         if (msg.w !== this.seed || ack > this.scheduledTo || t > this.fed || to > this.tick + HISTORY_TICKS) return true;
         for (let i = this.fed - t; i < b.length / 2; i++) this.takeTick(b[2 * i], b[2 * i + 1]);
         this.owesAck = true;
-        // How our keys fare: had the last one that came been scheduled this far ahead, it would have been just in time.
-        const ahead = this.scheduledAhead.get(ack - 1);
-        if (ahead !== undefined) this.timing?.add(ahead + to - ack);
-        for (; this.acked < ack; this.acked++) { this.own.delete(this.acked - HISTORY_TICKS); this.scheduledAhead.delete(this.acked - 1); }
+        // How our keys fare: how far ahead the last one that came should have been scheduled to be just in time. With
+        // none come since the last word, the next one should already have been. (An older word says nothing new.)
+        const at = this.scheduledAt.get(ack > this.acked ? ack - 1 : ack);
+        if (this.timing && at !== undefined && ack >= this.acked && to >= this.fed) this.timing.add(to - 1 - at + this.timing.behind, this.backlog);
+        for (; this.acked < ack; this.acked++) { this.own.delete(this.acked - HISTORY_TICKS); this.scheduledAt.delete(this.acked); }
         return true;
       }
       case 'feed': {
@@ -533,6 +571,7 @@ export class Lockstep {
     const asked = bits & ~CONTROL_BITS;
     this.late = (asked ? this.late & CONTROL_BITS : this.late) | asked | (bits & CONTROL_BITS & ~this.held);
     this.held = bits & CONTROL_BITS;
+    this.lapsed |= (this.inputs[1].get(this.tick - 1) ?? 0) & CONTROL_BITS & ~bits;
   }
 
   /** Guest or spectator: both players' inputs for the next tick we had none for. */

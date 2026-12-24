@@ -93,6 +93,11 @@ const SLOW_FRAME = 1 / 40;
 /** What OnlineSession.dropOwed looks at, over the last second: its frames, the time left over after each that waited for the host's word, the least left over after any, and the fewest ticks still in hand (OnlineSession.takeUpSlack). */
 const nothingOwed = () => ({ seconds: 0, frames: 0, waits: [] as number[], least: Infinity, spare: Infinity });
 
+/** The most seconds that a match waiting for the other side owes, to be played at once when their word comes. */
+const OWED_SECONDS = 0.25;
+/** The most seconds that our own page stood still for that we make up for. */
+const MISSED_SECONDS = 1;
+
 /** A screen that needs more ticks in hand, or fewer, gets there by playing at most this much slower or faster than time: too little to notice. */
 const MOST_HURRY = 0.1;
 /** ...once it has had them for this many seconds, so that a network's now and then bad second is still allowed for. */
@@ -576,6 +581,10 @@ export class OnlineSession {
   duelSent = false;
   /** Guest: how our keys have fared in this match. */
   timing = new KeyTiming();
+  /** Seconds that our own page stood still for since the last frame, beyond what the frame plays (Game.frame)... */
+  asleep = 0;
+  /** ...and those of them we have yet to make up for: the host played on, so a guest or spectator plays them at once. */
+  missed = 0;
   /** How much faster than time (or slower: below 0) we play for the moment (dropOwed, takeUpSlack). */
   hurry = 0;
   /** Guest: the fewest ticks it had in hand in each of the last seconds. */
@@ -1338,11 +1347,15 @@ export class OnlineSession {
         this.askedForSeat = false;
         g.toast('Someone else is already taking that place.');
         break;
-      case 'away':
+      case 'away': {
         // Each player speaks for themselves, and the host tells spectators of both.
         if (!isPlayer(msg.who) || typeof msg.away !== 'boolean' || (!this.watching && msg.who !== them)) { this.outOfTurn(msg); break; }
         this.setAway(msg.who, msg.away);
+        // Their page asks for a pause with its last keys, but those can get lost, and it sends no more while out of sight.
+        const { lock } = this;
+        if (this.me === 0 && msg.away && lock?.begun && g.state === 'playing' && !this.absence) { lock.pauseFor(1); lock.flush(); this.flushFeed(); }
         break;
+      }
       case 'name':
         // Likewise.
         if (!isPlayer(msg.who) || (!this.watching && msg.who !== them)) { this.outOfTurn(msg); break; }
@@ -1768,7 +1781,7 @@ export class OnlineSession {
       this.feed = [];
       this.broadcast(this.matchMessage());
     }
-    this.stalled = this.waitShown = this.hurry = 0;
+    this.stalled = this.waitShown = this.hurry = this.missed = this.asleep = 0;
     this.owed = nothingOwed();
     this.spares = [];
     this.resumed = false;
@@ -1821,7 +1834,7 @@ export class OnlineSession {
     if (this.spares.length > SPARE_SECONDS) this.spares.shift();
     if (this.spares.length < SPARE_SECONDS) return;
     this.hurry = clamp((Math.min(...this.spares) - 1) * step, 0, MOST_HURRY);
-    if (this.hurry) this.spares = []; // they are from before
+    this.spares = this.spares.map((spare) => spare - this.hurry / step); // they are from before
   }
 
   /** Run the match for one frame: as many ticks as both players' inputs allow. */
@@ -1833,9 +1846,12 @@ export class OnlineSession {
       this.played = 0;
       return;
     }
-    const owed = g.acc;
-    // Don't bank more than a quarter second while waiting, or we'd fast-forward in a burst.
-    g.acc = Math.min(g.acc + dt, 0.25);
+    const owed = g.acc + this.missed;
+    // Don't bank more than this while waiting, or we'd fast-forward in a burst.
+    g.acc = Math.min(g.acc + dt, OWED_SECONDS);
+    this.missed = this.me === 0 ? 0 : Math.min(this.missed + this.asleep, MISSED_SECONDS);
+    const missed = this.asleep;
+    this.asleep = 0;
     this.dropOwed(world.dt, dt);
     g.acc += dt * this.hurry;
     let steps = 0, waiting = false;
@@ -1845,9 +1861,10 @@ export class OnlineSession {
     const behind = () => lock.backlog > 2 * lock.delayTicks;
     const from = lock.tick;
     const played = this.playable(() => this.work.run(() => {
-      while ((g.acc >= world.dt || behind()) && steps < 30) {
+      while ((g.acc >= world.dt || this.missed >= world.dt || behind()) && steps < 30) {
         if (!lock.advance(this.localInput())) { waiting = true; break; }
-        g.acc = Math.max(0, g.acc - world.dt);
+        if (this.missed >= world.dt) this.missed -= world.dt;
+        else g.acc = Math.max(0, g.acc - world.dt);
         steps++;
         this.work.check();
       }
@@ -1856,7 +1873,9 @@ export class OnlineSession {
     // The guest's own clock goes on while the host's word is late, and its keys with it, or the host would hear of none pressed meanwhile.
     if (waiting && this.me === 1) for (let i = 1; i * world.dt <= g.acc; i++) lock.scheduleNext(this.localInput(), lock.tick + i);
     // Our clock is the tick we are at and what we still owe. Where it did not go on by the time that went by, our keys go out later or sooner.
-    this.timing.fellBehind((dt + owed - g.acc) / world.dt - (lock.tick - from));
+    this.timing.behind += (dt + missed + owed - g.acc - this.missed) / world.dt - (lock.tick - from);
+    this.timing.owing = g.acc / world.dt;
+    if (waiting) this.missed = Math.max(0, this.missed - dt); // the host stood still too, or it would have been told by now
     this.owed.spare = Math.min(this.owed.spare, lock.backlog);
     this.owed.least = Math.min(this.owed.least, g.acc);
     this.owed.frames++;
