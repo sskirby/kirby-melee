@@ -62,16 +62,14 @@ export function settle(world: World, turns: Turns): void {
     const now = turns.after;
     turns.after = [];
     for (const act of now) act();
-    if (!turns.after.length) spreadChains(world, turns); // last, so that all else that breaks a rock or shoots a missile down has
+    spreadChains(world, turns); // after the rest of the round, so that all else in it that breaks a rock or shoots a missile down has
     for (const s of turns.dying) destroyShip(world, s, null);
     turns.dying.clear();
   } while (turns.after.length || turns.chains.some((c) => c.next.length));
-  turns.wrecks.clear();
-  turns.chains = [];
 }
 
 /**
- * Do this for everything of a kind (all shots move, all drones move, all shots hit), so that nothing hangs on which comes first: a ship
+ * Do this for everything of a kind (all lingering fields burn, all shots move, all drones move, all shots hit), so that nothing hangs on which comes first: a ship
  * they destroy still counts as there until all have had their go, as in the ships' own turns.
  */
 export function together(world: World, act: () => void): void {

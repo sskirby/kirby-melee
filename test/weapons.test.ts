@@ -410,6 +410,16 @@ test('a missile that flak shoots down in the step in which a disruptor reaches i
   assert.equal(blasts(w), 2);
 });
 
+test('a molecular disruptor shot down beside a ship destroys it before the jump it makes after its own shot', () => {
+  const w = new World(weightless, ['formic_breaker', 'nova_ascendant', 'umbral_weaver'].map(byId), { seed: 2 });
+  const [formic, nova, weaver] = w.ships;
+  for (const [s, x, y] of [[formic, 150, 900], [nova, -20, 1130], [weaver, 0, 900]] as const) Object.assign(s, { x, y, vx: 0, vy: 0 });
+  weaver.crew = 10;
+  spawnProjectile(w, formic, { x: 0, y: 965, angle: radians(0), speed: 0, ab: ability(formic.cfg, 'secondary', 'projectile') });
+  w.step([{}, { primary: true }, { primary: true, secondary: true }]);
+  assert.equal(weaver.alive, false);
+});
+
 test('point-defense lasers shoot down an incoming missile before the ship', () => {
   const { w, s, t } = duel('nova_ascendant', 'talon_interceptor');
   t.x = 500; t.angle = radians(Math.PI);

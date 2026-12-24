@@ -194,7 +194,7 @@ export interface Projectile extends Body {
 }
 
 /**
- * While the ships take their turns (takeTurns, src/sim/ships.ts), or all shots or drones move (together, src/sim/damage.ts): what keeps the order they take them in from mattering.
+ * While the ships take their turns (takeTurns, src/sim/ships.ts), or all fields burn, or all shots or drones move (together, src/sim/damage.ts): what keeps the order they take them in from mattering.
  * What one does to anything the others could notice waits here until all have done the same part of their turn.
  */
 export interface Turns {
@@ -205,9 +205,9 @@ export interface Turns {
   dying: Set<Ship>;
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
-  /** What has been destroyed in this part: a chain reaction (explode.chain) sets it off too, whichever came first. */
+  /** What has been shot down, broken or blown up in these turns: a chain reaction (explode.chain) sets it off too, whichever came first. */
   wrecks: Set<Asteroid | Projectile | Drone | Ship>;
-  /** The bombs with `chain` that are going off. */
+  /** The bombs with `chain` that have gone off in these turns. */
   chains: ChainReaction[];
 }
 

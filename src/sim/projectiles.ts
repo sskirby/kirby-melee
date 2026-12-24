@@ -310,7 +310,7 @@ function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void 
 
 const inBlast = (world: World, at: Blast, e: Body): boolean => world.arena.distance(at, e) < at.radius + e.r;
 
-/** A bomb with `chain` goes off, once everything else in these turns has hit (settle, damage.ts). */
+/** A bomb with `chain` goes off, once everything else in this round has hit (settle, damage.ts). */
 function startChain(turns: Turns, p: Projectile): void {
   turns.chains.push({ bomb: p, next: [{ x: p.x, y: p.y, radius: p.explode!.radius }], blasts: [], hurt: new Set(), set: new Set() });
 }
