@@ -14,7 +14,7 @@ concurrency:
 jobs:
   # Jobs side by side, so the wait is the slowest of them rather than all.
   unit:
-    # Everything on x64, where the files that fight the most, and so keep every core busy, get a machine of their own. On
+    # Everything on x64, on two machines that should finish together: the files that fight the most, and the others. On
     # ARM only what tells whether fights come out the same on both: the saved fights and the maths they use (src/trig.ts).
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -22,8 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include: # (test/ci.test.ts checks that no file is left out)
-          - { os: ubuntu-latest, files: 'test/!(replays|simulate).test.ts' }
-          - { os: ubuntu-latest, files: 'test/@(replays|simulate).test.ts' }
+          - { os: ubuntu-latest, files: 'test/!(replays|simulate|fights-property|gauntlet-replay|leaderboard|lockstep-property|sides|skill).test.ts' }
+          - { os: ubuntu-latest, files: 'test/@(replays|simulate|fights-property|gauntlet-replay|leaderboard|lockstep-property|sides|skill).test.ts' }
           - { os: ubuntu-24.04-arm, files: 'test/@(replays|trig).test.ts' }
     steps:
       - uses: actions/checkout@v4
