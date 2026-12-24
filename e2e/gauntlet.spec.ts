@@ -324,6 +324,21 @@ test.describe('with a finger', () => {
   });
 });
 
+test.describe('by touch', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  test('no upgrade looks picked until a key picks one', async ({ page }) => {
+    await openGauntlet(page);
+    await page.locator('#btn-fight').tap();
+    await tick(page);
+    await destroy(page, 1);
+    const ring = () => page.locator('#gauntlet-between .offers button.sel').evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(await ring()).toBe('none');
+    await press(page, 'ArrowRight');
+    expect(await ring()).toBe('solid');
+  });
+});
+
 test('the player\'s keys take the focus back from "End the run"', async ({ page }) => {
   await openGauntlet(page);
   await press(page, 'Enter');

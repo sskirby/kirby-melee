@@ -1090,4 +1090,11 @@ test('a tap leaves no focus ring behind, and a key brings it back', async ({ pag
   await page.keyboard.press('Enter');
   await page.locator('#btn-host').focus();
   expect(await ring('#btn-host')).toBe('none');
+  // A pen writes on that keyboard just the same.
+  await page.locator('#lobby-name').dispatchEvent('pointerdown', { pointerType: 'pen' });
+  await page.locator('#lobby-name').focus();
+  await page.keyboard.type('m');
+  await page.keyboard.press('Enter');
+  await page.locator('#btn-host').focus();
+  expect(await ring('#btn-host')).toBe('none');
 });

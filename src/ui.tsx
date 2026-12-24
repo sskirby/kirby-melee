@@ -71,7 +71,8 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
   if (window.matchMedia('(pointer: coarse)').matches) page.dataset.pointer = 'touch';
   window.addEventListener('pointerdown', (e) => { page.dataset.pointer = e.pointerType; }, true);
   // A phone's keyboard on the screen sends keys too, to a text box. Only Tab from one says there is a real keyboard.
-  window.addEventListener('keydown', (e) => { if (page.dataset.pointer !== 'touch' || e.key === 'Tab' || !isTextBox(e.target)) delete page.dataset.pointer; }, true);
+  const onScreen = (e: KeyboardEvent) => e.key !== 'Tab' && isTextBox(e.target) && ['touch', 'pen'].includes(page.dataset.pointer ?? '');
+  window.addEventListener('keydown', (e) => { if (!onScreen(e)) delete page.dataset.pointer; }, true);
   // Once the "could not start" screen has taken over, whatever the game still does draws nothing.
   return { render: () => { if (mounted === root) draw(); } };
 }
