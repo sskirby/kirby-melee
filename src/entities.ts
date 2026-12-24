@@ -205,11 +205,17 @@ export interface Turns {
   dying: Set<Ship>;
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
-  /** The asteroids there were before these turns: a bomb that sets rocks off (explode.chain) does so to one that another shot broke first. */
-  rocks: Asteroid[];
-  /** The shots and drones that blasts have destroyed in these turns: another bomb's chain reaction sets them off too. */
-  blasted: { shots: Projectile[]; drones: Drone[] };
+  /** What has been destroyed in this part: a chain reaction (explode.chain) sets it off too, whichever came first. */
+  wrecks: Set<Asteroid | Projectile | Drone | Ship>;
+  /** The bombs with `chain` that are going off. */
+  chains: ChainReaction[];
 }
+
+/** Where an explosion is, and how far it reaches. */
+export interface Blast extends Point { radius: number }
+
+/** A bomb with `chain` going off: its blasts so far and the next ones, whom it has hurt, and the wrecks it has set off (ids). */
+export interface ChainReaction { bomb: Projectile; blasts: Blast[]; next: Blast[]; hurt: Set<number>; set: Set<number> }
 
 /** A short-lived pocket of gravity (singularity). */
 export interface Well extends Moving {

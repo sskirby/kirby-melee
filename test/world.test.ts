@@ -264,7 +264,7 @@ test('a rock that a shot breaks in the step in which a bomb sets it off goes off
     const pieces = w.asteroids.slice(1);
     assert.equal(pieces.length > 0, r === 40);
     const { explode } = ability(s.cfg, 'secondary', 'projectile');
-    assert.deepEqual(w.events.flatMap((e) => (e.type === 'explosion' && e.what === 'blast' ? [e.size] : [])), [explode!.radius, ...pieces.map((a) => a.r), r].map((size, i) => (i ? size * explode!.chain!.radiusPerSize : size)));
+    assert.deepEqual(w.events.flatMap((e) => (e.type === 'explosion' && e.what === 'blast' ? [e.size] : [])), [explode!.radius, r, ...pieces.map((a) => a.r)].map((size, i) => (i ? size * explode!.chain!.radiusPerSize : size)));
     assert.equal(w.asteroids.filter((a) => a.alive).length, 0, 'nor is anything left of it');
   }
 });

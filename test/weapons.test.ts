@@ -327,11 +327,12 @@ test('whatever a molecular disruptor destroys goes off with the same blast, exce
   assert.equal(once, 10);
 
   const missile = shot('talon_interceptor', 'secondary'), slug = shot('torch_corvette', 'secondary'), caustic = shot('hex_bloom', 'primary');
-  for (const [what, put] of Object.entries({ missile, slug, 'a missile that weighs nothing': caustic, drone: drone(1), 'a small rock': pebble })) {
+  for (const [what, put] of Object.entries({ missile, slug, 'a missile that weighs nothing': caustic, 'a bomb': shot('ragnarok_ark', 'secondary'), 'a thrown disc': shot('grid_lightjet', 'primary'), drone: drone(1), 'a small rock': pebble })) {
     assert.deepEqual(reaches(put), { lost: once, sizes: [blast, blast] }, what);
   }
   assert.deepEqual(reaches(missile, slug, pebble, drone(1)), { lost: once, sizes: Array(5).fill(blast) }, 'one sets off the next');
   assert.deepEqual(reaches(shot('talon_interceptor', 'primary')), { lost: 0, sizes: [blast] }, 'a bolt of energy just goes');
+  assert.deepEqual(reaches(shot('ravager_hulk', 'primary')), { lost: 0, sizes: [blast] }, 'nor does a flame go off');
   assert.deepEqual(reaches(drone(once + 1)), { lost: 0, sizes: [blast] }, 'a drone that lives does not go off');
 });
 
@@ -367,6 +368,46 @@ test('a missile or drone that two molecular disruptors catch in the same step go
     assert.equal(blasts(w), 4, caught);
     assert.deepEqual(w.ships.slice(0, 2).map((s) => s.cfg.crew - s.crew), [10, 10], caught);
   }
+});
+
+test('a missile that a molecular disruptor hits head-on goes off as well', () => {
+  const { w, s, t } = duel('formic_breaker', 'talon_interceptor', { rules: weightless });
+  spawnProjectile(w, s, { x: 0, y: 900, angle: radians(0), speed: 0, ab: ability(s.cfg, 'secondary', 'projectile') });
+  spawnProjectile(w, t, { x: 8, y: 900, angle: radians(0), speed: 0, ab: ability(t.cfg, 'secondary', 'projectile') });
+  w.step([]);
+  assert.equal(blasts(w), 2);
+});
+
+test('a ship that takes two molecular disruptors to destroy goes off in the chain of both, whoever is first', () => {
+  const w = twoDisruptors('talon_interceptor'), third = w.ships[2];
+  Object.assign(third, { x: 60, y: 900, crew: 15 });
+  w.ships[0].x = w.ships[1].x = 100 + w.ships[0].r; w.ships[0].y = w.ships[1].y = 900;
+  w.step([]);
+  assert.equal(third.alive, false);
+  assert.deepEqual(w.ships.slice(0, 2).map((s) => s.cfg.crew - s.crew), [10, 10]);
+});
+
+test('a missile that flak shoots down in the step in which a disruptor reaches it goes off, whichever is first, and so do two disruptors that a flak cloud shreds', () => {
+  for (const flakFirst of [true, false]) {
+    const w = new World(weightless, ['formic_breaker', 'bastion_carrier', 'talon_interceptor'].map(byId), { seed: 2 });
+    w.ships.forEach((s, i) => Object.assign(s, { x: -900 + 300 * i, y: -900, vx: 0, vy: 0 }));
+    const [formic, bastion, talon] = w.ships;
+    const about = (owner: Ship, slot: Slot, x: number, y: number) => {
+      const p = spawnProjectile(w, owner, { x, y, angle: radians(0), speed: 0, ab: ability(owner.cfg, slot, 'projectile') });
+      p.age = p.lifetime - w.dt / 2;
+    };
+    if (flakFirst) about(bastion, 'primary', 10, 890);
+    about(formic, 'secondary', 0, 850);
+    if (!flakFirst) about(bastion, 'primary', 10, 890);
+    spawnProjectile(w, talon, { x: 0, y: 900, angle: radians(0), speed: 0, ab: ability(talon.cfg, 'secondary', 'projectile') });
+    w.step([]);
+    assert.equal(blasts(w), 2, `flak first: ${flakFirst}`);
+  }
+  const w = twoDisruptors('bastion_carrier'), bastion = w.ships[2];
+  for (const p of w.projectiles) p.age = 0;
+  w.zones.push({ id: w.nextId++, kind: 'zone', look: 'flak', owner: bastion, x: 0, y: 900, vx: 0, vy: 0, radius: 40, dps: 0, damage: 1, shredsShots: true, hit: {}, acc: {}, t: 1, duration: 1, color: '#ffffff', alive: true } as unknown as World['zones'][number]);
+  w.step([]);
+  assert.equal(blasts(w), 2);
 });
 
 test('point-defense lasers shoot down an incoming missile before the ship', () => {

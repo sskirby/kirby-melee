@@ -374,7 +374,7 @@ export class World {
       if (w.t <= 0) { w.alive = false; this.emit({ type: 'collapse', x: w.x, y: w.y, color: w.color }); }
     }
     this.wells = this.wells.filter((w) => w.alive);
-    updateZones(this);
+    together(this, () => updateZones(this));
     updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
