@@ -592,15 +592,15 @@ function TeamPick({ g, i }: PlayerProps) {
   }, [row]);
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
-      <div ref={budget} className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', row === 0 && 'on outline-2 outline-focus', melee && 'phone:gap-1')}>
-        {(budgets || !melee) && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8')} title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>}
+      <div ref={budget} className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', row === 0 && 'on outline-2 outline-focus', melee ? 'phone:gap-1' : 'max-[700px]:gap-1.5 min-[960px]:max-[1110px]:gap-1.5')}>
+        {(budgets || !melee) && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>}
         <span className={cx('val text-center phone:min-w-9 phone:text-xl font-extrabold text-(--pc)', melee ? 'min-w-9 text-2xl phone:min-w-8!' : 'min-w-14 text-3xl')}>{pick.budget}</span>
-        {(budgets || !melee) && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8')} title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>}
+        {(budgets || !melee) && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>}
         <span className={cx('h-8 min-w-0 flex-1 text-xs opacity-70', melee && 'phone:[display:none]')}>
           <RoomLine words={[`${scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts`, ...(melee ? [] : [' spent'])]} />
           <RoomLine words={[`${n} ship${n === 1 ? '' : 's'}`]} />
         </span>
-        {(draws || !melee) && <Button className={cx('phone:px-2.5', melee && 'ml-auto px-2.5 phone:px-1.5! phone:text-xs')} title={kept.length ? 'Draw new ships for those you don\'t keep' : 'Draw a new random team'} onClick={() => g.reroll(i)}>New<span className={melee ? '[display:none]' : ROOMY}> team</span></Button>}
+        {(draws || !melee) && <Button className={cx('phone:px-2.5', melee ? 'ml-auto px-2.5 phone:px-1.5! phone:text-xs' : 'min-[960px]:max-[1110px]:px-2.5')} title={kept.length ? 'Draw new ships for those you don\'t keep' : 'Draw a new random team'} onClick={() => g.reroll(i)}>New<span className={melee ? '[display:none]' : ROOMY}> team</span></Button>}
       </div>
       <CardList ref={ships} className="team-list min-h-0 flex-1">
         {pick.team.map((id, j) => (
