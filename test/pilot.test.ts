@@ -45,6 +45,10 @@ const enemyTurning = (way: 'left' | 'right'): Setup => ({ t }) => { t.prev = { [
 /** The enemy is this far to the right of the central body's centre, its nose turned this way. */
 const enemyBeside = (distance: number, facing: number): Setup => ({ w, t }) => { w.arena.placeFrom(t, w.centralBody, fromDegrees(0), distance); t.angle = fromDegrees(facing); };
 const enemyDrifting = (vx: number): Setup => ({ t }) => { t.vx = vx; };
+/** The enemy's shield (as from its own ability or a power-up) has this long to go. */
+const enemyShield = (seconds: number): Setup => ({ t }) => { t.shield = seconds; };
+const shield = (seconds: number): Setup => ({ s }) => { s.shield = seconds; };
+const enemyRising = (vy: number): Setup => ({ t }) => { t.vy = vy; };
 const energy = (amount: number): Setup => ({ s }) => { s.energy = amount; };
 const both = (...setups: Setup[]): Setup => (scene) => { for (const setup of setups) setup(scene); };
 
@@ -110,6 +114,11 @@ const rows: Row[] = [
   { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'flies its storm at the decoy it fired at, though the enemy is behind it', press: both(enemyAt(-500), stormBefore(400, 300)), leave: both(enemyAt(-500), stormBefore(400, 60)) },
   { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'lets its storm fly on when the enemy cloaks', press: both(enemyAt(600), stormShortOfEnemyBy(300), cloaked), leave: both(enemyAt(600), stormShortOfEnemyBy(110)) },
   { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'opens a storm that has missed once it is past the enemy', press: both(enemyAt(400), stormBeside(-50)), leave: both(enemyAt(400), stormBeside(50)) },
+  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'throws its storm ahead of an enemy flying across', press: both(enemyAt(500), enemyRising(200), facing(25)), leave: both(enemyAt(500), enemyRising(200), facing(-5)) },
+  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'judges its storm by its own aim while its nose is on the enemy for its beam', press: both(enemyAt(340), enemyRising(100)), leave: both(enemyAt(340), enemyRising(300)) },
+  { ship: { ...byId('psion_arbiter'), primary: withAbility('psion_arbiter', 'secondary', { sides: [90, -90] }).secondary }, slot: 'primary', type: 'projectile', decision: 'fires a storm from its gun decks', press: enemyAt(400, 90), leave: enemyAt(400) },
+  { ship: withAbility('psion_arbiter', 'secondary', { homing: { turnRate: 200, acceleration: 100, maxSpeed: 400 } }), slot: 'secondary', type: 'projectile', decision: 'throws a homing storm while the enemy is roughly ahead', press: enemyAt(500, 40), leave: enemyAt(500, 60) },
+  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'counts how far its storm reaches when it judges its aim', press: enemyAt(500, 10), leave: enemyAt(500, 25) },
   { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'throws its claw, but not while it has the enemy hooked', press: enemyAt(300), leave: both(enemyAt(300), hooked) },
   { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays mines when the enemy is near, wherever the nose points', press: enemyAt(400, 180), leave: enemyAt(500) },
   { ship: 'talon_interceptor', slot: 'secondary', type: 'projectile', decision: 'keeps enough energy for its gun when using its second weapon', press: both(enemyAt(500), energy(10)), leave: both(enemyAt(500), energy(9)) },
@@ -222,6 +231,64 @@ const rows: Row[] = [
   { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns a single shot around with energy to spare', press: shotAt(80), leave: both(shotAt(80), energy(15)) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away a close enemy', press: enemyAt(120), leave: enemyAt(300) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away two shots', press: both(shotAt(80), shotAt(120)), leave: shotAt(80) },
+
+  // Shields: nothing gets through but a pull, a leech, or what waits for the end
+  { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'holds a shot that would only hit a shield, and fires one that gets there as it ends', press: both(enemyAt(400), enemyShield(0.3)), leave: both(enemyAt(400), enemyShield(0.8)) },
+  { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'counts how fast it and the enemy move when it judges that', press: both(enemyAt(400), enemyShield(0.45)), leave: both(enemyAt(400), enemyShield(0.45), drifting(300)) },
+  { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'holds its fire while nothing can hurt the enemy after a blink', press: enemyAt(200), leave: both(enemyAt(200), ({ t }) => { t.invuln = 0.3; }) },
+  { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'fires at a decoy though the enemy behind it is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
+  { ship: 'red_marlin', slot: 'primary', type: 'projectile', decision: 'starts charging a shot in time for the end of a shield', press: both(enemyAt(400), enemyShield(1)), leave: both(enemyAt(400), enemyShield(2)) },
+  { ship: 'red_marlin', slot: 'primary', type: 'projectile', decision: 'keeps holding a charged shot until the shield is about to end', press: both(enemyAt(400), charging(1), enemyShield(3)), leave: both(enemyAt(400), charging(1), enemyShield(0.2)) },
+  { ship: 'ragnarok_ark', slot: 'secondary', type: 'projectile', decision: 'puts no bomb beside an enemy whose shield outlasts it', press: both(enemyAt(500), enemyShield(1)), leave: both(enemyAt(500), enemyShield(2)) },
+  { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'keeps throwing knives that circle it until a shield ends, but not where they would strike at once', press: both(enemyAt(700), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
+  { ship: 'bastion_carrier', slot: 'primary', type: 'projectile', decision: 'bursts its flak for a shot coming in, not for a shielded enemy', press: both(enemyAt(200), enemyShield(5), shotAt(200)), leave: both(enemyAt(200), enemyShield(5)) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'holds its beam while the enemy is shielded', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(0.2)) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'starts charging its beam in time for the end of a shield', press: both(enemyAt(400), enemyShield(0.7)), leave: both(enemyAt(400), enemyShield(0.9)) },
+  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'fires a beam that aims itself past a shielded enemy at its drone', press: both(enemyAt(200), enemyShield(5), droneAt(150, 'fighter')), leave: both(enemyAt(200), enemyShield(5)) },
+  { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'does not burn a shield', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(1)) },
+  { ship: 'hive_kraken', slot: 'secondary', type: 'summon', decision: 'launches its drones when they would get there after a shield ends', press: both(enemyAt(800), enemyShield(1)), leave: both(enemyAt(800), enemyShield(5)) },
+  { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'does not ram a shield', press: enemyAt(400), leave: both(enemyAt(400), enemyShield(5)) },
+  { ship: 'teardrop_probe', slot: 'secondary', type: 'blink', decision: 'does not dive through a shield', press: enemyAt(250), leave: both(enemyAt(250), enemyShield(1)) },
+  { ship: 'hex_bloom', slot: 'secondary', type: 'area', decision: 'does not try to shut down a shielded enemy', press: enemyAt(250), leave: both(enemyAt(250), enemyShield(1)) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold in behind a shielded enemy', press: both(enemyAt(800), enemyShield(0.5)), leave: both(enemyAt(800), enemyShield(3)) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'does not rewind away from a shot that its shield will stop', press: both(shotAt(50), shield(0.05)), leave: both(shotAt(50), shield(1)) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a claw, which holds a shielded ship too', press: both(shotAt(50, { tether: { duration: 4, reelSpeed: 220, minLength: 60 } }), shield(1)), leave: both(shotAt(50), shield(1)) },
+  { ship: 'golden_improbability', slot: 'secondary', type: 'improbability', decision: 'does not try its luck against a shot that its shield will stop', press: both(energy(20), shotAt(80)), leave: both(energy(20), shotAt(80), shield(1)) },
+  { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises no holo-field behind a shield', press: both(beamBears(180), shield(0.1)), leave: both(beamBears(180), shield(1)) },
+  { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'clears away shots only when they can hurt it', press: both(shotAt(80), shotAt(120)), leave: both(shotAt(80), shotAt(120), shield(1)) },
+  { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns shots around behind a shield too', press: both(energy(10), shield(1), shotAt(80), shotAt(120)), leave: both(energy(10), shield(1), shotAt(80)) },
+  { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'fires at an enemy that flees its shot until the shield is gone', press: both(enemyAt(400), enemyDrifting(200), enemyShield(0.6)), leave: both(enemyAt(400), enemyDrifting(-300), enemyShield(0.6)) },
+  { ship: 'zealot_lantern', slot: 'primary', type: 'projectile', decision: 'counts how long a homing shot takes to speed up', press: both(enemyAt(700), enemyShield(1.7)), leave: both(enemyAt(700), enemyShield(2.2)) },
+  { ship: 'zealot_lantern', slot: 'primary', type: 'projectile', decision: 'counts its own speed only up to the top speed of a homing shot', press: both(enemyAt(700), drifting(240), enemyShield(1.55)), leave: both(enemyAt(700), drifting(240), enemyShield(1.75)) },
+  { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays no mine that would chase the enemy down before its shield ends', press: both(enemyAt(400), enemyShield(1)), leave: both(enemyAt(400), enemyShield(6)) },
+  { ship: withAbility('mire_leech', 'secondary', { drift: undefined }), slot: 'secondary', type: 'projectile', decision: 'lays a mine that waits, whatever the shield', press: both(enemyAt(400), enemyShield(6)), leave: enemyAt(500) },
+  { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'throws a knife that strikes as a shield ends', press: both(enemyAt(400), enemyShield(0.2)), leave: both(enemyAt(400), enemyShield(1)) },
+  { ship: withAbility('polite_disagreement', 'primary', { lifetime: 0 }), slot: 'primary', type: 'projectile', decision: 'throws knives that circle it for ever until any shield ends, but not ones that would be gone first', press: both(enemyAt(900), enemyShield(20)), leave: both(({ s }) => { s.cfg = byId('polite_disagreement'); }, enemyAt(900), enemyShield(20)) },
+  { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'throws a knife at a decoy though the enemy is shielded', press: both(enemyAt(400), droneAt(100, 'decoy'), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
+  { ship: 'bastion_carrier', slot: 'secondary', type: 'summon', decision: 'launches fighters at a decoy though the enemy is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
+  { ship: 'teardrop_probe', slot: 'secondary', type: 'blink', decision: 'dives through a decoy though the enemy is shielded', press: both(enemyAt(700), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(250), enemyShield(5)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a shielded enemy when it would arc on to a drone', press: both(enemyAt(300), droneAt(200, 'fighter'), enemyShield(3)), leave: both(enemyAt(300), enemyShield(3)) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires its beam at a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
+  { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
+  { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches its decoy near a shielded enemy too', press: both(enemyAt(200), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
+  { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'rams an enemy whose shield ends before it gets there', press: both(enemyAt(500), enemyShield(0.3)), leave: both(enemyAt(500), enemyShield(5)) },
+  { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps away from a shielded enemy too', press: both(enemyAt(250), crewLeft(0.3), enemyShield(5)), leave: both(enemyAt(250), crewLeft(0.6), enemyShield(5)) },
+  { ship: 'shard_lattice', slot: 'primary', type: 'projectile', decision: 'does not let go of a crystal in flight because a shield comes up', press: both(enemyAt(600), crystalShortOfEnemyBy(300), enemyShield(5)), leave: both(enemyAt(600), crystalShortOfEnemyBy(80), enemyShield(5)) },
+  { ship: withAbility('polite_disagreement', 'primary', { holdCharge: { maxTime: 1.5, drainPerSecond: 1, maxMultiplier: 3 } }), slot: 'primary', type: 'projectile', decision: 'goes on charging a knife when a shield comes up', press: both(enemyAt(400), enemyShield(5), charging(1)), leave: both(enemyAt(400), enemyShield(0.1), charging(1)) },
+  { ship: withAbility('starwing_brawler', 'primary', { fuse: true, lifetime: 2 }), slot: 'primary', type: 'projectile', decision: 'judges a bomb on a timer by when it goes off', press: both(enemyAt(400), enemyShield(1.5)), leave: both(enemyAt(400), enemyShield(2.5)) },
+  { ship: withAbility('hex_bloom', 'secondary', { push: 400 }), slot: 'secondary', type: 'area', decision: 'sets off a field that pushes a shielded enemy as well', press: both(enemyAt(200), enemyShield(2)), leave: both(enemyAt(400), enemyShield(2)) },
+  { ship: withAbility('grid_lightjet', 'secondary', { damagePerSecond: 1 }), slot: 'secondary', type: 'channel', decision: 'lays any light wall for a shielded pursuer', press: both(enemyAt(400, 180), enemyShield(2)), leave: both(enemyAt(400), enemyShield(2)) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a storm that outlasts its shield', press: both(shotAt(50, { zone: { radius: 150, damagePerSecond: 3, duration: 4 } }), shield(2)), leave: both(shotAt(50, { zone: { radius: 150, damagePerSecond: 3, duration: 4 } }), shield(5)) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a flak shell whose cloud outlasts its shield', press: both(shotAt(50, { flak: { radius: 45, damage: 1, duration: 0.6 } }), shield(0.5)), leave: both(shotAt(50, { flak: { radius: 45, damage: 1, duration: 0.6 } }), shield(1)) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a gravity well, which pulls a shielded ship too', press: both(shotAt(50, { well: { strength: 4e6, radius: 420, duration: 3.5 } }), shield(1)), leave: both(shotAt(50), shield(1)) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'judges a bomb on a timer by when it goes off, behind its shield', press: both(shotAt(50, { fuse: true, lifetime: 2, age: 0 }), shield(1)), leave: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.5 }), shield(1)) },
+  { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'clears away shots that will outlast its shield', press: both(shotAt(80), shotAt(120), shield(0.05)), leave: both(shotAt(80), shotAt(120), shield(0.5)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'counts only shots that lightning can arc on to', press: both(enemyAt(150), shotAt(100, { shootable: true }), enemyShield(3)), leave: both(enemyAt(150), shotAt(100), enemyShield(3)) },
+  { ship: withAbility('zealot_lantern', 'primary', { homing: { turnRate: 120, acceleration: 0, maxSpeed: 400 } }), slot: 'primary', type: 'projectile', decision: 'counts a homing shot without an engine as keeping its speed', press: both(enemyAt(700), enemyShield(2)), leave: both(enemyAt(700), enemyShield(2.6)) },
+  { ship: withAbility('starwing_brawler', 'primary', { fuse: true, lifetime: 2 }), slot: 'primary', type: 'projectile', decision: 'fires a bomb on a timer at a decoy though the enemy is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
+  { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'counts how fast it is going when it lays a mine', press: both(enemyAt(440), drifting(300), enemyShield(1)), leave: both(enemyAt(440), drifting(300), enemyShield(1.6)) },
+  ...([['scrap_krusha', 'projectile', 300], ['singularity_frigate', 'projectile', 300], ['shard_lattice', 'summon', 800], ['stasis_warden', 'channel', 400]] as const).map(([ship, type, distance]): Row => (
+    { ship, slot: 'secondary', type, decision: 'uses on a shielded enemy what does something all the same', press: both(enemyAt(distance), enemyShield(5)), leave: enemyAt(1200) })),
 ];
 
 // Setups only a few rows need.
@@ -374,7 +441,7 @@ test('every type of ability, and every ship\'s special one, has a row above', ()
   assert.deepEqual(ABILITY_TYPES.filter((type) => !rows.some((r) => r.type === type)), []);
   const tested = new Set(rows.filter((r) => r.slot === 'secondary').map((r) => (typeof r.ship === 'string' ? r.ship : r.ship.id)));
   // These share every line of their decision with a ship above: a plain or homing shot.
-  const sameAsAnother = ['formic_breaker', 'singularity_frigate', 'torch_corvette'];
+  const sameAsAnother = ['formic_breaker', 'torch_corvette'];
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
 });
 
@@ -458,6 +525,27 @@ test('the computer pilot closes in on a distant enemy, and stops burning once ne
   assert.equal(steering(enemyAt(700)).thrust, true, 'far');
   assert.equal(steering(enemyAt(200)).thrust, false, 'near');
   assert.equal(steering(both(enemyAt(700), rushingIn)).thrust, false, 'fast enough');
+});
+
+test('the computer Psion Arbiter aims its storm ahead of an enemy beyond the reach of its beam', () => {
+  const turns = (...setup: Setup[]) => { const { left, right } = steering(both(enemyRising(200), facing(12), ...setup), 'psion_arbiter'); return left ? 'ahead' : right ? 'at it' : 'neither'; };
+  assert.equal(turns(enemyAt(600, 0)), 'ahead');
+  assert.equal(turns(enemyAt(300, 0)), 'at it', 'in reach of the beam');
+  assert.equal(turns(enemyAt(600, 0), energy(11)), 'at it', 'no energy for a storm');
+  assert.equal(turns(enemyAt(600, 0), stormShortOfEnemyBy(300)), 'at it', 'its last storm is still in flight');
+  assert.equal(turns(enemyAt(600, 0), ({ s }) => { s.charging = { ab: ability(s.cfg, 'primary', 'beam'), slot: 'primary', t: 0.5 }; }), 'at it', 'its beam is charging');
+});
+
+test('a ship with a held burn and a storm aims the burn at an enemy in its reach', () => {
+  const at = scene({ ...byId('zealot_lantern'), primary: byId('psion_arbiter').secondary });
+  both(enemyAt(300), enemyRising(200), facing(12))(at);
+  assert.equal(think(at).right, true);
+});
+
+test('the computer goes on steering a ram into a ship whose shield has come up', () => {
+  const at = scene(byId('basilica_dreadnought'));
+  both(enemyAt(400), enemyShield(5), ({ s }) => { s.buff = { ab: ability(s.cfg, 'secondary', 'buff'), t: 2 }; })(at);
+  assert.equal(think(at).thrust, true);
 });
 
 test('the computer pilot turns aside from an asteroid in its way, and shoots it', () => {
