@@ -3,7 +3,7 @@
 // the keys on their way, and who is waited for, are in test/lockstep-company.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { room, browser, wait, type Room, type RoomLink } from './room.ts';
+import { room, browser, sleepThrough, wait, type Room, type RoomLink } from './room.ts';
 import { SPECTATOR } from '../src/net.ts';
 import { hashWorld } from '../src/netstate.ts';
 import type { FakeGame } from './fakes/game.ts';
@@ -390,4 +390,343 @@ test('a host\'s picker in a mode that does not exist changes nothing', async () 
   r.hostLink.send({ type: 'view', mode: 'chess', hazards: 'low', menu: true, waiting: false, picks: [{}, {}] } as unknown as Parameters<typeof r.hostLink.send>[0]);
   r.settle();
   assert.deepEqual([r.guest.mode, r.guest.online!.me, r.guest.hazardLevel], ['melee', 1, 'normal']);
+});
+
+/** The third player's page joins again from a new one, with the token they had their seat with. */
+async function again(r: Room, token = 'token-2', release?: FakeGame['release']): Promise<FakeGame> {
+  const back = await browser();
+  back.myName = 'C';
+  if (release) back.release = release;
+  r.watch(back, { token });
+  return back;
+}
+
+test('whoever joined first and joins again before anyone noticed that they were gone stops nobody, and has their seat back', async () => {
+  const r = await melee(3);
+  r.hostLink.token = r.guestLink.token = 'token-1';
+  r.host.online!.melee!.seats[1].token = 'token-1';
+  ready(r);
+  r.run(60);
+  r.guestLink.loses = () => true;
+  sleepThrough(3000);
+  assert.equal(r.hostLink.onReturn(), false, 'they come in as all others do');
+  assert.equal(r.host.online!.absence, null);
+  const back = await browser();
+  r.watch(back, { token: 'token-1' });
+  r.settle();
+  assert.deepEqual([back.online!.me, back.state, !!r.host.crowd[1].lost], [1, 'playing', false]);
+  const here = [r.host, r.watchers[0], back];
+  for (let i = 0; i < 60; i++) { for (const g of here) g.tick(1 / 60); r.settle(); }
+  together(r, here);
+});
+
+test('so has any other player whose old connection has gone quiet, and who is back before it is given up on', async () => {
+  const r = await melee(3), lost = r.watchers.pop()!;
+  ready(r, [r.host, r.guest, lost]);
+  r.run(60);
+  r.ends[0].loses = () => true;
+  sleepThrough(3000);
+  const back = await again(r);
+  r.settle();
+  assert.deepEqual([back.online!.me, back.state], [2, 'playing']);
+  assert.ok(r.ends[0].closed, 'and the old one is hung up on');
+  r.run(60);
+  together(r);
+});
+
+test('who is back while their old connection still seems alive watches, and flies again as soon as that one drops', async () => {
+  const r = await melee(3), lost = r.watchers.pop()!;
+  ready(r, [r.host, r.guest, lost]);
+  r.run(60);
+  const back = await again(r);
+  r.settle();
+  assert.equal(back.online!.me, SPECTATOR);
+  r.ends[0].drop();
+  r.settle();
+  assert.deepEqual([back.online!.me, !!r.host.crowd[2].lost], [2, false]);
+  r.run(60);
+  together(r);
+});
+
+test('a player who is back has a place though the room is full of spectators, and is not counted as another match', async () => {
+  const r = await melee(4);
+  ready(r);
+  r.run(60);
+  r.ends[0].drop();
+  r.watchers.shift();
+  r.host.config = { ...r.host.config, net: { ...r.host.config.net, maxSpectators: 0 } };
+  await assert.rejects(again(r, 'a stranger'), /the host takes them/);
+  r.watchers.pop();
+  const back = await again(r);
+  r.settle();
+  assert.deepEqual([back.online!.me, back.state], [2, 'playing']);
+  assert.deepEqual([r.guest.tracked, back.tracked], [1, 0]);
+  await again(r); // (another page of theirs, while this one still seems alive)
+  await assert.rejects(again(r), /the host takes them/, 'only one at a time');
+  r.watchers.pop();
+});
+
+test('a player who comes back to a melee with another release plays it to the end, and is then told to reload', async () => {
+  const r = await melee(3), lost = r.watchers.pop()!;
+  ready(r, [r.host, r.guest, lost]);
+  r.run(60);
+  r.ends[0].drop();
+  const back = await again(r, 'token-2', { id: 'two', at: 2 });
+  r.run(60);
+  together(r);
+  r.host.world!.ships.slice(1).forEach((s) => { (r.host.world!.fleets as unknown as unknown[][])[s.player].length = s.nth + 1; s.crew = 0; s.alive = false; });
+  r.runUntil(() => r.host.state === 'over' && r.host.crowd.length === 2, 'they have left');
+  r.settle();
+  assert.match(back.parted!.reason, /The host's copy of the game is older than yours/);
+  assert.equal(names(r.host), 'AB');
+});
+
+test('guests know that the host looks elsewhere: they wait for it longer, and can\'t go on without it', async () => {
+  const r = await melee(3), third = r.watchers[0];
+  ready(r);
+  r.run(60);
+  const usual = third.online!.patience;
+  r.host.hide();
+  r.settle();
+  r.run(10);
+  for (const g of [r.guest, third]) {
+    assert.deepEqual([g.online!.theirAway, g.online!.wentAway[0], g.online!.patience], [true, true, 60_000]);
+    g.togglePause();
+  }
+  r.settle();
+  assert.ok(usual < 60_000);
+  r.host.hide(false);
+  r.settle();
+  r.run(10);
+  assert.ok(r.host.onlinePaused, 'until someone resumes it');
+  assert.equal(third.online!.theirAway, false);
+  const late = await browser();
+  r.host.hide();
+  r.watch(late);
+  r.settle();
+  assert.equal(late.online!.theirAway, true);
+});
+
+test('the host resumes a pause though whoever joined first looks elsewhere, whose page it still waits for longer', async () => {
+  const r = await melee(3);
+  ready(r);
+  r.run(60);
+  r.guest.hide();
+  r.settle();
+  assert.equal(r.host.online!.patience, 60_000);
+  r.watchers[0].togglePause();
+  r.run(20);
+  assert.ok(r.host.onlinePaused);
+  r.host.togglePause();
+  r.run(20);
+  assert.ok(!r.host.onlinePaused);
+});
+
+/** A melee whose first joiner was still loading the host's tweaks when the others got their seats. */
+async function lateFirst(people: number): Promise<Awaited<ReturnType<typeof melee>>> {
+  const r = await melee(people), o = r.host.online!;
+  r.host.setMode('duel');
+  r.settle();
+  o.guestConfig = '';
+  r.host.setMode('melee');
+  r.settle();
+  o.guestConfig = o.configHash;
+  o.melee!.arrived(r.hostLink);
+  r.settle();
+  return r;
+}
+
+for (const [people, seat] of [[4, 3], [5, SPECTATOR]] as const) test(`back to duels, whoever joined first plays the host, though they had seat ${seat} in the melee`, async () => {
+  const r = await lateFirst(people), others = r.watchers;
+  assert.equal(r.guest.online!.me, seat);
+  others[0].myName = 'a longer name';
+  r.guest.hide();
+  r.settle();
+  r.host.setMode('duel');
+  r.settle();
+  assert.deepEqual(seats(r), [0, 1, ...others.map(() => SPECTATOR)]);
+  for (const [i, g] of r.all((g) => g).entries()) {
+    assert.deepEqual([g.mode, g.online!.names, g.online!.away], ['duel', ['A', 'B'], [false, true]], `browser ${i}`);
+    assert.deepEqual([...g.online!.odd], [], 'nobody hears what they make nothing of');
+  }
+  assert.ok(r.host.online!.theirAway);
+  r.guest.hide(false);
+  r.ready();
+  r.run(60);
+  assert.deepEqual(r.all((g) => g.state), r.all(() => 'playing'));
+  assert.deepEqual(r.guest.playersHere(), [1]);
+});
+
+test('whoever joined first watches a melee with no seat left like anyone else, and is counted', async () => {
+  const r = await lateFirst(5);
+  assert.deepEqual(r.all((g) => g.online!.watcherCount), [1, 1, 1, 1, 1]);
+  ready(r, [r.host, ...r.watchers]);
+  r.run(120);
+  together(r);
+  // Their copy drifts: they get the world as it is.
+  const { world } = r.guest;
+  world!.ships[0].x += 5;
+  r.guest.online!.lock!.askForSnapshot();
+  const was = new Map<number, number>();
+  for (let i = 0; i < 60; i++) { r.run(1); was.set(r.host.online!.lock!.tick, hashWorld(r.host.world!)); }
+  assert.equal(r.guest.online!.lock!.resyncs, 1);
+  assert.equal(hashWorld(world!), was.get(r.guest.online!.lock!.tick));
+});
+
+test('everyone is told how many watch when a melee is picked, when it ends, and back in a duel', async () => {
+  const r = await melee(5), told = () => r.all((g) => g.online!.watcherCount);
+  assert.deepEqual(told(), [1, 1, 1, 1, 1]);
+  ready(r, [r.host, r.guest, ...r.watchers.slice(0, 2)]);
+  r.run(30);
+  r.ends[0].drop();
+  r.settle();
+  r.watchers.shift();
+  finish(r);
+  assert.deepEqual(told(), [0, 0, 0, 0], 'the one who watched has the seat');
+  r.host.showMenu();
+  r.host.setMode('duel');
+  r.settle();
+  assert.deepEqual(told(), [2, 2, 2, 2]);
+});
+
+test('a melee goes on without the only guest whose page still answers but plays no more, until it does', async () => {
+  const r = await melee(2), { tick } = r.guest;
+  ready(r);
+  r.run(60);
+  r.guest.tick = () => {};
+  r.run(600);
+  const stood = r.host.online!.lock!.tick;
+  r.run(600);
+  assert.ok(r.host.crowd[1].lost);
+  assert.ok(r.host.online!.lock!.tick > stood + 100, 'the computer flies for them');
+  r.guest.tick = tick;
+  wait(3000);
+  r.run(60);
+  assert.ok(!r.host.crowd[1].lost);
+  together(r);
+});
+
+test('a guest whose melee stands still for want of the host is told so, and can leave', async () => {
+  const r = await melee(3), { tick } = r.host;
+  ready(r);
+  r.run(60);
+  r.host.tick = () => {};
+  r.run(300);
+  assert.ok(r.guest.online!.longStalled);
+  assert.ok(!r.host.online!.mayStopWaiting);
+  r.host.tick = tick;
+  // The host itself has nobody to give up on: its melee goes on.
+  r.guestLink.drop();
+  wait(3000);
+  assert.equal(r.host.online!.givesUpIn, null);
+});
+
+test('what the host changes and changes back at once still takes back who was ready, and shows them the team they have', async () => {
+  const r = await melee(3), third = r.watchers[0];
+  const same = () => { r.settle(); for (const g of r.all((g) => g)) assert.deepEqual(g.crowd.map((p) => [!!p.ready, p.budget, p.team.join()]), r.host.crowd.map((p) => [!!p.ready, p.budget, p.team.join()])); };
+  ready(r, [r.guest, third]);
+  r.host.setHazardLevel('high');
+  r.host.setHazardLevel('normal');
+  same();
+  assert.ok(!third.crowd[2].ready);
+  ready(r, [r.guest, third]);
+  r.host.stepBudget(2, 1);
+  r.host.stepBudget(2, -1);
+  same();
+  // ...also if their own word crosses it.
+  r.host.stepBudget(2, 1);
+  r.host.stepBudget(2, -1);
+  third.reroll(2);
+  third.online!.setReady();
+  same();
+  ready(r);
+  assert.equal(third.state, 'playing');
+});
+
+test('a word on the mode by a player who never had a say does not count as one of the first joiner\'s', async () => {
+  const r = await melee(3), before = { ...r.host.online!.guestChanges };
+  r.watchers[0].online!.link.send({ type: 'mode', mode: 'duel', n: 7 });
+  r.settle();
+  assert.deepEqual(r.host.online!.guestChanges, before);
+  r.host.setMode('duel');
+  r.settle();
+  r.guest.setMode('team');
+  r.settle();
+  assert.deepEqual(r.all((g) => g.mode), ['team', 'team', 'team']);
+});
+
+test('the mode key skips a melee for a guest, who may not pick it, and does nothing in one', async () => {
+  const r = await room(), pressed = (g: FakeGame) => { const seen = []; for (let i = 0; i < 3; i++) { g.setMode(g.nextMode); seen.push(g.mode); r.settle(); } return seen; };
+  assert.deepEqual(pressed(r.guest), ['team', 'duel', 'team']);
+  assert.deepEqual(pressed(r.host), ['melee', 'duel', 'team']);
+  r.host.setMode('melee');
+  r.settle();
+  assert.equal(r.guest.nextMode, 'melee');
+});
+
+test('a computer\'s ships can\'t be kept: there would be nothing to show for it', async () => {
+  const r = await melee(2);
+  r.host.online!.melee!.addComputer();
+  r.host.toggleKeep(2, 0);
+  assert.deepEqual(r.host.keptOf(r.host.crowd[2]), []);
+  r.host.toggleKeep(0, 0);
+  assert.deepEqual(r.host.keptOf(r.host.crowd[0]), [0]);
+});
+
+test('the host is told if its room code no longer works when whoever joined first leaves a melee, which goes on', async () => {
+  const r = await melee(3);
+  ready(r);
+  r.run(30);
+  r.hostLink.broker = 'gone';
+  r.guest.leaveOnline();
+  r.settle();
+  assert.match(r.host.toastText!, /room code has stopped working/);
+  assert.equal(r.host.state, 'playing');
+});
+
+test('whoever joined first floods the host with messages: only they are out', async () => {
+  const r = await melee(3);
+  for (let i = 0; i < 20_000; i++) r.guestLink.send({ type: 'name', who: 1, name: 'x' });
+  r.settle();
+  assert.equal(names(r.host), 'AC');
+  assert.equal(r.watchers[0].online!.me, 1);
+});
+
+test('a melee has no running score, and leaving one leads back to the menu of duels', async () => {
+  const r = await melee(2);
+  ready(r);
+  r.run(30);
+  finish(r);
+  assert.deepEqual(r.host.tally, r.guest.tally);
+  assert.equal(JSON.stringify(r.host.tally).match(/[1-9]/), null);
+  r.guest.leaveOnline();
+  assert.deepEqual([r.guest.mode, r.guest.crowd.length], ['duel', 0]);
+});
+
+test('whoever is back in the middle of a melee says who they are now, and is flown for only while they look elsewhere', async () => {
+  const r = await melee(3), lost = r.watchers.pop()!;
+  ready(r, [r.host, r.guest, lost]);
+  r.run(60);
+  const back = await again(r);
+  back.myName = 'Z';
+  back.hide();
+  r.settle();
+  r.ends[0].drop();
+  r.settle();
+  assert.ok(r.host.crowd[2].lost, 'they look elsewhere as they get their seat');
+  back.hide(false);
+  r.settle();
+  assert.deepEqual([names(r.host), r.host.crowd[2].lost], ['ABZ', false]);
+  r.run(60);
+  together(r);
+});
+
+test('a player whose pick crosses a melee that ends and another that begins sees what the host has of them', async () => {
+  const r = await melee(2);
+  r.guest.online!.setReady();
+  r.host.setMode('duel');
+  r.host.setMode('melee');
+  r.settle();
+  assert.deepEqual(teams(r.guest), teams(r.host));
+  assert.equal(!!r.guest.crowd[1].ready, !!r.host.crowd[1].ready);
 });

@@ -181,3 +181,54 @@ test('a host with someone watching a duel hears of the melee, until they pick it
   r.settle();
   assert.match(p.text('menu-bar'), /Someone is watching\. In a Melee, up to four can play at once\./);
 });
+
+test('a guest still reading the result sees it as it was, though the host has changed the room or gone back to duels', async () => {
+  const { p, r, everyone } = await melee(3, 1);
+  ready(r, everyone);
+  r.run(20);
+  (r.watchers[0] as FakeGame).hide();
+  r.run(20);
+  lose(r, p, [1, 2]);
+  const read = () => [words(p.html('class="fleets')), p.text('over').split('left')[0], boxes(p)], before = read();
+  assert.match(before[2], /Cy \(CPU\)/);
+  const host = r.host as FakeGame;
+  host.showMenu();
+  host.online!.melee!.addComputer();
+  r.settle();
+  assert.equal(p.game.crowd.length, 4);
+  assert.deepEqual(read(), before);
+  host.setMode('duel');
+  r.settle();
+  assert.deepEqual([p.game.state, p.game.mode, p.game.online!.me], ['over', 'duel', 1]);
+  assert.deepEqual(read(), before);
+});
+
+test('a fight that stands still says whom the host waits for, and by touch a guest can leave it', async () => {
+  const { p, r, everyone } = await melee(3, 0);
+  ready(r, everyone);
+  r.run(20);
+  r.guestLink.drop();
+  r.watchers[0].tick = () => {};
+  for (let i = 0; i < 600 && !p.game.online!.longStalled; i++) r.run(1);
+  assert.match(p.text('net-wait'), /^Waiting for Cy\.\.\.$/);
+
+  const q = await melee(3, 2);
+  ready(q.r, q.everyone);
+  q.r.run(20);
+  (q.r.host as FakeGame).tick = () => {};
+  q.r.run(200);
+  q.p.game.touchUi = true;
+  q.p.game.render();
+  assert.match(q.p.text('net-wait'), /^Waiting for Ana\.\.\./);
+  assert.ok(q.p.shows('btn-wait-leave'));
+});
+
+test('while the host looks elsewhere, a player is told so and can\'t resume', async () => {
+  const { p, r, everyone } = await melee(3, 2);
+  ready(r, everyone);
+  r.run(20);
+  (r.host as FakeGame).hide();
+  r.run(20);
+  assert.match(p.text('pause'), /Ana switched away\. You can go on once they are back\./);
+  assert.match(p.html('id="btn-resume"'), /disabled=""/);
+});

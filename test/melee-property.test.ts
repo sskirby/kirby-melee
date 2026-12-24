@@ -16,7 +16,7 @@ const config = { ...shipped, ships: shipped.ships.toSorted((a, b) => a.score - b
 const PEOPLE = 5;
 
 /** What one of them does: 0 is the host. */
-const DEEDS = ['ready', 'not ready', 'new team', 'name', 'look away', 'look back', 'leave', 'lose touch', 'come', 'more budget', 'add a computer', 'remove a computer', 'hazards', 'pause', 'to the menu', 'end the match'] as const;
+const DEEDS = ['ready', 'not ready', 'new team', 'name', 'look away', 'look back', 'leave', 'lose touch', 'come', 'more budget', 'add a computer', 'remove a computer', 'hazards', 'pause', 'to the menu', 'end the match', 'another mode', 'come back', 'reload', 'notice'] as const;
 interface Step { who: number; does: typeof DEEDS[number]; /** How many messages arrive before the next. */ arrive: number; frames: number }
 const steps: fc.Arbitrary<Step[]> = fc.array(fc.record({
   who: fc.nat(PEOPLE - 1),
@@ -29,11 +29,15 @@ class Party {
   readonly room: Room;
   /** Everyone in the room but the host and the first guest, and the connection of each. */
   readonly ends = new Map<FakeGame, RoomLink>();
+  /** What each of them joined with. */
+  readonly tokens = new Map<FakeGame, string>();
   private n = 0;
 
   constructor() {
     this.room = new Room(this.newGame(), this.newGame());
     this.ends.set(this.room.guest, this.room.guestLink);
+    this.tokens.set(this.room.guest, 'token-first');
+    this.room.hostLink.token = this.room.guestLink.token = 'token-first';
     this.room.settle();
     this.room.host.setMode('melee');
     this.room.settle();
@@ -45,13 +49,33 @@ class Party {
     return g;
   }
 
-  /** Those who are here, host first. */
-  get here(): FakeGame[] { return this.room.all((g) => g).filter((g) => g.online && !g.online.closed); }
+  /** Pages that are gone, though the host has yet to notice. */
+  readonly unnoticed = new Set<FakeGame>();
 
-  come(): void {
-    if (this.here.length >= PEOPLE + 1) return;
+  /** Those who are here, host first. */
+  get here(): FakeGame[] { return this.room.all((g) => g).filter((g) => g.online && !g.online.closed && !this.unnoticed.has(g)); }
+
+  /** The page is gone, without a word. */
+  vanish(g: FakeGame): void {
+    const end = this.ends.get(g)!;
+    end.sending = [];
+    end.closed = true;
+    this.unnoticed.add(g);
+  }
+
+  /** The host learns of it. */
+  notice(g: FakeGame): void {
+    this.unnoticed.delete(g);
+    const hosts = this.ends.get(g)!.other;
+    if (!hosts.closed) hosts.drop();
+    if (g.online) g.leaveOnline();
+  }
+
+  come(token = `token-${this.n}`): void {
+    if (this.here.length >= PEOPLE + 1 || this.room.host.online!.waiting /* then they would take the free seat of a duel */) return;
     const g = this.newGame();
-    this.ends.set(g, this.room.watch(g, { token: `token-${this.n}` }));
+    this.tokens.set(g, token);
+    this.ends.set(g, this.room.watch(g, { token }));
   }
 
   /** Up to `n` messages arrive, one from each connection in turn. */
@@ -76,19 +100,26 @@ class Party {
       case 'leave': if (g !== host) g.leaveOnline(); break;
       case 'lose touch': if (g !== host) this.ends.get(g)!.drop(); break;
       case 'come': this.come(); break;
-      case 'more budget': if (host.state === 'menu') host.stepBudget(who % host.crowd.length, who % 2 ? 1 : -1); break;
-      case 'add a computer': if (host.state === 'menu') host.online!.melee!.addComputer(); break;
-      case 'remove a computer': if (host.state === 'menu') host.online!.melee!.removeComputer(host.crowd.findIndex((p) => !p.human)); break;
+      // (With the old connection gone; or still there, as far as the host knows.)
+      case 'come back': { const gone = [...this.tokens].filter(([x]) => !this.here.includes(x)).at(-1); if (gone) this.come(gone[1]); break; }
+      case 'reload': if (g !== host) { this.vanish(g); this.come(this.tokens.get(g)); } break;
+      case 'notice': { const [gone] = this.unnoticed; if (gone) this.notice(gone); break; }
+      // (Not without a guest: whoever watches then joins again to play, which is another room's test.)
+      case 'another mode': if (host.state === 'menu' && !host.online!.linkLost && !host.online!.waiting) host.setMode(host.mode === 'melee' ? 'duel' : 'melee'); break;
+      case 'more budget': if (host.state === 'menu') host.stepBudget(who % host.picks.length, who % 2 ? 1 : -1); break;
+      case 'add a computer': if (host.state === 'menu') host.online!.melee?.addComputer(); break;
+      case 'remove a computer': if (host.state === 'menu') host.online!.melee?.removeComputer(host.crowd.findIndex((p) => !p.human)); break;
       case 'hazards': if (host.state === 'menu') host.setHazardLevel(who % 2 ? 'high' : 'low'); break;
       case 'pause': if (g.state === 'playing' && !o.watching) g.togglePause(); break;
       case 'to the menu': if (g.state === 'over') g.showMenu(); break;
-      case 'end the match': if (host.state === 'playing') endMatch(host); break;
+      case 'end the match': if (host.state === 'playing' && host.fightCrowd) endMatch(host); break;
     }
     this.arrive(arrive);
     for (let i = 0; i < frames; i++) { for (const p of this.here) p.tick(1 / 60); this.arrive(arrive); }
   }
 
   close(): void {
+    for (const g of [...this.unnoticed]) this.notice(g);
     for (const g of this.here) g.leaveOnline();
     wait(1000);
   }
@@ -108,9 +139,18 @@ test('whatever they do in a room, in any order, all see the same seats, teams an
   const p = new Party(), { host } = p.room;
   try {
     for (const s of all) p.do(s);
-    // Then everyone looks, and nobody does anything for a while.
+    // Then everyone looks, those who are gone are missed, and nobody does anything for a while.
+    for (const g of [...p.unnoticed]) p.notice(g);
     for (const g of p.here) g.hide(false);
     p.room.settle();
+    if (host.online!.waiting) return; // the guest of a duel has left: test/online-session-property.test.ts
+    if (host.mode !== 'melee') {
+      if (host.state === 'playing') return;
+      host.showMenu();
+      p.room.settle();
+      host.setMode('melee');
+      p.room.settle();
+    }
     wait(3000); // (nobody lost is brought back more often: GIVE_BACK_MS)
     if (host.onlinePaused) host.togglePause();
     for (let i = 0; i < 240; i++) { for (const g of p.here) g.tick(1 / 60); p.room.settle(); }

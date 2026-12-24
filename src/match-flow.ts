@@ -117,6 +117,8 @@ export abstract class MatchFlow {
   readonly pair: PlayerPick[];
   /** The players of a melee, host first: nobody but whoever is in the room. The host's word, but for our own (OnlineSession.showView). */
   crowd: PlayerPick[] = [];
+  /** Those who fly in the melee on screen, or flew in it: the room may have changed since. Null if it is another kind of fight. */
+  fightCrowd: PlayerPick[] | null = null;
   /** What the menu was last set to for local play: remembered in this browser, and put back after playing online. */
   localChoices: LocalChoices = loadLocalChoices();
   /** The ship each player gets next if they picked Random, drawn ahead so that it can be built ahead too. */
@@ -259,7 +261,7 @@ export abstract class MatchFlow {
   get withTeams(): boolean { return this.mode === 'team' || this.mode === 'melee'; }
 
   /** The match on screen is between teams: a team battle, or a melee. */
-  get teamsPlayed(): boolean { return !!this.teamMatch || this.mode === 'melee'; }
+  get teamsPlayed(): boolean { return !!this.teamMatch || !!this.fightCrowd; }
 
   /** Online, only watching: someone who joined after the other player. */
   get spectating(): boolean { return !!this.online?.watching; }
@@ -390,10 +392,19 @@ export abstract class MatchFlow {
     return !this.online || this.online.me === 0 || (!this.spectating && this.mode !== 'melee' && mode !== 'melee');
   }
 
+  /** The mode that the key goes on to: the next that this browser may pick. */
+  get nextMode(): Mode {
+    const mine = this.modes.filter((m) => this.maySetUp(m));
+    return mine[(mine.indexOf(this.mode) + 1) % mine.length] ?? this.mode;
+  }
+
   /** Whether player i's column is this browser's to change: online its own, and in a melee the host's the computers' too. */
   mayPick(i: number): boolean {
     return !this.online || i === this.online.me || (this.online.me === 0 && this.mode === 'melee' && !this.picks[i].human);
   }
+
+  /** ...and which of its ships stay when it draws a new team: that is only for a player, not for the computers of a melee. */
+  mayKeep(i: number): boolean { return this.mayPick(i) && (!this.online || i === this.online.me); }
 
   /** ...and what its team may cost, which in a melee the host decides for everyone. */
   mayBudget(i: number): boolean { return this.online && this.mode === 'melee' ? this.online.me === 0 : this.mayPick(i); }
@@ -518,7 +529,7 @@ export abstract class MatchFlow {
 
   /** Keep the ship at place `at` of player i's team when a new one is drawn, or let go of it again. */
   toggleKeep(i: number, at: number): void {
-    if (!this.mayPick(i)) return;
+    if (!this.mayKeep(i)) return;
     const pick = this.picks[i], kept = this.keptOf(pick);
     if (!(at in pick.team)) return;
     pick.keep = { of: String(pick.team), places: kept.includes(at) ? kept.filter((k) => k !== at) : [...kept, at].sort((a, b) => a - b) };
@@ -666,6 +677,7 @@ export abstract class MatchFlow {
 
   newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; practice?: boolean } = {}): void {
     this.practice = !!start.practice;
+    this.fightCrowd = null; // (OnlineSession.beginMelee sets it)
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills,
       options: { crew: start.crew, energy: start.energy, reserves: start.reserves, endless: this.practice, hazardLevel: start.hazards ?? this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
@@ -905,7 +917,7 @@ export abstract class MatchFlow {
     this.endTracking('finished');
     this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
     const winner = this.gauntlet ? (this.gauntlet.cleared ? 0 : 1) : (this.teamMatch ?? this.world)?.winner ?? null;
-    if (winner !== null && !this.gauntlet && this.mode !== 'melee') this.tally = withResult(this.tally, winner);
+    if (winner !== null && !this.gauntlet && !this.fightCrowd) this.tally = withResult(this.tally, winner);
     this.state = 'over';
     this.setOverlay('over');
     this.playResult(resultCue(winner, this.playersHere()));
@@ -1091,6 +1103,7 @@ export abstract class MatchFlow {
     o?.close();
     if (this.mode === 'melee') this.mode = 'duel'; // (there is none without a room, and what the menu was set to comes back below)
     this.crowd = [];
+    this.fightCrowd = null;
     if (o) { this.tally = NO_TALLY; this.fightNames = NO_NAMES; } // it was against them
     this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together
     if (!quiet) this.world = null; // what is left of the match may be broken, and showMenu starts a demo

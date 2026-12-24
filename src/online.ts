@@ -61,7 +61,7 @@ import { World, WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { cleanName } from './player-name.ts';
-import { isMode } from './modes.ts';
+import { isMode, type Mode } from './modes.ts';
 import { seatToken, rememberSeat, type RoomToReopen } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { MELEE_SEATS, seatNames, type Leaving, type MatchFlow, type PlayerPick } from './match-flow.ts';
@@ -83,6 +83,8 @@ interface Spectator {
   ready: boolean;
   /** The config they last said they play with (their hello). */
   config: string;
+  /** The release they named in it. */
+  release?: unknown;
   /** performance.now() when they came. */
   came: number;
   /** performance.now() of their last message. */
@@ -565,6 +567,10 @@ export class OnlineSession {
   seatOffered = -Infinity;
   /** Spectator: we asked for the free seat, and have no answer yet. */
   askedForSeat = false;
+  /** Player of a melee, but for the host: how many picks we have sent in melees... */
+  picksSaid = 0;
+  /** ...and before we got this seat. */
+  picksBefore = 0;
   /** Guest and spectators: how many are watching, as the host last said. */
   watchers = 0;
   /** Host: every player's inputs played since the last feed to spectators, tick by tick, from tick feedStart. */
@@ -665,7 +671,7 @@ export class OnlineSession {
   get sameAgain(): boolean { return this.matches > 0 && this.terms === this.termsNow(); }
 
   /** The other side of a spectator's or a guest's connection is the host, the host's is the guest. */
-  get theirAway(): boolean { return this.inMelee ? this.me === 0 && !!this.game.crowd[this.melee?.seatOf(this.link) ?? -1]?.away : this.away[this.me === 0 ? 1 : 0]; }
+  get theirAway(): boolean { return this.me !== 0 ? !!this.away[0] : !this.inMelee && this.away[1]; } // (a melee's host has the computer fly for whoever is away)
 
   /** We play, or are about to play, a melee. */
   get inMelee(): boolean { return this.game.mode === 'melee'; }
@@ -718,21 +724,21 @@ export class OnlineSession {
       this.lost(this.watching ? 'Lost the connection to the host.' : this.me === 1 ? `Lost the connection to ${this.theOpponent}.` /* (they may have given up on us) */ : `${this.opponent} left the game.`);
     };
     if (this.me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
-    if (this.me === 0) link.onReturn = () => !this.gone && performance.now() - this.heard >= SILENT_SECONDS * 1000 && this.hold();
+    if (this.me === 0) link.onReturn = () => !this.gone && !this.melee /* whose players all come back as spectators (MeleeRoom.arrived) */ && performance.now() - this.heard >= SILENT_SECONDS * 1000 && this.hold();
     return true;
   }
 
   /** Milliseconds of silence after which someone is taken to be gone. */
-  get patience(): number { return Math.max(this.usualPatience, this.theirAway ? this.game.config.net.awaySeconds * 1000 : 0); }
+  get patience(): number { return this.melee ? this.patienceFor(this.link) : this.patienceWith(this.theirAway); }
 
-  /** ...unless we know that their page is out of sight. */
-  get usualPatience(): number { return Math.max(5000, this.game.config.net.connectTimeoutSeconds * 500); }
+  /** ...which is longer if we know that their page is out of sight. */
+  patienceWith(away: boolean): number {
+    const { connectTimeoutSeconds, awaySeconds } = this.game.config.net;
+    return Math.max(5000, connectTimeoutSeconds * 500, away ? awaySeconds * 1000 : 0);
+  }
 
   /** Host: ...of a spectator, or a player of a melee. */
-  patienceFor({ ch }: Spectator): number {
-    const away = this.melee && this.game.crowd[this.melee.seatOf(ch)]?.away;
-    return Math.max(this.usualPatience, away ? this.game.config.net.awaySeconds * 1000 : 0);
-  }
+  patienceFor(ch: Channel): number { return this.patienceWith(!!this.game.crowd[this.melee?.seatOf(ch) ?? -1]?.away); }
 
   /** Host: nothing was heard from this end for longer than a hiccup. */
   quiet(ch: Channel): boolean {
@@ -743,15 +749,16 @@ export class OnlineSession {
   /** Seconds until we take the other side to be gone, or the host gives up on a guest who is; null while we hear from them. */
   get givesUpIn(): number | null {
     if (this.absence === 'gone') return Math.max(1, Math.ceil((this.heldUntil - performance.now()) / 1000));
+    if (this.melee) return null; // it goes on without them
     const silent = performance.now() - this.heard;
     return silent < SILENT_SECONDS * 1000 ? null : Math.max(1, Math.ceil((this.patience - silent) / 1000));
   }
 
   /** Host, with the match (or the next duel of it) held up for want of the other player: long enough to offer not to wait for them. */
-  get mayStopWaiting(): boolean { return this.me === 0 && (this.longStalled || !!this.absence); }
+  get mayStopWaiting(): boolean { return this.me === 0 && !this.inMelee /* which goes on by itself */ && (this.longStalled || !!this.absence); }
 
   /** The match has stood still for want of the other player for longer than a hiccup. */
-  get longStalled(): boolean { return this.game.state === 'playing' && !this.inMelee && this.stalled >= SILENT_SECONDS; }
+  get longStalled(): boolean { return this.game.state === 'playing' && this.stalled >= SILENT_SECONDS; }
 
   /** Host: the other player is not coming back to this match (or says so by phone): end it now, and keep the room open. */
   stopWaiting(): void {
@@ -771,10 +778,11 @@ export class OnlineSession {
       this.link.send({ type: 'away', who: me, away: hidden });
       return;
     }
-    if (this.melee) this.away[0] = this.game.crowd[0].away = hidden;
-    else this.setAway(me, hidden);
-    if (this.melee) this.syncView();
-    else this.link.send({ type: 'away', who: me, away: hidden });
+    if (this.melee) this.melee.hostAway(hidden);
+    else {
+      this.setAway(me, hidden);
+      this.link.send({ type: 'away', who: me, away: hidden });
+    }
     if (!this.lock || this.game.state !== 'playing') return;
     if (hidden) { this.lock.pauseNow(); this.flushFeed(); }
     else this.lock.pauseAgain();
@@ -797,11 +805,15 @@ export class OnlineSession {
     this.game.render();
   }
 
-  /** Guest or spectator of a melee: the computer flies for this player from now on, or no longer. */
+  /** Guest or spectator of a melee: the computer flies for this player from now on, or no longer. Or the host looks elsewhere, for whom nobody flies. */
   flownFor(who: number, lost: unknown): void {
     const pick = this.game.crowd[who];
     if (!pick || typeof lost !== 'boolean') return;
-    pick.lost = lost;
+    if (who) pick.lost = lost;
+    else {
+      this.away[0] = pick.away = lost;
+      if (lost) this.wentAway[0] = true;
+    }
     this.game.render();
   }
 
@@ -842,7 +854,7 @@ export class OnlineSession {
         }
       }
       // Spectators ping us; one that has gone quiet has gone.
-      for (const sp of this.spectators.slice()) if (now - sp.heard > this.patienceFor(sp)) { sp.ch.close(); this.dropSpectator(sp); }
+      for (const sp of this.spectators.slice()) if (now - sp.heard > this.patienceFor(sp.ch)) { sp.ch.close(); this.dropSpectator(sp); }
     }, game.config.net.pingSeconds * 1000);
   }
 
@@ -973,13 +985,19 @@ export class OnlineSession {
     if (this.linkLost) return;
     this.linkLost = true;
     this.pings.clear();
-    this.link.closeSeat?.();
+    const broker = this.link.closeSeat?.();
     this.melee!.left(this.link, forGood);
+    this.sayCodeGone(broker);
+  }
+
+  /** Host, in a melee, which goes on without the room code. */
+  sayCodeGone(broker: BrokerState | undefined): void {
+    if (broker === 'gone') this.game.toast('Your room code has stopped working, so nobody else can join.');
   }
 
   /** Host: hang up on someone in the room who has come back on another connection. */
   hangUpOn(ch: Channel): void {
-    if (ch === this.link) { this.linkLost = true; this.link.closeSeat?.(); return; }
+    if (ch === this.link) { this.linkLost = true; this.sayCodeGone(this.link.closeSeat?.()); return; }
     const sp = this.spectators.find((s) => s.ch === ch);
     if (sp) this.dropSpectator(sp);
     ch.close();
@@ -993,8 +1011,9 @@ export class OnlineSession {
       return;
     }
     const last = this.melee!, first = this.spectators.find((sp) => last.seatOf(sp.ch) >= 0);
-    this.names = [this.game.myName, this.linkLost ? '' : this.game.crowd[1]?.name ?? ''];
-    this.away = [this.game.hidden, false];
+    const other = this.linkLost ? undefined : this.game.crowd[last.seatOf(this.link)]; // (without a seat, they are about to say: leaveMelee)
+    this.names = [this.game.myName, other?.name ?? ''];
+    this.away = [this.game.hidden, !!other?.away];
     this.melee = null;
     this.game.crowd = [];
     if (this.linkLost) { // those left came to watch, as far as their connections go: the first joins again to play
@@ -1007,8 +1026,9 @@ export class OnlineSession {
     this.sendSetting('mode');
     this.sendSetting('hazards');
     this.link.send({ type: 'name', who: 0, name: this.names[0] });
+    this.sendPick(); // (and the view, before what only makes sense in a mode for two)
     this.names.forEach((name, who) => this.broadcast({ type: 'name', who, name }));
-    this.sendPick();
+    this.away.forEach((away, who) => this.broadcast({ type: 'away', who, away }));
     this.sendWatchers();
   }
 
@@ -1077,7 +1097,7 @@ export class OnlineSession {
    * A reload leads an older guest back into the room; an older host's opens it again (unless it can't yet: `reopens`), and the others wait for that.
    */
   versionsDiffer(ours: number, theirs: unknown, reopens = true): void {
-    const them = this.watching ? 'the host' : 'your opponent';
+    const them = this.watching || (this.inMelee && this.me) ? 'the host' : 'your opponent';
     const mineOlder = isNum(theirs) && theirs > ours;
     const theirsOlder = isNum(theirs) && theirs < ours;
     const reason = mineOlder ? `Your copy of the game is older than ${them}'s. Reload the page for the latest version, ${this.me === 0 ? 'which opens your room again with the same code.' : 'then join again.'}`
@@ -1138,16 +1158,22 @@ export class OnlineSession {
     const mayPlay = this.maySit;
     // (A melee's players came as spectators too, and there may be a seat left for one more.)
     const watching = this.spectators.filter((s) => !(this.melee && this.melee.seatOf(s.ch) >= 0)).length, seats = this.melee ? this.game.crowd.filter((p) => !p.human).length + MELEE_SEATS - this.game.crowd.length : 0;
-    if (!mayPlay && watching >= this.game.config.net.maxSpectators + seats) return false;
+    const returning = !!this.melee?.isTheirs(ch.token) && !this.spectators.some((s) => s.ch.token === ch.token && this.melee!.seatOf(s.ch) < 0);
+    if (!mayPlay && !returning && watching >= this.game.config.net.maxSpectators + seats) return false;
     const sp: Spectator = { ch, ready: false, config: '', came: performance.now(), heard: performance.now(), flood: new FloodGuard() };
     this.spectators.push(sp);
     this.listenTo(sp);
     ch.send({ type: 'welcome', role: 'watch' });
     // (The guest of our match, whom we have yet to miss, only waits for its seat here, and may go on with another release.)
-    const guest = this.inMatch && !!ch.token && (ch.token === this.link.token || !!this.melee?.seats.some((s) => s.token === ch.token));
-    ch.send({ type: 'hello', v: PROTOCOL_VERSION, ...(!guest && { release: this.game.release }), config: this.configHash, n: 0 });
+    const guest = this.inMatch && !!ch.token && (this.melee ? this.melee.isTheirs(ch.token) : ch.token === this.link.token);
+    this.greet(ch, !guest);
     if (mayPlay) this.offerSeat(sp);
     return true;
+  }
+
+  /** Host: hello to a spectator. If it names another `release` than theirs, their page tells them to reload, and leaves. */
+  greet(ch: Channel, release: boolean): void {
+    ch.send({ type: 'hello', v: PROTOCOL_VERSION, ...(release && { release: this.game.release }), config: this.configHash, n: 0 });
   }
 
   /** Host: nobody has the seat, is on their way to it, or was just offered it. */
@@ -1194,6 +1220,7 @@ export class OnlineSession {
       case 'hello':
         // Different config: they watch with our tweaks. (A different version or release leaves on its own, seeing our hello.)
         // (A hello from before our latest tweaks reached them names a config they are about to leave, though we may be back on it.)
+        sp.release = msg.release;
         sp.config = typeof msg.config === 'string' && msg.n === (this.tweaksSent.get(sp.ch)?.n ?? 0) ? msg.config : '';
         if (msg.v === PROTOCOL_VERSION && sp.config !== this.configHash) this.sendTweaks(sp.ch);
         break;
@@ -1215,8 +1242,7 @@ export class OnlineSession {
       case 'resync':
         // Their copy drifted: the world as it is now. They get there from the feed, then replay on top.
         if (!sp.ready || !this.lock || g.state !== 'playing') break;
-        this.flushFeed();
-        sp.ch.send({ type: 'snap', n: this.lock.tick, s: saveWorld(this.lock.world), p: this.lock.paused, by: this.lock.pausedBy });
+        this.sendWorld(sp.ch);
         break;
       case 'sit':
         if (this.maySit) this.offerSeat(sp);
@@ -1226,6 +1252,13 @@ export class OnlineSession {
       case 'bye': sp.ch.close(); this.dropSpectator(sp, msg.closing !== true); break;
       default: break;
     }
+  }
+
+  /** Host: the world as it is now, for someone who watches. */
+  sendWorld(ch: Channel): void {
+    const lock = this.lock!;
+    this.flushFeed();
+    ch.send({ type: 'snap', n: lock.tick, s: saveWorld(lock.world), p: lock.paused, by: lock.pausedBy });
   }
 
   /** Host: send to every spectator who is watching. */
@@ -1279,16 +1312,16 @@ export class OnlineSession {
     const g = this.game;
     if (this.melee) {
       const picks = g.crowd.map(({ ship, ready, budget, team, human, skill, name = '', away = false }) => ({ ship, ready: !!ready, budget, team, human, skill, name, away }));
-      return { type: 'view', mode: 'melee', hazards: g.hazardLevel, menu: g.state === 'menu', waiting: false, picks, you: to ? this.melee.seatOf(to) : SPECTATOR, round: this.matches };
+      return { type: 'view', mode: 'melee', hazards: g.hazardLevel, menu: g.state === 'menu', waiting: false, picks, you: to ? this.melee.seatOf(to) : SPECTATOR, round: this.matches, heard: to ? this.melee.heardOf(to) : 0 };
     }
     return { type: 'view', mode: matchMode(g), hazards: g.hazardLevel, menu: g.state === 'menu' || (this.waiting && g.state !== 'over'), waiting: this.waiting, picks: g.picks.map((p) => ({ ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team })) };
   }
 
   /** Host: the running match for spectators; `now` sends the world as it is (for someone arriving mid-match). */
-  matchMessage(now = false): NetMessage {
+  matchMessage(now = false, to?: Channel): NetMessage {
     const lock = this.lock!;
     const mid = now && lock.tick > 0;
-    return { type: 'match', start: this.start!, duels: this.results, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused, by: lock.pausedBy, ended: false, ...this.standing };
+    return { type: 'match', start: this.start!, duels: this.results, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused, by: lock.pausedBy, ended: false, ...this.standing, ...(this.melee && to && { you: this.melee.seatOf(to) }) };
   }
 
   /** Host: what 'match' says besides the fight. */
@@ -1322,6 +1355,7 @@ export class OnlineSession {
     this.heard = performance.now();
     if (!this.flood.allows(msg.type, performance.now())) {
       countEvent(`online/flooded/${this.role}`);
+      if (this.melee) { this.link.send({ type: 'bye' }); this.linkGone(true); return; } // (the others stay)
       g.leaveOnline({ reason: `${this.watching ? 'The host' : this.opponent}'s game sent far too many messages, so you left it.` });
       return;
     }
@@ -1347,7 +1381,7 @@ export class OnlineSession {
     if (!BESIDE_PICKER.includes(msg.type)) this.showNewestView();
     if (this.gone) return; // as in playWith
     if (this.melee?.receive(this.link, msg)) return;
-    if (this.lock?.receive(msg)) return;
+    if (!this.melee && this.lock?.receive(msg)) return;
     const them = 1 - this.me;
     switch (msg.type) {
       case 'hello':
@@ -1431,11 +1465,11 @@ export class OnlineSession {
         break;
       }
       case 'mode': {
-        if (this.watching) break;
+        if (this.watching && (this.asWatcher || !this.inMelee)) break; // (whoever joined first may have had no seat in a melee, but plays again now)
         if (!this.hostMovedOn()) break; // or we would miss the mode
         if (!this.settingCounts('mode', msg.n) || !this.betweenMatches || msg.mode === 'melee') break; // (a melee comes with its 'view')
+        if (this.inMelee) { if (this.me !== 0 && isMode(msg.mode)) this.leaveMelee(msg.mode); break; }
         const before = g.mode, wasReady = g.picks[them].ready;
-        if (this.inMelee) this.meleeOver();
         g.setMode(msg.mode, { fromNet: true });
         this.noteReady(wasReady);
         if (this.me !== 0 && g.mode === before) break;
@@ -1602,7 +1636,7 @@ export class OnlineSession {
     if (msg.mode === 'melee') { this.showMelee(msg); return; }
     if (!Array.isArray(msg.picks) || msg.picks.length !== 2 || !isMode(msg.mode) || (!this.watching && !this.inMelee)) return;
     this.me = SPECTATOR; // (we may have had a seat in a melee until now)
-    this.meleeOver();
+    if (this.inMelee) this.meleeOver();
     // The host went back to the picker (after a match; the host is never in it during one).
     if (msg.menu === true && g.state !== 'menu') g.showMenu();
     if (this.gone) return; // as in playWith
@@ -1622,10 +1656,30 @@ export class OnlineSession {
     g.render();
   }
 
+  /** Guest: we have just been given this seat. */
+  sayWhoWeAre(): void {
+    this.away[this.me] = this.game.hidden;
+    this.picksBefore = this.picksSaid;
+    this.link.send({ type: 'name', who: this.me, name: this.game.myName });
+    this.link.send({ type: 'away', who: this.me, away: this.game.hidden });
+  }
+
   /** Guest or spectator: the host is back in another mode, which is for two. */
   meleeOver(): void {
     this.game.crowd = [];
     this.names.length = 2;
+    this.away = [!!this.away[0], false];
+  }
+
+  /** ...and whoever joined first plays it, whichever seat they had. */
+  leaveMelee(mode: Mode): void {
+    const g = this.game;
+    this.me = 1;
+    this.meleeOver();
+    this.names[1] = g.myName;
+    g.setMode(mode, { fromNet: true });
+    this.sayWhoWeAre();
+    this.sendPick();
   }
 
   /**
@@ -1634,6 +1688,7 @@ export class OnlineSession {
    */
   showMelee(msg: Extract<Received, { type: 'view' }>): void {
     const g = this.game, { picks, you, round } = msg;
+    if (!isInt(msg.heard)) return;
     if (!Array.isArray(picks) || !picks.length || picks.length > MELEE_SEATS || !isInt(you) || !isInt(round) || you === 0 || you < SPECTATOR || you >= picks.length) return;
     if (msg.menu === true) {
       if (!this.hostMovedOn()) return; // the host sends no more of the match
@@ -1650,7 +1705,7 @@ export class OnlineSession {
     this.matches = round;
     const away = mine ? !!this.away[this.me] : g.hidden; // (what we last said of ourselves: just seated, we say it below)
     this.me = you;
-    this.away = [];
+    this.away = [(picks[0] as SentView | null)?.away === true];
     if (you >= 0) this.away[you] = away;
     let changed = false;
     g.crowd = picks.map((sent: unknown, i) => {
@@ -1658,7 +1713,15 @@ export class OnlineSession {
       const { ship, budget, team } = this.checkPick(v, old);
       if (i === you && mine) {
         mine.name = g.myName;
-        if (budget === mine.budget) return mine;
+        mine.away = away;
+        if (budget === mine.budget) {
+          // Nothing of ours is on its way, so the host may have taken "ready" back, or drawn another team, for something that has passed again.
+          if (msg.heard === this.picksSaid || this.picksBefore === this.picksSaid) {
+            mine.ready = v.ready === true;
+            if (team && String(team) !== String(mine.team)) mine.team = team;
+          }
+          return mine;
+        }
         changed = true;
         mine.budget = budget;
         mine.ready = false;
@@ -1671,8 +1734,7 @@ export class OnlineSession {
     this.names = seatNames(g.crowd);
     if (you >= 0 && !mine) { // we have just been seated
       if (this.link.token) g.lobby.seated(this.code, this.link.token);
-      this.link.send({ type: 'name', who: you, name: g.myName });
-      this.link.send({ type: 'away', who: you, away: g.hidden });
+      this.sayWhoWeAre();
       g.notify('You have a seat');
     }
     if (changed) this.sendPick();
@@ -1694,9 +1756,8 @@ export class OnlineSession {
     const g = this.game;
     const sent = msg.start as Extract<Received, { type: 'start' }> | null;
     const start = sent && typeof sent === 'object' ? this.checkStart(sent) : null;
-    const { n, s, round, budgets } = msg, melee = start?.mode === 'melee', back = !this.watching && !melee;
-    if (melee && !isInt(round)) return;
-    if (melee && start.ships.length <= this.me) return;
+    const { n, s, round, budgets, you } = msg, melee = start?.mode === 'melee', back = !this.watching && !melee;
+    if (melee && (!isInt(round) || !isInt(you) || you === 0 || you < SPECTATOR || you >= start.ships.length)) return;
     const again = melee && this.matches === round && g.state === 'playing'; // we lost touch with it
     if (back && (!isInt(round) || round < 1 || !Array.isArray(budgets) || budgets.length !== 2 || !budgets.every(isNum))) return;
     const tally = unpackTally(msg.tally);
@@ -1718,7 +1779,12 @@ export class OnlineSession {
     }
     // (This page's own budget may be another one, and a rematch with these teams has to fit the host's.)
     if (back) g.picks.forEach((p, i) => { p.budget = g.withinBudgets(Math.round((budgets as number[])[i])); });
-    this.beginMatch(start, results, { ended: msg.ended === true, back: back || again, tally });
+    if (melee && this.me !== you) { // (they let us in to watch, before they noticed that we had been lost)
+      this.me = you as number;
+      if (!this.watching) this.sayWhoWeAre();
+    }
+    // (Seats are given between matches: who has one in the middle of this melee has been in it before, perhaps on another page.)
+    this.beginMatch(start, results, { ended: msg.ended === true, back: back || again || (melee && !this.watching && n > 0), tally });
     if (melee) this.matches = round as number;
     if (back) { this.matches = round as number; this.resumed = msg.ended !== true; }
     if (n > 0) {
@@ -1798,7 +1864,8 @@ export class OnlineSession {
     if (this.watching) return;
     const p = this.game.picks[this.me];
     if (this.melee || !p) { this.syncView(); return; } // (no pick yet: a melee that has yet to seat us)
-    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, mode: matchMode(this.game), hazards: this.game.hazardLevel, menu: this.game.state === 'menu' });
+    if (this.inMelee) this.picksSaid++;
+    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, mode: matchMode(this.game), hazards: this.game.hazardLevel, menu: this.game.state === 'menu', ...(this.inMelee && { n: this.picksSaid }) });
     this.syncView();
   }
 
@@ -1866,7 +1933,7 @@ export class OnlineSession {
   /** Host: once both players are ready, pick a seed and start the same match on both screens. */
   maybeStart(): void {
     const g = this.game;
-    if (this.mixed && g.picks[this.me].ready && !this.awaitsMatch) { // there won't be another until one of us reloads
+    if (this.mixed && !this.melee && g.picks[this.me].ready && !this.awaitsMatch) { // there won't be another until one of us reloads
       this.endMixed();
       return;
     }
@@ -1974,6 +2041,7 @@ export class OnlineSession {
     if (!again) g.trackMatch();
     const fleets = teams!.map((t) => t.map((id) => g.ship(id)));
     g.newWorld(fleets.map((f) => f[0]), fleets.map(() => true), start.seed, { reserves: fleets.map((f) => f.slice(1)) });
+    g.fightCrowd = g.crowd.slice();
     this.beginLockstep(again);
   }
 
@@ -2019,7 +2087,7 @@ export class OnlineSession {
     };
     lock.onTick = (t, ...keys) => {
       if (!lock.paused) recording?.add(keys);
-      if (this.me !== 0 || !this.spectators.some((sp) => sp.ready)) return;
+      if (this.me !== 0 || !this.watcherCount) return;
       if (!this.feed.length) this.feedStart = t;
       this.feed.push(...keys);
     };

@@ -322,7 +322,7 @@ export class Game extends MatchFlow {
 
   /** A duel was fought to the end: report its ships, crew and winner. Online only the host reports, so a duel counts once. */
   duelOver(world: World, crewStart: number[]): void {
-    if (this.mode === 'melee' || (this.online && this.online.me !== 0)) return; // (they are for the balance of duels)
+    if (this.fightCrowd || (this.online && this.online.me !== 0)) return; // (they are for the balance of duels)
     const { crew } = TeamMatch.resultOf(world); // crew back aboard from drones counts
     reportDuel({
       ships: world.ships.map((s) => reportedShip(s.cfg.id)),
@@ -391,7 +391,7 @@ export class Game extends MatchFlow {
 
   playerName(p: number): string {
     if (p === this.you) return 'You';
-    return this.fightNames[p] || (this.you === null || this.mode === 'melee' ? `Player ${p + 1}` : this.online ? 'Your opponent' : 'The computer');
+    return this.fightNames[p] || (this.you === null || this.fightCrowd ? `Player ${p + 1}` : this.online ? 'Your opponent' : 'The computer');
   }
 
   togglePause(): void {
@@ -823,7 +823,7 @@ export class Game extends MatchFlow {
     if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
     if (this.state === 'menu' || this.state === 'over') { if (this.keys.consumeEnter()) this.startMatch(); }
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
-    if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]);
+    if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.nextMode);
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
     if (this.practice) this.practiceKeys();
     if (this.state === 'menu' && this.mode === 'gauntlet' && this.today) this.daily.keepUp();

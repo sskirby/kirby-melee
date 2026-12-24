@@ -53,8 +53,8 @@ export type SessionMessage =
   | { type: 'tweaks'; files: TweakFiles; configVersion: number; config: string; n: number }
   | { type: 'ping'; ts: number }
   | { type: 'pong'; ts: number }
-  /** A player's choice in the picker; `round` is how many matches the sender had begun, so a pick sent before a start is not taken as readiness for the next match, and `mode` and `hazards` those its sender saw, so a "ready" that crossed a change of either is not taken either. `menu`: the sender is in the picker, not on the result screen. */
-  | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number; mode: MatchMode; hazards: HazardLevel; menu: boolean }
+  /** A player's choice in the picker; `round` is how many matches the sender had begun, so a pick sent before a start is not taken as readiness for the next match, and `mode` and `hazards` those its sender saw, so a "ready" that crossed a change of either is not taken either. `menu`: the sender is in the picker, not on the result screen. `n`: in a melee, a count of its sender's picks. */
+  | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number; mode: MatchMode; hazards: HazardLevel; menu: boolean; n?: number }
   /** Host: both are ready, start this match, under the config with this hash (the guest waits for it if its tweaks are still loading). */
   | ({ type: 'start'; config: string } & StartInfo)
   /**
@@ -106,19 +106,19 @@ export type SessionMessage =
   | { type: 'watch' }
   /**
    * Host to spectators: the picker as it stands, whether the host is in it (not on the result screen), and whether the other player left and the host waits for someone to take their seat.
-   * In a melee every player gets it too: `you` is the seat of whoever it is sent to (-1: none, they watch), and `round` how many matches had begun, for their picks.
+   * In a melee every player gets it too: `you` is the seat of whoever it is sent to (-1: none, they watch), and `round` how many matches had begun, for their picks. `heard` is the `n` of the last pick that had come from them.
    */
-  | { type: 'view'; mode: MatchMode; hazards: HazardLevel; menu: boolean; waiting: boolean; picks: PickView[]; you?: number; round?: number }
+  | { type: 'view'; mode: MatchMode; hazards: HazardLevel; menu: boolean; waiting: boolean; picks: PickView[]; you?: number; round?: number; heard?: number }
   /**
    * Host to spectators: a match or team-battle duel is running. `start` is what
    * the guest got, `duels` the team battle's results so far, and `s` the world
    * at tick `n` (left out at tick 0, when it is freshly built from the seed);
    * `p` and `by` as in 'snap'. `ended`: that fight is over, for someone who came after it: its result ('duel' or 'over') is next.
-   * In a melee every player gets it, as it starts, and again when they have lost touch with it and are back.
+   * In a melee every player gets it, as it starts, and again when they have lost touch with it and are back: `you` is their seat.
    * Also to a guest who was lost and is back: both players go on from tick `n` (Lockstep.startAt), `round` is how many matches had begun, for its picks, and `budgets` what each player's team may cost, for a rematch.
    * `tally` is the running score before this match (packTally), which whoever comes late has not counted.
    */
-  | { type: 'match'; start: StartInfo; duels: { crew: number[]; energy: (number | null)[] }[]; n: number; s?: WorldState; p: boolean; by: number; ended: boolean; round: number; budgets: number[]; tally: number[] }
+  | { type: 'match'; start: StartInfo; duels: { crew: number[]; energy: (number | null)[] }[]; n: number; s?: WorldState; p: boolean; by: number; ended: boolean; round: number; budgets: number[]; tally: number[]; you?: number }
   /** Host to spectators: the guest was lost in the middle of the match, which waits for them, or is back. */
   | { type: 'absent'; absent: boolean };
 

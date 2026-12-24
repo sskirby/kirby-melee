@@ -20,7 +20,7 @@ import { matchesIn } from './tally.ts';
 import { DailySwitch, deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, TodaysRun, todaysNews, unsentNews } from './gauntlet-ui.tsx';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
-import { Fleets, meleeResult, OpenSeats, ownFirst, rematchCrowdNote, SeatHead, ShipsLeft } from './melee-ui.tsx';
+import { Fleets, listed, meleeResult, OpenSeats, ownFirst, rematchCrowdNote, SeatHead, ShipsLeft } from './melee-ui.tsx';
 import { DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
@@ -229,7 +229,7 @@ function noteNews(g: Game): string {
 function whoIsAway(g: Game): string | null {
   const o = g.online;
   if (o?.absent || o?.absence) return null; // worse than that: whoIsLost
-  if (o?.inMelee) return null; // the computer flies for them
+  if (o?.inMelee) return o.theirAway ? o.opponent : null; // (the host: for the others the computer flies)
   if (!o?.watching) return o?.theirAway ? o.opponent : null;
   return o.away.includes(true) ? o.nameOf(o.away.indexOf(true)) : null;
 }
@@ -244,7 +244,7 @@ function whoIsLost(g: Game, short?: boolean): string | null {
 
 /** Why the match stands still. `short`: see whoIsLost. */
 const waitReason = (g: Game, short?: boolean): string =>
-  whoIsLost(g, short) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : `Waiting for ${g.online?.names[g.online.across] || (g.mode === 'melee' ? 'the host' : 'opponent')}...`);
+  whoIsLost(g, short) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : g.online?.melee ? `Waiting for ${listed(g.online.lock!.unheard.map((i) => g.online!.nameOf(i))) || 'the others'}...` : `Waiting for ${g.online?.names[g.online.across] || (g.mode === 'melee' ? 'the host' : 'opponent')}...`);
 
 /**
  * The match stands still for want of the other side's keys: why, how long until we give up on them, and the host's
@@ -575,7 +575,7 @@ const ROOMY = 'phone:max-[700px]:[display:none]';
 function TeamPick({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const n = pick.team.length;
-  const melee = g.mode === 'melee', budgets = g.mayBudget(i), draws = g.mayPick(i), mine = draws && (!g.online || i === g.online.me), kept = mine ? g.keptOf(pick) : [];
+  const melee = g.mode === 'melee', budgets = g.mayBudget(i), draws = g.mayPick(i), mine = g.mayKeep(i), kept = mine ? g.keptOf(pick) : [];
   const row = mine && !g.touchUi ? g.teamRow(pick) : -1; // the one the keys are on
   const ships = useRef<HTMLUListElement>(null), at = useRef<HTMLLIElement>(null);
   // As in ShipList: the list scrolls to the row, and once the keys move the menu does too, if it has to.
@@ -598,7 +598,7 @@ function TeamPick({ g, i }: PlayerProps) {
         {pick.team.map((id, j) => (
           // (A finger's tap on the card opens its sheet, and a pen's, so only the button keeps the ship.)
           <Card key={j} ref={row === j + 1 ? at : null} data-tip-ship={id} selected={kept.includes(j)} aria-current={row === j + 1 || undefined}
-                onClick={g.touchUi ? undefined : (e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'pen') g.toggleKeep(i, j); }}
+                onClick={g.touchUi || !mine ? undefined : (e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'pen') g.toggleKeep(i, j); }}
                 className={cx('relative', mine && !g.touchUi && 'cursor-pointer', row === j + 1 && 'on -outline-offset-2 outline-2 outline-focus')}>
             <ShipCard s={g.ship(id)} brief={melee && !mine}>{mine && <KeepButton kept={kept.includes(j)} name={g.ship(id).name} onClick={() => g.toggleKeep(i, j)} />}</ShipCard>
           </Card>))}
@@ -675,8 +675,8 @@ function pauseNote(g: Game): string {
   if (!o?.lock || by === undefined) return '';
   const what = o.wentAway[by] ? 'switched away, so the game is paused.' : 'paused the game.';
   if (o.watching) return o.resumed ? `${o.nameOf(1)} is back. The game goes on once a player resumes it.` : `${o.nameOf(by)} ${what}`;
-  if (o.inMelee) return `${by === o.me ? 'You' : o.nameOf(by)} ${what} Any player can resume.`;
   if (o.theirAway) return `${o.opponent} switched away. You can go on once they are back.`;
+  if (o.inMelee) return `${by === o.me ? 'You' : o.nameOf(by)} ${what} Any player can resume.`;
   if (o.resumed) return `${o.me === 0 ? `${o.opponent} is back.` : 'You are back in the fight.'} Either of you can resume.`;
   return `${by === o.me ? 'You' : o.opponent} ${what} Either of you can resume.`;
 }
@@ -698,7 +698,7 @@ function PauseMenu({ g }: GameProps) {
         </div>
         {g.netWaiting() && <NetWait g={g} row className="bottom-0" />}
       </div>
-      {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={(g.online?.theirAway && !g.online.inMelee) || !!g.online?.absence /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
+      {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={g.online?.theirAway || !!g.online?.absence /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{g.gauntlet ? 'End the run' : offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
@@ -863,7 +863,7 @@ export interface Result { title: string; sub: string; color?: Color }
 /** A headline with a long name in it is smaller on a phone, or it would push the buttons off the screen. */
 const isLong = (title: string): boolean => title.length > 20;
 
-const matchResult = (g: Game): Result | null => (g.gauntlet ? gauntletResult(g) : g.teamMatch ? teamResult(g) : (g.world?.ships.length ?? 0) > 2 || g.mode === 'melee' ? meleeResult(g) : duelResult(g));
+const matchResult = (g: Game): Result | null => (g.gauntlet ? gauntletResult(g) : g.teamMatch ? teamResult(g) : g.fightCrowd ? meleeResult(g) : duelResult(g));
 
 function duelResult(g: Game): Result | null {
   const world = g.world, w = world?.winner;
@@ -1108,7 +1108,7 @@ const PracticeBar = ({ g }: GameProps) => {
 
 /** Who flies player i's ship, after its name: " (CPU)", or its skill if not normal (no longer than CPU: with a long name it must fit the panel), or online " (you)" / " (online)". */
 function playerTag(g: Game, i: number) {
-  const c = g.controllers[i], seat = g.mode === 'melee' ? g.crowd[i] : undefined;
+  const c = g.controllers[i], seat = g.fightCrowd?.[i];
   if (seat) return !seat.human ? (seat.skill === 'normal' ? '' : ` (${SKILL_NAMES[seat.skill]})`) : seat.lost ? ' (CPU)' : i === g.you ? ' (you)' : '';
   return c && 'ai' in c ? ` (${c.ai.skill === 'normal' ? 'CPU' : SKILL_NAMES[c.ai.skill]})` : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
 }
@@ -1123,8 +1123,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
   useLayoutEffect(() => g.updateAbilityLabels());
   // Only for whoever flies by keyboard here: the touch buttons have the names on them, and in a replay the keys do nothing.
   const labelled = g.touchUi || g.replay ? [] : g.playersHere();
-  const many = g.mode === 'melee' && !!g.world?.fleets;
-  if (many) return <CrowdHud g={g} hidden={hidden} labelled={labelled} />;
+  if (g.fightCrowd && g.world) return <CrowdHud g={g} hidden={hidden} labelled={labelled} />;
   return (
     <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
       {[0, 1].map((i) => {
@@ -1200,7 +1199,7 @@ function HudBar({ kind, right, small }: { kind: 'crew' | 'energy'; right: boolea
 
 /** One of a player's abilities under their energy bar: its key, name and energy cost. Game.updateAbilityLabels sets `data-no-energy`, which dims it. */
 function AbilityLabel({ g, i, slot, ship }: PlayerProps & { slot: Slot; ship: ShipConfig }) {
-  const ab = ship[slot], right = i > 0 && g.mode !== 'melee';
+  const ab = ship[slot], right = i > 0 && !g.fightCrowd;
   if (!ab) return null;
   return (
     <div className={cx('ability mt-1 flex items-start gap-1.5 text-2xs leading-4 data-no-energy:opacity-45 phone:[display:none]', right && 'flex-row-reverse')} data-player={i} data-slot={slot}>

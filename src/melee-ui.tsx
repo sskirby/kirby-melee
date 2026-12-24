@@ -12,7 +12,7 @@ type GameProps = { g: Game };
 type PlayerProps = GameProps & { i: number };
 
 /** "A", "A and B", "A, B and C". */
-const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+export const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 // ---------------------------------------------------------------- menu
 
@@ -97,7 +97,7 @@ export function meleeResult(g: Game): Result | null {
 /** Everyone's ships at the end of a melee, the lost ones struck out. */
 export function Fleets({ g }: GameProps) {
   const { world } = g;
-  if (g.mode !== 'melee' || !world) return null;
+  if (!g.fightCrowd || !world) return null;
   return (
     <div className="fleets flex flex-wrap justify-center gap-3 phone:gap-2">
       {world.fleets.map((fleet, p) => (

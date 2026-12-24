@@ -363,8 +363,8 @@ export class Lockstep {
   /** Host: this player's keys are not (or no more) its own: it has left, or a computer has its seat. */
   isGone(player: number): boolean { return !!this.guests[player - 1]?.gone; }
 
-  /** Host: the guests who are still to say their first word in this match, and hold it up. */
-  get notBegun(): number[] { return this.guests.filter((g) => !g.gone && !g.begun).map((g) => g.player); }
+  /** Host: the guests who hold up the match when it stands still: they are still to say their first word in it, or have long said nothing. */
+  get unheard(): number[] { return this.guests.filter((g) => !g.gone && (!g.begun || this.silent(g))).map((g) => g.player); }
 
   /** Host: play on without this guest, whose ship lets go of its keys (or goes to the `autopilot`). It is sent no more ticks, and what it still says is ignored. */
   leave(player: number): void {
