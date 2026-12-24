@@ -480,6 +480,17 @@ test('the input delay a guest starts with covers the round trip plus a margin, w
   assert.equal(inputDelayFor(10, net, game.physics.timestep), 6, 'the limits to the nearest tick (the timestep is not exactly 1/120 s)');
 });
 
+test('a loaded snapshot keeps -0 apart from 0, so both worlds hash the same', () => {
+  // Without gravity some asteroids come to rest at -0, which JSON would make 0. The guest then asked for a snapshot at every check.
+  const rules = { ...game, physics: { ...game.physics, gravitationalConstant: 0 } };
+  const make = () => new World(rules, ['tomb_scythe', 'hex_bloom'].map((id) => ships.find((s) => s.id === id)!), { seed: 27 });
+  const a = make(), b = make();
+  for (let i = 0; i < 150; i++) a.step([{}, {}]);
+  assert.ok([...a.ships, ...a.asteroids].some((e) => Object.is(e.vx, -0) || Object.is(e.vy, -0)), 'there is a -0 to keep');
+  loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
+  assert.equal(hashWorld(b), hashWorld(a));
+});
+
 test('a guest that drifts is corrected from the host', () => {
   const { sides, run } = pair({ latency: 4 });
   run(200);

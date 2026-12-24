@@ -24,7 +24,13 @@ const LOOKS = new Set([
 /** A file's settings without the looks. */
 const rules = (json: string): string => JSON.stringify(JSON.parse(json), (key, value: unknown) => (LOOKS.has(key) ? undefined : value));
 
-/** The balance version of a commit in the repository at `repo`. Null if its history isn't all there to count in, as in a shallow clone. */
+/** Did git not get to answer: it was stopped, or couldn't start? (Without git at all there is no history to count in, which is an answer.) */
+const noAnswer = (e: unknown): boolean => {
+  const { signal, syscall, code } = e as NodeJS.ErrnoException & { signal?: string | null };
+  return !!signal || (!!syscall?.startsWith('spawnSync') && code !== 'ENOENT');
+};
+
+/** The balance version of a commit in the repository at `repo`. Null if its history isn't all there to count in, as in a shallow clone. Throws if git didn't get to answer, so that it is asked again. */
 export function balanceOf(repo: string, commit = 'HEAD', first = FIRST): number | null {
   const git = (...args: string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
   const lines = (...args: string[]): string[] => git(...args).split('\n').filter(Boolean);
@@ -36,5 +42,8 @@ export function balanceOf(repo: string, commit = 'HEAD', first = FIRST): number 
     if (git('rev-parse', '--is-shallow-repository').trim() !== 'false') return null;
     // (The commit that brought this file recorded more fights, which counts as the first change: it makes no version 2.)
     return Math.max(1, lines('rev-list', '--first-parent', `${first}..${commit}`, '--', ...DECIDES).filter(changedBy).length);
-  } catch { return null; } // (no git, or a copy with another history)
+  } catch (e) {
+    if (noAnswer(e)) throw e;
+    return null; // (no git, or a copy with another history)
+  }
 }

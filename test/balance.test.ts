@@ -2,7 +2,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -72,6 +72,20 @@ test('without the whole history there is no version, rather than a wrong one', (
   assert.equal(balanceOf(shallow, 'HEAD', only), null);
   assert.equal(balanceOf(repo, 'HEAD', 'f'.repeat(40)), null, 'another repository');
   assert.equal(balanceOf(root, 'HEAD', first), null, 'no repository');
+});
+
+test('a git that doesn\'t get to answer gives no verdict, rather than no version', () => {
+  const bin = path.join(root, 'bin'), fake = path.join(bin, 'git'), { PATH } = process.env;
+  mkdirSync(bin);
+  try {
+    writeFileSync(fake, '#!/bin/sh\nkill -9 $$\n', { mode: 0o755 });
+    process.env.PATH = bin;
+    assert.throws(() => version(), { signal: 'SIGKILL' }, 'stopped');
+    chmodSync(fake, 0o644);
+    assert.throws(() => version(), /EACCES/, 'it couldn\'t start');
+    rmSync(fake);
+    assert.equal(version(), null, 'without git there is nothing to ask again');
+  } finally { process.env.PATH = PATH; }
 });
 
 test('a copy of the game knows the version it was built with', async () => {

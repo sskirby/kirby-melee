@@ -56,7 +56,8 @@ export function saveWorld(world: World): WorldState {
   const orphans = new Map<number, Json>(); // referenced entities no longer in any list (e.g. a dead tractor target)
 
   const enc = (v: Json, top = false): Json => {
-    if (typeof v === 'number') return Number.isFinite(v) ? v : { $n: String(v) };
+    // (JSON would make -0 a plain 0, which hashWorld and atan2 tell apart.)
+    if (typeof v === 'number') return Object.is(v, -0) ? { $n: '-0' } : Number.isFinite(v) ? v : { $n: String(v) };
     if (v === null || typeof v !== 'object') return v;
     if (cfg.has(v)) return { $cfg: cfg.get(v) };
     if (v === world.centralBody) return { $centralBody: 1 };

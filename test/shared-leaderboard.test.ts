@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { openGame, words } from './bare-game.ts';
 import { flyRun, goodRun, openReleased } from './gauntlet-player.ts';
 import { Leaderboard, LEADERBOARD_URL, shownRuns } from '../src/leaderboard.ts';
-import { asSentRun, SEASON, type ShownRun } from '../src/sent-run.ts';
+import { asSentRun, hashOf, MARK_LENGTH, SEASON, type SentRun, type ShownRun } from '../src/sent-run.ts';
 
 const RUN: ShownRun = { id: 3, name: 'Ann', ship: 'talon_interceptor', points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, at: 5, balance: 3 };
 
@@ -166,6 +166,16 @@ test('the menu shows the list, which entries are the player\'s own, and why ther
   assert.deepEqual(entries.map((e) => e.own), [true, false, false, false]);
   assert.match(entries[0].says, /Ann Talon Interceptor/);
   assert.match(entries[3].says, /Ann A ship you don't have/);
+});
+
+test('runs sent from this browser stay the player\'s own under an earlier name', async () => {
+  const { game } = await openGame(), { SharedRuns } = await import('../src/gauntlet-ui.tsx');
+  const owned = () => [...renderToStaticMarkup(createElement(SharedRuns, { g: game, className: '' })).matchAll(/<li.*?<\/li>/gs)].map(([li]) => /aria-current/.test(li));
+  const board = game.leaderboard, markOfRun = async (seed: number) => (await hashOf(board.sent.secretOf({ ship: RUN.ship, seed } as SentRun).secret)).slice(0, MARK_LENGTH);
+  answer = { body: { runs: [{ ...RUN, name: 'Old name', mark: await markOfRun(1) }, { ...RUN, id: 4, mark: 'f'.repeat(MARK_LENGTH) }, { ...RUN, id: 5 }] } };
+  game.setMyName('New name');
+  await board.load();
+  assert.deepEqual(owned(), [true, false, false]);
 });
 
 test('each run says which balance version it was flown on, and those on older ones are dimmed', async () => {
