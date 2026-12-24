@@ -23,9 +23,16 @@ export function watchFullScreen(onChange: () => void): void {
   window.matchMedia('(display-mode: fullscreen)').addEventListener('change', onChange);
 }
 
-/** Is this Safari on an iPhone, where only a home screen icon opens a page full screen? */
+/** Safari, Chrome, Firefox and Edge as they are called on an iPhone. Not the browsers inside other apps, most of which can't add to the home screen. */
+const ADDS_TO_HOME_SCREEN = /(Version|CriOS|FxiOS|EdgiOS)\/\S+ .*Safari/;
+
+/** Is this an iPhone, where only a home screen icon opens a page full screen, in a browser that can make one? */
 export const needsHomeScreen = (): boolean =>
-  /iPhone|iPod/.test(navigator.userAgent) && /Version\/\S+ .*Safari/.test(navigator.userAgent) && !document.fullscreenEnabled && !installed();
+  /iPhone|iPod/.test(navigator.userAgent) && ADDS_TO_HOME_SCREEN.test(navigator.userAgent) && !document.fullscreenEnabled && !installed();
+
+/** How to make that icon. Safari has kept Share behind its three dots since version 26. */
+export const homeScreenSteps = (): string =>
+  `${Number(/Version\/(\d+)/.exec(navigator.userAgent)?.[1]) >= 26 ? '••• → ' : ''}Share → Add to Home Screen`;
 
 /** Keeps the screen from going to sleep for as long as it is asked to. */
 export class ScreenLight {
