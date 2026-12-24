@@ -545,6 +545,18 @@ test('the computer Ravager Hulk keeps its tail to an enemy that charges at it', 
   assert.ok(waiting.left || waiting.right, 'one that waits, it turns to');
 });
 
+test('the computer Ravager Hulk finishes turning its gun to an enemy, even if they stop nearing each other half-way', () => {
+  const { w, s, t } = scene(byId('ravager_hulk')), pilot = new AIPilot(w, s);
+  const turns = (deg: number, vx: number) => { facing(deg)({ w, s, t }); s.vx = vx; const { left, right } = pilot.think(); return left ? 'left' : right ? 'right' : 'neither'; };
+  assert.equal(turns(10, 150), 'left', 'time to turn round');
+  assert.equal(turns(40, 0), 'left', 'and on it goes');
+  pilot.remember(new AIPilot(w, s).memory());
+  assert.equal(turns(40, 0), 'right', 'a pilot that had not begun flies there nose first');
+  assert.equal(turns(10, 150), 'left');
+  turns(180, 0);
+  assert.equal(turns(140, 0), 'right', 'once it has been round, it may fly there again');
+});
+
 test('with a gun that points backwards, the computer counts on its turn rate as it is now, and closes in even if it cannot turn', () => {
   const hulk = byId('ravager_hulk'), arriving = both(enemyAt(500), drifting(150));
   const quick: Setup = ({ s }) => { s.buff = { ab: { ...ability(byId('basilica_dreadnought'), 'secondary', 'buff'), ramDamage: 0, turnMultiplier: 3 }, t: 5 }; };

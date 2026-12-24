@@ -329,13 +329,13 @@ test('a cloaked enemy, however near, does not hide the others from who looks for
 
 test('a computer pilot flies its player\'s next ship, and holds none of the last one\'s spending against it', () => {
   const w = four(undefined, calm), pilot = new AIPilot(w, w.ships[0], 'easy');
-  pilot.holdingFire = true;
+  pilot.holdingFire = pilot.gunFirst = true;
   pilot.spent = 1000;
   lose(w, 0);
   while (!w.ships[0].alive) w.step([pilot.update()]);
   const { x, y } = w.ships[0];
   pilot.update();
-  assert.deepEqual([pilot.ship, pilot.holdingFire], [w.ships[0], false]);
+  assert.deepEqual([pilot.ship, pilot.holdingFire, pilot.gunFirst], [w.ships[0], false, false]);
   assert.ok(pilot.spent < 1);
   let pressed = false;
   for (let i = 0; i < 3 / w.dt; i++) { const keys = pilot.update(); pressed ||= keys.thrust || keys.left || keys.right; w.step([keys]); }

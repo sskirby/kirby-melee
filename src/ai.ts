@@ -313,7 +313,7 @@ class Situation {
 }
 
 /** What a pilot carries from one step to the next. A field added to that belongs here, or replays drift after a jump. */
-export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying'>;
+export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying' | 'gunFirst'>;
 
 export class AIPilot {
   world: World;
@@ -337,6 +337,8 @@ export class AIPilot {
   holdingFire = false;
   spent = 0;
   lastUsed: number;
+  /** For a ship whose gun points backwards: is it turning that to the enemy, or has it done so, rather than fly there nose first? */
+  gunFirst = false;
 
   constructor(world: World, ship: Ship, skill: Skill = 'normal') {
     this.world = world;
@@ -357,8 +359,8 @@ export class AIPilot {
 
   /** What it has in mind now, for `remember` to go back to. */
   memory(): PilotMemory {
-    const { decision, thinkTimer, aimError, holdingFire, spent, lastUsed, flying } = this;
-    return { decision: { ...decision }, thinkTimer, aimError, holdingFire, spent, lastUsed, flying };
+    const { decision, thinkTimer, aimError, holdingFire, spent, lastUsed, flying, gunFirst } = this;
+    return { decision: { ...decision }, thinkTimer, aimError, holdingFire, spent, lastUsed, flying, gunFirst };
   }
 
   remember(memory: PilotMemory): void { Object.assign(this, memory, { decision: { ...memory.decision } }); }
@@ -383,6 +385,7 @@ export class AIPilot {
     this.flying = this.ship.id;
     this.spent = 0;
     this.holdingFire = false;
+    this.gunFirst = false;
   }
 
   /**
@@ -588,9 +591,10 @@ export class AIPilot {
     if (Math.abs(gunAngle) > QUARTER_TURN) { // (not a broadside, at a quarter turn)
       const turnTime = Math.abs(gunAngle) / toRadians(times(c.turnRate, statMultiplier(s, 'turnMultiplier')));
       const nearing = speedToward(s.vx - target.vx, s.vy - target.vy, dx, dy, Math.max(distance, 1));
-      const flyThere = distance > preferred + (nearing > 0 ? nearing * turnTime : 0);
-      if (flyThere) steer.heading = this.leadFor(undefined, target);
-      linedUp = flyThere && within(sit.noseOff, CLOSE_IN_AIM);
+      // (It finishes turning round before it thinks again: its own burn brings that moment nearer, so it would swing to and fro.)
+      this.gunFirst = (this.gunFirst && !linedUp) || distance <= preferred + (nearing > 0 ? nearing * turnTime : 0);
+      if (!this.gunFirst) steer.heading = this.leadFor(undefined, target);
+      linedUp = !this.gunFirst && within(sit.noseOff, CLOSE_IN_AIM);
     }
     if (distance > preferred && linedUp && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
   }
