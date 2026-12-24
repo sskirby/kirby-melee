@@ -1547,6 +1547,7 @@ export class OnlineSession {
       }
     }
     this.lock!.startAt(n, msg.p === true, msg.by);
+    this.ahead?.startAgain();
     g.render();
   }
 
@@ -1809,6 +1810,11 @@ export class OnlineSession {
     if (!back && isPlayer(this.me) && this.away[this.me]) { this.lock.pauseNow(); this.flushFeed(); } // it began while we were looking elsewhere
   }
 
+  /** Whether the match is paused, as this screen shows it: a guest's own pause is seen at once. */
+  get paused(): boolean { return !!this.lock && (this.ahead ?? this.lock).paused; }
+  /** And who paused it: 0 host, 1 guest, -1 nobody. */
+  get pausedBy(): number { return this.lock ? (this.ahead ?? this.lock).pausedBy : -1; }
+
   /** Online: either set of keys flies your ship. */
   localInput(): Input {
     const keys = this.game.keys;
@@ -1900,7 +1906,7 @@ export class OnlineSession {
     const behind = () => lock.backlog > 2 * lock.delayTicks;
     const from = lock.tick;
     const played = this.playable(() => this.work.run(() => {
-      this.ahead?.check(); // (what we know of the ticks to come may tell already)
+      this.ahead?.check(() => this.work.check()); // (what we know of the ticks to come may tell already)
       while ((g.acc >= world.dt || this.missed >= world.dt || behind()) && steps < 30) {
         this.timing.catchingUp = this.hiccup && this.missed >= world.dt;
         if (!lock.advance(this.localInput())) { waiting = true; break; }
@@ -1912,7 +1918,7 @@ export class OnlineSession {
       // The guest's own clock goes on while the host's word is late, and its keys with it, or the host would hear of none pressed meanwhile.
       if (waiting && this.me === 1) for (let i = 1; i * world.dt <= g.acc; i++) lock.scheduleNext(this.localInput(), lock.tick + i);
       this.ahead?.step(dt + missed, () => this.work.check());
-      if (this.ahead) world.drainEvents(); // (shown already, in the world that we draw)
+      if (this.ahead) world.drainEvents(); // (shown in the world that we draw)
     }));
     if (!played) return;
     // Our clock is the tick we are at and what we still owe. Where it did not go on by the time that went by, our keys go out later or sooner.
@@ -1990,7 +1996,6 @@ export class OnlineSession {
     try {
       g.recording?.hostEnding(f.s as Parameters<typeof loadWorld>[1]);
       loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);
-      this.ahead?.end();
     } catch (err) {
       console.error(err);
       this.reportBadWorld(err, 'load-ending');

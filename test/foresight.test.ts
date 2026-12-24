@@ -5,6 +5,7 @@ import { room, type Room } from './room.ts';
 import { duel } from './arena.ts';
 import type { Input } from '../src/types.ts';
 import type { World } from '../src/sim.ts';
+import type { SimEvent } from '../src/entities.ts';
 import type { FakeGame } from './fakes/game.ts';
 
 const WAY = 0.075; // seconds one way
@@ -159,4 +160,247 @@ test('the guest sees a team battle\'s ships drift on after a duel, and then the 
   const { time } = ahead!.world;
   r.play(0.2, 60, WAY);
   assert.ok(ahead!.world.time > time);
+});
+
+/** Everything the guest is shown to happen, with the step of the fight that the guess is at. */
+function events(r: Room<FakeGame, FakeGame>, type: SimEvent['type']) {
+  const seen: { ev: SimEvent; step: number }[] = [];
+  r.guest.happened = (ev, w) => { if (ev.type === type) seen.push({ ev, step: Math.round(w.time / w.dt) }); };
+  return seen;
+}
+const stepOf = (w: World) => Math.round(w.time / w.dt);
+
+test('after a duel the ships drift on for the guest as well, with what happens to them', async () => {
+  const { r, ahead, lock, play } = await flying();
+  r.host.held = keys({ thrust: true });
+  play(0.5);
+  const places: number[] = [], bumps = events(r, 'bump');
+  for (const g of [r.host, r.guest]) g.world!.damageShip(g.world!.ships[1], 1000);
+  play(4, () => places.push(drawn(ahead, 0).x));
+  assert.equal(r.guest.state, 'over');
+  assert.equal(r.guest.online!.lock, lock, 'as in every duel');
+  assert.equal(ahead.world.ships[0].thrusting, false, 'its engine is off');
+  assert.ok(places.every((x, i) => i < 2 || x !== places[i - 1]), 'it never hangs still');
+  // A rock in its way, once nobody is playing any more.
+  const [s] = ahead.world.ships;
+  ahead.world.spawnAsteroid({ x: s.x + Math.sign(s.vx) * 60, y: s.y, vx: 0, vy: 0, r: 30 });
+  play(2);
+  assert.ok(bumps.length > 0);
+  assert.equal(r.guest.world!.events.length, 0, 'what the other world has of them is thrown away');
+  // Off its place at the end, it glides there.
+  ahead.drift.set(s.id, { x: 40, y: 0, angle: ahead.drift.get(s.id)!.angle });
+  play(0.5);
+  assert.ok(ahead.drift.get(s.id)!.x < 1);
+});
+
+test('a ship that crashes while they drift on after a duel is gone for the guest too, and explodes once', async () => {
+  const { r, ahead, play } = await flying();
+  for (const g of [r.host, r.guest]) g.world!.damageShip(g.world!.ships[1], 1000);
+  play(4);
+  const booms = events(r, 'explosion');
+  for (const w of [r.host.world!, r.guest.world!, ahead.world]) {
+    const { step } = w;
+    w.step = (inputs) => { w.step = step; step.call(w, inputs); w.damageShip(w.ships[0], 1000); };
+  }
+  play(0.5);
+  assert.equal(ahead.world.ships[0].alive, false);
+  assert.equal(booms.filter(({ ev }) => ev.type === 'explosion' && ev.what === 'ship').length, 1);
+});
+
+test('back at the menu, nothing goes on ahead', async () => {
+  const { r, ahead, play } = await flying();
+  for (const g of [r.host, r.guest]) g.world!.damageShip(g.world!.ships[1], 1000);
+  play(4);
+  r.guest.showMenu();
+  assert.equal(r.guest.online!.ahead, null);
+  assert.equal(r.guest.shown, r.guest.world);
+  const { time } = ahead.world;
+  play(0.2);
+  assert.equal(ahead.world.time, time);
+});
+
+test('a shot whose key came too late, so that the host fires it later, is shown once', async () => {
+  for (const frames of [4, 6, 9]) {
+    const { r, play } = await flying(), shots = events(r, 'ability');
+    let n = 0;
+    r.guestLink.loses = (m) => m.type === 'in' && n < frames;
+    r.guest.held = keys({ primary: true });
+    play(1.5, () => { n++; if (n > 4) r.guest.held = keys(); });
+    assert.equal(shots.length, 1, `${frames} frames late: ${shots.map((s) => s.step)}`);
+  }
+});
+
+test('what the guess had shown past the moment that the host paused is not shown again afterwards', async () => {
+  const { r, ahead, play } = await flying(), booms = events(r, 'collapse');
+  // Something of the fight's own, due in both worlds a few steps after the host will have paused.
+  const due = (w: World, steps: number) => w.wells.push({ id: 9000, owner: w.ships[0].id, x: 100, y: 100, t: steps * w.dt, duration: 1, radius: 10, accel: 0, damagePerSecond: 0, color: '#fff', alive: true } as unknown as World['wells'][number]);
+  const { world } = r.guest, base = stepOf(world!);
+  for (const w of [r.host.world!, world!, ahead.world]) due(w, base + 34 - stepOf(w));
+  r.play(0.075, 60, WAY);
+  r.host.togglePause();
+  play(2);
+  assert.ok(ahead.paused);
+  const before = booms.length;
+  r.host.togglePause();
+  play(2);
+  assert.deepEqual([before, booms.length], [1, 1]);
+});
+
+test('a bump that turns out to be a little later is the same one, and another far away is not', async () => {
+  const { r, ahead, play } = await flying(), bumps = events(r, 'bump');
+  const { world } = ahead, truth = r.guest.world!;
+  const bump = (w: World, x: number) => w.emit({ type: 'bump', x, y: 0, speed: 100 });
+  // The guess has one at its very front, then is made afresh, and it comes a few steps later.
+  const once = (x: number) => { const { step } = world; world.step = (inputs) => { world.step = step; step.call(world, inputs); bump(world, x); }; };
+  once(0);
+  play(1 / 60);
+  assert.equal(bumps.length, 1);
+  truth.loads++;
+  play(1 / 60);
+  once(20);
+  play(1 / 60);
+  assert.equal(bumps.length, 1, 'the same');
+  once(20);
+  play(1 / 60);
+  assert.equal(bumps.length, 2, 'another, in the same guess');
+  truth.loads++;
+  play(1 / 60);
+  once(1000);
+  play(1 / 60);
+  assert.equal(bumps.length, 3, 'far away');
+  // One that comes later with every guess is followed all the way.
+  for (let i = 0; i < 4; i++) {
+    truth.loads++;
+    play(8 / 60);
+    once(1000);
+    play(1 / 60);
+  }
+  assert.equal(bumps.length, 3);
+});
+
+test('what happened while the guest\'s page stood still is shown all the same', async () => {
+  for (const still of [0.3, 0.6]) {
+    const r = await room();
+    r.ready();
+    r.play(4, 60, 0.005);
+    const heard = events(r, 'ability'), fired: SimEvent[] = [];
+    r.host.happened = (ev) => { if (ev.type === 'ability') fired.push(ev); };
+    r.host.held = keys({ primary: true });
+    r.play(2.5, 60, 0.005, () => {}, 1, 1, (at, p) => p === 1 && at > 0.5 && at < 0.5 + still);
+    r.host.held = keys();
+    r.play(0.5, 60, 0.005);
+    assert.ok(fired.length > 3, `${fired.length} shots`);
+    assert.ok(heard.length === fired.length || heard.length === fired.length + 1 /* one more, as they let go */, `${heard.length} of ${fired.length}`);
+  }
+});
+
+test('when the lag shoots up the ships glide to where they are by then', async () => {
+  const { r, ahead } = await flying(4), { arena } = ahead.world;
+  for (const g of [r.host, r.guest]) g.held = keys({ thrust: true });
+  const last = [drawn(ahead, 0), drawn(ahead, 1)];
+  let most = 0, leapt = 0, tick = ahead.tick;
+  r.play(3.5, 60, (at) => (at < 1 ? WAY : 0.2), () => {
+    leapt = Math.max(leapt, ahead.tick - tick);
+    tick = ahead.tick;
+    ahead.world.ships.forEach((s, i) => {
+      const now = drawn(ahead, i);
+      most = Math.max(most, Math.hypot(arena.dx(last[i], now), arena.dy(last[i], now)) - Math.hypot(s.vx, s.vy) / 30);
+      last[i] = now;
+    });
+  });
+  assert.ok(leapt > 12, `it played ${leapt} ticks at once`);
+  assert.ok(most < 25, `a ship moved ${most} further than it flew`);
+});
+
+test('a pause of the guest\'s that the host hears of too late never has its picture go on and back', async () => {
+  const { r, ahead, play } = await flying();
+  let n = 0;
+  r.guestLink.loses = (m) => m.type === 'in' && n < 4;
+  r.guest.togglePause();
+  play(1 / 60, () => n++);
+  assert.ok(r.guest.onlinePaused && !r.guest.online!.lock!.paused, 'paused on this screen at once');
+  let { time } = ahead.world, most = 0;
+  play(1, () => { n++; most = Math.max(most, ahead.world.time - time); assert.ok(ahead.world.time >= time - 1e-9); ({ time } = ahead.world); });
+  assert.ok(r.guest.online!.lock!.paused);
+  assert.equal(ahead.world.time, r.guest.world!.time);
+  assert.ok(most < 0.02, `it went on by ${most} s at once`);
+  // And going on, the screen and the ships do together.
+  r.guest.togglePause();
+  play(0.6, () => { assert.equal(r.guest.onlinePaused, ahead.paused); if (ahead.world.time > time) assert.ok(!r.guest.onlinePaused); });
+  assert.ok(ahead.world.time > time + 0.3);
+});
+
+test('when the host goes on after a pause, the ships glide to where that takes them', async () => {
+  const { r, ahead, play } = await flying(4), { arena } = ahead.world;
+  r.host.held = keys({ thrust: true });
+  play(2);
+  r.host.togglePause();
+  play(1);
+  assert.ok(ahead.paused);
+  assert.equal(r.guest.online!.pausedBy, 0);
+  // As fast as ships get.
+  for (const w of [r.host.world!, r.guest.world!]) { w.loads++; Object.assign(w.ships[0], { vx: 880, vy: 0 }); }
+  play(0.1);
+  r.host.togglePause();
+  let last = drawn(ahead, 0), most = 0;
+  play(1, () => { const now = drawn(ahead, 0), s = ahead.world.ships[0]; most = Math.max(most, Math.hypot(arena.dx(last, now), arena.dy(last, now)) - Math.hypot(s.vx, s.vy) / 30); last = now; });
+  assert.ok(!ahead.paused);
+  assert.ok(most < 25, `it jumped ${most}`);
+});
+
+test('a new guess looks at the time it takes after every tick', async () => {
+  const { r, ahead, lock } = await flying();
+  let looked = 0;
+  r.guest.world!.loads++;
+  const ticks = ahead.tick - lock.tick;
+  ahead.check(() => looked++);
+  assert.ok(ticks > 10);
+  assert.equal(looked, ticks);
+  assert.throws(() => { r.guest.world!.loads++; ahead.check(() => { throw new Error('too long'); }); }, /too long/);
+});
+
+test('what is still to be drawn stays so when the guess is made afresh, and the end of a ship is drawn', async () => {
+  const { r, ahead } = await flying();
+  ahead.world.drainEvents();
+  ahead.world.emit({ type: 'bump', x: 1, y: 2, speed: 3 });
+  r.guest.world!.loads++;
+  ahead.check();
+  assert.deepEqual(ahead.world.events[0], { type: 'bump', x: 1, y: 2, speed: 3 });
+  ahead.world.drainEvents();
+  r.guest.world!.damageShip(r.guest.world!.ships[1], 1000);
+  assert.ok(ahead.world.events.some((ev) => ev.type === 'explosion' && ev.what === 'ship'));
+});
+
+test('the turns still to come count from what the guest sees', async () => {
+  const { r, ahead, lock, play } = await flying();
+  const counted: number[] = [];
+  r.guest.humanInput = (_i, k = keys(), _ship?: number, queued = 0) => { counted.push(queued); return k; };
+  r.guest.held = keys({ left: true });
+  play(0.5);
+  assert.ok(lock.queuedTurns() > 10, 'the host has all these to play');
+  assert.ok(Math.max(...counted) <= 4, `${Math.max(...counted)} not seen yet`);
+  assert.ok(ahead.tick > lock.tick + 10);
+});
+
+test('a ship that turns out to be somewhere else altogether is shown there, not flown across the arena', async () => {
+  const { r, ahead, play } = await flying(), truth = r.guest.world!, [s] = truth.ships;
+  truth.loads++;
+  truth.arena.place(s, s.x + 600, s.y);
+  play(1 / 60);
+  assert.equal(ahead.drift.has(s.id), false);
+});
+
+test('the guest\'s picture never stands still as the lag gets less, and goes on by as much as its fight does', async () => {
+  const { r, ahead } = await flying(4), still: number[] = [];
+  let { tick } = ahead, n = 0;
+  const { delayTicks } = r.guest.online!.lock!;
+  r.play(12, 60, (at) => (at < 1 ? WAY : 0.02), () => {
+    n++;
+    if (ahead.tick === tick) still.push(n);
+    assert.ok(Math.abs(r.guest.online!.played - (ahead.tick - tick) * ahead.world.dt) < 1e-9);
+    ({ tick } = ahead);
+    assert.equal(r.guest.world!.events.length, 0, 'nobody else would clear them');
+  });
+  assert.ok(r.guest.online!.lock!.delayTicks < delayTicks - 5);
+  assert.deepEqual(still, []);
 });

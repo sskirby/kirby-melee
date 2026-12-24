@@ -8,6 +8,7 @@ import { words, openGame, type BareGame } from './bare-game.ts';
 import { browser, meet, Room, wait, type RoomLink } from './room.ts';
 import { readJson } from './helpers.ts';
 import { SPECTATOR, type Channel, type NetLink } from '../src/net.ts';
+import { radians, turned } from '../src/angles.ts';
 import { saveWorld } from '../src/netstate.ts';
 import { World } from '../src/sim.ts';
 import type { HazardLevel } from '../src/hazard-level.ts';
@@ -984,4 +985,55 @@ test('the guest\'s ship is drawn where its own keys have it, not where the host 
   const { game, ships, options } = k.setup!, another = new World(game, ships, options);
   k.switchWorld(another);
   assert.equal(k.shown, another);
+});
+
+test('the guest\'s own pause brings up its screen at once, with the ships where it saw them, and going on takes it away with them flying', async () => {
+  const { p, r } = await dueling(joined), k = p.game, { ahead, lock } = k.online!, spots: unknown[] = [];
+  k.renderer.shipSpots = (w) => { spots.push(w); return []; };
+  const frames = (seconds: number, seen: () => void) => r.play(seconds, 60, 0.1, seen);
+  const { render } = k.renderer, drawn = new Set<unknown>();
+  k.renderer.render = function (this: typeof k.renderer, w, ...rest) { drawn.add(w); render.call(this, w, ...rest); };
+  k.setRendering(true);
+  frames(0.1, () => {});
+  k.setRendering(false);
+  assert.deepEqual([...drawn], [ahead!.world]);
+  frames(1, () => {});
+  k.togglePause();
+  frames(0.05, () => {});
+  assert.ok(k.onlinePaused && !lock!.paused);
+  assert.match(p.text('pause'), /You paused the game/);
+  assert.ok(spots.length > 0 && spots.every((w) => w === ahead!.world));
+  k.togglePause(); // changed their mind, before the host has heard of any of it
+  frames(0.05, () => {});
+  assert.ok(!k.onlinePaused);
+  const { time } = ahead!.world;
+  frames(1, () => {});
+  assert.ok(!lock!.paused && !k.onlinePaused);
+  assert.ok(ahead!.world.time > time + 0.8);
+});
+
+test('the guest\'s low-crew alarm goes by the host\'s word, like its crew bar', async () => {
+  const { p, r } = await dueling(joined), k = p.game, { ahead } = k.online!, heard: number[][] = [];
+  k.sound.update = (_w, _view, told) => { heard.push(told!.map((s) => s.crew)); };
+  ahead!.world.ships[1].crew = 1;
+  k.tick(1 / 60);
+  assert.deepEqual(heard.at(-1), k.world!.ships.map((s) => s.crew));
+  assert.ok(heard.at(-1)![1] > 1);
+  r.settle();
+});
+
+test('a guest steers by touch from where it sees its ship', async () => {
+  const { p } = await dueling(joined), k = p.game, { ahead } = k.online!;
+  k.keys.touch[0] = { aim: radians(0.3), thrust: false };
+  const off = () => k.touchAim(0, 1)?.off;
+  const was = off();
+  ahead!.world.ships[1].angle = turned(ahead!.world.ships[1].angle, radians(1));
+  assert.notEqual(off(), was);
+});
+
+test('only the host is told how long its game waits with keys', async () => {
+  for (const [me, told] of [[0, true], [1, false]] as const) {
+    const { p } = me ? await dueling(joined) : await dueling(hosting);
+    assert.equal(/ms delay/.test(p.text('net-info')), told);
+  }
 });

@@ -69,6 +69,9 @@ const CONTROL_BITS = 31;
 export const FIRE_BITS = BITS.primary | BITS.secondary;
 /** The keys someone goes on holding after a tick with this packed input: what they asked for with it, they asked once. */
 export const controlsOf = (packed: number): number => packed & CONTROL_BITS;
+/** The requests to pause or resume alone. */
+export const requestsOf = (packed: number): number => packed & (PAUSE_BIT | RESUME_BIT);
+
 /**
  * Which player's packed input pauses the match, or goes on with it if it is `paused`: -1 if neither's does. A request only
  * changes anything if the match isn't already that way, so both players asking at once is fine.

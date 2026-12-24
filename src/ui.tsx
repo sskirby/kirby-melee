@@ -587,7 +587,7 @@ function Pause({ g }: GameProps) {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   return (
-    <Overlay id="pause" bar={!!g.online} clear={g.world ? g.renderer.shipSpots(g.world) : []}>
+    <Overlay id="pause" bar={!!g.online} clear={g.shown ? g.renderer.shipSpots(g.shown) : []}>
       {/* The menu in the middle, each fighting ship's full sheet beside it on its player's side; on a narrower screen (with room for a scrollbar) the sheets go side by side below it. */}
       <div className="flex max-w-full flex-wrap items-start justify-center gap-x-6 gap-y-3.5 px-3">
         <div className="flex basis-full flex-col items-center gap-3.5 xl:basis-auto">
@@ -604,8 +604,8 @@ function Pause({ g }: GameProps) {
 
 /** Online: who paused the match, and why if they only looked away. */
 function pauseNote(g: Game): string {
-  const o = g.online, by = o?.lock?.pausedBy;
-  if (!o || by === undefined) return '';
+  const o = g.online, by = o?.pausedBy;
+  if (!o?.lock || by === undefined) return '';
   const what = o.wentAway[by] ? 'switched away, so the game is paused.' : 'paused the game.';
   if (o.watching) return o.resumed ? `${o.nameOf(1)} is back. The game goes on once a player resumes it.` : `${o.nameOf(by)} ${what}`;
   if (o.theirAway) return `${o.opponent} switched away. You can go on once they are back.`;
