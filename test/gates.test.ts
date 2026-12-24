@@ -88,14 +88,17 @@ test('of two ships that arrive together, each comes out at the other', () => {
   for (const [s, other] of [[a, b], [b, a]]) assert.ok(Math.abs(normAngle(s.angle - w.arena.bearing(s, other))) < 1e-9);
 });
 
-test('a gate that opens as another ship arrives keeps away from where that ship is going', () => {
-  const w = four(undefined, weightless, { seed: 144 });
-  lose(w, 0);
-  for (let i = 0; i < Math.round(openSeconds / w.dt); i++) w.step([]);
-  lose(w, 1);
-  while (!w.ships[0].alive) w.step([]);
-  const opened = w.gates.find((g) => g.player === 1)!, [s] = w.ships;
-  assert.ok(w.arena.distance(opened, { x: s.x + s.vx, y: s.y + s.vy }) > 450);
+test('a gate that opens as other ships arrive keeps away from where those are going', () => {
+  // (Seeds with which it came out right in their way: with the ship in a seat before or after the gate's, and with two that turn to each other.)
+  for (const [seed, first, second] of [[144, [0], 1], [637, [1], 0], [1824, [0, 2], 1]] as const) {
+    const w = four(undefined, weightless, { seed });
+    for (const seat of first) lose(w, seat);
+    for (let i = 0; i < Math.round(openSeconds / w.dt); i++) w.step([]);
+    lose(w, second);
+    while (!w.ships[first[0]].alive) w.step([]);
+    const opened = w.gates.find((g) => g.player === second)!, s = w.ships[first[0]];
+    assert.ok(w.arena.distance(opened, { x: s.x + s.vx, y: s.y + s.vy }) > 450, `seed ${seed}`);
+  }
 });
 
 test('a ship lost again as its gate still closes waits as long for the next', () => {

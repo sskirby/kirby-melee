@@ -32,22 +32,24 @@ export function updateGates(world: World): void {
     if (s.alive) return;
     s.lostFor += world.dt;
     if (over || shipsToCome(world, s) <= 0) return;
-    let gate = world.gates.find((g) => g.player === s.player && g.t > -world.dt);
-    if (!gate && s.lostFor >= waitSeconds - openSeconds) gate = open(world, s, Math.max(0, waitSeconds - s.lostFor));
-    if (!gate || gate.t > 0) return;
-    const next = world.ships[seat] = nextShip(world, s, gate);
-    shootOut(world, next); // (at once, as a gate that opens in this step keeps away from where it is going)
-    arrived.push(next);
+    const gate = gateOf(world, s);
+    if (gate && gate.t <= 0) arrived.push(world.ships[seat] = nextShip(world, s, gate));
   });
-  // (And again once all are there, so that of two that arrive together both have the other to aim at.)
+  // (Only once all are there, so that of two that arrive together both have the other to aim at.)
   for (const s of arrived) shootOut(world, s);
+  // (Last, as a new gate keeps away from where the ships are going. It takes a step at least, or its ship would never find it.)
+  for (const s of world.ships) {
+    if (s.alive || over || shipsToCome(world, s) <= 0 || gateOf(world, s) || s.lostFor < waitSeconds - openSeconds) continue;
+    open(world, s, Math.max(world.dt / 2, waitSeconds - s.lostFor));
+  }
 }
 
-function open(world: World, lost: Ship, t: number): Gate {
+/** The gate that a player's next ship is on its way through. */
+const gateOf = (world: World, lost: Ship): Gate | undefined => world.gates.find((g) => g.player === lost.player && g.t > -world.dt);
+
+function open(world: World, lost: Ship, t: number): void {
   const r = world.fleets[lost.player][lost.nth + 1].radius * SIZE;
-  const gate: Gate = { id: world.nextId++, kind: 'gate', player: lost.player, ...clearSpot(world, lost), r, t };
-  world.add(world.gates, gate);
-  return gate;
+  world.add(world.gates, { id: world.nextId++, kind: 'gate', player: lost.player, ...clearSpot(world, lost), r, t });
 }
 
 /**
