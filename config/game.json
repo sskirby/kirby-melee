@@ -524,6 +524,7 @@
     "startHighlightSeconds": 1.6,
     "camera": {
       "minViewHeight": 700,
+      "maxViewHeight": 1800,
       "margin": 200,
       "followSpeed": 3
     },

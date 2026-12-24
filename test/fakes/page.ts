@@ -26,7 +26,7 @@ class PageWindow extends Target {
   devicePixelRatio = 1;
   /** A phone or tablet, rather than something with a mouse. */
   touch = false;
-  matchMedia = (query: string) => new Media(this.touch && query === '(pointer: coarse)');
+  matchMedia = (query: string) => new Media(this.touch && (query === '(pointer: coarse)' || (query === '(pointer: coarse) and (max-height: 500px)' && this.innerHeight <= 500)));
 }
 
 /** The two elements of index.html that the Game itself looks for. */

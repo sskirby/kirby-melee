@@ -247,7 +247,7 @@ export interface CentralBodyType {
   asteroidColors?: Color[];
 }
 
-export interface CameraConfig { minViewHeight: Positive; margin: NonNegative; followSpeed: NonNegative }
+export interface CameraConfig { minViewHeight: Positive; maxViewHeight: Positive; margin: NonNegative; followSpeed: NonNegative }
 
 export interface StartPosition { x: number; y: number; angle?: Degrees }
 
