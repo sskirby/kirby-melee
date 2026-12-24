@@ -570,8 +570,8 @@ function filterKey(g: Game, i: number, e: ReactKeyboardEvent<HTMLInputElement>) 
   e.currentTarget.blur();
 }
 
-/** Words left out on the narrowest phones. */
-const ROOMY = 'phone:max-[700px]:[display:none]';
+/** Words left out in the windows where a player's column is narrow. */
+const ROOMY = 'max-[800px]:[display:none] min-[960px]:max-[1110px]:[display:none]';
 
 /** A line of words of which only those show that there is room for, whole: the others wrap to a second line, out of sight. */
 const RoomLine = ({ words }: { words: string[] }) => (

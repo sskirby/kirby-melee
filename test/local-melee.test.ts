@@ -230,6 +230,17 @@ test('looking for others online, or playing with them, leaves the teams of the s
   }
 });
 
+test('the seats follow a tweak of the usual budget at once, but for a budget that was chosen', async () => {
+  const { p, game } = await melee();
+  game.stepBudget(1, 1);
+  const chosen = game.crowd[1].budget;
+  const { game: rules, ships, teams } = game.config;
+  game.useGameConfig({ game: rules, ships, teams: { ...teams, meleeBudget: 120 } });
+  assert.deepEqual(game.crowd.map((s) => s.budget), [120, chosen, 120]);
+  game.addSeat('computer');
+  assert.deepEqual(remembered(p)!.map((s) => s.budget), [undefined, chosen, undefined, undefined]);
+});
+
 test('back from online play the seats follow tweaks made there, but for a budget that was chosen', async () => {
   const { p, game } = await melee();
   game.stepBudget(1, 1);
