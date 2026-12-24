@@ -1850,7 +1850,6 @@ export class OnlineSession {
     if (this.heldUp && slip >= Math.max(SLIP_TICKS, seconds / frames / step)) {
       this.missed = Math.min(slip * step, MISSED_SECONDS);
       this.hiccup = true;
-      this.heldUp = false;
       return;
     }
     this.spares.push(spare);
@@ -1879,6 +1878,7 @@ export class OnlineSession {
     this.slept = missed > 0;
     if (Math.max(this.stalled, missed + dt) >= OWED_SECONDS) {
       if (this.sinceHeldUp > CALM_SECONDS) this.heldUp = true;
+      else if (this.sinceHeldUp > 1) this.heldUp = false; // (sooner, it is still the same one)
       this.sinceHeldUp = 0;
     } else {
       this.sinceHeldUp += dt;

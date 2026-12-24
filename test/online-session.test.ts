@@ -2452,14 +2452,18 @@ test('after either page stands still for a moment, the guest\'s input delay is s
 });
 
 test('after no word has come for a moment, the guest is soon as close behind the host as before', async () => {
-  for (const quiet of [0.4, 0.8]) {
+  for (const [quiet, way] of [[0.4, 0.03], [0.8, 0.03], [1, 0.1]] as const) {
     const r = await room();
     r.host.online!.setReady();
     r.guest.online!.setReady();
-    r.play(15, 60, 0.03);
+    r.play(15, 60, way);
     const lock = r.guest.online!.lock!, before = lock.delayTicks;
-    r.play(quiet + 2.5, 60, (at) => (at < quiet ? quiet + 0.03 - at : 0.03));
-    r.play(5, 60, 0.03, () => assert.ok(lock.delayTicks <= before + 4 && lock.backlog <= 6, `${quiet} s: ${before} ticks before, then ${lock.delayTicks}, and ${lock.backlog} in hand`));
+    let frames = 0;
+    // (In one go: whatever is on its way when a play() ends comes at once.)
+    r.play(quiet + 8, 60, (at) => (at < quiet ? quiet + way - at : way), () => {
+      if (++frames / 60 < quiet + 3) return;
+      assert.ok(lock.delayTicks <= before + 4 && lock.backlog <= 6, `${quiet} s: ${before} ticks before, then ${lock.delayTicks}, and ${lock.backlog} in hand`);
+    });
   }
 });
 
