@@ -13,7 +13,7 @@ import type { Prop } from '../src/props.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
-import type { Ship } from '../src/entities.ts';
+import type { PowerUp, Ship } from '../src/entities.ts';
 import type { TweakFiles } from '../src/types.ts';
 
 const NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
@@ -736,4 +736,69 @@ test('in a fight with more ships to come, the next ones are built ahead, with th
   assert.ok(p.text('hud').includes(ships[2].name));
   assert.deepEqual(have(), ids(2), 'and the one after it, though it is the same');
   shipYard.stop();
+});
+
+test('in a fight of more than two, the ships out of the player\'s view are pointed to, but not one that is cloaked or lost', async () => {
+  const { game: k } = await openGame(), { ships } = k.config, { maxViewHeight } = k.config.game.render.camera;
+  const start = (n: number) => {
+    k.newWorld(ships.slice(0, n), Array(n).fill(true), 2);
+    const w = k.world!, r = k.renderer;
+    r.ownSeats = new Set([0]);
+    [[-200, -850], [200, 850], [0, 50], [-500, 840]].slice(0, n).forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
+    r.updateCamera(w, 0, true);
+    return { w, r, pointed: () => r.shipPointers(w, null).map((p) => p.player) };
+  };
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
+  const { w, r, pointed } = start(4);
+  assert.equal(r.view.h, maxViewHeight);
+  assert.deepEqual(pointed(), [1, 3]);
+  w.ships[1].cloak = 1;
+  assert.deepEqual(pointed(), [3]);
+  r.revealCloaked = new Set([w.ships[1].id]);
+  assert.deepEqual(pointed(), [1, 3], 'one drawn in full is pointed to as well');
+  r.revealCloaked = new Set();
+  const [spot] = r.shipPointers(w, null), [moved] = r.shipPointers(w, spot);
+  assert.equal(moved.x, spot.x);
+  assert.equal(Math.abs(moved.y - spot.y), 24, 'clear of the pointer to a power-up');
+  w.ships[3].alive = false;
+  assert.deepEqual(pointed(), []);
+  // Two people at one screen see everyone, and so do the players of a duel.
+  const four = start(4);
+  four.r.ownSeats = new Set([0, 1]);
+  four.r.updateCamera(four.w, 0, true);
+  assert.ok(four.r.view.h > maxViewHeight);
+  k.config.game.render.camera.maxViewHeight = 900;
+  const two = start(2);
+  assert.ok(two.r.view.h > 1200, `${two.r.view.h}`);
+  two.r.view.h = 300;
+  assert.deepEqual(two.pointed(), [], 'nor is anyone pointed to in a duel');
+});
+
+test('a ship out of view is called by its player\'s name, or You, or its number', async () => {
+  const { game: k } = await openGame(), { ships } = k.config;
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, false], seed: 2 });
+  k.fightNames = ['Ann', 'Bo'];
+  assert.deepEqual([0, 1, 2].map((i) => k.pointerName(i)), ['You', 'Bo', 'P3']);
+});
+
+test('on a phone, the pointers of a melee have the room of arrows, and the one to a power-up that of its name', async () => {
+  const { game: k } = await openGame({ touch: true }), { ships } = k.config, r = k.renderer;
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, false], seed: 2 });
+  k.newWorld(ships.slice(0, 4), [true, false, false, false], 2);
+  Object.assign(window, { innerWidth: 667, innerHeight: 375 });
+  const w = k.world!;
+  // Two ships off to the right, close together, and far enough up for the arrows to be side by side.
+  [[0, 0], [1500, 40], [1500, 60], [0, 100]].forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
+  Object.assign(r.view, { x: 0, y: 0, h: 800 });
+  const [one, two] = r.shipPointers(w, null);
+  assert.equal(667 - one.x, 40);
+  assert.ok(Math.abs(one.y - two.y) >= 24);
+  const box = r.powerUpPointer({ x: 1500, y: 40, r: 10 } as PowerUp, w)!;
+  assert.equal(667 - box.x, 80);
+  const high = r.powerUpPointer({ x: 1500, y: 700, r: 10 } as PowerUp, w)!;
+  assert.ok(667 - high.x > 200, 'clear of the boxes at the right');
+  Object.assign(w.ships[2], { x: 0, y: 1200 });
+  Object.assign(w.ships[1], { x: 600, y: 1200 });
+  const above = r.shipPointers(w, null);
+  assert.deepEqual(above.map((p) => p.y), [75, 75], 'side by side, as arrows');
 });

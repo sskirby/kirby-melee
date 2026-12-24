@@ -37,9 +37,10 @@ import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { edgeSpot, follow, followWorld, maxViewHeight, screenSpots, type Spot } from './framing.ts';
-import { FULL_TURN, fromDegrees } from './angles.ts';
+import { apart, crowdRoom, edgeSpot, follow, followWorld, heldBy, isCrowd, maxViewHeight, OwnView, screenSpots, type Spot, type View } from './framing.ts';
+import { FULL_TURN, fromDegrees, type Radians } from './angles.ts';
 import type { PowerUp, Ship, SimEvent, World } from './sim.ts';
+import type { Point } from './entities.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
@@ -98,6 +99,9 @@ class WrapWorldPass extends Pass {
   }
 }
 
+/** What the `phone:` styles go by (styles.css). */
+const smallTouchScreen = (): boolean => window.matchMedia('(pointer: coarse) and (max-height: 500px)').matches;
+
 export class Renderer {
   game: GameConfig;
   /** Arena width and height. */
@@ -111,7 +115,10 @@ export class Renderer {
   camera: THREE.PerspectiveCamera;
   bgCamera: THREE.PerspectiveCamera;
   /** Camera center and visible height, eased each frame. */
-  view: { x: number; y: number; h: number };
+  view: View;
+  /** The view of everyone in the fight, and what a player in a crowd sees of it: `view` is one of the two. */
+  private everyone: View;
+  private own = new OwnView();
   shake = 0;
   revealCloaked: ReadonlySet<number> = new Set();
   /** The players flying from this screen: an ability refused for want of energy shows on their ships. */
@@ -197,7 +204,7 @@ export class Renderer {
     this.camera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera.position.set(0, 0, 1000);
-    this.view = { x: 0, y: 0, h: this.arena.height };
+    this.view = this.everyone = { x: 0, y: 0, h: this.arena.height };
     this.scene.add(this.root);
     // drawScenes draws the scene several times a frame with nothing in it
     // moving in between, so it places everything itself, once.
@@ -328,7 +335,21 @@ export class Renderer {
   }
 
   /** Where to point from the edge of the screen to a power-up that is out of view (edgeSpot in src/framing.ts). */
-  powerUpPointer(p: PowerUp): ReturnType<typeof edgeSpot> { return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p); }
+  powerUpPointer(p: PowerUp, world: World): ReturnType<typeof edgeSpot> { return this.pointer(world, p, 'power-up'); }
+
+  private pointer(world: World, p: Point & { r: number }, to: 'ship' | 'power-up'): ReturnType<typeof edgeSpot> {
+    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, isCrowd(world) ? crowdRoom(smallTouchScreen(), to) : undefined);
+  }
+
+  /** Where to point from the edge of the screen to each ship of a crowd that is out of view (unless it is cloaked, or lost), clear of one another and of the `taken` spot. */
+  shipPointers(world: World, taken: Point | null): { player: number; x: number; y: number; angle: Radians }[] {
+    if (!isCrowd(world)) return [];
+    const spots = world.ships.flatMap((s) => {
+      const spot = s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id)) ? this.pointer(world, s, 'ship') : null;
+      return spot ? [{ player: s.player, ...spot }] : [];
+    });
+    return apart(spots, window.innerHeight, smallTouchScreen(), taken);
+  }
 
   /** Largest visible height that never shows more than one copy of the arena. */
   maxViewHeight(): number {
@@ -337,8 +358,10 @@ export class Renderer {
 
   /** Frame the ships in play (framed, taking the short way across the wrap), easing toward the target. */
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
-    if (world) followWorld(this.view, world, this.camCfg, this.aspect, dt, snap);
-    else follow(this.view, this.arena, [], this.camCfg, this.aspect, dt, snap);
+    if (!world) return follow(this.view = this.everyone, this.arena, [], this.camCfg, this.aspect, dt, snap);
+    followWorld(this.everyone, world, this.camCfg, this.aspect, dt, snap);
+    this.view = isCrowd(world) ? this.own : this.everyone;
+    if (this.view === this.own) this.own.update(this.everyone, this.arena, this.ownSeats.size === 1 ? heldBy(world, [...this.ownSeats][0]) : undefined, this.camCfg, this.aspect, dt, snap);
   }
 
   /**

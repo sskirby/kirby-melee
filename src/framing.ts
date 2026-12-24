@@ -64,10 +64,15 @@ type Way = Point & { id: number };
 function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, before?: readonly Way[]): Frame | null {
   if (!ships.length) return null;
   const a = ships[0], wreck = ships.some((s) => !s.alive), was = wreck && before?.[0]?.id === a.id ? before : null;
-  const ways = ships.map((s) => {
-    const x = arena.dx(a, s), y = arena.dy(a, s), old = was?.find((w) => w.id === s.id);
-    return { id: s.id, x: old ? old.x + arena.shortX(x - old.x) : x, y: old ? old.y + arena.shortY(y - old.y) : y };
+  // (A ship or gate that wasn't there yet comes the way round that is nearest the middle of those that were.)
+  const middle = (axis: 'x' | 'y') => { const all = was!.map((w) => w[axis]); return (Math.min(...all) + Math.max(...all)) / 2; };
+  let ways: Way[] = ships.map((s) => {
+    const x = arena.dx(a, s), y = arena.dy(a, s);
+    if (!was) return { id: s.id, x, y };
+    const old = was.find((w) => w.id === s.id) ?? { x: middle('x'), y: middle('y') };
+    return { id: s.id, x: old.x + arena.shortX(x - old.x), y: old.y + arena.shortY(y - old.y) };
   });
+  if (!was && ships.length > 2) ways = arena.closest(ways).map((way, i) => ({ id: ships[i].id, ...way }));
   let minX = 0, maxX = 0, minY = 0, maxY = 0;
   ships.forEach(({ r }, i) => {
     const { x, y } = ways[i];
@@ -148,6 +153,64 @@ export function followWorld(view: View, world: FramedWorld & Pick<World, 'arena'
   follow(view, world.arena, framed(world), cam, aspect, dt, snap);
 }
 
+/** A ship that is further than this from where it was a frame ago has jumped there... */
+const LEAP = 100;
+/** ...but for this much for each second the frame took: more than a ship flies. */
+const LEAP_SPEED = 1500;
+
+/**
+ * What one player of a crowd sees: the view of everyone (followWorld), but no more than `maxViewHeight` of it, where their own
+ * ship is. It lies inside the view of everyone, or no further out than room round that ship (when everyone's trails far behind it),
+ * which is what the simulation goes by (outOfSight).
+ * `slip` is what is left of the last jump, when it turned to another ship, or its own jumped or passed behind the middle, to be eased away.
+ */
+export class OwnView implements View {
+  x = 0; y = 0; h = 0;
+  /** The thing it stays with, and the way to it from the middle of everyone. */
+  private held: number | undefined;
+  private way: Point = { x: 0, y: 0 };
+  /** Where it was. */
+  private at: Point = { x: 0, y: 0 };
+  private slip = { x: 0, y: 0, h: 0 };
+
+  /** Look at `all`, staying with `own` (nothing, for one who only watches: then it is all of it). */
+  update(all: View, arena: Arena, own: (Point & { id: number; r: number }) | undefined, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
+    if (Number.isNaN(aspect)) return; // (as in `follow`)
+    const h = own ? Math.min(all.h, cam.maxViewHeight) : all.h, way = own ? { x: arena.dx(all, own), y: arena.dy(all, own) } : { x: 0, y: 0 };
+    // How far off the middle of its own view the ship may be. Within that, the view is the middle of `all`.
+    const roomX = Math.max(0, h * aspect / 2 - cam.margin - (own?.r ?? 0)), roomY = Math.max(0, h / 2 - cam.margin - (own?.r ?? 0));
+    const x = all.x + way.x - clamp(way.x, -roomX, roomX), y = all.y + way.y - clamp(way.y, -roomY, roomY);
+    // Behind the middle of everyone, the ship goes from one edge of its view to the other at once.
+    const behind = (now: number, was: number, room: number) => now * was < 0 && Math.min(Math.abs(now), Math.abs(was)) > room;
+    const leapt = !!own && arena.distance(own, this.at) > LEAP + LEAP_SPEED * dt;
+    if (snap) this.slip = { x: 0, y: 0, h: 0 };
+    else if (own && own.id === this.held && (behind(way.x, this.way.x, roomX) || behind(way.y, this.way.y, roomY))) {
+      // By way of the ship, which so stays in view, though it can be shorter round the back of the arena.
+      this.slip = { x: arena.dx(own, this) - arena.dx(own, { x, y }), y: arena.dy(own, this) - arena.dy(own, { x, y }), h: this.h - h };
+    } else if (own?.id !== this.held || leapt) {
+      this.slip = { x: arena.shortX(this.x - x), y: arena.shortY(this.y - y), h: this.h - h };
+    } else {
+      const left = 1 - shareClosed(cam.followSpeed, dt);
+      this.slip.x *= left; this.slip.y *= left; this.slip.h *= left;
+    }
+    this.held = own?.id;
+    if (own) this.at = { x: own.x, y: own.y };
+    this.way = way;
+    this.x = arena.shortX(x + this.slip.x);
+    this.y = arena.shortY(y + this.slip.y);
+    this.h = h + this.slip.h;
+  }
+}
+
+/** Whether each player's camera stays with their own ship when everyone doesn't fit: with more than two ships in the fight. */
+export const isCrowd = (world: Pick<World, 'ships'>): boolean => world.ships.length > 2;
+
+/** What the camera of whoever flies for `seat` stays with: their ship while the camera has it in view (framed), or the gate their next one comes through. */
+export function heldBy(world: FramedWorld, seat: number): Framed | undefined {
+  const ship = world.ships.find((s) => s.player === seat), gate = world.gates.find((g) => g.player === seat && g.t > 0);
+  return framed(world).find((f) => f.id === ship?.id || f.id === gate?.id);
+}
+
 /** The squarest window the game is played in (a desktop window snapped to half a screen); phones held upright are asked to turn sideways. */
 export const SQUAREST = 3 / 4;
 /** The widest window the game is played in (a 32:9 monitor). */
@@ -180,12 +243,20 @@ export function followSight(sight: Sight, arena: Arena, ships: readonly Framed[]
   follow(sight.square, arena, ships, cam, SQUAREST, dt, snap);
 }
 
-/** Whether something of radius r at p is out of sight on every player's screen. */
-export function outOfSight(arena: Arena, sight: Sight, p: Point & { r: number }): boolean {
-  const { wide, square } = sight;
-  return Math.abs(arena.dx(wide, p)) > wide.h * WIDEST / 2 + SLACK + p.r
-    || Math.abs(arena.dy(square, p)) > square.h / 2 + SLACK + p.r;
+/**
+ * Whether something of radius r at p is out of sight on every player's screen. In a crowd a player's view stays with their own
+ * ship (OwnView), so it can reach past the view of everyone, as far as the room round that ship: `crowd` is what they may stay with.
+ */
+export function outOfSight(arena: Arena, sight: Sight, p: Point & { r: number }, crowd: readonly Framed[] = [], margin = 0): boolean {
+  const { wide, square } = sight, dx = arena.dx(wide, p), dy = arena.dy(square, p);
+  /** Whether it is on the way from the middle to a ship this far off, or in the room beyond. (`off`: from halfway there.) */
+  const onTheWay = (off: number, way: number, s: Framed) => Math.abs(off) <= Math.abs(way) / 2 + margin + s.r + SLACK + p.r;
+  return (Math.abs(dx) > wide.h * WIDEST / 2 + SLACK + p.r && !crowd.some((s) => { const way = arena.dx(wide, s); return onTheWay(arena.shortX(dx - way / 2), way, s); }))
+    || (Math.abs(dy) > square.h / 2 + SLACK + p.r && !crowd.some((s) => { const way = arena.dy(square, s); return onTheWay(arena.shortY(dy - way / 2), way, s); }));
 }
+
+/** Whether something is out of sight in this world. */
+export const unseen = (world: World, p: Point & { r: number }): boolean => outOfSight(world.arena, world.sight, p, isCrowd(world) ? framed(world) : [], world.camera.margin);
 
 /** A circle on the screen: its centre and radius in CSS pixels, from the window's top left. */
 export interface Spot { x: number; y: number; r: number }
@@ -213,7 +284,16 @@ export function screenSpots(arena: Arena, view: View, width: number, height: num
 }
 
 /** Room to keep between a pointer at the edge of the window and that edge, in CSS pixels: enough to clear the players' panels at the top, and the sound button at the bottom. */
-const EDGE_ROOM = { side: 80, top: 165, bottom: 75 };
+const EDGE_ROOM: EdgeRoom = { side: 80, top: 165, bottom: 75 };
+/** In a melee the pointers have names of up to 16 letters, and the others' boxes are under one another at the right (its foot: with a power-up at work on each). */
+const CROWD_ROOM: EdgeRoom = { side: 110, top: 45, bottom: 75, corners: { left: { width: 375, height: 235 }, right: { width: 375, height: 235 } } };
+/** ...but on a phone those to ships are only arrows, and there is the pause button at the top. (Its boxes grow past the middle with power-ups at work: it isn't kept clear of that.) */
+const CROWD_ROOM_PHONE: EdgeRoom = { side: 40, top: 75, bottom: 75, corners: { left: { width: 185, height: 65 }, right: { width: 185, height: 155 } } };
+/** ...while the one to a power-up has its name there too. */
+const POWER_UP_ROOM_PHONE: EdgeRoom = { side: 80, top: 75, bottom: 75, corners: { left: { width: 230, height: 65 }, right: { width: 230, height: 155 } } };
+/** `corners`: what to keep the middle of a pointer clear of in the upper corners, besides. */
+interface EdgeRoom { side: number; top: number; bottom: number; corners?: Record<'left' | 'right', { width: number; height: number }> }
+export const crowdRoom = (phone: boolean, of: 'ship' | 'power-up'): EdgeRoom => (!phone ? CROWD_ROOM : of === 'ship' ? CROWD_ROOM_PHONE : POWER_UP_ROOM_PHONE);
 /** In a low window (a phone's, whose panels are smaller) the room at the top and bottom is no more than this share of its height. */
 const EDGE_ROOM_SHARE = 0.3;
 
@@ -221,10 +301,33 @@ const EDGE_ROOM_SHARE = 0.3;
  * Where to put a pointer to a thing that is out of view: at the edge of the window, on the straight line from the middle of
  * it, the short way round the arena. `angle` is the way it points, clockwise from right as CSS turns things. Null while the thing is in view.
  */
-export function edgeSpot(arena: Arena, view: View, width: number, height: number, p: Point & { r: number }): { x: number; y: number; angle: Radians } | null {
+export function edgeSpot(arena: Arena, view: View, width: number, height: number, p: Point & { r: number }, room = EDGE_ROOM): { x: number; y: number; angle: Radians } | null {
   if (screenSpots(arena, view, width, height, [p]).length) return null;
   const dx = arena.dx(view, p), dy = -arena.dy(view, p); // down the screen
-  const roomX = Math.max(1, width / 2 - EDGE_ROOM.side), roomY = height / 2 - Math.min(dy < 0 ? EDGE_ROOM.top : EDGE_ROOM.bottom, height * EDGE_ROOM_SHARE);
-  const k = Math.min(roomX / Math.abs(dx), roomY / Math.abs(dy));
+  const roomX = Math.max(1, width / 2 - room.side), roomY = height / 2 - Math.min(dy < 0 ? room.top : room.bottom, height * EDGE_ROOM_SHARE);
+  let k = Math.min(roomX / Math.abs(dx), roomY / Math.abs(dy));
+  // Where the line goes into a corner that is taken, by its side or from below.
+  const corner = room.corners?.[dx < 0 ? 'left' : 'right'];
+  if (corner && dy < 0) k = Math.min(k, Math.max(Math.max(0, width / 2 - corner.width) / Math.abs(dx), Math.max(0, height / 2 - corner.height) / Math.abs(dy)));
   return { x: width / 2 + dx * k, y: height / 2 + dy * k, angle: angleOf(dx, dy) };
+}
+
+/** The most room a pointer takes, in CSS pixels: to a ship by name, to one on a phone, where it is only an arrow, and to a power-up. */
+const POINTER_WIDTH = { named: 200, arrow: 36, powerUp: 130 }, POINTER_HEIGHT = 24;
+
+/**
+ * Move each pointer to a ship that would lie over an earlier one, or over the power-up's (`taken`), down until it is clear of them
+ * all, or up where that would take it into the room at the foot of a window this high.
+ */
+export function apart<T extends Point>(spots: readonly T[], height: number, phone: boolean, taken: Point | null = null): T[] {
+  const placed: T[] = [], width = phone ? POINTER_WIDTH.arrow : POINTER_WIDTH.named, foot = height - Math.min(CROWD_ROOM.bottom, height * EDGE_ROOM_SHARE);
+  for (const s of spots) {
+    const beside = (p: Point, y: number, apartBy: number) => Math.abs(p.x - s.x) < apartBy && Math.abs(p.y - y) < POINTER_HEIGHT;
+    const over = (y: number) => (taken && beside(taken, y, (width + POINTER_WIDTH.powerUp) / 2)) || placed.some((p) => beside(p, y, width));
+    let y = s.y;
+    while (over(y)) y++;
+    if (y > foot) for (y = s.y; over(y);) y--;
+    placed.push({ ...s, y });
+  }
+  return placed;
 }
