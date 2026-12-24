@@ -283,6 +283,11 @@ export class Renderer {
     const w = window.innerWidth, h = window.innerHeight;
     this.followDensity();
     this.gl.setSize(w, h);
+    this.sizeView(w, h);
+  }
+
+  /** Draw pictures of this many CSS pixels. */
+  protected sizeView(w: number, h: number): void {
     this.composer.setPixelRatio(this.gl.getPixelRatio());
     this.composer.setSize(w, h);
     this.aspect = w / h;
@@ -291,11 +296,14 @@ export class Renderer {
     this.bgCamera.updateProjectionMatrix();
   }
 
+  /** The height of what it is shown in, in CSS pixels, which the size of the stars goes by. */
+  get windowHeight(): number { return window.innerHeight; }
+
   /** Draw as finely as the screen shows (up to the quality's limit): it changes with the browser's zoom, or when the window moves to another screen. */
   followDensity(): void {
     const density = window.devicePixelRatio, ratio = Math.min(density, this.maxPixelRatio);
     if (ratio !== this.gl.getPixelRatio()) this.gl.setPixelRatio(ratio);
-    this.sky?.setWindow(ratio, window.innerHeight);
+    this.sky?.setWindow(ratio, this.windowHeight);
     // A new screen can come without a resize. The query matches only this density, so each change needs a new one.
     this.densityChange?.removeEventListener('change', this.onResize);
     this.densityChange = window.matchMedia(`(resolution: ${density}dppx)`);
@@ -359,7 +367,7 @@ export class Renderer {
     this.root.add(this.centralBody.obj);
     this.ground.r = theme.centralBody.radius;
     if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
-    this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio(), window.innerHeight);
+    this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio(), this.windowHeight);
     this.bgScene.add(this.sky.obj);
   }
 
