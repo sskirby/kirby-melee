@@ -56,7 +56,13 @@
       "duration": 4,
       "reelSpeed": 220,
       "minLength": 60,
-      "returnSpeed": 500
+      "returnSpeed": 500,
+      "spin": {
+        "turns": 3,
+        "radius": 90,
+        "degPerSecond": 300
+      },
+      "crushEnergy": 4
     },
     "maxActive": 1
   },

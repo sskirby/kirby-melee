@@ -7,7 +7,9 @@ import type { AbilityBase, Count, NonNegative, Positive, StatusConfig, WholeNumb
 
 export interface BurstConfig { count: Count; damage: number; speed: number; lifetime: NonNegative }
 export interface FlakConfig { radius: Positive; damage: number; duration: NonNegative; shellScale?: Positive }
-export interface TetherConfig { duration: NonNegative; reelSpeed?: NonNegative; minLength?: NonNegative; returnSpeed?: Positive }
+export interface TetherConfig { duration: NonNegative; reelSpeed?: NonNegative; minLength?: NonNegative; returnSpeed?: Positive; spin?: SpinConfig; crushEnergy?: NonNegative }
+/** A claw whirls what it caught this many turns round its ship, at this distance. */
+export interface SpinConfig { turns: Positive; radius: Positive; degPerSecond: Degrees }
 
 export interface SalvoConfig { count: Count; interval: Positive }
 
@@ -113,8 +115,8 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (w) => [['Gravity well', `${w.radius} wide for ${w.duration}s`]],
     },
     tether: {
-      doc: 'A claw on a chain, which goes out for `lifetime` and comes back: { duration (s), reelSpeed, minLength, returnSpeed }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks, enemy drones and solid enemy shots come home with it and are crushed at the hull; a power-up is the ship\'s. It comes back at returnSpeed (as fast as it went out, if left out).',
-      card: (t) => [['Grapples for', t.duration, 's'], ['Grabs', 'all in its way']],
+      doc: 'A claw on a chain, which goes out for `lifetime` and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks, enemy drones and enemy shots that can be shot down come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets the rocks fly. Other solid shots it stops, and a power-up it brings to the ship. It comes back at returnSpeed (as fast as it went out, if left out).',
+      card: (t) => [['Grapples for', t.duration, 's'], ['Crushes catches for', t.crushEnergy, 'energy']].filter(([, v]) => v !== undefined) as CardRow[],
     },
     status: STATUS_FIELD,
     flak: {

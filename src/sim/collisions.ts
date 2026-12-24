@@ -2,7 +2,7 @@
 
 import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { isLoose, LATCHING } from './common.ts';
-import { clawCatches } from './claw.ts';
+import { clawsCatch } from './claw.ts';
 import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
@@ -67,8 +67,9 @@ export function collide(world: World): void {
   dronesBumpRocks(world, rocks);
   dronesLatchOn(world, ships);
   together(world, () => {
+    clawsCatch(world, ships);
     shotsHitShots(world);
-    for (const p of world.projectiles) if (isLoose(p)) shotHits(world, p, ships);
+    for (const p of world.projectiles) if (isLoose(p) && !p.tether) shotHits(world, p, ships);
     collideWalls(world);
   });
 }
@@ -199,7 +200,6 @@ function shotsHitShots(world: World): void {
 
 /** One shot against the central body, ships, drones and asteroids. */
 function shotHits(world: World, p: Projectile, ships: Ship[]): void {
-  if (p.tether) { clawCatches(world, p, ships); return; }
   const combat = world.game.combat;
   if (world.arena.touching(p, world.centralBody)) {
     if (banks(p, world.centralBody) || p.bounces > 0 || p.returns) { ricochet(world, p, world.centralBody); return; }
@@ -239,7 +239,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const a of world.solidAsteroids()) {
-    if (!a.alive || p.hits?.has(a.id)) continue;
+    if (!a.alive || p.hits?.has(a.id) || a.held?.side === p.owner.side) continue; // (nobody shoots what their own claw holds)
     if (world.arena.touching(p, a)) {
       if ((p.explode || p.flak) && !banks(p, a)) { goOff(world, p); break; }
       if (banks(p, a) || p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }

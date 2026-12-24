@@ -6,6 +6,7 @@ import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
+import { letFly } from './claw.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
@@ -137,7 +138,10 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'projectile' && s.salvo[slot]) return false;
   // Abilities that last a while can't be renewed early: a held key fires
   // again only once the current one has run out.
-  if (ab.type === 'projectile' && ab.tether && s.tether) return false;
+  if (ab.type === 'projectile' && ab.tether) {
+    if (pressed && letFly(world, s, ab)) return true;
+    if (s.tether) return false;
+  }
   if ((ab.type === 'projectile' || ab.type === 'summon') && allOut(world, s, ab)) return false;
   // Crewed drones take their crew from the ship, and a ship won't launch its last hands.
   if (ab.type === 'summon' && ab.crewFromShip && s.crew <= ab.droneCrew * launchSize(world, s, ab)) return false;
@@ -235,7 +239,7 @@ export function release(world: World, s: Ship, slot: Slot): void {
   const ab = s.cfg[slot];
   if (ab?.type === 'projectile' && endsOnRelease(ab)) {
     // (They burst, or open what they carry, even if they are shot down in the same step.)
-    const out = world.projectiles.filter((p) => p.alive && isOwn(p, s, ab));
+    const out = world.projectiles.filter((p) => isLoose(p) && isOwn(p, s, ab));
     afterTurns(world, () => { for (const p of out) runOut(world, p); });
   }
 }

@@ -619,12 +619,42 @@
     },
     "returnSpeed": {
      "$ref": "#/definitions/Positive"
+    },
+    "spin": {
+     "$ref": "#/definitions/SpinConfig"
+    },
+    "crushEnergy": {
+     "$ref": "#/definitions/NonNegative"
     }
    },
    "required": [
     "duration"
    ],
    "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "SpinConfig": {
+   "type": "object",
+   "properties": {
+    "turns": {
+     "$ref": "#/definitions/Positive"
+    },
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "degPerSecond": {
+     "$ref": "#/definitions/Degrees"
+    }
+   },
+   "required": [
+    "turns",
+    "radius",
+    "degPerSecond"
+   ],
+   "additionalProperties": false,
+   "description": "A claw whirls what it caught this many turns round its ship, at this distance.",
    "patternProperties": {
     "^_": {}
    }
