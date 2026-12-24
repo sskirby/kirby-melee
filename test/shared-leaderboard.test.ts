@@ -80,10 +80,28 @@ test('with a name, a finished run is sent by itself, and nothing asks the player
   assert.ok(game.gauntlet!.won, 'a run without a win stays here');
   assert.deepEqual([asked.length, asked[0].body.name], [1, 'Sean']);
   assert.deepEqual(asSentRun(asked[0].body), game.runToSend);
-  assert.equal(p.text('send-run'), 'Sending…');
+  const quiet = () => {
+    assert.equal(p.text('send-run'), '');
+    assert.doesNotMatch(p.text('announcer'), /Sending|Sent|sent already/);
+    assert.ok(!p.shows('btn-send-run') && !p.shows('run-name'));
+  };
+  quiet();
   await answered(() => game.leaderboard.sending === 'sending');
-  assert.match(p.text('send-run'), /^Sent! /);
-  assert.ok(!p.shows('btn-send-run') && !p.shows('run-name'));
+  assert.equal(game.leaderboard.sending, 'taken');
+  quiet();
+  // Nor when it turns out to be there already.
+  game.leaderboard.nextRun();
+  answer = { status: 409, body: { error: 'sent-before' } };
+  game.sendRun(true);
+  await answered(() => game.leaderboard.sending === 'sending');
+  quiet();
+  // What goes wrong is said.
+  game.leaderboard.nextRun();
+  answer = new Error('offline');
+  game.sendRun(true);
+  await answered(() => game.leaderboard.sending === 'sending');
+  assert.match(p.text('send-run'), /can't be reached/);
+  assert.match(p.text('announcer'), /can't be reached/);
   // A name the leaderboard refuses: there is the box for another, and the button.
   game.leaderboard.nextRun();
   answer = { status: 400, body: { error: 'name' } };
