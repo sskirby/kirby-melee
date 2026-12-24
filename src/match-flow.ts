@@ -353,10 +353,10 @@ export abstract class MatchFlow {
     return { ship: (ships[i] ?? ships[0]).id, human: i === 0, skill: 'normal', budget: this.withinBudgets(this.config.teams.defaultBudget), sort: 'score' };
   }
 
-  /** As everywhere else, the least wins if tweaks put it above the most. */
+  /** Whole points, which is what online play sends. As everywhere else, the least wins if tweaks put it above the most. */
   withinBudgets(budget: number): number {
     const { minBudget, maxBudget } = this.config.teams;
-    return Math.max(minBudget, Math.min(maxBudget, budget));
+    return Math.max(minBudget, Math.min(maxBudget, Math.round(budget)));
   }
 
   /** The menu was changed here: remember it for the next visit, unless it is for playing online. */

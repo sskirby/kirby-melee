@@ -280,7 +280,7 @@ export class MeleeRoom {
     // One from before the last match began, or before they heard what their team may cost now, is followed by another.
     if (this.playing || msg.round !== session.matches) return;
     if (g.inTeams || msg.terms !== undefined) { this.saidReady(i, msg.ready === true && this.sawTeam(i, msg)); return; }
-    if (msg.budget !== Math.round(pick.budget)) return; // (as everyone else has it)
+    if (msg.budget !== pick.budget) return;
     const { team } = session.checkPick(msg, pick);
     const fits = !!team && teamFits(team, pick.budget, g.config.ships, g.config.teams);
     if (fits) pick.team = team;
