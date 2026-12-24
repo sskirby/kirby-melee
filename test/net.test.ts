@@ -489,6 +489,10 @@ test('a loaded snapshot keeps -0 apart from 0, so both worlds hash the same', ()
   assert.ok([...a.ships, ...a.asteroids].some((e) => Object.is(e.vx, -0) || Object.is(e.vy, -0)), 'there is a -0 to keep');
   loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
   assert.equal(hashWorld(b), hashWorld(a));
+  // A config may say -0 for no gravity, and the pull of the central body is then -0 too.
+  a.GM = -0;
+  loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
+  assert.ok(Object.is(b.GM, -0));
 });
 
 test('a guest that drifts is corrected from the host', () => {

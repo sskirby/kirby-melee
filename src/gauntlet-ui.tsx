@@ -85,7 +85,7 @@ export function SharedRuns({ g, className }: GameProps & { className: string }) 
   // (The button stays while it tries, and keeps the focus: the next Enter would start a run.)
   if (!runs) return down ? <NoRuns>The leaderboard can't be reached right now. <Button className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={loading} onClick={() => void leaderboard.load()}>Try again</Button></NoRuns> : <NoRuns>Loading…</NoRuns>;
   if (!runs.length) return <NoRuns>Nobody is on it yet. Finish a run with a win or more to get on it.</NoRuns>;
-  // Sent from here, under whatever name. (Runs from before there were secrets have no mark: those are known by the name and what they came to.)
+  // Sent from here, under whatever name. The name and what a run came to tell too: of runs from before there were secrets, and where no mark can be worked out.
   const own = (r: ShownRun) => (!!r.mark && leaderboard.mine.has(r.mark)) || r.name === name && g.bestRuns.some((b) => b.ship === r.ship && b.points === r.points && b.won === r.won && b.repairs === r.repairs && b.upgrades.join() === r.upgrades.join());
   // (A page left open for long may be behind the newest runs.)
   const now = leaderboard.balance && Math.max(leaderboard.balance, ...runs.map((r) => r.balance ?? 0));

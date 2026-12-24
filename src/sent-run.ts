@@ -25,7 +25,7 @@ export interface SentRun {
 /** One line of the list, as the service gives it out. */
 export interface ShownRun {
   id: number; name: string; ship: string; points: number; won: number; of: number; upgrades: string[]; repairs: number; at: number;
-  /** The mark of the secret it was sent with (markOf), by which the browser that sent it knows it again. */
+  /** The first characters (MARK_LENGTH) of the hash (hashOf) of the secret it was sent with, by which the browser that sent it knows it again. */
   mark?: string | null;
   /** The balance version it was flown on (tools/balance.ts), if that is known. */
   balance: number | null;

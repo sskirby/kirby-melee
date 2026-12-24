@@ -178,6 +178,14 @@ test('runs sent from this browser stay the player\'s own under an earlier name',
   assert.deepEqual(owned(), [true, false, false]);
 });
 
+test('a page that has no means to work out marks, as one not served securely, still has the list', async () => {
+  const board = new Leaderboard(() => {}), { subtle } = crypto;
+  board.sent.secretOf({ ship: RUN.ship, seed: 1 } as SentRun);
+  Object.defineProperty(crypto, 'subtle', { value: undefined, configurable: true });
+  try { await board.load(); } finally { Object.defineProperty(crypto, 'subtle', { value: subtle, configurable: true }); }
+  assert.deepEqual([board.runs, board.down, board.mine.size], [[RUN], false, 0]);
+});
+
 test('each run says which balance version it was flown on, and those on older ones are dimmed', async () => {
   const { game } = await openGame(), { SharedRuns } = await import('../src/gauntlet-ui.tsx');
   const html = () => renderToStaticMarkup(createElement(SharedRuns, { g: game, className: '' })), board = game.leaderboard;

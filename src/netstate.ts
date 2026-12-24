@@ -79,7 +79,7 @@ export function saveWorld(world: World): WorldState {
   // The match's central body size and gravity come from its seed; carry them so a
   // snapshot is complete on its own.
   state.theme = JSON.parse(JSON.stringify(world.theme));
-  state.centralBody = { r: world.centralBody.r, mass: world.centralBody.mass, GM: world.GM };
+  state.centralBody = { r: world.centralBody.r, mass: world.centralBody.mass, GM: enc(world.GM) };
   state.orphans = [...orphans.values()];
   return state;
 }
@@ -141,7 +141,7 @@ export function loadWorld(world: World, state: WorldState): void {
   world.rng.state = state.rng;
   world.loads++;
   if (state.theme) world.theme = state.theme;
-  if (state.centralBody) { world.centralBody.r = state.centralBody.r; world.centralBody.mass = state.centralBody.mass; world.GM = state.centralBody.GM; }
+  if (state.centralBody) { world.centralBody.r = state.centralBody.r; world.centralBody.mass = state.centralBody.mass; world.GM = dec(state.centralBody.GM); }
 }
 
 /** A 32-bit fingerprint of the world, sensitive to the last bit of every position and speed. */
