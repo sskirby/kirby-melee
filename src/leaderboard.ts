@@ -3,7 +3,6 @@
 // kept (src/unsent-runs.ts) and tried again, on later visits too, until it has arrived. The player can delete all
 // they sent from this browser, with the secrets it kept of them (src/sent-runs.ts).
 
-import { dayAt, firstKept } from './day.ts';
 import { hashOf, MARK_LENGTH, MAX_DELETED, SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
 import { BALANCE, RELEASE } from './release.ts';
 import { SentRuns, type SecretOfRun } from './sent-runs.ts';
@@ -267,10 +266,9 @@ export class Leaderboard {
     return false;
   }
 
-  /** Is this run of a day that is no longer kept, or was its release replaced so long ago that the leaderboard would refuse it? (If it was sent before this one was built, then it was replaced by that time, at the latest. Otherwise only the leaderboard knows: this page may be the old one.) */
+  /** Was this run's release replaced so long ago that the leaderboard would refuse it? (If it was sent before this one was built, then it was replaced by that time, at the latest. Otherwise only the leaderboard knows: this page may be the old one.) */
   private tooOld({ run, at: sentAt }: UnsentRun): boolean {
     const { id, at } = this.release;
-    if (run.day !== undefined && run.day < firstKept(dayAt(Date.now()))) return true;
     return id !== 'dev' && id !== run.release && sentAt < at && Date.now() - at > TOO_OLD_MS;
   }
 

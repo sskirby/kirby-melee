@@ -802,6 +802,7 @@ export class Game extends MatchFlow {
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]);
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
+    if (this.state === 'menu' && this.mode === 'gauntlet' && this.today) this.daily.keepUp();
     this.holdOn(dt);
     this.countDown(dt);
     const muteKey = this.config.controls.mute;

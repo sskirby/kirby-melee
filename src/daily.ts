@@ -4,12 +4,15 @@
 import { firstKept, type DayRun } from './day.ts';
 import { LEADERBOARD_URL, shownRuns } from './leaderboard.ts';
 import type { ShownRun } from './sent-run.ts';
+import { reportError, reportPlayerProblem } from './telemetry.ts';
 
 /** What the service says of a day: `run` is null if nobody flew then. */
 export interface DayList { run: DayRun | null; runs: readonly ShownRun[] }
 
 /** How long to wait for an answer. */
 const GIVE_UP_MS = 15_000;
+/** How long to wait before asking for today's run again, by how often it failed: a menu may stay open for days. */
+const RETRY_MS = [10_000, 60_000, 300_000, 600_000];
 
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 
@@ -34,6 +37,10 @@ export class Daily {
   private underWay: { day: number | null } | null = null;
   /** The last try to load something failed. */
   down = false;
+  /** So many tries failed since the last that didn't, and no other is made by itself before this time. */
+  private failures = 0;
+  private waitUntil = 0;
+  private reported = false;
   private readonly changed: () => void;
   /** Done before a list is seen. */
   private readonly prepare: (today: number) => Promise<void>;
@@ -55,7 +62,19 @@ export class Daily {
     if (!this.has(step)) return;
     const day = this.day! + step;
     this.looking = day === this.today ? null : day;
+    this.down = false; // (that was about another day)
     void this.load();
+  }
+
+  /** Today's run is on screen: when the day is over, see what the next one brings. */
+  keepUp(): void { if (!this.run && !this.underWay && Date.now() >= this.waitUntil) void this.loadToday(); }
+
+  /** The first time that it goes wrong, say so. */
+  private report(cause: unknown, answered: boolean): void {
+    if (this.reported) return;
+    this.reported = true;
+    if (answered) reportError(new Error('The daily run can\'t be loaded', { cause }), { why: String(cause) });
+    else reportPlayerProblem(new Error('The daily run could not be reached', { cause }), {});
   }
 
   /** Load the day on show, again if it is there already. `cache`: whether one that the browser has kept will do. */
@@ -65,18 +84,27 @@ export class Daily {
     this.underWay = mine;
     await null; // the screen that asks is still being drawn
     this.changed();
-    let failed = false;
+    let failed = false, answered = false;
     try {
       const res = await fetch(`${LEADERBOARD_URL}/daily${mine.day === null ? '' : `?day=${mine.day}`}`, { cache, signal: AbortSignal.timeout(GIVE_UP_MS) });
+      answered = true;
+      if (res.status === 400 && mine.day !== null) { // that day has just gone
+        if (this.underWay !== mine) return;
+        this.underWay = null;
+        await this.loadToday();
+        return;
+      }
       const { today, left, run, runs } = readDay(await res.json());
       await this.prepare(today);
       this.days.set(mine.day ?? today, { run, runs });
       // (An answer about another day may be older than the one that said when today ends.)
       if (this.today === null || today >= this.today) { this.today = today; this.ends = Date.now() + left; }
-    } catch { failed = true; }
+    } catch (e) { failed = true; this.report(e, answered); }
     if (this.underWay !== mine) return; // the player went on to another day
     this.underWay = null;
     this.down = failed;
+    if (failed) this.waitUntil = Date.now() + RETRY_MS[Math.min(this.failures++, RETRY_MS.length - 1)];
+    else this.failures = 0;
     this.changed();
   }
 

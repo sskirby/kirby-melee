@@ -210,6 +210,8 @@ export function check(repo: string, runs: Waiting[], { main, first, good = JSON.
       }
     }
     if (!existsSync(path.join(game, 'src/gauntlet-replay.ts'))) return { id, problem: 'a release from before there was a leaderboard' };
+    // (Such a release would take no notice of the day, and play whatever the sender chose.)
+    if (run.day !== undefined && !existsSync(path.join(game, 'src/day.ts'))) return { id, problem: 'a release from before there were daily runs' };
     const played = spawnSync(process.execPath, [path.join(import.meta.dirname, 'replay-run.ts'), game], { input: JSON.stringify({ ...run, of }), encoding: 'utf8', timeout: replaySeconds * 1000, killSignal: 'SIGKILL' });
     if ((played.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return { id, problem: 'its replay takes too long', broken: true };
     // The run's doing, the machine's (out of memory, say) or ours: that release doesn't load. Either way the others still have to be checked.

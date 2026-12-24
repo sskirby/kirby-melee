@@ -1,7 +1,7 @@
 // The keys of a gauntlet run as text (src/run-keys.ts), and what may be sent as a run (src/sent-run.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KeyLog, readKeys } from '../src/run-keys.ts';
+import { isKeyLog, KeyLog, readKeys } from '../src/run-keys.ts';
 import { asSentRun, MAX_KEYS_LENGTH, type SentRun } from '../src/sent-run.ts';
 
 function textOf(keys: Iterable<number>): string {
@@ -32,6 +32,18 @@ test('text that is no keys, or would take more steps than allowed, is refused', 
   assert.throws(() => readKeys(btoa('\x80'), 1000), /break off/);
   assert.throws(() => readKeys(btoa('\x80'.repeat(200) + '\x00\x01'), 1000), /no keys/, 'numbers past what a number holds');
   assert.throws(() => readKeys('?', 1000));
+});
+
+test('other texts that read as the same keys are told from what the game writes', () => {
+  const text = textOf([...Array<number>(300).fill(9), 0, ...Array<number>(3).fill(1)]), bytes = atob(text);
+  for (const good of [text, textOf([0]), textOf([31]), textOf(Array(128).fill(0))]) assert.ok(isKeyLog(good), good);
+  const last = bytes.charCodeAt(bytes.length - 1), longer = btoa(bytes.slice(0, -1) + String.fromCharCode(last + 128, 0)), cut = btoa(`${bytes.slice(0, -1)}\x01${String.fromCharCode(last - 32)}`);
+  assert.match(text, /=$/);
+  for (const same of [longer, cut, text.replace(/=+$/, ''), ` ${text}`]) {
+    assert.deepEqual(readKeys(same, 1000), readKeys(text, 1000));
+    assert.equal(isKeyLog(same), false, same);
+  }
+  for (const none of ['?', btoa('\x80')]) assert.equal(isKeyLog(none), false);
 });
 
 const RUN: SentRun = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 7, picks: [0, 2], keys: 'AAAA', points: 120 };

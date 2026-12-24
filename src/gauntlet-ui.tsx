@@ -6,7 +6,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { keyLabel } from './input.ts';
 import { SKILL_NAMES, type Skill } from './skill.ts';
 import { scoreText } from './teams.ts';
-import { Badge, Button, Card, CardList, cx, Hint, HoldButton, Note, Overlay, Panel, Sub, SwitchButton, Title, useKeysTakeFocus } from './ui-kit.tsx';
+import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Note, Overlay, Panel, Role, Sub, SwitchButton, Title, useKeysTakeFocus } from './ui-kit.tsx';
 import { scrollToShow } from './ui-layout.ts';
 import { dayName } from './day.ts';
 import type { DayList } from './daily.ts';
@@ -53,8 +53,9 @@ export const DailySwitch = ({ g }: GameProps) => (
   </>);
 
 const OLD_COPY = 'This copy of the game doesn\'t have all of today\'s ships. Reload the page to get the newest.';
+const SHIPS_MISSING = 'Your tweaks take away some of today\'s ships.';
 /** Why today's run can't be flown (yet). */
-const notToday = ({ daily }: Game): string => (daily.run ? OLD_COPY : daily.down ? 'Today\'s run can\'t be reached right now.' : 'Loading today\'s run…');
+const notToday = ({ daily, tweaks }: Game): string => (daily.run ? (tweaks.tweaked ? SHIPS_MISSING : OLD_COPY) : daily.down ? 'Today\'s run can\'t be reached right now.' : 'Loading today\'s run…');
 
 /** Today's run in a few words, for a screen reader. */
 export function todaysNews(g: Game): string {
@@ -62,7 +63,7 @@ export function todaysNews(g: Game): string {
   return ships ? `Today's run: you fly the ${ships.ship.name}. Who comes: ${ships.opponents.map((s) => s.name).join(', ')}.` : notToday(g);
 }
 
-const SKILL_COLOR: Record<Skill, string> = { easy: 'text-[#8fd694]', normal: 'text-gold', hard: 'text-[#ff8d75]' };
+const SKILL_COLOR: Record<Skill, string> = { easy: 'text-crew', normal: 'text-gold', hard: 'text-error' };
 
 /** In place of the ship list: the ship everyone flies today, and who comes. */
 export function TodaysRun({ g, className }: GameProps & { className: string }) {
@@ -74,8 +75,8 @@ export function TodaysRun({ g, className }: GameProps & { className: string }) {
     <div className={cx('todays-run overflow-y-auto', className)}>
       <ul className="m-0 list-none p-0">
         <Card selected data-tip-ship={ship.id}>
-          <div className="flex items-start justify-between gap-2"><span className="name min-w-0 font-semibold wrap-anywhere">{ship.name} <span className="ml-1 text-2xs font-normal opacity-55">{ship.role}</span></span><Badge title="Balance score">{scoreText(ship.score)}</Badge></div>
-          <div className="text-xs opacity-70 phone:text-2xs">Everyone flies this ship today</div>
+          <div className="flex items-start justify-between gap-2"><span className="name min-w-0 font-semibold wrap-anywhere">{ship.name} <Role>{ship.role}</Role></span><Badge title="Balance score">{scoreText(ship.score)}</Badge></div>
+          <Detail>Everyone flies this ship today</Detail>
         </Card>
       </ul>
       <h3 className="m-0 mt-3 mb-1 text-sm font-normal opacity-75 phone:mt-1 phone:mb-0 phone:text-xs">Who comes today</h3>
@@ -102,11 +103,11 @@ function DayRuns({ g, shared, className }: GameProps & { shared: boolean; classN
     <>
       <div className="day mb-1.5 flex flex-none items-center gap-2 text-sm phone:mb-1 phone:text-xs">
         {go(-1, 'The day before', '‹')}
-        <span aria-live="polite" className="min-w-0 flex-1 text-center"><b>{day === today ? `Today, ${dayName(day)}` : dayName(day)}</b>{ship && <span className="opacity-75"> · {ship}</span>}</span>
+        <span aria-live="polite" className="min-w-0 flex-1 text-center"><b>{day === today && daily.run ? `Today, ${dayName(day)}` : dayName(day)}</b>{ship && <span className="opacity-75"> · {ship}</span>}</span>
         {go(1, 'The day after', '›')}
       </div>
       {shared ? <SharedDay g={g} day={day} list={list} className={className} /> : <BestRuns g={g} day={day} className={className} />}
-      {day === today && <Countdown g={g} />}
+      {day === today && daily.run && <Countdown g={g} />}
     </>);
 }
 
@@ -120,13 +121,13 @@ function SharedDay({ g, day, list, className }: GameProps & { day: number; list:
   return <RunList key={day} g={g} className={cx('shared-runs', className)} runs={runs} marked={(r) => !!r.mark && mine.has(r.mark)} now={now} sameShip />;
 }
 
-/** How long today's run lasts. When it is over, the next is loaded. */
+/** How long today's run lasts. */
 function Countdown({ g }: GameProps) {
   const { daily } = g, [, again] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => { if (daily.run) again((n) => n + 1); else if (!daily.loading) void daily.loadToday(); }, 10_000);
+    const timer = setInterval(() => again((n) => n + 1), 10_000);
     return () => clearInterval(timer);
-  }, [daily]);
+  }, []);
   const minutes = Math.max(1, Math.ceil((daily.ends - Date.now()) / 60_000)), hours = Math.floor(minutes / 60);
   return <p className="countdown m-0 mt-1.5 flex-none text-xs opacity-75 phone:mt-1">Next run in {hours > 0 && `${hours} h `}{minutes % 60} min.</p>;
 }

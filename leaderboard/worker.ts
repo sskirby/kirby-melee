@@ -13,6 +13,7 @@
 import { asSentRun, hashOf, isSecret, LISTED, MAX_DELETED, MAX_KEYS_LENGTH, MARK_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { dayAt, endOf, firstKept, type DayRun } from '../src/day.ts';
 import { drawOpponents } from '../src/opponents.ts';
+import { isKeyLog } from '../src/run-keys.ts';
 import { makeRng } from '../src/util.ts';
 import { ERASE } from './erase.ts';
 import { nameToShow } from './names.ts';
@@ -194,19 +195,19 @@ async function take(request: Request, env: Env, context: Context): Promise<Respo
   if (day !== null) {
     const today = dayAt(Date.now()), of = day >= firstKept(today) && day <= today ? await dayRun(env, day) : null;
     if (!of) return refuse(410, 'day-over');
-    if (of.ship !== run.ship) return refuse(400, 'not-a-run');
+    if (of.ship !== run.ship || !isKeyLog(run.keys)) return refuse(400, 'not-a-run');
   }
   const picks = JSON.stringify(run.picks);
-  const hash = isSecret(secret) ? await hashOf(secret) : null;
+  const hash = isSecret(secret) ? await hashOf(secret) : null, fingerprint = day === null ? null : await hashOf(run.keys);
   // (`deletable`: the player can delete it with this secret. Not a run that somebody else sent, or that came without one.)
   const stored = await env.DB.prepare(
-    `INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at, secret_hash, day) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    `INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at, secret_hash, day, fingerprint) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE (SELECT COUNT(*) FROM runs WHERE status = 'unchecked') < ${MAX_WAITING} ON CONFLICT DO NOTHING RETURNING id`,
-  ).bind(name, run.release, run.ship, run.seed, picks, run.keys, run.points, Date.now(), hash, day).first<{ id: number }>();
+  ).bind(name, run.release, run.ship, run.seed, picks, run.keys, run.points, Date.now(), hash, day, fingerprint).first<{ id: number }>();
   if (!stored) {
     const before = await env.DB.prepare(
-      `SELECT status IN ('unchecked', 'shown') AND seed = ?1 AND name = ?3 AND release = ?4 AND picks = ?5 AND keys = ?6 AND points = ?7 AS same, secret_hash = ?8 AS theirs FROM runs WHERE (seed = ?1 AND ship = ?2) OR (day = ?9 AND keys = ?6) ORDER BY seed = ?1 DESC`,
-    ).bind(run.seed, run.ship, name, run.release, picks, run.keys, run.points, hash, day).first<{ same: number; theirs: number | null }>();
+      `SELECT status IN ('unchecked', 'shown') AND seed = ?1 AND name = ?3 AND release = ?4 AND picks = ?5 AND keys = ?6 AND points = ?7 AND day IS ?9 AS same, secret_hash = ?8 AS theirs FROM runs WHERE (seed = ?1 AND ship = ?2) OR (day = ?9 AND fingerprint = ?10) ORDER BY seed = ?1 DESC`,
+    ).bind(run.seed, run.ship, name, run.release, picks, run.keys, run.points, hash, day, fingerprint).first<{ same: number; theirs: number | null }>();
     if (!before) return refuse(503, 'full');
     // The answer to the first time may have got lost, so the same run once more gets the same answer.
     const deletable = !!before.theirs;

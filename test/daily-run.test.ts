@@ -1,4 +1,5 @@
 // The daily run in the real game: what everyone flies on a day, its lists, and what is sent of it. (Its service: test/daily-service.test.ts.)
+import { clearReports, counted, errors, logs } from './fakes/reports.ts'; // (first: see there)
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -21,6 +22,7 @@ let days: (day?: number) => unknown;
 const { fetch } = globalThis;
 beforeEach(() => {
   asked = [];
+  clearReports();
   days = (day = DAY) => ({ today: DAY, left: HOUR, run: day === DAY ? RUN : { ...RUN, day, ship: 'red_marlin', opponents: ['iron_swarm'] }, runs: day === DAY ? [SHOWN] : [] });
   globalThis.fetch = async (at, init) => {
     const url = new URL(String(at)), day = url.searchParams.get('day');
@@ -28,6 +30,7 @@ beforeEach(() => {
     if (init?.method === 'POST') return new Response('{"taken":true}');
     const said = days(day === null ? undefined : Number(day));
     if (said instanceof Error) throw said;
+    if (said === 400) return new Response('{"error":"day"}', { status: 400 });
     return new Response(JSON.stringify(said));
   };
 });
@@ -51,6 +54,7 @@ test('today\'s run has the ship, opponents and seed that everyone has, whatever 
   const run = game.gauntlet!;
   assert.deepEqual([run.base.id, run.seed, run.opponents.map((s) => s.id)], [RUN.ship, RUN.seed, RUN.opponents]);
   assert.deepEqual(game.world!.ships.map((s) => s.cfg.id), [RUN.ship, RUN.opponents[0]]);
+  assert.ok(counted.includes('gauntlet/daily'));
   game.showMenu();
   game.setToday(false);
   game.startMatch({ seed: 5 });
@@ -145,6 +149,128 @@ test('once the day is over, "Try again" leads to the new day\'s run', async (t) 
   assert.match(p.text('players'), /Red Marlin.*Everyone flies this ship today/);
   game.startMatch();
   assert.deepEqual([game.gauntlet!.base.id, game.runOf!.day, game.gauntlet!.length], ['red_marlin', DAY + 1, 1]);
+});
+
+test('a menu that stays open moves on when the day ends, whichever day it shows', async (t) => {
+  for (const back of [false, true]) {
+    days = (day = DAY) => ({ today: DAY, left: HOUR, run: { ...RUN, day }, runs: [] });
+    const p = await openToday(), { game } = p, { daily } = game;
+    if (back) { daily.go(-1); await loaded(p); }
+    asked = [];
+    p.tick(5);
+    assert.deepEqual(asked, [], 'the day is not over');
+    const ended = daily.ends + 1, now = t.mock.method(Date, 'now', () => ended);
+    days = () => ({ today: DAY + 1, left: HOUR, run: { ...RUN, day: DAY + 1, ship: 'red_marlin' }, runs: [] });
+    p.tick(5);
+    await loaded(p);
+    assert.equal(asked.length, 1);
+    assert.match(p.text('players'), /Red Marlin.*Everyone flies this ship today/);
+    assert.match(p.text('gauntlet'), new RegExp(`Today, ${dayName(DAY + 1)}.*Next run in 1 h`));
+    assert.match(p.text('announcer'), /Today's run: you fly the Red Marlin\. Who comes: Iron Swarm, /);
+    now.mock.restore();
+  }
+});
+
+test('while the service is down as a day ends, an open menu asks less and less often, and the owner hears of it once', async (t) => {
+  const p = await openToday(), start = p.game.daily.ends + 1;
+  let clock = start;
+  t.mock.method(Date, 'now', () => clock);
+  days = () => ({ error: 'broken' });
+  asked = [];
+  for (; clock < start + HOUR; clock += 5000) { p.tick(); await loaded(p); }
+  assert.ok(asked.length > 4 && asked.length < 12, `${asked.length} times in an hour`);
+  assert.doesNotMatch(p.text('gauntlet'), /Next run|Today,/);
+  assert.match(p.text('players'), /can't be reached right now\. Try again/);
+  await sleep(1);
+  assert.deepEqual([errors.map((e) => e.err.message), logs.length], [['The daily run can\'t be loaded'], 0]);
+  days = () => new Error('offline');
+  const other = await openToday();
+  await sleep(1);
+  assert.deepEqual([errors.length, logs.map((l) => l.line)], [1, ['The daily run could not be reached']], 'a lost connection is no error of ours');
+  other.game.setToday(false);
+  asked = [];
+  clock += HOUR;
+  other.tick(5);
+  assert.deepEqual(asked, [], 'nobody is looking');
+});
+
+test('a day that has gone leads back to today, and trouble with one day says nothing about another', async () => {
+  const p = await openToday(), { daily } = p.game;
+  days = (day = DAY + 1) => (day === DAY - 1 ? 400 : { today: DAY + 1, left: HOUR, run: { ...RUN, day }, runs: [] });
+  daily.go(-1);
+  await loaded(p);
+  assert.deepEqual([daily.day, daily.today, daily.down], [DAY + 1, DAY + 1, false]);
+  days = () => new Error('offline');
+  daily.go(-2);
+  await loaded(p);
+  assert.match(p.text('gauntlet'), /can't be reached right now\. Try again/);
+  days = () => ({ today: DAY + 1, left: HOUR, run: null, runs: [] });
+  daily.go(-1);
+  await sleep(0);
+  assert.match(p.text('gauntlet'), /Loading…|Nobody is on the list/);
+  await loaded(p);
+  assert.match(p.text('gauntlet'), /Nobody is on the list of that day/);
+});
+
+test('an answer that comes late changes nothing about the day on show, or about which day it is', async () => {
+  const p = await openToday(), { daily } = p.game, answers: ((today: number) => void)[] = [];
+  globalThis.fetch = async (at) => {
+    const day = Number(new URL(String(at)).searchParams.get('day') ?? DAY);
+    const today = await new Promise<number>((resolve) => { answers.push(resolve); });
+    return new Response(JSON.stringify({ today, left: HOUR, run: { ...RUN, day }, runs: [] }));
+  };
+  daily.go(-1);
+  await sleep(1);
+  daily.go(-1);
+  await sleep(1);
+  answers[0](DAY);
+  await sleep(5);
+  assert.deepEqual([daily.day, daily.loading], [DAY - 2, true], 'still on the way');
+  answers[1](DAY - 1);
+  await loaded(p);
+  assert.equal(daily.today, DAY, 'it does not become yesterday again');
+});
+
+test('deleted runs leave the day\'s list at once, and it is loaded again', async () => {
+  const p = await openToday(), { game } = p;
+  assert.match(p.text('gauntlet'), /Ann/);
+  game.leaderboard.gone.add(SHOWN.id);
+  game.render();
+  assert.doesNotMatch(p.text('gauntlet'), /Ann/);
+  asked = [];
+  game.deleteRuns();
+  while (game.leaderboard.deleting === 'deleting') await sleep(1);
+  await loaded(p);
+  assert.deepEqual(asked.map((a) => a.url), ['/runs/daily']);
+});
+
+test('only the service says that a run\'s day is over, and then its secret goes and the player is told', async (t) => {
+  const p = await openToday(), { leaderboard } = p.game, run: SentRun = { release: 'a'.repeat(40), ship: RUN.ship, seed: 9, picks: [], keys: 'AA==', points: 5, day: DAY };
+  const answers = globalThis.fetch, wrong = Date.now() + 30 * 24 * HOUR;
+  t.mock.method(Date, 'now', () => wrong); // (this device's clock)
+  let said = '{"error":"full"}';
+  globalThis.fetch = async (at, init) => (init?.method === 'POST' ? new Response(said) : answers(at, init));
+  await leaderboard.send(run, 'Ann');
+  assert.equal(leaderboard.sent.has(run), true);
+  said = '{"error":"day-over"}';
+  await leaderboard.resend('Ann');
+  assert.deepEqual([leaderboard.unsent.find(run)?.over, leaderboard.sent.has(run)], ['old', false]);
+  leaderboard.stop();
+});
+
+test('the secrets of daily runs are forgotten with their days, and the others are kept', async () => {
+  const p = await openToday(), { game } = p, run = { release: 'a'.repeat(40), ship: RUN.ship, picks: [], keys: 'AA==', points: 5 };
+  for (const [seed, day] of [[1, DAY - DAYS_KEPT], [2, DAY - DAYS_KEPT + 1], [3, undefined]] as const) game.leaderboard.sent.secretOf({ ...run, seed, day });
+  await game.daily.loadToday();
+  assert.deepEqual(game.leaderboard.sent.read().map((s) => s.seed), [2, 3]);
+});
+
+test('with tweaks that lack one of today\'s ships, the menu says that it is their doing', async () => {
+  const p = await openToday(), { game } = p;
+  game.config.ships = game.config.ships.filter((s) => s.id !== RUN.ship);
+  game.tweaks = { ...game.tweaks, tweaked: 1 };
+  game.render();
+  assert.match(p.text('players'), /Your tweaks take away some of today's ships/);
 });
 
 test('a player\'s own key switches between the two, and the choice is remembered', async () => {

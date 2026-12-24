@@ -58,7 +58,7 @@ changes nobody's opponents, though a ship whose stats changed flies with its new
 was played on, as any other.
 
 A day begins at 05:00 UTC, midnight in Toronto (1 AM in summer). Daily runs are sent, checked and deleted like others, but have a `day`, and are not
-on the list of all runs. As everyone has the same seed, a daily run's `seed` is only a number that tells one try from another, and the same keys are taken once a day.
+on the list of all runs. As everyone has the same seed, a daily run's `seed` is only a number that tells one try from another, and the same keys are taken once a day, also after that run was erased: their hash stays until the day goes. A release from before there were daily runs can't send one.
 
 ## What is kept
 
@@ -106,7 +106,7 @@ shows them. In the database, that erases the run as a player's own deletion does
 
 There are no accounts. The game makes a random secret for each run it sends, keeps it in the browser, and sends it along.
 The database has only the secret's SHA-256 hash. **Delete my runs** sends the secrets, and the service erases the runs whose
-hashes match: everything but the ship and seed, which stop the same run from being sent again, and the day of a daily run. Runs that are waiting or
+hashes match: everything but the ship and seed, which stop the same run from being sent again, and a daily run's day and the hash of its keys, which do the same for that. Runs that are waiting or
 failed go too, and those that haven't arrived aren't sent any more.
 
 The list gives out the first 16 characters of each run's hash (`mark`), by which the browser that has the secret knows the
@@ -143,7 +143,7 @@ page has a button to enable it again, and the runs that were waiting are then ch
 
 The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. A full list is up to 200 rows, the best 100 of all and
 the best 100 on the newest balance version, so
-the service gives the same answer out again for a minute. Beyond the limits it answers with errors until midnight UTC,
+the service gives the same answer out again for a minute. A day's list reads all runs of that day, for each name's best. Beyond the limits it answers with errors until midnight UTC,
 and nothing is charged.
 
 ## Trying it locally
