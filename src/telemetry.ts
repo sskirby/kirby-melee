@@ -24,7 +24,7 @@ import { ConfigError } from './schema.ts';
 import { SENTRY_DSN } from './sentry-dsn.ts';
 
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
-const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
+const GOATCOUNTER = 'https://star-melee.goatcounter.com/count';
 /** GoatCounter's number for a browser driven by a program, which it leaves out of the visitors. */
 const GOATCOUNTER_BOT = '153';
 

@@ -78,7 +78,7 @@ raise it. The site's build and the job that checks runs both count it, which tak
 
 ## When something is wrong
 
-The owner hears of it from Sentry (project `kirby-melee`, environment `leaderboard`):
+The owner hears of it from Sentry (project `star-melee`, environment `leaderboard`):
 
 | Report | The check |
 |---|---|
@@ -117,6 +117,7 @@ say that two runs are one player's.
 - The service may still give a deleted run out for up to a minute.
 - Cloudflare can bring the database back as it was on any of the last 7 days (30 on the paid plan), deleted runs too. That can't
   be turned off. After doing so, delete those runs again.
+- Until 2026-12-31 at the latest there is a copy of 2026-12-24 in the database `kirby-melee-leaderboard`, the leaderboard's old name. Then it has to be deleted.
 - The job that checks runs keeps its files on GitHub for a day, where anyone can download them. They hold keys and seeds, but no names. Its log,
   which GitHub keeps for longer, has each run's number and points.
 - Without the secret, because the browser was cleared or the run was sent before there were any, only the owner can take
@@ -152,7 +153,7 @@ and nothing is charged.
 From this folder, after `npm ci`:
 
 ```sh
-npx wrangler d1 migrations apply kirby-melee-leaderboard --local
+npx wrangler d1 migrations apply star-melee-leaderboard --local
 npx wrangler dev
 ```
 

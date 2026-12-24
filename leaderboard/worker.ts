@@ -164,7 +164,7 @@ const CHECK = 'https://api.github.com/repos/sskirby/star-melee/actions/workflows
 async function startCheck({ GITHUB_TOKEN }: Env, time: boolean): Promise<void> {
   if (!GITHUB_TOKEN) return;
   // (GitHub answers nobody who doesn't say who they are.)
-  const headers = { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'kirby-melee-leaderboard' };
+  const headers = { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'star-melee-leaderboard' };
   const latest = await fetch(`${CHECK}/runs?per_page=1`, { headers });
   if (latest.ok) {
     const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string; conclusion: string | null }[] };
