@@ -417,7 +417,7 @@ export abstract class MatchFlow {
 
   /** Keep the ship at place `at` of player i's team when a new one is drawn, or let go of it again. */
   toggleKeep(i: number, at: number): void {
-    if (this.online && (this.online.watching || i !== this.online.me)) return;
+    if (this.online && i !== this.online.me) return;
     const pick = this.picks[i], kept = this.keptOf(pick);
     if (!(at in pick.team)) return;
     pick.keep = { of: String(pick.team), places: kept.includes(at) ? kept.filter((k) => k !== at) : [...kept, at].sort((a, b) => a - b) };
@@ -490,7 +490,8 @@ export abstract class MatchFlow {
       if (row !== this.teamRow(pick)) { pick.row = row; this.render(); }
     };
     const budget = (d: number) => { if (this.changeBudget(pick, d)) { pick.ready = false; changed = true; } };
-    if (this.keys.consumeRepeating(k.thrust)) move(-1);
+    // (Without a key for down, up goes round to the last ship.)
+    if (this.keys.consumeRepeating(k.thrust)) move(this.teamRow(pick) || k.down ? -1 : pick.team.length);
     if (this.keys.consumeRepeating(k.down)) move(1);
     const row = this.teamRow(pick);
     if (row === 0) {

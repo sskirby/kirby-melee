@@ -98,6 +98,10 @@ test('the ship lists stay where they are between modes, side by side, however lo
   expect(duel[0]).toBe(duel[1]);
   await page.evaluate(() => window.kirbyMelee.setMode('team'));
   expect(await tops('#players .player > :last-child')).toEqual(duel);
+  for (const key of ['KeyW', 'ArrowUp']) await page.keyboard.press(key); // to the budget, where the keys do something else
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  await expect(page.locator('#players .budget.on')).toHaveCount(2);
+  expect(await tops('#players .player > :last-child')).toEqual(duel);
 });
 
 test('each computer player has its own skill, which reaches its pilot and is remembered', async ({ page }) => {

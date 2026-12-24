@@ -34,30 +34,33 @@ export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsCo
 export interface KeptTeam { team: string[]; kept: number[] }
 
 /**
- * Draw a new team as drawTeam does, around the ships kept from the last one. Those stay in their places as long as there are
- * enough others to fill the ones before them. Under a smaller budget or other rules they may not all fit: then the last ones go.
+ * Draw a new team as drawTeam does, around the ships kept from the last one. Those stay in their places if any of the teams
+ * tried has enough others to fill the ones before them. Under a smaller budget or other rules they may not all fit: then the last ones go.
  */
 export function redrawTeam(ships: Scored[], budget: number, rules: Partial<TeamsConfig>, from: KeptTeam, rng: () => number = Math.random): KeptTeam {
   const gap = rules.duplicateGap ?? 0, scoreOf = new Map(ships.map((s) => [s.id, s.score]));
   const keep = from.kept.map((at) => ({ at, id: from.team[at] })).filter((k) => scoreOf.has(k.id));
-  const ids = keep.map((k) => k.id), keptScore = ids.reduce((sum, id) => sum + scoreOf.get(id)!, 0);
+  while (keep.reduce((sum, k) => sum + scoreOf.get(k.id)!, 0) > budget + 1e-9) keep.pop(); // (a hair over may only be how decimal scores add up: teamFits says)
+  const ids = keep.map((k) => k.id);
   const attempts = Math.min(MAX_DRAW_ATTEMPTS, Math.max(1, rules.drawAttempts ?? 1));
   const tried: (KeptTeam & { total: number })[] = [];
   for (let a = 0; a < attempts; a++) {
     let pool = rules.allowDuplicates ? ships.slice() : ships.filter((s) => !ids.includes(s.id));
     const team: string[] = [], kept: number[] = [];
-    let total = keptScore;
+    let total = 0; // (of the team so far)
     while (team.length < MAX_TEAM_SHIPS) {
       const next = keep[kept.length];
       // With duplicates allowed, a ship can't come back until `duplicateGap` other ships have fought, and can't come that shortly before one that is kept.
       const near = new Set(team.slice(Math.max(0, team.length - gap)));
       for (const k of keep.slice(kept.length)) if (k.at - team.length <= gap) near.add(k.id);
       // Added up in the same order as teamFits does it: scores in tenths round differently any other way.
-      const fits = next && next.at <= team.length ? [] : pool.filter((s) => total + s.score <= budget && !near.has(s.id));
+      const toCome = keep.slice(kept.length).map((k) => scoreOf.get(k.id)!);
+      const fits = next && next.at <= team.length ? [] : pool.filter((s) => toCome.reduce((sum, score) => sum + score, total + s.score) <= budget && !near.has(s.id));
       if (!fits.length) {
         if (!next) break;
         kept.push(team.length);
         team.push(next.id);
+        total += scoreOf.get(next.id)!;
         continue;
       }
       const s = fits[Math.floor(rng() * fits.length)];
@@ -68,10 +71,11 @@ export function redrawTeam(ships: Scored[], budget: number, rules: Partial<Teams
     // (Kept ships can end up nearer to each other than two of a kind may be.)
     if (!keep.length || teamFits(team, budget, ships, rules)) tried.push({ team, kept, total });
   }
-  if (!tried.length) return redrawTeam(ships, budget, rules, { team: from.team, kept: from.kept.slice(0, -1) }, rng);
+  if (!tried.length) return redrawTeam(ships, budget, rules, { team: from.team, kept: keep.slice(0, -1).map((k) => k.at) }, rng);
+  const inPlace = tried.filter((t) => t.kept.every((at, i) => at === keep[i].at)), good = inPlace.length ? inPlace : tried;
   // (The 1e-9 is for decimal scores: 16.1 - 14.1 comes out a hair over 2.)
-  const fullest = Math.max(...tried.map((t) => t.total));
-  const { team, kept } = tried.find((t) => fullest - t.total <= (rules.drawSlack ?? 0) + 1e-9)!;
+  const fullest = Math.max(...good.map((t) => t.total));
+  const { team, kept } = good.find((t) => fullest - t.total <= (rules.drawSlack ?? 0) + 1e-9)!;
   // A budget below the cheapest ship still gets one ship: a team can't be empty.
   if (!team.length && ships.length) return { team: [ships.reduce((a, b) => (b.score < a.score ? b : a)).id], kept: [] };
   return { team, kept };

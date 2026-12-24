@@ -51,6 +51,12 @@ test('the team picker changes budget and shows the stat card on hover', async ({
   await p1.getByRole('button', { name: 'New team' }).click();
   await expect(first).toContainText(name);
   await expect(keep).toHaveText('Kept');
+  // A pen's tap on the ship is for its stats.
+  const { x, y } = (await first.boundingBox())!, pen = await page.context().newCDPSession(page);
+  for (const type of ['mousePressed', 'mouseReleased'] as const) await pen.send('Input.dispatchMouseEvent', { type, x: x + 20, y: y + 10, button: 'left', clickCount: 1, pointerType: 'pen' });
+  await expect(page.locator('#ship-tip')).toContainText('Tap to close');
+  await expect(keep).toHaveText('Kept');
+  await page.locator('#ship-tip').click();
   await page.mouse.move(700, 5);
   await expect(page.locator('#ship-tip')).toHaveCount(0);
 });
@@ -201,6 +207,26 @@ test('Esc closes Play online while the room code box has focus', async ({ page }
   await tick(page);
   await expect(page.locator('#online')).toHaveCount(0);
   await expect(page.locator('#menu')).toBeVisible();
+});
+
+test('the ship that the keys are on in a team battle stays in sight, in a low window and after a match', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await openGame(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); for (let i = 0; i < 20; i++) k.stepBudget(0, 1); });
+  const inSight = async (sel: string, height = 420) => {
+    const at = await page.locator(`#players .player:first-child ${sel}`).boundingBox(), list = (await page.locator('.team-list').first().boundingBox())!;
+    expect(at!.y, sel).toBeGreaterThanOrEqual(sel === 'li.on' ? list.y - 1 : 0);
+    expect(at!.y + at!.height, sel).toBeLessThanOrEqual(Math.min(height, sel === 'li.on' ? list.y + list.height : height) + 1);
+  };
+  const press = async (key: string, times: number) => { for (let i = 0; i < times; i++) { await page.keyboard.press(key); await tick(page); } };
+  await press('KeyS', 8);
+  await inSight('li.on');
+  await press('KeyW', 12);
+  await inSight('.budget.on');
+  await press('KeyS', 8);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => { const k = window.kirbyMelee; k.startMatch(); k.showMenu(); });
+  await inSight('li.on', 720);
 });
 
 for (const height of [720, 500]) test(`picking a ship with the keys keeps it in sight, in a window ${height}px high`, async ({ page }) => {

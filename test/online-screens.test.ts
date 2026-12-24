@@ -306,6 +306,8 @@ test('online, Enter or the button says ready and no fire key does, and the same 
   p.press('Enter');
   for (const key of ['KeyF', 'Period', 'KeyF', 'KeyW']) { p.press(key); assert.equal(ready(), true, key); } // (either set of keys; and up to the budget)
   assert.deepEqual(game.picks.map((pick) => game.keptOf(pick)), [[0], []]);
+  const columns = p.html('id="players"').split('data-player="1"');
+  assert.deepEqual(columns.map((html) => /class="[^"]*keep /.test(html)), [true, false], 'no Keep on theirs');
   game.toggleKeep(1, 0);
   assert.deepEqual(game.keptOf(game.picks[1]), []);
   p.press('Enter');

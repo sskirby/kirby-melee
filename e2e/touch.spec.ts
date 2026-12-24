@@ -699,6 +699,11 @@ test('on a phone the lists fill the height however little is in them', async ({ 
   await page.locator('#ship-tip').tap(); // (closes them)
   await expect(page.locator('#ship-tip')).toHaveCount(0);
   await expect(keep).toHaveText('Kept');
+  // Beside another finger too, for which browsers send no click.
+  const { x, y, width, height } = (await keep.boundingBox())!, touch = await page.context().newCDPSession(page);
+  const finger = { x: 400, y: 5, id: 1 }, tap = { x: x + width / 2, y: y + height / 2, id: 2 };
+  for (const [type, touchPoints] of [['touchStart', [finger]], ['touchStart', [finger, tap]], ['touchEnd', [finger]], ['touchEnd', []]] as const) await touch.send('Input.dispatchTouchEvent', { type, touchPoints: [...touchPoints] });
+  await expect(keep).toHaveText('Keep');
 });
 
 test('on a phone with a keyboard the menu fits too, and picking by key keeps the card clear of the buttons', async ({ page }) => {

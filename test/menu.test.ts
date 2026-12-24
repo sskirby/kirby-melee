@@ -27,7 +27,12 @@ test('in a team battle the keys move over the ships, keep them, draw the others 
   game.setMode('team');
   for (const [i, [up, down, left, right, fire]] of [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyF'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']].entries()) {
     const pick = game.picks[i], { team, budget } = pick;
-    p.press(down); p.press(fire);
+    const hears = (words: string) => assert.ok(p.text('announcer').includes(`Player ${i + 1} is on ${words}.`), p.text('announcer'));
+    assert.ok(!p.text('announcer').includes(`Player ${i + 1} is on`), 'before any key');
+    p.press(down);
+    hears(game.ship(team[1]).name);
+    assert.ok(p.all('aria-current="true"').some((card) => card.includes(`data-tip-ship="${team[1]}"`)));
+    p.press(fire);
     assert.deepEqual(game.keptOf(pick), [1]);
     assert.ok(p.text('announcer').includes(`${game.ship(team[1]).name} (kept)`));
     for (let n = 0; n < 5; n++) { p.press(n % 2 ? left : right); assert.equal(pick.team[1], team[1]); }
@@ -36,6 +41,7 @@ test('in a team battle the keys move over the ships, keep them, draw the others 
     assert.deepEqual(game.keptOf(pick), [], 'let go of again');
     // Up past the first ship is the budget.
     for (let n = 0; n < 3; n++) p.press(up);
+    hears('the budget');
     p.press(fire);
     assert.deepEqual([game.teamRow(pick), pick.budget, game.keptOf(pick)], [0, budget, []]);
     p.press(right);
@@ -44,6 +50,8 @@ test('in a team battle the keys move over the ships, keep them, draw the others 
     assert.equal(pick.budget, budget - game.config.teams.budgetStep);
     for (let n = 0; n < 20; n++) p.press(down);
     assert.equal(game.teamRow(pick), pick.team.length, 'the last ship');
+    while (pick.budget > game.config.teams.minBudget) game.stepBudget(i, -1);
+    hears(game.ship(pick.team.at(-1)!).name);
   }
   assert.notDeepEqual(one.team, two.team);
 });
@@ -51,9 +59,9 @@ test('in a team battle the keys move over the ships, keep them, draw the others 
 test('what is kept counts for the team it was said of', async () => {
   const { game } = await openGame(), [pick] = game.picks;
   game.setMode('team');
-  game.toggleKeep(0, 0);
-  game.toggleKeep(0, 99); // (no such ship)
-  assert.deepEqual(game.keptOf(pick), [0]);
+  for (const at of [2, 0, 99 /* no such ship */]) game.toggleKeep(0, at);
+  assert.deepEqual(game.keptOf(pick), [0, 2]);
+  game.toggleKeep(0, 2);
   const [first] = pick.team;
   game.stepBudget(0, 1);
   assert.deepEqual([pick.team[0], game.keptOf(pick)], [first, [0]], 'a new budget redraws around it, too');

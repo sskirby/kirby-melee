@@ -64,6 +64,9 @@ test('the ships kept stay in their places while the others are drawn anew', () =
     others.add(next.team[0]);
   }
   assert.ok(others.size > 10, `${others.size} ships came first`);
+  // The last one, too, for which dearer ships before it may leave no room: a draw without those counts.
+  const long = ['iron_swarm', 'veiled_crescent', 'paradox_box', 'scrap_krusha', 'tomb_scythe'];
+  for (let seed = 0; seed < 300; seed++) assert.deepEqual(redrawTeam(ships, 100, rules, { team: long, kept: [4] }, makeRng(seed)).kept, [4], `seed ${seed}`);
 });
 
 test('a budget too small for the ships kept lets go of the last of them', () => {
@@ -72,6 +75,22 @@ test('a budget too small for the ships kept lets go of the last of them', () => 
   assert.deepEqual(next, { team: team.slice(0, 2), kept: [0, 1] });
   assert.deepEqual(redrawTeam(ships, 5, rules, { team, kept: [0] }, makeRng(1)).kept, [], 'nor the only one');
   assert.deepEqual(redrawTeam(ships.filter((s) => s.id !== team[0]), 60, rules, { team, kept: [0] }, makeRng(1)).kept, [], 'nor one that is no longer there');
+  const left = redrawTeam(ships.filter((s) => s.id !== team[0]), 60, rules, { team, kept: [0, 1] }, makeRng(1));
+  assert.deepEqual(left.kept.map((at) => left.team[at]), [team[1]], '...but the others stay');
+});
+
+test('decimal scores that just fit are not let go for how they add up', () => {
+  const scores = { a: 2.6, b: 0.6, c: 2.8 }, all = Object.entries(scores).map(([id, score]) => ({ id, score })), team = ['a', 'b', 'c', 'a', 'b', 'c'];
+  const three = { ...rules, duplicateGap: 2 };
+  assert.ok(teamFits(team, 12, all, three));
+  assert.deepEqual(redrawTeam(all, 12, three, { team, kept: [0, 1, 3, 5] }, makeRng(0)), { team, kept: [0, 1, 3, 5] });
+});
+
+test('letting go of many ships at once takes no longer than a few draws', () => {
+  const many = Array.from({ length: 120 }, (_, i) => ({ id: `s${i}`, score: 4 })), endless = { ...rules, drawAttempts: 1000 };
+  const team = many.slice(0, 64).map((s) => s.id), kept = team.map((_, at) => at), began = cpuTime();
+  assert.equal(redrawTeam(many, 20, endless, { team, kept }, makeRng(1)).kept.length, 5);
+  assert.ok(cpuTime() - began < 300); // (over 600 ms, a round of draws for each)
 });
 
 test('draws are random but repeatable from a seed', () => {

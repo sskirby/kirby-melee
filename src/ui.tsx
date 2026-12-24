@@ -162,7 +162,7 @@ function Announcer({ g }: GameProps) {
     note: noteNews(g),
     hint: g.overlay === 'between' ? leaveHintNote(g) : g.overlay === 'online' ? watchersNote(g) : '',
   };
-  if (g.overlay === 'menu') g.picks.forEach((_, i) => { if (g.mode !== 'gauntlet' || !i) lines[`player ${i}`] = pickNews(g, i); });
+  if (g.overlay === 'menu') g.picks.forEach((_, i) => { if (g.mode !== 'gauntlet' || !i) { lines[`player ${i}`] = pickNews(g, i); lines[`row ${i}`] = rowNews(g, i); } });
   // (Not atomic: only the line that changed is read, not all of them.)
   return <div id="announcer" role="status" aria-atomic="false" className="sr-only">{Object.entries(lines).map(([key, line]) => <p key={key}>{line}</p>)}</div>;
 }
@@ -179,6 +179,13 @@ function pickNews(g: Game, i: number): string {
     theirs && !o.watching && o.theirAway && 'switched away',
     pick.ready && 'ready',
   ].filter(Boolean).join(', ')}.`;
+}
+
+/** Where player i's keys are in the team picker, as they move. */
+function rowNews(g: Game, i: number): string {
+  const pick = g.picks[i], row = g.teamRow(pick);
+  if (g.mode !== 'team' || g.touchUi || pick.row === undefined || (g.online && i !== g.online.me)) return '';
+  return `Player ${i + 1} is on ${row ? g.ship(pick.team[row - 1]).name : 'the budget'}.`;
 }
 
 /** Why an online match stands still, once it is more than a hiccup, that this can end it, and the box to leave from. */
@@ -415,8 +422,8 @@ function PlayerColumn({ g, i }: PlayerProps) {
             {!g.touchUi && (
               // Every line that can stand here is in this one place, so that its height never changes, however long the names of the keys.
               <div className={cx(keys, 'grid opacity-80 phone:basis-full')}>
-                {g.config.controls.players.flatMap((_, p) => MODES.map((mode) => (
-                  <p key={`${p} ${mode}`} className="col-start-1 row-start-1 m-0" style={{ visibility: p === i && mode === g.mode ? 'visible' : 'hidden' }}><PickerKeys g={g} i={p} mode={mode} /></p>)))}
+                {g.config.controls.players.flatMap((_, p) => [...MODES, 'budget' as const].map((at) => (
+                  <p key={`${p} ${at}`} className="col-start-1 row-start-1 m-0" style={{ visibility: p === i && at === (g.mode === 'team' && !g.teamRow(pick) ? 'budget' : g.mode) ? 'visible' : 'hidden' }}><PickerKeys g={g} i={p} at={at} /></p>)))}
               </div>)}
           </>)}
         {/* (Out of sight for a person, to hold the room, so that switching to the computer moves nothing.) */}
@@ -439,15 +446,16 @@ const SkillPicker = ({ g, i, hidden }: PlayerProps & { hidden: boolean }) => (
     </div>
   </div>);
 
-/** What player i's keys do in their column of the picker. */
-function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
+/** What player i's keys do in their column of the picker, in this mode, or on the budget of a team battle. */
+function PickerKeys({ g, i, at }: PlayerProps & { at: Mode | 'budget' }) {
   const k = g.config.controls.players[i], down = k.down ?? k.right;
   return (
     <>
-      {mode === 'team'
-        ? <><Key code={k.thrust} />/<Key code={down} /> move · {g.teamRow(g.picks[i]) ? <><Key code={k.primary} /> keep · </> : ''}<Key code={k.left} />/<Key code={k.right} /> {g.teamRow(g.picks[i]) ? 'new team' : 'budget'}</>
+      {at === 'team' || at === 'budget'
+        // (Enter starts the match, whoever fires with it.)
+        ? <><Key code={k.thrust} />{k.down && <>/<Key code={k.down} /></>} move · {at === 'team' && !g.keys.isEnter(k.primary) && <><Key code={k.primary} /> keep · </>}<Key code={k.left} />/<Key code={k.right} /> {at === 'team' ? 'new team' : 'budget'}</>
         : <>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down</>}
-      {mode !== 'gauntlet' && <> · <Key code={k.secondary} /> human/CPU</>}
+      {at !== 'gauntlet' && <> · <Key code={k.secondary} /> human/CPU</>}
     </>);
 }
 
@@ -544,15 +552,16 @@ function TeamPick({ g, i }: PlayerProps) {
   const mine = !g.online || (!g.online.watching && i === g.online.me), kept = mine ? g.keptOf(pick) : [];
   const row = mine && !g.touchUi ? g.teamRow(pick) : -1; // the one the keys are on
   const ships = useRef<HTMLUListElement>(null), at = useRef<HTMLLIElement>(null);
-  // As in ShipList: only the list scrolls, and only once the keys move.
-  const drawn = useRef(row);
+  // As in ShipList: the list scrolls to the row, and once the keys move the menu does too, if it has to.
+  const budget = useRef<HTMLDivElement>(null), drawn = useRef(row);
   useLayoutEffect(() => {
-    if (drawn.current !== row && at.current && ships.current) ships.current.scrollTop += scrollToShow(at.current.getBoundingClientRect(), ships.current.getBoundingClientRect());
+    if (at.current && ships.current) ships.current.scrollTop += scrollToShow(at.current.getBoundingClientRect(), ships.current.getBoundingClientRect());
+    if (drawn.current !== row) (at.current ?? budget.current)?.scrollIntoView({ block: 'nearest' });
     drawn.current = row;
   }, [row]);
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
-      <div className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', row === 0 && 'on outline-2 outline-focus')}>
+      <div ref={budget} className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', row === 0 && 'on outline-2 outline-focus')}>
         <Button className="min-w-[34px] phone:min-w-8 phone:px-2.5" title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>
         <span className="val min-w-14 text-center text-3xl phone:min-w-9 phone:text-xl font-extrabold text-(--pc)">{pick.budget}</span>
         <Button className="min-w-[34px] phone:min-w-8 phone:px-2.5" title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>
@@ -561,8 +570,9 @@ function TeamPick({ g, i }: PlayerProps) {
       </div>
       <CardList ref={ships} className="team-list min-h-0 flex-1">
         {pick.team.map((id, j) => (
-          // (A finger's tap on the card opens its sheet, so only the button keeps the ship.)
-          <Card key={j} ref={row === j + 1 ? at : null} data-tip-ship={id} selected={kept.includes(j)} onClick={g.touchUi ? undefined : () => g.toggleKeep(i, j)}
+          // (A finger's tap on the card opens its sheet, and a pen's, so only the button keeps the ship.)
+          <Card key={j} ref={row === j + 1 ? at : null} data-tip-ship={id} selected={kept.includes(j)} aria-current={row === j + 1 || undefined}
+                onClick={g.touchUi ? undefined : (e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'pen') g.toggleKeep(i, j); }}
                 className={cx('relative', mine && !g.touchUi && 'cursor-pointer', row === j + 1 && 'on -outline-offset-2 outline-2 outline-focus')}>
             <ShipCard s={g.ship(id)}>{mine && <KeepButton kept={kept.includes(j)} name={g.ship(id).name} onClick={() => g.toggleKeep(i, j)} />}</ShipCard>
           </Card>))}
@@ -572,10 +582,10 @@ function TeamPick({ g, i }: PlayerProps) {
 
 /** On a ship of your team: keep it when a new team is drawn. */
 const KeepButton = ({ kept, name, onClick }: { kept: boolean; name: string; onClick: () => void }) => (
-  <button type="button" data-no-tip aria-pressed={kept} aria-label={`Keep ${name}`} onClick={(e) => { e.stopPropagation(); onClick(); }}
+  <Button data-no-tip aria-pressed={kept} aria-label={`Keep ${name}`} onClick={(e) => { e.stopPropagation(); onClick(); }}
           className={cx('keep absolute right-2.5 bottom-[7px] cursor-pointer rounded-sm border px-2 py-0 text-2xs leading-4 font-bold after:absolute after:-inset-x-2.5 after:-top-1.5 after:-bottom-2 phone:bottom-1', kept ? 'border-(--pc) bg-(--pc) text-black' : 'border-edge bg-btn text-ink')}>
     {kept ? 'Kept' : 'Keep'}
-  </button>);
+  </Button>);
 
 /** A ship's row in the duel picker and the team lists: the same card in both modes. `children`: something small at the end of its last line. */
 const ShipCard = ({ s, children }: { s: ShipConfig; children?: ReactNode }) => (
