@@ -406,13 +406,42 @@
     },
     "replaySeconds": {
      "$ref": "#/definitions/Positive"
+    },
+    "gate": {
+     "type": "object",
+     "properties": {
+      "waitSeconds": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "openSeconds": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "speed": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "guardSeconds": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "waitSeconds",
+      "openSeconds",
+      "speed",
+      "guardSeconds"
+     ],
+     "additionalProperties": false,
+     "description": "How a player's next ship comes into a fight that goes on.",
+     "patternProperties": {
+      "^_": {}
+     }
     }
    },
    "required": [
     "startPositions",
     "startOrbiting",
     "endDelay",
-    "replaySeconds"
+    "replaySeconds",
+    "gate"
    ],
    "additionalProperties": false,
    "patternProperties": {

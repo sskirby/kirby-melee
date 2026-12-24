@@ -54,6 +54,7 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
   s.cd.secondary = Math.max(0, s.cd.secondary - dt);
   s.shield = Math.max(0, s.shield - dt);
   s.invuln = Math.max(0, s.invuln - dt);
+  s.arriving = Math.max(0, s.arriving - dt);
   s.centralBodyHitCooldown = Math.max(0, s.centralBodyHitCooldown - dt);
   if (s.boost) {
     s.boost.t -= dt;

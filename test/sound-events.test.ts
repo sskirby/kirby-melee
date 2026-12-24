@@ -20,7 +20,7 @@ function listening() {
   sound.play = (name) => { if (name) names.push(name); return null; };
   const loopSound = sound.loopSound.bind(sound);
   sound.loopSound = (name, _ship, key = name) => { if (name) names.push(name); return key; };
-  sound.ownShips = new Set([d.s.id]);
+  sound.ownSeats = new Set([d.s.player]);
   /** What these events, one after another, play. */
   const hear = (...events: SimEvent[]) => {
     for (const e of events) sound.onEvent(e, d.w);

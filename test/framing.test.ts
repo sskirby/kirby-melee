@@ -164,7 +164,7 @@ test('whatever a ship jumps to, no window sees past the simulation\'s two, and o
   const { width, height } = config.arena, arena = new Arena(width, height), cam = config.render.camera, rng = makeRng(5);
   const somewhere = () => ({ x: (rng() - 0.5) * width, y: (rng() - 0.5) * height });
   for (let n = 0; n < 60; n++) {
-    const pair = [0, 1].map(() => ({ ...somewhere(), r: 30, alive: true, vx: (rng() - 0.5) * 900, vy: (rng() - 0.5) * 900 }));
+    const pair = [0, 1].map((id) => ({ id, ...somewhere(), r: 30, alive: true, vx: (rng() - 0.5) * 900, vy: (rng() - 0.5) * 900 }));
     const sight = newSight(arena, pair, cam);
     const views = [3 / 4, 4 / 3, 16 / 9, 21 / 9, 2.8, 32 / 9].flatMap((aspect) => [1, 4].map((every) => {
       const view = { x: 0, y: 0, h: 0 };
@@ -192,7 +192,7 @@ test('whatever a ship jumps to, no window sees past the simulation\'s two, and o
 
 test('the camera keeps to its settings: any margin round still ships, and no zoom at all with a follow speed of 0', () => {
   const arena = new Arena(config.arena.width, config.arena.height), aspect = 16 / 9;
-  const pair = [0, 1].map((i) => ({ x: 0, y: i * 900, r: 30, alive: true }));
+  const pair = [0, 1].map((i) => ({ id: i, x: 0, y: i * 900, r: 30, alive: true }));
   const settle = (view: View, cam: CameraConfig) => { for (let i = 0; i < 5 * 60; i++) follow(view, arena, pair, cam, aspect, 1 / 60); };
   for (const margin of [0, 100, 200]) {
     const cam = { ...config.render.camera, margin }, view = { x: 0, y: 0, h: 0 };

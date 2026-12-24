@@ -115,6 +115,7 @@ export function spend(world: World, s: Ship, slot: Slot, ab: Ability, pressed = 
   if (!hasEnergyFor(s, ab)) { refuse(world, s, slot, pressed); return false; }
   if (s.cd[slot] > 0) return false;
   world.useEnergy(s, ab.energyCost);
+  s.arriving = 0;
   // A transformation flips once per press, so it needs no slower rate to keep one press from
   // using it twice, and a quick second press to flip back should count.
   s.cd[slot] = world.repeatInterval[ab.type === 'transform' ? 'primary' : slot];

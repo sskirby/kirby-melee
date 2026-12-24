@@ -67,8 +67,8 @@ for (const [me, [seat, sit]] of SEATS.entries()) test(`a duel on the ${seat}'s s
   r.settle();
   r.ready();
   r.run(30);
-  const { game } = p, at = (ids: ReadonlySet<number>) => [...ids].map((id) => game.world!.ships.findIndex((s) => s.id === id));
-  assert.deepEqual([game.playersHere(), at(game.sound.ownShips), at(game.renderer.ownShips)], [[me], [me], [me]]);
+  const { game } = p;
+  assert.deepEqual([game.playersHere(), [...game.sound.ownSeats], [...game.renderer.ownSeats]], [[me], [me], [me]]);
   assert.match(p.text('net-info'), /1 watching/);
 
   p.press('Escape');
@@ -117,7 +117,7 @@ test('someone who joins after the guest watches the match live, with the host\'s
   assert.deepEqual(game.world!.ships.map((s) => s.cfg.id), r.host.world!.ships.map((s) => s.cfg.id));
   assert.ok(game.online!.lock!.tick > r.host.online!.lock!.tick - 30);
   assert.equal(game.online!.lock!.resyncs, 0);
-  assert.deepEqual([game.playersHere(), [...game.sound.ownShips], [...game.renderer.ownShips]], [[], [], []], 'no cues for a ship of their own');
+  assert.deepEqual([game.playersHere(), [...game.sound.ownSeats], [...game.renderer.ownSeats]], [[], [], []], 'no cues for a ship of their own');
   assert.match(p.text('net-info'), /Watching/);
   // Their Esc doesn't pause.
   p.press('Escape');

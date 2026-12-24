@@ -474,11 +474,27 @@
         "x": 780,
         "y": 450,
         "angle": 210
+      },
+      {
+        "x": 780,
+        "y": -450,
+        "angle": 150
+      },
+      {
+        "x": -780,
+        "y": 450,
+        "angle": -30
       }
     ],
     "startOrbiting": true,
     "endDelay": 2.5,
-    "replaySeconds": 10
+    "replaySeconds": 10,
+    "gate": {
+      "waitSeconds": 3,
+      "openSeconds": 1.5,
+      "speed": 420,
+      "guardSeconds": 1
+    }
   },
   "ai": {
     "aimErrorDegrees": 6,
@@ -498,7 +514,9 @@
     "showGravityRings": true,
     "playerColors": [
       "#4fd1ff",
-      "#ff7a59"
+      "#ff7a59",
+      "#8be36b",
+      "#ff8fd0"
     ],
     "showPlayerRings": true,
     "showShipGauges": true,

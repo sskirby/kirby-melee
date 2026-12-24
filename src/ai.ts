@@ -309,11 +309,16 @@ class Situation {
 }
 
 /** What a pilot carries from one step to the next. A field added to that belongs here, or replays drift after a jump. */
-export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed'>;
+export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying'>;
 
 export class AIPilot {
   world: World;
+  /** The ship it flies: its player's next one, once that comes (takeNext). */
   ship: Ship;
+  /** Its place in World.ships. */
+  readonly seat: number;
+  /** The id of its ship. */
+  flying: number;
   cfg: GameConfig['ai'];
   /** The floor under `hitTolerance` for each kind of weapon. */
   minimumAim: { shot: Radians; chargedShot: Radians; beam: Radians; burn: Radians; dive: Radians };
@@ -332,6 +337,8 @@ export class AIPilot {
   constructor(world: World, ship: Ship, skill: Skill = 'normal') {
     this.world = world;
     this.ship = ship;
+    this.seat = world.ships.indexOf(ship);
+    this.flying = ship.id;
     this.cfg = world.game.ai;
     this.skill = skill;
     this.level = skillLevel(world.game, skill);
@@ -346,14 +353,15 @@ export class AIPilot {
 
   /** What it has in mind now, for `remember` to go back to. */
   memory(): PilotMemory {
-    const { decision, thinkTimer, aimError, holdingFire, spent, lastUsed } = this;
-    return { decision: { ...decision }, thinkTimer, aimError, holdingFire, spent, lastUsed };
+    const { decision, thinkTimer, aimError, holdingFire, spent, lastUsed, flying } = this;
+    return { decision: { ...decision }, thinkTimer, aimError, holdingFire, spent, lastUsed, flying };
   }
 
   remember(memory: PilotMemory): void { Object.assign(this, memory, { decision: { ...memory.decision } }); }
 
   /** Called once per simulation step. Re-plans every `reactionTime` seconds (more or less often, by its skill). */
   update(): Input {
+    this.takeNext();
     this.countEnergy();
     this.thinkTimer -= this.world.dt;
     if (this.thinkTimer <= 0) {
@@ -362,6 +370,15 @@ export class AIPilot {
       this.decision = this.think();
     }
     return this.decision;
+  }
+
+  /** Its player's ship may be another by now, with a full battery of its own. */
+  private takeNext(): void {
+    this.ship = this.world.ships[this.seat] ?? this.ship;
+    if (this.ship.id === this.flying) return;
+    this.flying = this.ship.id;
+    this.spent = 0;
+    this.holdingFire = false;
   }
 
   /**

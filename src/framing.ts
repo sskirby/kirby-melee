@@ -8,7 +8,8 @@
 
 import { angleOf, type Radians } from './angles.ts';
 import type { Arena } from './arena.ts';
-import type { Point, Ship } from './entities.ts';
+import type { Point } from './entities.ts';
+import type { World } from './sim.ts';
 import type { CameraConfig } from './types.ts';
 import { shareClosed } from './curves.ts';
 import { exp } from './trig.ts';
@@ -23,7 +24,7 @@ const MAX_ZOOM_OUT = 1.5;
  * A box on the arena: the middle of the ships in it, its full height, how far off that middle its centre is
  * (nowhere, unless the box is too small for all of them), and the way from the first ship in it to each.
  */
-interface Frame { x: number; y: number; height: number; shiftX: number; shiftY: number; ways: Point[] }
+interface Frame { x: number; y: number; height: number; shiftX: number; shiftY: number; ways: Way[] }
 
 /** The tallest view that still fits inside the arena both ways, for a window this shape (width / height). */
 export function maxViewHeight(arena: Arena, aspect: number): number {
@@ -31,15 +32,24 @@ export function maxViewHeight(arena: Arena, aspect: number): number {
 }
 
 /**
- * The ships the camera keeps in view: a ship that explodes too, where it died, so the explosion stays on
- * screen until the result shows. From then on, only those still alive.
+ * What the camera keeps in view: the ships, and a gate that one is about to come through. A ship that explodes too, where it died,
+ * so that the explosion stays on screen: until the result shows if that ended the fight, or else for WRECK_SECONDS.
  */
-export function framedShips(world: { ships: readonly Ship[]; over: boolean }): Ship[] {
-  return world.ships.filter((s) => s.alive || !world.over);
+export function framed(world: FramedWorld): Framed[] {
+  const { over, endTimer, game } = world, ending = endTimer === null ? 0 : game.match.endDelay - endTimer;
+  const things: Framed[] = world.ships.filter((s) => s.alive || (!over && s.lostFor - ending < WRECK_SECONDS));
+  for (const g of world.gates) if (g.t > 0) things.push({ id: g.id, x: g.x, y: g.y, r: g.r, alive: true });
+  return things;
 }
+type FramedWorld = Pick<World, 'ships' | 'gates' | 'over' | 'endTimer' | 'game'>;
 
-/** A ship to frame: `alive` is false for a wreck. */
-type Framed = Point & { r: number; alive: boolean };
+/** How long a wreck stays in view while the fight goes on. */
+const WRECK_SECONDS = 1.5;
+
+/** A ship or a gate to frame: `alive` is false for a wreck. */
+type Framed = Point & { id: number; r: number; alive: boolean };
+/** The way from the first thing framed to the one with this id. */
+type Way = Point & { id: number };
 
 /**
  * The view the camera aims for on a window of this shape: both ships (taking
@@ -51,12 +61,12 @@ type Framed = Point & { r: number; alive: boolean };
  * the way between them stays the one it was (`before`, View.ways), even once the other way round gets
  * shorter, and where a window can't hold both, the ship still alive stays in it.
  */
-function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, before?: readonly Point[]): Frame | null {
+function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, before?: readonly Way[]): Frame | null {
   if (!ships.length) return null;
-  const a = ships[0], wreck = ships.some((s) => !s.alive), was = wreck && before?.length === ships.length ? before : null;
-  const ways = ships.map((s, i) => {
-    const x = arena.dx(a, s), y = arena.dy(a, s);
-    return was ? { x: was[i].x + arena.shortX(x - was[i].x), y: was[i].y + arena.shortY(y - was[i].y) } : { x, y };
+  const a = ships[0], wreck = ships.some((s) => !s.alive), was = wreck && before?.[0]?.id === a.id ? before : null;
+  const ways = ships.map((s) => {
+    const x = arena.dx(a, s), y = arena.dy(a, s), old = was?.find((w) => w.id === s.id);
+    return { id: s.id, x: old ? old.x + arena.shortX(x - old.x) : x, y: old ? old.y + arena.shortY(y - old.y) : y };
   });
   let minX = 0, maxX = 0, minY = 0, maxY = 0;
   ships.forEach(({ r }, i) => {
@@ -84,7 +94,7 @@ function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, a
  * middle are the same for every window shape, so all of them swing the same way round the arena
  * (but for a dead heat between the two ways, which a camera drawn less often can call differently: issue 174).
  */
-export interface View { x: number; y: number; h: number; ways?: Point[]; shiftX?: number; shiftY?: number }
+export interface View { x: number; y: number; h: number; ways?: Way[]; shiftX?: number; shiftY?: number }
 
 /** The height a view centred here needs to hold all of these ships, with half the usual margin round them, as far as the arena allows. */
 function heightToHold(arena: Arena, centre: Point, ships: readonly Framed[], cam: CameraConfig, aspect: number): number {
@@ -97,7 +107,7 @@ function heightToHold(arena: Arena, centre: Point, ships: readonly Framed[], cam
 }
 
 /**
- * Ease a camera's view `dt` seconds toward these ships (framedShips), or, with
+ * Ease a camera's view `dt` seconds toward these ships (framed), or, with
  * none, toward the whole arena where it is: all the way at once when `snap`.
  * The view's centre is kept inside the arena.
  *
@@ -128,9 +138,9 @@ export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: 
 }
 
 /** Ease a player's camera toward the ships of a world: round the arena the same way as the simulation's own cameras (World.sight). */
-export function followWorld(view: View, world: { arena: Arena; ships: readonly Ship[]; over: boolean; sight: Sight }, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
+export function followWorld(view: View, world: FramedWorld & Pick<World, 'arena' | 'sight'>, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
   view.ways = world.sight.wide.ways;
-  follow(view, world.arena, framedShips(world), cam, aspect, dt, snap);
+  follow(view, world.arena, framed(world), cam, aspect, dt, snap);
 }
 
 /** The squarest window the game is played in (a desktop window snapped to half a screen); phones held upright are asked to turn sideways. */
@@ -159,7 +169,7 @@ export function newSight(arena: Arena, ships: readonly Framed[], cam: CameraConf
   return sight;
 }
 
-/** Ease the views `dt` seconds toward these ships (framedShips), as the players' cameras do. */
+/** Ease the views `dt` seconds toward these ships (framed), as the players' cameras do. */
 export function followSight(sight: Sight, arena: Arena, ships: readonly Framed[], cam: CameraConfig, dt: number, snap = false): void {
   follow(sight.wide, arena, ships, cam, WIDEST, dt, snap);
   follow(sight.square, arena, ships, cam, SQUAREST, dt, snap);

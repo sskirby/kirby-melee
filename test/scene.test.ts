@@ -572,3 +572,29 @@ test('a local pause shows only the players\' own ships when cloaked, not the com
   k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
   assert.deepEqual([...k.playersShips()], [k.world!.ships[0].id]);
 });
+
+test('a player\'s next ship: its gate opens in their colour, the ship comes out with its own overlays, and the gate closes', async () => {
+  const { game: k } = await openGame(), { ships, game: { match: { gate }, render } } = k.config;
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
+  k.newWorld([ships[0], ships[1]], [true, true], 2, { reserves: [[ships[2], ships[3]], []] });
+  k.setRendering(true);
+  const w = k.world!, r = k.renderer;
+  play(k, 1);
+  const lost = w.ships[0].id;
+  w.damageShip(w.ships[0], 1000);
+  play(k, Math.ceil((gate.waitSeconds - gate.openSeconds + 0.1) * 60));
+  const [g] = w.gates, portal = r.views.get(g.id)!.obj as Mesh<never, ShaderMaterial>, { uniforms } = portal.material;
+  assert.equal(`#${uniforms.uColor.value.getHexString()}`, render.playerColors[0]);
+  const early = uniforms.uOpen.value;
+  near(portal.position.x, g.x, 1);
+  play(k, 60);
+  assert.ok(early < uniforms.uOpen.value && uniforms.uOpen.value > 0.8, `${early}, then ${uniforms.uOpen.value}`);
+  play(k, 30);
+  const [s] = w.ships, view = r.shipView(s.id)!;
+  assert.equal(s.cfg, ships[2]);
+  assert.ok(view.obj.visible && view.arrow, 'drawn, and with the arrow that the player\'s ships have');
+  assert.equal(r.shipView(lost), undefined);
+  assert.equal(view.highlight?.mesh.visible, false);
+  play(k, 60);
+  assert.equal(r.views.has(g.id), false);
+});

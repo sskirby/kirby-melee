@@ -21,7 +21,7 @@ export type WorldState = Record<string, Json>;
 /** The World as the encoder sees it: its state fields by name. */
 type Fields = Record<string, Json>;
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
 const HAZARD_PHASES = ['calm', 'warning', 'firing'];
@@ -36,7 +36,7 @@ function configPaths(world: World): Map<object, string> {
     for (const [k, v] of Object.entries(obj)) walk(v, `${path}.${k}`);
   };
   walk(world.game, 'game');
-  world.ships.forEach((s, i) => walk(s.cfg, `ship${i}`));
+  walk(world.fleets, 'fleets');
   return paths;
 }
 
@@ -84,9 +84,12 @@ export function saveWorld(world: World): WorldState {
 }
 
 /** Lists of other things that take time every step. */
-const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'powerUps', 'asteroidRespawnTimers'];
+const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'powerUps', 'gates', 'asteroidRespawnTimers'];
 /** The longest list inside anything in a saved world, and the longest trail of a ship that can rewind (20 places a second). */
 const MAX_LIST = 5000, MAX_TRAIL = 50_000;
+
+/** Whether a number from a saved world is a place in this list. */
+const isIndex = (list: readonly unknown[], n: Json) => Number.isInteger(n) && n >= 0 && n < list.length;
 
 /** Throws unless a saved world has the ships of this match and no more in it than this world may hold (World.maxBodies). */
 function checkSaved(world: World, state: WorldState): void {
@@ -96,6 +99,8 @@ function checkSaved(world: World, state: WorldState): void {
   if (bodies > world.maxBodies) throw new WorldFullError(`a saved world with ${bodies} things in it`);
   const seats = (ships: Fields[]) => ships.map((s) => `${s.player}/${s.side}`).join();
   if (seats(state.ships) !== seats(world.ships as unknown as Fields[])) throw new Error('a saved world with other ships in it');
+  if (!(state.ships as Fields[]).every((s, i) => isIndex(world.fleets[i], s.nth))) throw new Error('a saved world with a ship nobody brought');
+  if (!(state.gates as Fields[]).every((g) => isIndex(world.fleets, g.player))) throw new Error('a saved world with a gate for nobody');
   if (![null, -1, ...world.ships.map((s) => s.side)].includes(state.winner)) throw new Error('a saved world with a winner who was not in it');
 }
 
@@ -107,8 +112,7 @@ function checkSaved(world: World, state: WorldState): void {
 export function loadWorld(world: World, state: WorldState): void {
   checkSaved(world, state);
   const fields = world as unknown as Fields;
-  const roots: Record<string, Json> = { game: world.game };
-  world.ships.forEach((s, i) => { roots[`ship${i}`] = s.cfg; });
+  const roots: Record<string, Json> = { game: world.game, fleets: world.fleets };
   const byId = new Map<number, Fields>();
   const shells: [Fields, Fields][] = [];
   const known = new Map(ENTITY_LISTS.flatMap((k) => fields[k] as Fields[]).map((e) => [e.id, e]));
@@ -136,7 +140,7 @@ export function loadWorld(world: World, state: WorldState): void {
   };
   for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) if (!UNSAFE.has(k)) obj[k] = dec(x, k === 'trail' ? MAX_TRAIL : MAX_LIST);
   for (const k of STATE_KEYS) fields[k] = isList(k) ? state[k].map((raw: Fields) => byId.get(raw.id)) : dec(state[k]);
-  world.ships.forEach((s, i) => { s.cfg = roots[`ship${i}`]; }); // the ships themselves are never the sender's to change
+  world.ships.forEach((s, i) => { s.cfg = world.fleets[i][s.nth]; }); // the ships themselves are never the sender's to change
   world.rng.state = state.rng;
   world.loads++;
   if (state.theme) world.theme = state.theme;
@@ -165,6 +169,7 @@ export function hashWorld(world: World): number {
   for (const z of world.hazards) { mix(HAZARD_PHASES.indexOf(z.phase)); mix(z.t); mix(z.angle); mix(z.front); mix(z.caught.length); }
   mix(world.powerUpTimer);
   for (const p of world.powerUps) { mix(p.id); mix(p.x); mix(p.y); mix(p.presence ?? 1); mix(p.t); }
+  for (const g of world.gates) { mix(g.id); mix(g.x); mix(g.y); mix(g.t); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);
     for (const e of world[k] as Fields[]) {

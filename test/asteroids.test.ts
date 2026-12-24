@@ -149,7 +149,7 @@ test('the belt stays off the arena edges and out of the slingshot ring, and ship
   for (const [radius, pair, seed] of radii.flatMap((r) => [[r, ['basilica_dreadnought', 'iron_swarm'], 1], [r, ['iron_swarm', 'dominion_wedge'], 2], [r, ['iron_swarm', 'iron_swarm'], 3]] as const)) {
     const theme = structuredClone(rollTheme(config, seed));
     theme.asteroidField = { layout: 'belt', turn: 1, radius };
-    const w = new World(config, pair.map(byId), { seed, theme });
+    const w = new World(config, [...pair, ...pair].map(byId), { seed, theme });
     const reach = beltReach(w)!;
     assert.ok(reach.outer > radius + belt.width / 2 && reach.inner < radius - belt.width / 2);
     // A real margin to the edges, so a bump doesn't send a rock over the seam.

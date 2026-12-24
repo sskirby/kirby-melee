@@ -78,7 +78,7 @@ export class Foresight {
   private done = false;
   /** The truth's `loads` and its ships' fate when the guess was last made from it. */
   private loads: number;
-  private lost: number;
+  private fates: string;
   private readonly onEvent: (ev: SimEvent, world: World) => void;
 
   /** `world` is another world of the same match, in any state. */
@@ -90,14 +90,15 @@ export class Foresight {
     this.paused = lock.paused;
     this.pausedBy = lock.pausedBy;
     this.loads = lock.world.loads;
-    this.lost = this.lostShips();
+    this.fates = this.fate();
     loadWorld(world, saveWorld(lock.world));
     world.spares = true;
   }
 
   get truth(): World { return this.lock.world; }
 
-  private lostShips(): number { return this.truth.ships.filter((s) => !s.alive).length; }
+  /** Which ship each player has, and whether it lives. */
+  private fate(): string { return this.truth.ships.map((s) => [s.nth, s.alive]).join(); }
 
   /** The step of the fight that a world is at. (Ticks go on in a pause, and it doesn't.) */
   private stepOf(world: World): number { return Math.round(world.time / world.dt); }
@@ -158,7 +159,7 @@ export class Foresight {
   /** Whether the host's word is no longer what the guess was made from. */
   private wrong(): boolean {
     // (While a ship lives on by our leave only, every tick may bring word of its end.)
-    if (this.loads !== this.truth.loads || this.lost !== this.lostShips() || this.world.spared || this.tick < this.lock.tick) return true;
+    if (this.loads !== this.truth.loads || this.fates !== this.fate() || this.world.spared || this.tick < this.lock.tick) return true;
     for (const [t, keys] of this.keysTo(this.tick)) if (this.guessed.get(t) !== both(keys)) return true;
     return false;
   }
@@ -190,7 +191,7 @@ export class Foresight {
       world.events = [];
       loadWorld(world, saveWorld(this.truth));
       this.loads = this.truth.loads;
-      this.lost = this.lostShips();
+      this.fates = this.fate();
       world.spared = false;
       this.guessed.clear();
       if (this.done) {
@@ -208,11 +209,11 @@ export class Foresight {
 
   /** `change` puts the ships somewhere else: they glide there, unless it is further than `from`. */
   private moved(change: () => void, from: () => number): void {
-    const { ships, arena } = this.world, before = ships.map((s) => ({ ...this.drawnAt(s), alive: s.alive }));
+    const { ships, arena } = this.world, before = ships.map((s) => ({ ...this.drawnAt(s), nth: s.nth, alive: s.alive }));
     change();
     this.world.ships.forEach((s, i) => {
       const was = before[i], x = arena.dx(s, was), y = arena.dy(s, was);
-      if (!s.alive || !was.alive || Math.hypot(x, y) > from()) this.drift.delete(s.id);
+      if (!s.alive || !was.alive || s.nth !== was.nth || Math.hypot(x, y) > from()) this.drift.delete(s.id);
       else this.drift.set(s.id, { x, y, angle: normAngle(was.angle - s.angle) });
     });
   }

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, type Room } from './room.ts';
-import { duel } from './arena.ts';
+import { byId, duel } from './arena.ts';
 import type { Input } from '../src/types.ts';
 import type { World } from '../src/sim.ts';
 import type { SimEvent } from '../src/entities.ts';
@@ -111,6 +111,41 @@ test('nobody is seen to lose their ship before the host says so', async () => {
   assert.equal(lock.resyncs, 0);
   play(4);
   assert.deepEqual([r.guest.state, booms.length], ['over', 1]);
+});
+
+test('a guest whose match has more ships sees its next one come through a gate, and flies it like the first', async () => {
+  const r = await room();
+  for (const g of [r.host, r.guest]) {
+    const newWorld = g.newWorld.bind(g);
+    g.newWorld = (ships, humans, seed, start) => newWorld(ships, humans, seed, { ...start, reserves: [[byId('red_marlin')], [byId('red_marlin')]] });
+  }
+  r.ready();
+  r.play(2, 60, WAY);
+  const { ahead, lock } = r.guest.online!, { arena } = ahead!.world;
+  for (const { world } of [r.host, r.guest]) world!.beforeStep = () => { if (Math.round(world!.time / world!.dt) === 300) world!.damageShip(world!.ships[1], 1000); };
+  const gates = new Set<string>();
+  let lost = false, jumped = 0, came = 0, last: { id: number; x: number; y: number } | null = null, frame = 0;
+  r.play(6, 60, WAY, () => {
+    if (ahead!.world.ships[1].alive && !came && !lost) return;
+    lost = true;
+    frame++;
+    for (const g of ahead!.world.gates) gates.add(`${g.x},${g.y}`);
+    const s = ahead!.world.ships[1];
+    if (!s.alive) return;
+    came ||= frame;
+    const now = { id: s.id, ...drawn(ahead!, 1) };
+    if (last?.id === s.id) jumped = Math.max(jumped, arena.distance(last, now));
+    last = now;
+  });
+  const { gate } = r.guest.world!.game.match;
+  assert.ok(Math.abs(came / 60 - gate.waitSeconds) < 0.3, `it came after ${came / 60} s`);
+  assert.equal(gates.size, 1, 'one gate, which stays where it is');
+  assert.ok(jumped < 20, `it jumped ${jumped}`);
+  assert.deepEqual([ahead!.world.ships[1].cfg.id, lock!.world.ships[1].cfg.id, r.host.world!.ships[1].cfg.id, lock!.resyncs], ['red_marlin', 'red_marlin', 'red_marlin', 0]);
+  const { angle } = ahead!.world.ships[1];
+  r.guest.held = keys({ left: true });
+  r.play(0.05, 60, WAY);
+  assert.notEqual(ahead!.world.ships[1].angle, angle);
 });
 
 test('a ship that a guess leaves without crew flies on, and says so', () => {
