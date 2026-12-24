@@ -27,14 +27,17 @@ export function updateGates(world: World): void {
   // (Once the fight is decided nobody comes through any more: a gate that was opening goes back to closed.)
   for (const g of world.gates) g.t += over && g.t > 0 ? world.dt : -world.dt;
   world.gates = world.gates.filter((g) => g.t > -CLOSING_SECONDS && !(over && g.t >= openSeconds));
+  const arrived: Ship[] = [];
   world.ships.forEach((s, seat) => {
     if (s.alive) return;
     s.lostFor += world.dt;
     if (over || shipsToCome(world, s) <= 0) return;
     let gate = world.gates.find((g) => g.player === s.player && g.t > -world.dt);
     if (!gate && s.lostFor >= waitSeconds - openSeconds) gate = open(world, s, Math.max(0, waitSeconds - s.lostFor));
-    if (gate && gate.t <= 0) world.ships[seat] = comeThrough(world, s, gate);
+    if (gate && gate.t <= 0) arrived.push(world.ships[seat] = nextShip(world, s, gate));
   });
+  // (Only once all are there, so that of two that arrive together both have the other to aim at.)
+  for (const s of arrived) shootOut(world, s);
 }
 
 function open(world: World, lost: Ship, t: number): Gate {
@@ -69,18 +72,21 @@ function nearestShip(world: World, at: Point): number {
   return nearest;
 }
 
-/** The player's next ship, on its way out of the gate. */
-function comeThrough(world: World, lost: Ship, gate: Gate): Ship {
-  const { speed, guardSeconds } = world.game.match.gate, { arena } = world, nth = lost.nth + 1;
+/** The player's next ship, at the gate. */
+function nextShip(world: World, lost: Ship, gate: Gate): Ship {
+  const nth = lost.nth + 1;
   const s = world.makeShip(world.fleets[lost.player][nth], lost.player, undefined, lost.side);
   s.nth = nth;
-  arena.place(s, gate.x, gate.y);
-  // Towards the nearest enemy in sight, or else round the central body, the way that ships start.
-  const enemy = world.enemyOf(s);
+  world.arena.place(s, gate.x, gate.y);
+  s.arriving = world.game.match.gate.guardSeconds;
+  s.heldOver = { primary: true, secondary: true }; // keys that are down already have not been pressed for this ship
+  return s;
+}
+
+/** Send a new ship on its way: towards the nearest enemy in sight, or else round the central body, the way that ships start. */
+function shootOut(world: World, s: Ship): void {
+  const { speed } = world.game.match.gate, { arena } = world, enemy = world.enemyOf(s);
   s.angle = enemy && enemy.cloak <= 0 ? arena.bearing(s, enemy) : normAngle(turned(arena.bearing(world.centralBody, s), QUARTER_TURN));
   s.vx = cos(s.angle) * speed;
   s.vy = sin(s.angle) * speed;
-  s.arriving = guardSeconds;
-  s.heldOver = { primary: true, secondary: true }; // keys that are down already have not been pressed for this ship
-  return s;
 }

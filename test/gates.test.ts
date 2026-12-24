@@ -70,7 +70,7 @@ test('a key that is held through the wait has not been pressed for the new ship'
 });
 
 test('with no enemy in sight the new ship flies round the central body: not into it, and not at a cloaked enemy, which would give it away', () => {
-  for (const [what, hide] of [['cloaked', (w: World) => { w.ships[1].cloak = 99; }], ['lost too', (w: World) => lose(w, 1)]] as const) {
+  for (const [what, hide] of [['cloaked', (w: World) => { w.ships[1].cloak = 99; }], ['lost too', (w: World) => { run(w, 0.5); lose(w, 1); }]] as const) {
     const w = new World(weightless, [TALON, RAIDER], { seed: 3, reserves: [[MARLIN], [MARLIN]] });
     lose(w, 0);
     hide(w);
@@ -78,6 +78,14 @@ test('with no enemy in sight the new ship flies round the central body: not into
     const [s] = w.ships, round = normAngle(s.angle - w.arena.bearing(w.centralBody, s));
     assert.ok(Math.abs(round - Math.PI / 2) < 1e-9, `${what}: ${round}`);
   }
+});
+
+test('of two ships that arrive together, each comes out at the other', () => {
+  const w = new World(weightless, [TALON, RAIDER], { seed: 3, reserves: [[MARLIN], [MARLIN]] });
+  lose(w, 0); lose(w, 1);
+  while (!w.ships[0].alive) w.step([]);
+  const [a, b] = w.ships;
+  for (const [s, other] of [[a, b], [b, a]]) assert.ok(Math.abs(normAngle(s.angle - w.arena.bearing(s, other))) < 1e-9);
 });
 
 test('a ship lost again as its gate still closes waits as long for the next', () => {
