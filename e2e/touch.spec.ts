@@ -1031,7 +1031,7 @@ test('hosting on a phone, the link goes to the share sheet, and the screen stays
   await expect.poll(lit).toBe(0);
   // Safari refuses a page that wasn't just tapped, as for a spectator who came by a link: the first tap gets it.
   await page.evaluate(() => { (window as Window & { refuse?: string }).refuse = 'light'; });
-  await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 2, 'TEST'));
+  await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, -1 /* SPECTATOR */, 'TEST'));
   expect(await page.evaluate(() => window.kirbyMelee.spectating)).toBe(true);
   expect(await lit()).toBe(0);
   await page.evaluate(() => { (window as Window & { refuse?: string }).refuse = ''; });
