@@ -316,11 +316,13 @@ Deliver(c, m, s2, out, sr) ==
   /\ specReady' = sr
   /\ UNCHANGED <<joined, keyVars, hostVars, presses, drifts>>
 
-(* Among other guests, what this one asked for more than Alone ticks ago does not count: the others have played on. *)
+(* Among other guests, what this one asked for more than Alone ticks ago does not count if it comes after a silence: the
+   others have played on. (The model does not time the silence, so it tries both.) *)
 TooOld(t) == Company /\ node[H].tick - t > Alone /\ node[H].tick > t
 
 (* Lockstep.receive 'in': the guest's keys for the next tick the host has none for (takeKeys). *)
 RecvKey ==
+  \E old \in {FALSE, TooOld(theirsTo)} :
   LET k == own[theirsTo]
   IN /\ link = "up" /\ node[G].started
      /\ theirsTo < sent
@@ -328,8 +330,8 @@ RecvKey ==
      /\ begun' = TRUE
      /\ IF theirsTo >= node[H].tick
           THEN node' = [node EXCEPT ![H].inp[1][theirsTo] = Ask(k)] /\ UNCHANGED late
-          ELSE late' = (IF k = "N" \/ TooOld(theirsTo) THEN late ELSE k) /\ UNCHANGED node
-     /\ own' = IF TooOld(theirsTo) THEN [own EXCEPT ![theirsTo] = "N"] ELSE own \* (as if it had not asked, for RequestsCount)
+          ELSE late' = (IF k = "N" \/ old THEN late ELSE k) /\ UNCHANGED node
+     /\ own' = IF old THEN [own EXCEPT ![theirsTo] = "N"] ELSE own \* (as if it had not asked, for RequestsCount)
      /\ UNCHANGED <<chan, specReady, joined, sent, heard, asked, presses, drifts>>
 
 (* ...and the tick the guest says it is at. *)

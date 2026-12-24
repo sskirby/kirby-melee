@@ -55,8 +55,8 @@ export const MAX_DELAY_TICKS = 600;
  * how old a tick either side may still need.
  */
 const ALONE_SECONDS = 1;
-/** With several guests, the host sends each no more than this many ticks at once (it sends on as they are acknowledged), or one far behind would take up the line of all... */
-const TICKS_AT_ONCE = 240;
+/** With several guests, the host sends each no more than this many ticks at once (it sends on as they are acknowledged, so as many as go by in the slowest round trip), or one far behind would take up the line of all... */
+const TICKS_AT_ONCE = 600;
 /** ...and one from whom nothing comes gets them only every so many flushes. */
 const FLUSHES_PER_TRY = 15;
 /**
@@ -461,8 +461,7 @@ export class Lockstep {
   /** Host: pause the match as if player `p` had asked for it now, if it isn't. */
   pauseFor(p: number): void {
     if (this.paused) return;
-    this.inputs[p].set(this.tick, PAUSE_BIT);
-    this.stepOnce();
+    this.stepOnce(p);
   }
 
   /** Host: a guest's page is out of sight: pause with the next tick, as if its request had come. */
@@ -531,10 +530,12 @@ export class Lockstep {
     else if (want < this.delayTicks && this.scheduledTo <= this.tick + this.delayTicks && !this.skipped) this.delayTicks--;
   }
 
-  stepOnce(): void {
+  /** `pausedFor`: the player in whose name the match is to be paused with it (pauseFor). */
+  stepOnce(pausedFor?: number): void {
     const t = this.tick;
     const behind = this.several ? this.guests.filter((g) => !g.gone && this.tooFar(g)) : [];
     for (const g of behind) this.leave(g.player);
+    if (pausedFor !== undefined) this.inputs[pausedFor].set(t, PAUSE_BIT);
     if (this.me === 0) this.settle();
     const ins = this.inputs.map((keys) => keys.get(t)!);
     const flip = pauseFlip(ins, this.paused);
@@ -622,8 +623,8 @@ export class Lockstep {
         // inputs that are never pruned.
         if (t > g.theirsTo || t + b.length > this.tick + 2 * MAX_DELAY_TICKS + HISTORY_TICKS) return true;
         g.begun = true;
-        const had = g.theirsTo;
-        for (let i = g.theirsTo - t; i < b.length; i++) this.takeKeys(g, isInt(b[i]) ? b[i] & ALL_BITS : 0);
+        const had = g.theirsTo, quiet = this.several && this.tick - g.keysCame > this.patience;
+        for (let i = g.theirsTo - t; i < b.length; i++) this.takeKeys(g, isInt(b[i]) ? b[i] & ALL_BITS : 0, quiet);
         if (t + b.length > had) g.keysCame = this.tick;
         if (b.length) g.owesAck = true;
         // Messages can arrive out of order: an older one says less.
@@ -682,7 +683,7 @@ export class Lockstep {
         if (n < this.tick - HISTORY_TICKS + 1) { this.awaitingSnapshot = false; this.askForSnapshot(); return true; }
         // Its state is checked as it loads (netstate.ts). A spectator schedules no input of its own,
         // so it jumps straight to a snapshot ahead of it, however far behind it has fallen; a guest
-        // plays on to that tick first (it has been told of it, or soon will be: a snapshot is sent after the ticks up to it).
+        // plays on to that tick first (it is told of the ticks up to there, now or soon).
         if (n <= this.tick || this.watching) this.applySnapshot(msg as Snapshot);
         else if (n <= this.tick + HISTORY_TICKS) this.pendingSnapshot = msg as Snapshot;
         return true;
@@ -692,14 +693,14 @@ export class Lockstep {
     }
   }
 
-  /** Host: a guest's keys for the next tick we had none for. */
-  private takeKeys(g: Guest, bits: number): void {
+  /** Host: a guest's keys for the next tick we had none for. `quiet`: they come after a long silence. */
+  private takeKeys(g: Guest, bits: number, quiet: boolean): void {
     const t = g.theirsTo++, theirs = this.inputs[g.player];
     if (t >= this.tick) { theirs.set(t, bits); return; }
     // Too late: that tick was played as if they still held what they held before. What they pressed, however
     // briefly, counts with the next, and so does the latest of what they asked for.
-    // (But not what it did long ago, while the others played on: a shot or a pause that nobody expects any more.)
-    const old = this.several && this.tick - t > this.patience, asked = old ? 0 : bits & ~CONTROL_BITS;
+    // (But not what it did long ago, in a silence through which the others played on: a shot or a pause that nobody expects any more.)
+    const old = quiet && this.tick - t > this.patience, asked = old ? 0 : bits & ~CONTROL_BITS;
     if (!old) g.late = (asked ? g.late & CONTROL_BITS : g.late) | asked | (bits & CONTROL_BITS & ~g.held);
     g.held = bits & CONTROL_BITS;
     g.lapsed |= (theirs.get(this.tick - 1) ?? 0) & CONTROL_BITS & ~bits;

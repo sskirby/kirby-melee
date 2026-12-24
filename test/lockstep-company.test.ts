@@ -14,8 +14,8 @@ const THRUST = 1, LEFT = 2, FIRE = 8, PAUSE = 32, RESUME = 64;
 const wire = <T>(m: T): T => JSON.parse(JSON.stringify(m)) as T;
 const fight = (players: number) => new World(calm, [2, 5, 7, 11].slice(0, players).map((i) => ships[i]), { seed: 7 });
 
-/** The host and its guests, with nothing lost and a few frames on the way. A frame plays two ticks. */
-function company(players: number, way = 2) {
+/** The host and its guests, with nothing lost and `way` frames on the way to or from each. A frame plays two ticks. */
+function company(players: number, way: (guest: number) => number = () => 2) {
   let frame = 0;
   const mail = Array.from({ length: players }, () => [] as { at: number; from: number; m: NetMessage }[]);
   /** What the host sent to each guest, by kind. */
@@ -24,12 +24,14 @@ function company(players: number, way = 2) {
   /** Players whose page stands still: they neither play nor say a word. */
   const still = new Set<number>();
   const sides = mail.map((_, me) => new Lockstep({ world: fight(players), me, delayTicks: 8, hashEvery: 60, send: (m, to) => {
-    for (const p of me ? [0] : to ? [to] : mail.keys()) if (p !== me) { mail[p].push({ at: frame + way, from: me, m: wire(m) }); if (!me) sent[p].push(m.type); }
+    for (const p of me ? [0] : to ? [to] : mail.keys()) if (p !== me) { mail[p].push({ at: frame + way(me || p), from: me, m: wire(m) }); if (!me) sent[p].push(m.type); }
   } }));
   const play = (seconds: number) => {
     for (let f = 0; f < seconds * 60; f++, frame++) sides.forEach((side, me) => {
       if (still.has(me)) return;
-      while (mail[me].length && mail[me][0].at <= frame) { const { m, from } = mail[me].shift()!; side.receive(m, from); }
+      const due = mail[me].filter((letter) => letter.at <= frame);
+      mail[me] = mail[me].filter((letter) => letter.at > frame);
+      for (const { m, from } of due) side.receive(m, from);
       for (let i = 0; i < 2; i++) side.advance(held[me]);
       while (me && side.backlog > 16) side.advance(held[me]); // it catches up, as in OnlineSession.step
       side.flush();
@@ -189,7 +191,7 @@ test('a spectator is fed the keys of all four', () => {
 });
 
 test('what a guest sees ahead of the host\'s word goes by the keys of all the others', () => {
-  const { sides, held, play } = company(4, 5);
+  const { sides, held, play } = company(4, () => 5);
   held[1] = keys({ left: true });
   held[3] = keys({ thrust: true, right: true });
   play(1);
@@ -275,6 +277,20 @@ test('what a guest pressed or asked for over a second ago counts no more, but wh
   assert.equal(h.paused, true);
 });
 
+test('a guest on a very slow link can still pause, and is never left behind for that', () => {
+  // Only the third player's messages take 1.2 seconds each way, with nothing lost.
+  const { host, sides, held, play, played } = company(3, (p) => (p === 2 ? 72 : 2));
+  host.onLeftBehind = () => assert.fail('left behind');
+  held[2] = keys({ thrust: true });
+  play(60);
+  assert.ok(host.tick > 6900, `only ${host.tick} ticks`);
+  assert.ok(host.tick - sides[2].tick < 200, `${host.tick - sides[2].tick} ticks behind`);
+  assert.deepEqual([...new Set(played.slice(-600).map((all) => all[2]))], [THRUST]);
+  sides[2].request = 'pause';
+  play(4);
+  assert.deepEqual([host.paused, host.pausedBy], [true, 2]);
+});
+
 test('a guest far behind is sent little at a time, seldom while it is silent, and gets it all once it is back', () => {
   const { h, sent, upToNow, play } = hosting(4);
   play(1100, () => { upToNow(1, 0); upToNow(3, 0); h.flush(); });
@@ -282,7 +298,7 @@ test('a guest far behind is sent little at a time, seldom while it is silent, an
   sent.length = 0;
   for (let i = 0; i < 60; i++) h.flush(); // the match is over, say: nobody plays any more
   assert.ok(mine().length >= 2 && mine().length <= 6, `sent ${mine().length} times in a second`);
-  assert.ok(Math.max(...sent.map(({ m }) => JSON.stringify(m).length)) < 3000);
+  assert.ok(Math.max(...sent.map(({ m }) => JSON.stringify(m).length)) < 6000);
   let fed = 0, rounds = 0;
   while (fed < h.tick && ++rounds < 10) {
     sent.length = 0;
@@ -308,7 +324,12 @@ test('the host\'s pause as its page is back comes after the keys of every guest,
   }
 });
 
-test('the match can be paused for a guest who has left', () => {
+test('the match can be paused for a guest who has left, or leaves with that very tick', () => {
+  const late = hosting(3);
+  late.play(1199);
+  assert.equal(late.h.guests[1].gone, false);
+  late.h.pauseFor(2);
+  assert.deepEqual([late.h.guests[1].gone, late.h.paused, late.h.pausedBy], [true, true, 2]);
   const { h, play } = hosting(3);
   play(10);
   h.leave(2);

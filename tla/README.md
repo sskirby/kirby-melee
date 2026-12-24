@@ -38,7 +38,7 @@ Three browsers (host, guest, one spectator), covering:
 | --- | --- |
 | `InputsAgree` | Every browser plays the same two inputs at every tick, and is paused or not after it alike |
 | `LeadBound` | The guest is never ahead of the host, nor behind it by much more than the host may play alone (among other guests: than the ticks the host keeps) |
-| `RequestsCount` | The last pause or resume the guest asked for is played, however late it came (among other guests: unless it came too late to be expected any more) |
+| `RequestsCount` | The last pause or resume the guest asked for is played, however late it came (among other guests: unless it came after so long a silence that nobody expects it any more) |
 | `LeftIsForgotten` | Once the others play on without a guest, nothing it had scheduled or asked for is played any more |
 | `ReplayComplete` | A resync's replay always finds the inputs it needs |
 | `PendingAhead` | A snapshot waiting for its tick is never passed by |
