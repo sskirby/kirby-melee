@@ -92,14 +92,16 @@ sticks to syntax that can simply be erased (no `enum` or `namespace`).
 | Player 2 | ← / → | ↑ | . | / |
 
 In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
-the list, down (S / ↓) or right moves down, and special toggles human/computer. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
+the list, down (S / ↓) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target). Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
 T switches the menu between a single **Duel**, a **Team battle** and the **Gauntlet** (`mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
-The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, skill, and how their ship list is sorted.
+The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human, computer or target, skill, and how their ship list is sorted.
+**Target**, beside Human and Computer for player 2 in a duel, is for practising: it drifts and never shoots, and when it is destroyed
+another comes through a gate, as you do if you lose your own ship. N and B, or the buttons on the screen, change to the next ship of your list and the one before. Esc leaves.
 **How to play** on the menu opens a screen with the basics; it is pointed out on a browser's first visit.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. A local match that someone is flying in also pauses by itself when you

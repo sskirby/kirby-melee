@@ -1,11 +1,13 @@
 // Gates: how a player's next ship comes into a fight that goes on. For a player who brought several ships
 // (WorldOptions.reserves), a gate opens a while after one is lost, somewhere at random but clear, where everyone can
 // see it. Then the next ship shoots out of it towards the nearest enemy in sight, and can't be hurt for a moment.
+// Also swapping a ship for another in flight, on the practice range.
 // The wait and the rest are in game.json (match.gate).
 
 import { normAngle, QUARTER_TURN, turned } from '../angles.ts';
 import type { World } from '../sim.ts';
 import type { Gate, Point, Ship } from '../entities.ts';
+import type { ShipConfig } from '../types.ts';
 import { cos, sin } from '../trig.ts';
 import { makeRng, type Rng } from '../util.ts';
 
@@ -19,7 +21,26 @@ const SIZE = 2.2;
 export const CLOSING_SECONDS = 0.6;
 
 /** How many ships its player still has after this one. */
-export const shipsToCome = (world: World, s: Ship): number => world.fleets[s.player].length - 1 - s.nth;
+export const shipsToCome = (world: World, s: Ship): number => (world.endless ? Infinity : world.fleets[s.player].length - 1 - s.nth);
+
+/** The ship its player flies after this one, if any. */
+export function shipAfter(world: World, s: Ship): ShipConfig | undefined {
+  const fleet = world.fleets[s.player];
+  return fleet[s.nth + 1] ?? (world.endless ? fleet.at(-1) : undefined);
+}
+
+/**
+ * In an endless fight, give a player another ship from now on, at once: where the one they fly is, on its course, and fresh.
+ * If they have just lost theirs, it is the one that comes through the gate.
+ */
+export function swapShip(world: World, seat: number, cfg: ShipConfig): void {
+  const was = world.ships[seat];
+  world.fleets[seat] = [cfg];
+  if (!was.alive) return;
+  const { x, y, vx, vy, angle } = was;
+  was.alive = false; // (what belongs to it goes as if it were lost: its drones, and the knives round it)
+  world.ships[seat] = Object.assign(another(world, was, cfg), { x, y, vx, vy, angle });
+}
 
 /** One step of the gates: open them for the ships that were lost, send the next ones through, and close them. */
 export function updateGates(world: World): void {
@@ -48,7 +69,7 @@ export function updateGates(world: World): void {
 const gateOf = (world: World, lost: Ship): Gate | undefined => world.gates.find((g) => g.player === lost.player && g.t > -world.dt);
 
 function open(world: World, lost: Ship, t: number): void {
-  const r = world.fleets[lost.player][lost.nth + 1].radius * SIZE;
+  const r = shipAfter(world, lost)!.radius * SIZE;
   world.add(world.gates, { id: world.nextId++, kind: 'gate', player: lost.player, ...clearSpot(world, lost), r, t });
 }
 
@@ -79,11 +100,16 @@ function nearestShip(world: World, at: Point): number {
 
 /** The player's next ship, at the gate. */
 function nextShip(world: World, lost: Ship, gate: Gate): Ship {
-  const nth = lost.nth + 1;
-  const s = world.makeShip(world.fleets[lost.player][nth], lost.player, undefined, lost.side);
-  s.nth = nth;
+  const s = another(world, lost, shipAfter(world, lost)!);
   world.arena.place(s, gate.x, gate.y);
   s.arriving = world.game.match.gate.guardSeconds;
+  return s;
+}
+
+/** A new ship for the player of `was`. */
+function another(world: World, was: Ship, cfg: ShipConfig): Ship {
+  const s = world.makeShip(cfg, was.player, undefined, was.side);
+  s.nth = was.nth + 1;
   s.heldOver = { primary: true, secondary: true }; // keys that are down already have not been pressed for this ship
   return s;
 }

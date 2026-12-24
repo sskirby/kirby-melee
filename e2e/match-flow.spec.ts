@@ -56,6 +56,27 @@ test('Enter starts the match as it is shown, without pressing the last button cl
   }
 });
 
+test('practising: Target, Fight!, another ship by its button, and the fire keys stay the ship\'s', async ({ page }) => {
+  await openGame(page);
+  await column(page, 1).getByRole('button', { name: 'Target' }).click();
+  await page.locator('#btn-fight').click();
+  await tick(page);
+  expect(await state(page)).toBe('playing');
+  const flown = () => page.evaluate(() => window.kirbyMelee.world!.ships[0].cfg.id);
+  const first = await flown();
+  await page.locator('#btn-ship-next').click();
+  const second = await flown();
+  expect(second).not.toBe(first);
+  await press(page, 'Space');
+  await press(page, 'Enter');
+  expect(await flown(), 'the button has no focus').toBe(second);
+  await page.locator('#btn-ship-before').click();
+  expect(await flown()).toBe(first);
+  await press(page, 'Escape');
+  await page.locator('#btn-quit').click();
+  expect(await state(page)).toBe('menu');
+});
+
 test('Enter and the buttons start a match, a rematch, and go back to the picker', async ({ page }) => {
   await openGame(page);
   const enter = () => press(page, 'Enter'), click = (id: string) => () => page.locator(id).click();
