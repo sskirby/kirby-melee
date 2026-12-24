@@ -143,7 +143,8 @@ test('jumps: none lands in the central body, outside the arena, or near an enemy
       landed = true;
       assert.ok(Math.abs(s.x) <= w.arena.width / 2 && Math.abs(s.y) <= w.arena.height / 2, `outside the arena at ${s.x},${s.y}`);
       assert.ok(w.arena.distance(s, body) >= body.r + s.r, 'in the central body');
-      if (ab.type === 'teleport' && ab.destination === 'random') assert.ok(w.arena.distance(s, t) >= (ab.minDistanceFromEnemy ?? 0), `${Math.round(w.arena.distance(s, t))} from the enemy`);
+      // (Nothing is left to keep away from if the enemy has crashed into the body meanwhile.)
+      if (ab.type === 'teleport' && ab.destination === 'random' && t.alive) assert.ok(w.arena.distance(s, t) >= (ab.minDistanceFromEnemy ?? 0), `${Math.round(w.arena.distance(s, t))} from the enemy`);
     };
     for (let i = 0; i < 400 && !landed && s.alive; i++) w.step([{ [jumper.slot]: i === 0 }]);
     assert.ok(landed || !s.alive, 'never jumped');
