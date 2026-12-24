@@ -13,6 +13,7 @@ import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { circleMeetsBox } from './ui-layout.ts';
+import { shipsToCome } from './sim/gates.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { isPowered } from './sim/abilities.ts';
 import { times, turnIn } from './angles.ts';
@@ -144,11 +145,12 @@ export class Game extends MatchFlow {
   orderShips(): void {
     const { shipYard } = this.renderer;
     const fighting = this.state === 'playing' || this.state === 'paused' || !!this.replay;
-    // (The ships that come later in this fight: one has to be there the moment its gate lets it out.)
-    const next = fighting ? this.world?.ships.flatMap((s) => this.world!.fleets[s.player][s.nth + 1] ?? []) ?? [] : null;
-    if (next && !next.length) { shipYard.stop(); return; }
-    if (!this.world || this.manual || !this.rendering) return; // (the demo comes first)
-    shipYard.order(next ?? this.nextShips());
+    const world = this.shown, moreToCome = fighting && !!world?.ships.some((s) => shipsToCome(world, s) > 0);
+    if (fighting && !moreToCome) { shipYard.stop(); return; }
+    if (!world || this.manual || !this.rendering) return; // (the demo comes first)
+    // In a fight, each player's next ship: it has to be there the moment its gate lets it out. And those that the first frame is still to take.
+    const inFight = () => world.ships.flatMap((s) => [...(this.renderer.views.has(s.id) ? [] : [s.cfg]), ...world.fleets[s.player].slice(s.nth + 1, s.nth + 2)]);
+    shipYard.order(fighting ? inFight() : this.nextShips());
   }
 
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */

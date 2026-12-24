@@ -465,9 +465,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `match.startPositions[].y` | Start position, up. |
 | `match.startPositions[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
 | `match.startOrbiting` | Ships start on a circular orbit round the central body (counter-clockwise), so nobody falls straight in. |
-| `match.endDelay` | Seconds the match keeps running after a ship dies, before the result shows. |
-| `match.replaySeconds` | How long before the ship died "Watch replay" on the result screen starts, in seconds. Its timeline goes back to the rest of the fight. |
-| `match.gate` | How a player's next ship comes into a fight that goes on, when each player brings several: a gate opens somewhere clear, away from the other ships, and the ship shoots out of it towards the nearest enemy. |
+| `match.endDelay` | Seconds the match keeps running after the loss that decides it, before the result shows. |
+| `match.replaySeconds` | How long before that loss "Watch replay" on the result screen starts, in seconds. Its timeline goes back to the rest of the fight. |
+| `match.gate` | How a player's next ship comes into a fight that goes on, when each player brings several: a gate opens somewhere clear, away from the other ships, and the ship shoots out of it towards the nearest enemy in sight. |
 | `match.gate.waitSeconds` | Seconds from losing a ship until the next one comes. |
 | `match.gate.openSeconds` | How many of those the gate is open for everyone to see before the ship comes through. |
 | `match.gate.speed` | How fast the ship comes out of the gate, in arena units a second. |

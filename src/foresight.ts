@@ -209,11 +209,11 @@ export class Foresight {
 
   /** `change` puts the ships somewhere else: they glide there, unless it is further than `from`. */
   private moved(change: () => void, from: () => number): void {
-    const { ships, arena } = this.world, before = ships.map((s) => ({ ...this.drawnAt(s), nth: s.nth, alive: s.alive }));
+    const { ships, arena } = this.world, before = ships.map((s) => ({ ...this.drawnAt(s), alive: s.alive }));
     change();
     this.world.ships.forEach((s, i) => {
       const was = before[i], x = arena.dx(s, was), y = arena.dy(s, was);
-      if (!s.alive || !was.alive || s.nth !== was.nth || Math.hypot(x, y) > from()) this.drift.delete(s.id);
+      if (!s.alive || !was.alive || Math.hypot(x, y) > from()) this.drift.delete(s.id);
       else this.drift.set(s.id, { x, y, angle: normAngle(was.angle - s.angle) });
     });
   }

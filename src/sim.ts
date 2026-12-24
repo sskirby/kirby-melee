@@ -21,7 +21,7 @@ import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } 
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
-import { closeGates, shipsToCome, updateGates } from './sim/gates.ts';
+import { shipsToCome, updateGates } from './sim/gates.ts';
 import { powerUpWait, updatePowerUps } from './sim/power-ups.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { takeTurns, updateTether } from './sim/ships.ts';
@@ -175,8 +175,9 @@ export class World {
     this.powerUpTimer = powerUpWait(this, true);
   }
 
-  /** A ship pays for an ability. */
+  /** A ship pays for an ability. One that has just come through a gate can be hurt from then on. */
   useEnergy(s: Ship, amount: number): void {
+    s.arriving = 0;
     s.energy -= amount;
     this.energyUsed[s.player] = (this.energyUsed[s.player] ?? 0) + amount;
   }
@@ -391,7 +392,7 @@ export class World {
 
   checkEnd(): void {
     if (this.over) return;
-    if (this.sidesLeft().length <= 1 && this.endTimer === null) { this.endTimer = this.game.match.endDelay; closeGates(this); }
+    if (this.sidesLeft().length <= 1 && this.endTimer === null) this.endTimer = this.game.match.endDelay;
     if (this.endTimer !== null) {
       this.endTimer -= this.dt;
       if (this.endTimer <= 0) {

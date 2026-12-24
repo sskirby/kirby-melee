@@ -113,13 +113,29 @@ test('nobody is seen to lose their ship before the host says so', async () => {
   assert.deepEqual([r.guest.state, booms.length], ['over', 1]);
 });
 
-test('a guest whose match has more ships sees its next one come through a gate, and flies it like the first', async () => {
+/** A duel under way in which each player has a Red Marlin to come. */
+async function withReserves() {
   const r = await room();
   for (const g of [r.host, r.guest]) {
     const newWorld = g.newWorld.bind(g);
     g.newWorld = (ships, humans, seed, start) => newWorld(ships, humans, seed, { ...start, reserves: [[byId('red_marlin')], [byId('red_marlin')]] });
   }
   r.ready();
+  return r;
+}
+
+test('a guess is made afresh when the truth has a player on another ship, even if it missed the moment between', async () => {
+  const r = await withReserves();
+  r.play(2, 60, WAY);
+  const { ahead, lock } = r.guest.online!, truth = lock!.world;
+  truth.damageShip(truth.ships[0], 1000);
+  while (!truth.ships[0].alive) truth.step([]);
+  ahead!.check();
+  assert.equal(ahead!.world.ships[0].cfg.id, 'red_marlin');
+});
+
+test('a guest whose match has more ships sees its next one come through a gate, and flies it like the first', async () => {
+  const r = await withReserves();
   r.play(2, 60, WAY);
   const { ahead, lock } = r.guest.online!, { arena } = ahead!.world;
   for (const { world } of [r.host, r.guest]) world!.beforeStep = () => { if (Math.round(world!.time / world!.dt) === 300) world!.damageShip(world!.ships[1], 1000); };

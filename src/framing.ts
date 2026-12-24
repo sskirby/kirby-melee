@@ -38,7 +38,7 @@ export function maxViewHeight(arena: Arena, aspect: number): number {
 export function framed(world: FramedWorld): Framed[] {
   const { over, endTimer, game } = world, ending = endTimer === null ? 0 : game.match.endDelay - endTimer;
   const things: Framed[] = world.ships.filter((s) => s.alive || (!over && s.lostFor - ending < WRECK_SECONDS));
-  for (const g of world.gates) if (g.t > 0) things.push({ id: g.id, x: g.x, y: g.y, r: g.r, alive: true });
+  for (const g of world.gates) if (g.t > 0 && endTimer === null) things.push({ id: g.id, x: g.x, y: g.y, r: g.r, alive: true });
   return things;
 }
 type FramedWorld = Pick<World, 'ships' | 'gates' | 'over' | 'endTimer' | 'game'>;
@@ -78,12 +78,17 @@ function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, a
   const height = Math.min(maxViewHeight(arena, aspect), Math.max(cam.minViewHeight, needH));
   const x = (minX + maxX) / 2, y = (minY + maxY) / 2;
   let shiftX = 0, shiftY = 0;
-  if (wreck) ships.forEach((s, i) => {
-    if (!s.alive) return;
-    const roomX = Math.max(0, height * aspect / 2 - cam.margin - s.r), roomY = Math.max(0, height / 2 - cam.margin - s.r);
-    shiftX = clamp(x, ways[i].x - roomX, ways[i].x + roomX) - x;
-    shiftY = clamp(y, ways[i].y - roomY, ways[i].y + roomY) - y;
-  });
+  if (wreck) {
+    let left = -Infinity, right = Infinity, low = -Infinity, high = Infinity; // where the centre has all that is alive in view
+    ships.forEach((s, i) => {
+      if (!s.alive) return;
+      const roomX = Math.max(0, height * aspect / 2 - cam.margin - s.r), roomY = Math.max(0, height / 2 - cam.margin - s.r);
+      left = Math.max(left, ways[i].x - roomX); right = Math.min(right, ways[i].x + roomX);
+      low = Math.max(low, ways[i].y - roomY); high = Math.min(high, ways[i].y + roomY);
+    });
+    shiftX = (left > right ? (left + right) / 2 : clamp(x, left, right)) - x;
+    shiftY = (low > high ? (low + high) / 2 : clamp(y, low, high)) - y;
+  }
   return { x: a.x + x, y: a.y + y, height, shiftX, shiftY, ways };
 }
 

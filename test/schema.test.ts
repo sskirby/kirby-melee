@@ -170,6 +170,7 @@ test('a setting the game does not know is pointed out, but can be played with', 
 
 test('settings that contradict each other are pointed out, but can be played with', async () => {
   assert.equal(await harmless({ [GAME]: { asteroids: { minRadius: 50, count: [9, 3] } } }), `${GAME}: asteroids.minRadius (50) must not be more than asteroids.maxRadius (34)\n${GAME}: asteroids.count[0] (9) must not be more than asteroids.count[1] (3)`);
+  assert.match(await harmless({ [GAME]: { match: { gate: { waitSeconds: 1 } } } }), /match\.gate\.openSeconds \(1\.5\) must not be more than match\.gate\.waitSeconds \(1\)/);
   assert.match(await harmless({ 'config/net.json': { minInputDelayMs: 500 } }), /minInputDelayMs \(500\) must not be more than maxInputDelayMs \(400\)/);
   assert.match(await harmless({ [GAME]: { centralBody: { solarFlares: { interval: [9, 2] } } } }), /solarFlares\.interval\[0\] \(9\) must not be more than/);
   assert.equal(await harmless({ [GAME]: { hazardMultipliers: { _why: 0 } } }), '');
