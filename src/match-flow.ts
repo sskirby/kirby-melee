@@ -111,6 +111,8 @@ export abstract class MatchFlow {
   mode: Mode = 'duel';
   /** The fight on screen is a practice range: it never ends, and whoever is lost comes back. */
   practice = false;
+  /** Only touch has been used on this phone or tablet, and its one aiming stick flies one ship: at most one player is human. A key press shows that there is a keyboard. */
+  touchOnly = false;
   /** How many hazards the arena has (picked on the menu, remembered in this browser; online, both players share one). */
   hazardLevel: HazardLevel = loadHazardLevel();
   teamMatch: TeamMatch | null = null;
@@ -333,6 +335,20 @@ export abstract class MatchFlow {
       if (redraw) this.rollTeam(pick);
     });
     if (this.picks[1].target) this.setPilots(1, 'target');
+    this.oneHumanByTouch();
+  }
+
+  /** Whether this device has shown nothing but a touch screen (`touchOnly`). Two players remembered from a keyboard are back with its first key, if that comes on the menu. */
+  setTouchOnly(on: boolean): void {
+    if (on === this.touchOnly) return;
+    this.touchOnly = on;
+    if (on) this.oneHumanByTouch();
+    else if (this.state === 'menu' && !this.online && this.localChoices.players[1]?.human) this.setPilots(1, 'human');
+  }
+
+  /** Two people were remembered where only one can fly: the computer takes player 2. */
+  private oneHumanByTouch(): void {
+    if (this.touchOnly && this.picks.every((p) => p.human)) this.setPilots(1, 'computer');
   }
 
   setMode(mode: unknown, { fromNet = false } = {}): void {
@@ -408,11 +424,12 @@ export abstract class MatchFlow {
     this.pickChanged(this.picks[1]);
   }
 
-  /** Let this fly player i's ship. Only a person practises, so a target makes one of player 1, and goes once the computer flies for them. */
+  /** Let this fly player i's ship. Only a person practises, so a target makes one of player 1, and goes once the computer flies for them. By touch alone, one person at most: the computer takes over from the other. */
   private setPilots(i: number, pilot: 'human' | 'computer' | 'target'): void {
     const [one, two] = this.picks, pick = this.picks[i];
     pick.human = pilot === 'human';
     pick.target = pilot === 'target';
+    if (pick.human && this.touchOnly) this.picks[1 - i].human = false;
     if (pick.target) one.human = true;
     else if (!one.human) two.target = false;
   }

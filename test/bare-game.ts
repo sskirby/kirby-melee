@@ -174,11 +174,11 @@ EffectComposer.prototype.render = () => {};
 
 /**
  * Open the game's menu, with these saved tweaks. Its clock stands still but for `tick`. `saved`: what the
- * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game. `userAgent`: what the browser calls itself.
+ * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game. `userAgent`: what the browser calls itself. `touch`: on a phone or tablet.
  */
-export async function openGame({ tweaks: files = {}, saved = {}, userAgent }: { tweaks?: TweakFiles; saved?: Record<string, string>; userAgent?: string } = {}): Promise<BareGame> {
+export async function openGame({ tweaks: files = {}, saved = {}, userAgent, touch }: { tweaks?: TweakFiles; saved?: Record<string, string>; userAgent?: string; touch?: boolean } = {}): Promise<BareGame> {
   close();
-  const page = newPage(saved, userAgent), tweaked = Object.keys(files).length;
+  const page = newPage(saved, userAgent, touch), tweaked = Object.keys(files).length;
   const config = tweaked ? await loadConfig(tweakedReadJson(readJson, files)) : structuredClone(shipped);
   const screen = new Screen();
   const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: fakeEditor });
