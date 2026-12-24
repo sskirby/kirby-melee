@@ -201,6 +201,21 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   expect(await state(page)).toBe('over');
   await press(page, 'Enter');
   expect(await state(page)).toBe('playing');
+
+  // A run that waits for a name goes once the box on the menu is left with one.
+  down = false;
+  await destroy(page, 0);
+  await page.evaluate(() => {
+    const g = window.kirbyMelee;
+    g.setMyName('');
+    g.leaderboard.hold({ release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 6, picks: [0], keys: 'AAAA', points: 9 });
+    g.showMenu();
+  });
+  await page.locator('#run-lists').getByRole('button', { name: 'Leaderboard' }).click();
+  await page.locator('#board-name').pressSequentially('Kim');
+  const sentBefore = sent.length;
+  await press(page, 'Enter');
+  await expect.poll(() => sent.slice(sentBefore), { timeout: 15_000 }).toContain('Kim');
 });
 
 for (const [width, height] of [[1280, 720], [960, 640], [960, 540]]) {

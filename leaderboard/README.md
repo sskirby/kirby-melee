@@ -8,6 +8,7 @@ pressed, and came to the points it shows.
 | The run as it is sent | `src/sent-run.ts`, with its keys from `src/run-keys.ts` |
 | The game's side: loading the list, sending a run, and the service's address | `src/leaderboard.ts` |
 | The runs that were sent and haven't arrived | `src/unsent-runs.ts` |
+| The runs finished with no name, which wait for one | `src/held-runs.ts` |
 | The secrets with which a browser can delete the runs it sent | `src/sent-runs.ts` |
 | The service that takes runs and gives out the list, a Cloudflare Worker | `leaderboard/worker.ts` |
 | Its database, Cloudflare's D1 | `leaderboard/migrations/` |
@@ -20,7 +21,7 @@ pressed, and came to the points it shows.
 ## How a run gets on the list
 
 1. The game sends it to the service with a name: by itself as the run ends if the player has one, or else once they
-   type one and press the button. The service stores it as `unchecked` if it could be a run, its name
+   type one and press the button. A run finished with no name is kept for a week, and goes once there is one. The service stores it as `unchecked` if it could be a run, its name
    is fit to show and it wasn't sent before. The same run under the same name gets the same answer again, as the
    first may have got lost, but is stored once. The game keeps the run in the browser until the service has answered,
    and tries again by itself, on later visits too (`src/unsent-runs.ts`). After three failed tries it shows a button

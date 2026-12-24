@@ -678,6 +678,7 @@ export abstract class MatchFlow {
       countEvent(`gauntlet/won-${run.won}`);
       this.showResult();
       if (this.myName) this.sendRun(true);
+      else if (this.runToSend) this.leaderboard.hold(this.runToSend);
       return;
     }
     this.state = 'between';
@@ -710,6 +711,9 @@ export abstract class MatchFlow {
   sendRun(byItself = false): void {
     if (this.runToSend) void this.leaderboard.send(this.runToSend, this.myName, byItself);
   }
+
+  /** The box for the name on the gauntlet's menu was left: runs that waited for a name go. */
+  nameGiven(): void { this.leaderboard.resume(this.myName); }
 
   /** Send every run that was sent before and hasn't arrived. */
   resendRuns(): void { void this.leaderboard.resend(this.myName); }

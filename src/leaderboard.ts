@@ -5,6 +5,7 @@
 
 import { hashOf, MARK_LENGTH, MAX_DELETED, SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
 import { BALANCE, RELEASE } from './release.ts';
+import { HeldRuns } from './held-runs.ts';
 import { SentRuns, type SecretOfRun } from './sent-runs.ts';
 import { countEvent, reportError, reportPlayerProblem } from './telemetry.ts';
 import { sameRun, UnsentRuns, type Over, type UnsentRun } from './unsent-runs.ts';
@@ -66,6 +67,8 @@ export class Leaderboard {
   /** The run that `sending` is about: an answer about an earlier one says nothing about the one on screen. */
   private onScreen: SentRun | null = null;
   readonly unsent = new UnsentRuns();
+  /** Finished with no name to send them under. */
+  readonly held = new HeldRuns();
   /** The runs sent from this browser, those that haven't arrived too. */
   readonly sent = new SentRuns();
   deleting: Deleting = null;
@@ -130,12 +133,24 @@ export class Leaderboard {
     if (this.deleting !== 'deleting') this.deleting = null;
   }
 
+  /** Keep a run that there is no name to send under. */
+  hold(run: SentRun): void { this.held.add(run); }
+
+  /** There is a name: what was held goes under it, with the other unsent runs. */
+  private sendHeld(name: string): void {
+    for (const run of this.held.take()) this.unsent.add(run, name);
+  }
+
   /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. `byItself`: nobody pressed the button. */
   async send(run: SentRun, name: string, byItself = false): Promise<void> {
     if (this.sending === 'sending' || this.sending === 'taken') return;
     this.byItself = byItself;
     this.onScreen = run;
     this.sending = name ? 'sending' : 'nameless';
+    if (name) {
+      this.held.remove(run);
+      this.sendHeld(name); // (the others that waited for one)
+    }
     const unsent = name && this.unsent.add(run, name); // (first of all: the page may close at any time)
     this.changed();
     if (!unsent) return;
@@ -147,8 +162,9 @@ export class Leaderboard {
   /** Runs that trying alone doesn't get sent: the player gets a button for all of them. */
   get stuck(): boolean { return this.wereStuck || this.unsent.waiting.some((u) => u.badName || u.tries >= TRIES_ALONE); }
 
-  /** The page has opened, or the connection is back: try what is unsent soon. */
-  resume(): void {
+  /** The page has opened, the connection is back, or the player has given a name: try what is unsent soon. */
+  resume(name = ''): void {
+    if (name) this.sendHeld(name);
     this.unsent.read(); // (another tab may have left some)
     if (this.round) this.hurry = true;
     else this.retryIn(RESUME_MS);
@@ -196,6 +212,7 @@ export class Leaderboard {
     this.tell(false);
     this.someDeleted = true;
     this.unsent.write([]);
+    this.held.write([]);
     this.changed();
     const secrets = this.sent.read().map((s) => s.secret); // (not those of runs that are sent from now on)
     await Promise.all(this.underWay.values()); // (one that arrives after its deletion would stay)
