@@ -2101,8 +2101,8 @@ export class OnlineSession {
     this.wentAway = [...this.away];
     const { lock } = this, { recording } = g;
     lock.onPause = () => {
-      if (!lock.paused) { this.wentAway = [...this.away]; this.resumed = false; }
-      g.pauseChoice = 0; g.howToPlay = false; g.holdSound(); g.render();
+      if (!lock.paused) { this.wentAway = [...this.away]; this.resumed = false; g.howToPlay = false; } // (a guest may have it open already as their own pause arrives)
+      g.pauseChoice = 0; g.holdSound(); g.render();
     };
     lock.onTick = (t, ...keys) => {
       if (!lock.paused) recording?.add(keys);

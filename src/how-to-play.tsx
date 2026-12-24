@@ -42,7 +42,8 @@ function HazardPicture({ g, of }: { g: Game; of: MiniatureHazard }) {
   return <canvas ref={canvas} aria-hidden="true" style={MINIATURE} className="flex-none rounded-md border border-line bg-space" />;
 }
 
-export function HowToPlay({ g }: { g: Game }) {
+/** `wait`: over a pause online, why the match stands still, in place of the title and always in view. */
+export function HowToPlay({ g, wait }: { g: Game; wait?: ReactNode }) {
   // For the keyboard. (Not autoFocus, which would scroll a small window down to where the button belongs.)
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { back.current?.focus({ preventScroll: true }); }, []);
@@ -64,7 +65,7 @@ export function HowToPlay({ g }: { g: Game }) {
   useEffect(() => { window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure); }, []);
   return (
     <Overlay id="how-to-play" dim="dark" bar={!!g.online} dense>
-      <Title>How to play</Title>
+      <div className={cx('relative', !!wait && 'sticky top-0 z-1 min-h-28 w-full shrink-0 bg-veil/90')}><div className={cx(!!wait && 'invisible')}><Title>How to play</Title></div>{wait}</div>
       {/* No cell is left empty, in two columns or four. In four, the power-ups fill the last one from top to bottom. */}
       <div className="grid w-[1310px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[900px]:grid-cols-4 phone:gap-2">
         <Topic title="Goal" className="min-[900px]:col-span-2"><p>Take the other ship's crew down to zero, and it explodes. Crew doesn't grow back by itself. Alone? Try the <b>Gauntlet</b>. To get to know a ship, make Player 2 a <b>Target</b>.</p></Topic>

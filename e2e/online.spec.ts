@@ -268,7 +268,7 @@ test('an online pause holds the sound and the picture on both screens; each has 
   const primary = guest.page.locator('#hud .p1 .ability[data-slot="primary"]');
   await expect(primary.locator('.key')).toHaveText(['F', '.']);
   const [f, dot] = await primary.locator('.key').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
-  expect(f, 'in the order the pause screen has them').toBeLessThan(dot);
+  expect(f, 'in the order of the players').toBeLessThan(dot);
   // Long key names leave the ability's name room, and a key that is in both sets shows once.
   const bind = (keys: string[]) => guest.page.evaluate((keys) => { const k = window.kirbyMelee; k.config.controls.players.forEach((p, i) => { p.primary = keys[i]; }); k.render(); }, keys);
   await bind(['NumpadSubtract', 'NumpadMultiply']);

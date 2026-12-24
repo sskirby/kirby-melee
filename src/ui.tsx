@@ -118,7 +118,7 @@ export function App({ g }: GameProps) {
       {/* (It would lie over the pause menu and the result.) */}
       {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
       {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
-      {(ov === 'pause' || g.onlinePaused) && (g.howToPlay ? <HowToPlay g={g} /> : <Pause g={g} />)}
+      {(ov === 'pause' || g.onlinePaused) && (g.howToPlay ? <HowToPlay g={g} wait={g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Pause g={g} />)}
       {ov === 'over' && <Over g={g} />}
       {ov === 'replay' && <ReplayBar g={g} />}
       {ov === 'stopped' && <Stopped g={g} />}
@@ -126,7 +126,7 @@ export function App({ g }: GameProps) {
       {ov === 'gauntlet' && <GauntletBetween g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />}
       {ov === 'online' && <Online g={g} />}
       {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
-      {/* (While paused it has its place in the pause menu.) */}
+      {/* (While paused it has its place on that screen.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
       {g.toastText && (
         <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
@@ -709,9 +709,9 @@ function PauseMenu({ g }: GameProps) {
       {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={g.online?.theirAway || !!g.online?.absence /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
       <div className={g.touchUi ? 'grid grid-cols-[1fr_auto_1fr] items-center gap-3' : 'flex gap-3'}>
-        {/* The keys are there, among the rest. */}
-        <Button id="btn-pause-how" className={cx('whitespace-nowrap', !g.touchUi && 'order-1')} onClick={() => g.showHowToPlay(true)}>How to play</Button>
         <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{g.gauntlet ? 'End the run' : offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
+        {/* The keys are there, among the rest. */}
+        <Button id="btn-pause-how" className="col-start-1 row-start-1 whitespace-nowrap" onClick={() => g.showHowToPlay(true)}>How to play</Button>
         <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
       </div>
       <HomeScreenHint g={g} />

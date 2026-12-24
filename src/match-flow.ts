@@ -166,7 +166,7 @@ export abstract class MatchFlow {
   gauntletChoice = 0;
   /** The screen that is up. */
   overlay: Overlay = 'menu';
-  /** The How to play screen is up, in place of the menu (`overlay` is still 'menu'). */
+  /** The How to play screen is up, in place of the menu or the pause screen (`overlay` stays as it was). */
   howToPlay = false;
   /** The connection to the other browser, while playing online. */
   online: OnlineSession | null = null;
@@ -719,7 +719,7 @@ export abstract class MatchFlow {
     if (on && this.overlay !== 'menu' && this.overlay !== 'pause' && !this.onlinePaused) return;
     this.howToPlay = on;
     if (on) {
-      const mine = this.overlay === 'menu' ? this.online && this.picks[this.online.me] : null; // (a spectator has none)
+      const mine = this.online && this.picks[this.online.me]; // (a spectator has none)
       if (mine?.ready) { mine.ready = false; this.online!.sendPick(); }
     }
     this.render();
