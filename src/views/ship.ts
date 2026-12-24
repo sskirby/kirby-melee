@@ -6,12 +6,14 @@ import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
 import { BOOST_GLOW, BoostRing } from '../fx/power-up.ts';
+import { RamWave } from '../fx/ram.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
 import { onTheWayOut, wayOut, type LastWay } from '../way-out.ts';
 import { HitFlash, HitGlow } from '../fx/hit-flash.ts';
 import { clamp } from '../util.ts';
 import { normAngle, toRadians } from '../angles.ts';
 import { approach, clamp01, drain, flicker, wave } from '../curves.ts';
+import { speedOf } from '../motion.ts';
 import { Emission } from '../emission.ts';
 import { freeTree } from '../dispose.ts';
 import type { Ship, World } from '../sim.ts';
@@ -48,11 +50,6 @@ const GAUGE_WIDTH = RING_WIDTH / 2;
 /** The ring that shows how long a power-up still works, outside the gauges: its gap and thickness. */
 const BOOST_GAP = 4;
 const BOOST_WIDTH = 4;
-/** A built-in ram (src/sim/gear.ts): the bar round the front of the hull that shows what it covers, in the ship's own units (its radius is 1). */
-const RAM_INNER = 1.12;
-const RAM_OUTER = 1.24;
-const RAM_COLOR = '#ffd27a';
-const RAM_OPACITY = 0.8;
 /** The gap left between the two gauges at the top and at the bottom of the circle, each side of the middle (radians). */
 const GAUGE_END_GAP = 0.32;
 /** How bright a gauge's filled part and its empty track are. */
@@ -140,7 +137,8 @@ export class ShipView implements EntityView<Ship> {
   chain: KlawChain;
   hitFlash: HitFlash;
   boost: BoostRing;
-  ram?: GlowMesh;
+  /** A built-in ram (src/sim/gear.ts), and what it covers. */
+  ram?: RamWave;
   exhaustPuffs = new Emission();
   sparks = new Emission();
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
@@ -187,9 +185,8 @@ export class ShipView implements EntityView<Ship> {
     model.root.add(this.boost.mesh);
     const { ram } = e.cfg.gear ?? {};
     if (ram) {
-      const arc = toRadians(ram.arc);
-      this.ram = new THREE.Mesh(new THREE.RingGeometry(RAM_INNER, RAM_OUTER, 32, 1, -arc / 2, arc), new THREE.MeshBasicMaterial({ color: RAM_COLOR, transparent: true, opacity: RAM_OPACITY, depthWrite: false }));
-      model.root.add(this.ram);
+      this.ram = new RamWave(toRadians(ram.arc));
+      model.root.add(this.ram.mesh);
     }
     if (r.showWayOut && host.ownSeats.has(e.player)) {
       this.arrow = new WayOutArrow(this.reach, model.root.scale.x);
@@ -241,7 +238,7 @@ export class ShipView implements EntityView<Ship> {
     // A cloaked ship's gauges fade to no brighter than its ring, and so does a power-up's ring.
     m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
     this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : 1, e.angle);
-    if (this.ram) this.ram.material.opacity = cloaked ? ringOpacity : RAM_OPACITY;
+    this.ram?.update(world.time, speedOf(e), cloaked ? ringOpacity : null);
     this.highlight?.update(world.time, !cloaked);
     this.showCharge(e, world.time);
     this.showWayOut(e, world, cloaked, frameDt);
