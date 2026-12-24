@@ -1,0 +1,84 @@
+// What the gauntlet's upgrades build into a ship that changes how it plays (Gear in src/types.ts, set in
+// config/gauntlet.json): split shots, bank shots, mines, burning exhaust and a ram.
+
+import { HALF_TURN, normAngle, times, toRadians, turned, within, type Radians } from '../angles.ts';
+import { setCourse, speedOf } from '../motion.ts';
+import { cos } from '../trig.ts';
+import { isCloaked, type ShotLaunch } from './common.ts';
+import { lureOf } from './drones.ts';
+import { spawnProjectile } from './projectiles.ts';
+import type { World } from '../sim.ts';
+import type { Ability, Gear } from '../types.ts';
+import type { Asteroid, Body, CentralBody, Point, Projectile, Ship } from '../entities.ts';
+
+const MINE_COLOR = '#ffb347';
+const MINE_RADIUS = 9;
+const FIRE_COLOR = '#ff7a2a';
+/** How far behind the hull a mine or a bit of fire is left. */
+const BEHIND = 10;
+
+/** Each step of a ship with gear, once it has moved: its timers, and the fire behind its engine. */
+export function updateGear(world: World, s: Ship): void {
+  const g = s.gear!, { hotExhaust: fire } = s.cfg.gear!;
+  g.mine = Math.max(0, g.mine - world.dt);
+  g.fire = Math.max(0, g.fire - world.dt);
+  if (!fire || !s.thrusting || g.fire > 0) return;
+  g.fire = fire.every;
+  const at = behind(world, s, fire.radius);
+  world.add(world.zones, {
+    id: world.nextId++, kind: 'zone', owner: s, ...at, vx: 0, vy: 0,
+    look: 'fire', radius: fire.radius, dps: 0, damage: fire.damage, shredsShots: false,
+    t: fire.lifetime, duration: fire.lifetime, acc: {}, hit: {}, color: FIRE_COLOR, alive: true,
+  });
+}
+
+/** The point behind the ship where something this big just clears its hull. */
+const behind = (world: World, s: Ship, radius: number): Point => world.arena.pointFrom(s, s.angle, -(s.r + radius + BEHIND));
+
+/** The ship used its special: it leaves a mine where it was, unless its last is too recent. The mine hangs there. */
+export function layMine(world: World, s: Ship): void {
+  const mine = s.cfg.gear?.mineLayer;
+  if (!mine || s.gear!.mine > 0) return;
+  s.gear!.mine = mine.every;
+  const ab: ShotLaunch['ab'] = { damage: mine.damage, radius: MINE_RADIUS, lifetime: mine.lifetime, triggerRadius: mine.triggerRadius, color: MINE_COLOR, look: 'mine', gravity: false, mass: 0, shootable: true };
+  spawnProjectile(world, s, { ...behind(world, s, MINE_RADIUS), angle: turned(s.angle, HALF_TURN), speed: 0, ab, noFriendly: true });
+}
+
+// ---------------------------------------------------------------- split shots
+
+/** Whether a gun can be split: shots or a beam that leave from the ship. */
+export const canSplit = (ab: Ability): boolean => ab.type === 'beam' || (ab.type === 'projectile' && ab.spawnAt !== 'enemy');
+
+/** The main gun fires: if it is this use's turn to be split in three, how. Counts the use. */
+export function splitsNow(s: Ship, ab: Ability): Gear['splitShot'] | null {
+  const split = s.cfg.gear?.splitShot;
+  return split && ab === s.cfg.primary && s.gear!.shots++ % split.every === 0 ? split : null;
+}
+
+// ---------------------------------------------------------------- bank shots
+
+/** Whether an ability's shots can bank: beams, and shots that don't lie in wait or open something where they stop. */
+export const canBank = (ab: Ability): boolean => ab.type === 'beam' || (ab.type === 'projectile' && !ab.triggerRadius && !ab.well && !ab.zone && ab.spawnAt !== 'enemy');
+
+/** The way from `at`, on the surface of `body`, to the enemy (or a decoy). Null if that is cloaked or behind the body. */
+export function bankCourse(world: World, owner: Ship, at: Point, body: Asteroid | CentralBody): Radians | null {
+  const target = lureOf(world, owner, at);
+  if (!target || isCloaked(target)) return null;
+  const way = world.arena.bearing(at, target);
+  return cos(normAngle(way - world.arena.bearing(body, at))) > 0 ? way : null;
+}
+
+/** A shot has bounced off a body: it turns on the enemy, if that is on this side of it, and has all its time again. */
+export function bankOff(world: World, p: Projectile, body: Body | CentralBody): void {
+  const way = bankCourse(world, p.owner, p, body as Asteroid | CentralBody);
+  if (way !== null) setCourse(p, way, speedOf(p));
+  if (!p.fuse) p.age = 0;
+}
+
+// ---------------------------------------------------------------- ram
+
+/** What a ship's built-in ram does to something it touches: nothing unless it is in front, within the ram's arc. */
+export function builtInRam(world: World, s: Ship, other: Point): number {
+  const ram = s.cfg.gear?.ram;
+  return ram && within(normAngle(world.arena.bearing(s, other) - s.angle), times(toRadians(ram.arc), 0.5)) ? ram.damage : 0;
+}

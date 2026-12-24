@@ -9,7 +9,8 @@ import { endsOnRelease } from '../abilities/projectile.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
-import { fireBeam, inRange, autoTarget } from './beams.ts';
+import { layMine, splitsNow } from './gear.ts';
+import { fireBeam, fireMain, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -36,6 +37,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     const m = 1 + ((hc.maxMultiplier ?? 1) - 1) * k;
     // (Let go of in the middle of a jump or a charging beam, only its first volley comes out.)
     fireShots(world, s, ab, slot, m * endCloak(world, s) * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m), !(s.spool || s.charging));
+    if (slot === 'secondary') layMine(world, s);
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look, charge: k });
     return;
   }
@@ -170,13 +172,14 @@ export const isSwitchedOn = (ab: Ability): boolean => ['shield', 'buff', 'cloak'
 
 /** What an ability does, once it is paid for. `aim`: what an auto-aimed beam locked on to. */
 function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number, aim: Body | null): void {
+  if (slot === 'secondary') layMine(world, s); // (first, as a jump leaves it where the ship was)
   switch (ab.type) {
     case 'projectile': fireShots(world, s, ab, slot, mult); break;
     case 'beam':
       if (ab.chargeTime > 0) { endBursts(s); s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
-      else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult };
-      else if (aim) fireBeam(world, s, ab, world.arena.bearing(s, aim), { mult, allShots: true });
-      else fireBeam(world, s, ab, s.angle, { mult });
+      else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult, ...(splitsNow(s, ab) ? { sides: [new Set<number>(), new Set<number>()] } : {}) };
+      else if (aim) fireMain(world, s, ab, world.arena.bearing(s, aim), { mult, allShots: true });
+      else fireMain(world, s, ab, s.angle, { mult });
       break;
     case 'shield':
       s.shield = ab.duration;
@@ -240,7 +243,7 @@ export function release(world: World, s: Ship, slot: Slot): void {
 /** How many of the shots and drones it launched with an ability a ship has out, for maxActive. Stolen ones don't count. */
 export function countActive(world: World, s: Ship, ab: Ability): number {
   let n = 0;
-  for (const p of world.projectiles) if (p.alive && isOwn(p, s, ab)) n++;
+  for (const p of world.projectiles) if (p.alive && !p.extra && isOwn(p, s, ab)) n++;
   for (const d of world.drones) if (d.alive && isOwn(d, s, ab)) n++;
   return n;
 }
@@ -277,6 +280,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   world.useEnergy(s, cost);
   if (!running) s.wallLast = null; // a wall starts afresh
   s.channel = ab;
+  if (slot === 'secondary') layMine(world, s);
   s.tractorTarget = null;
   if (ab.trail) layWall(world, s, ab);
   else if (ab.damagePerSecond > 0) burn(world, s, ab);

@@ -5,7 +5,8 @@ import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
-import { angleOf, type Radians } from '../angles.ts';
+import { bankCourse, splitsNow } from './gear.ts';
+import { angleOf, times, toRadians, turned, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -23,7 +24,23 @@ export function fireBeam(
   { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, allShots = false }:
     { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; allShots?: boolean } = {},
 ): number {
-  const ray = fromNose(world, s, angle);
+  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, allShots });
+}
+
+/** Fire a beam ability's beam and, if the ship's gun splits this time, one either side of it. */
+export function fireMain(world: World, s: Ship, ab: BeamAbility, angle: Radians, opts: Parameters<typeof fireBeam>[4]): void {
+  fireBeam(world, s, ab, angle, opts);
+  const split = splitsNow(s, ab);
+  if (split) for (const way of [1, -1]) fireBeam(world, s, ab, turned(angle, times(toRadians(split.angle), way)), opts);
+}
+
+/** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off`. */
+function shine(
+  world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians,
+  { hitSet, visualDuration, mult, width, emit, allShots }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; allShots: boolean },
+  off: Asteroid | CentralBody | null = null,
+): number {
+  let stopped: Asteroid | CentralBody | null = null; // the body it ended on, which a bank shot bounces off
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from
@@ -31,21 +48,27 @@ export function fireBeam(
   const dmg = ab.damage * mult;
   for (const h of beamHits(world, s, ab, ray, drawn, allShots)) {
     if (h.at > stopT) break;
-    if (h.t.kind === 'centralBody') { stopT = h.at; break; }
+    if (h.t === off) continue;
+    if (h.t.kind === 'centralBody') { stopT = h.at; stopped = h.t; break; }
     const t = h.t;
     if (hitSet?.has(t.id)) { if (!ab.pierces) { stopT = h.at; break; } continue; }
     const { x: hx, y: hy } = ray.pointAt(h.at);
     // A ship behind a holo-field may not be where the beam thinks it is.
     if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { hitSet?.add(h.t.id); dodged.add(h.t.id); continue; }
-    if (!ab.pierces) stopT = h.at;
+    if (!ab.pierces) { stopT = h.at; if (t.kind === 'asteroid') stopped = t; }
     hitSet?.add(h.t.id);
     // (A held beam does no damage between its ticks.)
     if (t.kind === 'projectile' || dmg > 0) afterTurns(world, () => beamHit(world, s, ab, t, dmg, mult, hx, hy));
     if (t.kind !== 'projectile' && dmg > 0) first ??= t;
     if (!ab.pierces) break;
   }
-  if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
+  if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look, ...(off ? { arc: true } : {}) });
+  if (off) return stopT;
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet, dodged);
+  if (stopped && emit && s.cfg.gear?.bankShot) {
+    const at = ray.pointAt(stopT), way = bankCourse(world, s, at, stopped);
+    if (way !== null) shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet, visualDuration, mult, width, emit, allShots }, stopped);
+  }
   return stopT;
 }
 

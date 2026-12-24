@@ -4,7 +4,7 @@
 
 import type { Radians } from './angles.ts';
 import type {
-  Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, ProjectileAbility, ShipConfig, Slot,
+  Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
   ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook,
 } from './types.ts';
 
@@ -48,7 +48,9 @@ export interface Ship extends Body {
   player: number;
   /** Which side it fights for. Ships on one side are allies: their weapons, drones and computer pilots leave each other alone. */
   side: number;
-  cfg: ShipConfig;
+  cfg: FittedShip;
+  /** For a ship with gear (src/sim/gear.ts): seconds until it can lay its next mine and its next bit of fire, and how often its main gun has fired. */
+  gear?: { mine: number; fire: number; shots: number };
   angle: Radians;
   crew: number;
   crewMax: number;
@@ -64,7 +66,7 @@ export interface Ship extends Body {
   /** A beam charging up. */
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
   /** A sweeping beam: each target is hit once. */
-  sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number } | null;
+  sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number; /** What the two beams beside it have hit, when it is split. */ sides?: Set<number>[] } | null;
   /** A burst of shots under way in each slot: the volleys still to come, and the time to the next. */
   salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number } | null>;
   /** A jump drive spooling. */
@@ -90,6 +92,7 @@ export interface Ship extends Body {
   holdCharge: { ab: ProjectileAbility; slot: Slot; t: number } | null;
   /** Where the light wall being laid got to. */
   wallLast: [number, number] | null;
+  /** Seconds until a light wall or a trail of fire can hurt it again. */
   wallHitCooldown: number;
   /** Recent [x, y, vx, vy, angle] samples, kept only by ships that can rewind time. */
   trail: [number, number, number, number, Radians][] | null;
@@ -171,6 +174,10 @@ export interface Projectile extends Body {
   returns: ProjectileAbility['returns'] | null;
   returning: boolean;
   bounces: number;
+  /** How many times it can still bounce and turn on the enemy (a bank shot). */
+  banks?: number;
+  /** One of the two beside a split shot, which don't count towards maxActive. */
+  extra?: boolean;
   noFriendly: boolean;
   /** Id of the ship that has already dodged this shot (holo-field). */
   missed?: number | null;
@@ -212,13 +219,13 @@ export interface Well extends Moving {
 
 /**
  * A lingering damage field: a psionic storm, which burns whoever stays in it,
- * or a flak cloud, which hits each thing that touches it once and shreds
- * enemy shots.
+ * a flak cloud, which hits each thing that touches it once and shreds
+ * enemy shots, or the fire a hot exhaust leaves.
  */
 export interface Zone extends Moving {
   id: number;
   kind: 'zone';
-  look: 'storm' | 'flak';
+  look: 'storm' | 'flak' | 'fire';
   owner: Ship;
   radius: number;
   dps: number;

@@ -318,7 +318,8 @@ Every `config/teams.json` setting is in [docs/config-reference.md](docs/config-r
 Pick **Gauntlet** at the top of the menu. One player flies one ship against a line of eight computer ships, each
 harder than the last: at first light ships with easy pilots, at the end the strongest ships with hard ones, and more
 hazards. The crew you have left goes on to the next fight, and a fifth of the full crew comes back
-after each win. Then you pick one of three: a repair, or an upgrade that lasts for the whole run. When your ship is lost the
+after each win. Then you pick one of three: a repair, or an upgrade that lasts for the whole run. Most make the ship better at something; five change how it plays:
+shots that split in three or bounce off rocks at the enemy, mines, burning exhaust, and a ram on the nose. When your ship is lost the
 run is over, even if it takes the other one along.
 
 A win is worth 100 points against an easy pilot, 200 against a normal one and 300 against a hard one, times the

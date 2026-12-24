@@ -25,7 +25,7 @@ import { powerUpWait, updatePowerUps } from './sim/power-ups.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { takeTurns, updateTether } from './sim/ships.ts';
 import { hypot } from './trig.ts';
-import type { BeamAbility, CameraConfig, GameConfig, Input, ShipConfig, Slot } from './types.ts';
+import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, Slot } from './types.ts';
 import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, PowerUp, Projectile, Ship, SimEvent, Target, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
@@ -126,7 +126,7 @@ export class World {
   beforeStep?: () => void;
 
   /** `game` is config/game.json (with defaults applied); `ships` is one ship config per player. */
-  constructor(game: GameConfig, ships: ShipConfig[], opts: WorldOptions = {}) {
+  constructor(game: GameConfig, ships: FittedShip[], opts: WorldOptions = {}) {
     this.maxBodies = opts.maxBodies ?? Infinity;
     game = withHazardLevel(game, opts.hazardLevel ?? 'normal');
     this.game = game;
@@ -183,7 +183,7 @@ export class World {
     list.push(thing);
   }
 
-  makeShip(cfg: ShipConfig, player: number, biggestHull = cfg.radius, side = player): Ship {
+  makeShip(cfg: FittedShip, player: number, biggestHull = cfg.radius, side = player): Ship {
     const start = this.game.match.startPositions[player % this.game.match.startPositions.length];
     // Moved just inside or outside the belt if it would start in it.
     const at = startClearOfBelt(this, start, biggestHull);
@@ -210,6 +210,7 @@ export class World {
       heldShot: { primary: false, secondary: false },
       centralBodyHitCooldown: 0, crashedInto: null, thrusting: false, alive: true, muzzleIndex: 0,
     };
+    if (cfg.gear) ship.gear = { mine: 0, fire: 0, shots: 0 };
     const rewind = abilityOfType(cfg, 'rewind');
     if (rewind) { ship.trail = []; ship.trailMax = Math.ceil(rewind.seconds / TRAIL_STEP) + 1; }
     if (this.game.match.startOrbiting) {

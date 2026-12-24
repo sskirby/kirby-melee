@@ -218,6 +218,7 @@ function builtIn({ upgrades, ship, base }: GauntletRun): { picked: [GauntletUpgr
     const percent = Math.round(((all[stat] ?? 1) - 1) * 100);
     return percent ? [`${STAT_NAMES[stat]} ${percent > 0 ? '+' : '−'}${Math.abs(percent)}%`] : [];
   });
+  effects.push(...counted(upgrades.filter((u) => u.fit)).map(([u]) => u.name.toLowerCase()));
   return { picked: counted(upgrades), effects: effects.join(', ') || 'no change' };
 }
 

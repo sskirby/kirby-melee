@@ -513,6 +513,30 @@ export interface UpgradeStats {
   abilityCost?: Positive;
 }
 
+/** What an upgrade of the gauntlet builds into a ship that changes how it plays (src/sim/gear.ts). */
+export interface Gear {
+  splitShot?: { every: Count; angle: Degrees };
+  bankShot?: { bounces: Count };
+  mineLayer?: {
+    damage: Positive;
+    triggerRadius: Positive;
+    lifetime: Positive;
+    /** @minimum 0.1 */
+    every: number;
+  };
+  hotExhaust?: {
+    damage: Positive;
+    radius: Positive;
+    lifetime: Positive;
+    /** @minimum 0.05 */
+    every: number;
+  };
+  ram?: { damage: Positive; arc: Degrees };
+}
+
+/** A ship as it flies: with what the gauntlet's upgrades built into it, if any. */
+export type FittedShip = ShipConfig & { gear?: Gear };
+
 export interface GauntletUpgrade {
   /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
   id: string;
@@ -521,7 +545,8 @@ export interface GauntletUpgrade {
   icon: string;
   description: string;
   limit: Count;
-  multiply: UpgradeStats;
+  multiply?: UpgradeStats;
+  fit?: Gear;
 }
 
 /** One fight of a gauntlet: who comes, and where. */

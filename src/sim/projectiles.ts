@@ -1,11 +1,12 @@
 // Shots: launching volleys, flying (homing, orbiting, returning), and what
 // they do when they burst, explode, stop or hit.
 
-import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Radians } from '../angles.ts';
+import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Degrees, type Radians } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { afterTurns, isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
+import { bankOff, canBank, splitsNow } from './gear.ts';
 import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
@@ -137,6 +138,9 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     noFriendly: !!(o.noFriendly || ab.orbit || ab.returns),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
+  if (o.extra) p.extra = true;
+  const { bankShot } = owner.cfg.gear ?? {};
+  if (bankShot && o.ability && canBank(o.ability)) p.banks = bankShot.bounces;
   world.add(world.projectiles, p);
   return p;
 }
@@ -170,8 +174,9 @@ function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
 
 export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1): void {
   if (ab.spawnAt === 'enemy') { beamIn(world, s, ab, mult); return; }
+  const split = splitsNow(s, ab);
   if (ab.orbit) {
-    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: freeOrbitPlace(world, s, ab) });
+    for (let i = 0; i < (split ? 3 : 1); i++) spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: freeOrbitPlace(world, s, ab), extra: i > 0 });
     return;
   }
   const noseX = cos(s.angle), noseY = sin(s.angle);
@@ -214,10 +219,21 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
       }
     }
   }
+  if (split) fireBeside(world, s, ab, split.angle, mult, size);
   if (ab.recoil && ab.mass) {
     // Momentum goes both ways: the shot's push shoves the ship backwards.
     const k = (ab.recoil * ab.mass * ab.speed) / s.mass;
     afterTurns(world, () => kick(s, kickX, kickY, -k));
+  }
+}
+
+/** The two extra shots of a split volley, one either side of it. */
+function fireBeside(world: World, s: Ship, ab: ProjectileAbility, angle: Degrees, mult: number, size: number): void {
+  const off = turned(toRadians(angle), times(toRadians(ab.spread ?? degrees(0)), 0.5));
+  const share = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
+  for (const side of ab.sides?.length ? ab.sides : [degrees(0)]) {
+    const middle = turned(s.angle, toRadians(side));
+    for (const way of [1, -1]) spawnProjectile(world, s, { ...world.arena.pointFrom(s, middle, s.r), angle: turned(middle, times(off, way)), vx: s.vx * share, vy: s.vy * share, ab, ability: ab, mult, size, extra: true });
   }
 }
 
@@ -394,7 +410,8 @@ export function ricochet(world: World, p: Projectile, body: Body | CentralBody):
   if (away < 0) kick(p, nx, ny, -2 * away);
   const out = body.r + p.r + 1 - d;
   if (out > 0) world.arena.shift(p, nx * out, ny * out);
-  if (p.bounces > 0) p.bounces--;
+  if (p.banks) { p.banks--; bankOff(world, p, body); }
+  else if (p.bounces > 0) p.bounces--;
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
 }
 
