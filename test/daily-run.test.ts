@@ -37,9 +37,9 @@ beforeEach(() => {
 afterEach(() => { globalThis.fetch = fetch; });
 
 const loaded = async ({ game }: BareGame) => { await sleep(1); while (game.daily.loading) await sleep(1); };
-/** The game with today's run picked, somebody at the keys. */
-async function openToday(): Promise<BareGame> {
-  const p = await openReleased();
+/** The game with today's run picked, somebody at the keys. `wins`: how many they try for. */
+async function openToday(wins?: number): Promise<BareGame> {
+  const p = await openReleased(wins);
   p.game.setToday(true);
   void p.game.daily.loadToday(); // (the screen's own effect: they don't run here)
   await loaded(p);
@@ -79,10 +79,10 @@ test('players of the same run are offered the same upgrades, whatever they picke
 });
 
 test('each try is sent with its day and a number of its own, and comes to the same when it is played again', async () => {
-  const p = await openToday(), { game } = p, arrived = async () => { while (game.leaderboard.sending === 'sending') await sleep(1); };
+  const p = await openToday(Infinity), { game } = p, arrived = async () => { while (game.leaderboard.sending === 'sending') await sleep(1); };
   game.setMyName('Sean');
   flyRun(p, 4);
-  assert.ok(game.gauntlet!.won, 'this seed brings a win');
+  assert.ok(game.gauntlet!.won > 2, 'this seed brings a long run');
   const sent = game.runToSend!;
   assert.deepEqual([sent.day, sent.seed, sent.ship], [DAY, 4, RUN.ship]);
   assert.deepEqual(asSentRun(asked.at(-1)!.body), sent, 'by itself');
