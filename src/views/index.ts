@@ -31,7 +31,7 @@ export function makeView(host: ViewHost, e: Drawable): EntityView<Drawable> {
 
 /**
  * What the view of `e` is built from: everything its constructor reads, except the id and what `update` keeps up
- * with (the colour of a shot or drone, which an effector changes). A view fits any other
+ * with (the colour of a shot or drone and its player's, which an effector changes). A view fits any other
  * thing with the same id and the same answer here, and must be rebuilt for one with another (Renderer.refitViews).
  */
 export function builtFrom(e: Drawable): string {

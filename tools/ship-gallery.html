@@ -72,9 +72,10 @@
     let items;
     if (params.has('props')) {
       const owner = (id) => ships.find((s) => s.id === id) ?? ships[0];
-      const shot = (look, id, slot = 'primary') => {
+      const { playerColors } = game.render;
+      const shot = (look, id, slot = 'primary', player) => {
         const cfg = owner(id), ab = cfg[slot];
-        const p = buildProjectile(look, ab.color, cfg.model);
+        const p = buildProjectile(look, ab.color, cfg.model, player);
         return { name: `${look} (${cfg.name})`, root: p.obj, update: (t, dt) => animateParts(p.anim, t, dt, 1) };
       };
       items = [
@@ -85,11 +86,11 @@
         }),
         ...DRONE_TYPES.map((type) => {
           const cfg = ships.find((s) => s.secondary?.drone === type) ?? ships[0];
-          const d = buildDrone(type, cfg.secondary.color, cfg.model);
+          const d = buildDrone(type, playerColors[0], cfg.model);
           return { name: `${type} drone (${cfg.name})`, root: d.obj, update: (t, dt) => animateParts(d.anim, t, dt, 1) };
         }),
-        shot('slug', 'bastion_carrier'), shot('missile', 'talon_interceptor', 'secondary'), shot('crystal', 'shard_lattice'),
-        shot('mine', 'mire_leech', 'secondary'), shot('shard', 'shard_lattice'),
+        shot('slug', 'bastion_carrier'), shot('missile', 'talon_interceptor', 'secondary', playerColors[0]), shot('crystal', 'shard_lattice'),
+        shot('mine', 'mire_leech', 'secondary', playerColors[0]), shot('shard', 'shard_lattice'),
       ];
       for (const it of items) it.root.scale.setScalar(SIZE * 0.8);
     } else if (params.has('planets')) {

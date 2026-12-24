@@ -133,7 +133,9 @@ a time, like the computer pilot), so it can't turn a ship faster, and online
 play and replays are unchanged; what it adds is exact aim, to make up for a
 small screen and thumbs covering it. Holding an ability button repeats it like
 holding its key. The stick flies the first human player (online: your ship),
-so one phone is one player.
+so one phone is one player: choosing Human for one player makes the other a
+computer. Two people can share a tablet that has a keyboard: press any key on it, and both
+can be human.
 
 Play with the phone held sideways. The first tap asks for full screen where
 the browser allows it (Android, iPads), and a button on the menu and the pause screen asks

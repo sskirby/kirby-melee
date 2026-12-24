@@ -742,9 +742,16 @@ test('on a phone the lists fill the height however little is in them', async ({ 
 
 test('on a phone with a keyboard the menu fits too, and picking by key keeps the card clear of the buttons', async ({ page }) => {
   await openGame(page);
-  await page.evaluate(() => window.kirbyMelee.setHuman(1, true));
   await page.setViewportSize({ width: 640, height: 360 });
+  // Until a key shows that there is a keyboard, only one of the two is human. (Clicks, as the first tap would go full screen.)
+  const human = (i: number) => page.locator(`.player[data-player="${i}"]`).getByRole('button', { name: 'Human' });
+  await human(1).click();
+  await expect(human(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(human(0)).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('KeyS');
+  await human(0).click();
+  await expect(human(0)).toHaveAttribute('aria-pressed', 'true');
+  await expect(human(1)).toHaveAttribute('aria-pressed', 'true');
   await tick(page);
   expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), 'scrolls sideways').toBe(0);
   const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
