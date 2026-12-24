@@ -74,7 +74,7 @@ function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number
 function catchUp(h: Lockstep, g: Lockstep) {
   const { send } = h;
   h.send = (m) => { if (m.type === 'ticks') g.receive(JSON.parse(JSON.stringify(m))); };
-  h.owesAck = true;
+  h.guests[0].owesAck = true;
   h.flush();
   h.send = send;
   while (g.tick < h.tick) { assert.ok(g.backlog > 0); g.stepOnce(); }
@@ -120,7 +120,7 @@ test('the host never waits for the guest\'s keys, however late; with a long enou
   const short = pair({ latency: 12, delayTicks: 12 });
   short.run(40);
   short.stalls.fill(0);
-  short.sides[0].lateTicks = 0;
+  short.sides[0].guests[0].lateTicks = 0;
   short.run(600);
   assert.deepEqual(short.stalls, [0, 0]);
   assert.equal(short.sides[0].lateTicks, 1200, 'every key came too late for its tick');
@@ -128,7 +128,7 @@ test('the host never waits for the guest\'s keys, however late; with a long enou
   tuned.targets[1] = 50;
   tuned.run(100); // the first inputs were sent at the starting delay
   tuned.stalls.fill(0);
-  tuned.sides[0].lateTicks = 0;
+  tuned.sides[0].guests[0].lateTicks = 0;
   tuned.run(500);
   assert.deepEqual(tuned.stalls, [0, 0]);
   assert.equal(tuned.sides[0].lateTicks, 0);
@@ -140,7 +140,7 @@ const THRUST = 1, LEFT = 2, FIRE = 8, PAUSE = 32, RESUME = 64;
 /** A host in a duel, `late` ticks past the guest's keys, and what it played as the guest's from then on. */
 function hosting() {
   const h = new Lockstep({ world: new World(game, [ships[2], ships[5]], { seed: 77 }), me: 0, delayTicks: 4, hashEvery: 60, send: () => {} });
-  const hear = (...b: number[]) => h.receive({ type: 'in', w: h.seed, t: h.theirsTo, b, at: h.tick, ack: h.tick });
+  const hear = (...b: number[]) => h.receive({ type: 'in', w: h.seed, t: h.guests[0].theirsTo, b, at: h.tick, ack: h.tick });
   const played: number[] = [];
   h.onTick = (_t, _p1, p2) => played.push(p2);
   return { h, hear, play: (n: number) => { played.length = 0; for (let i = 0; i < n; i++) assert.ok(h.advance(NO_KEYS)); return played.slice(); } };
@@ -183,10 +183,10 @@ test('a request to pause or go on that came too late counts with the next tick, 
   hear(PAUSE);
   play(1);
   play(2);
-  hear(...Array(h.tick - h.theirsTo - 1).fill(0), PAUSE, RESUME); // the last of them is for the next tick, so just in time
+  hear(...Array(h.tick - h.guests[0].theirsTo - 1).fill(0), PAUSE, RESUME); // the last of them is for the next tick, so just in time
   play(3);
   assert.ok(!h.paused);
-  hear(...Array(h.tick - h.theirsTo - 1).fill(0), PAUSE, RESUME);
+  hear(...Array(h.tick - h.guests[0].theirsTo - 1).fill(0), PAUSE, RESUME);
   assert.deepEqual(play(1), [RESUME], 'and nothing of the other, or this would pause it');
   assert.ok(!h.paused);
 });
@@ -227,7 +227,7 @@ test('a guest that never says it has our ticks, however many keys it sends, stop
   let longest = 0;
   h.send = (m) => { if (m.type === 'ticks') { longest = Math.max(longest, m.b.length / 2); assert.ok(m.b.every(Number.isInteger)); } };
   for (let i = 0; i < 4000; i++) {
-    h.receive({ type: 'in', w: h.seed, t: h.theirsTo, b: [0, 0, 0, 0], at: 0, ack: 0 });
+    h.receive({ type: 'in', w: h.seed, t: h.guests[0].theirsTo, b: [0, 0, 0, 0], at: 0, ack: 0 });
     h.advance(NO_KEYS);
     h.advance(NO_KEYS);
     h.flush();
@@ -254,7 +254,7 @@ test('nonsense about how far the other side is counts for nothing', () => {
   hear(0);
   play(3);
   h.receive({ type: 'in', w: h.seed, t: 1, b: [0], at: 1e6, ack: 2 });
-  assert.deepEqual([h.lastRemoteTick, h.theirsTo], [0, 1]);
+  assert.deepEqual([h.guests[0].lastRemoteTick, h.guests[0].theirsTo], [0, 1]);
   const g = new Lockstep({ world: new World(game, [ships[2], ships[5]], { seed: 77 }), me: 1, delayTicks: 4, hashEvery: 60, send: () => {} });
   g.receive({ type: 'ticks', w: g.seed, t: 0, b: Array(2 * 1201).fill(0), ack: 0, came: 0 });
   assert.equal(g.backlog, 0, 'more than we keep');
@@ -349,12 +349,12 @@ test('the host says how the guest\'s keys fare, and with the delay that calls fo
     const { needed } = g.timing;
     targets[1] = needed;
     run(100);
-    h.lateTicks = 0;
+    h.guests[0].lateTicks = 0;
     run(200);
     assert.equal(h.lateTicks, 0, `${latency}: ${needed} ticks are enough`);
     targets[1] = needed! - 1;
     run(100);
-    h.lateTicks = 0;
+    h.guests[0].lateTicks = 0;
     run(200);
     assert.ok(h.lateTicks > 0, `${latency}: one less is not`);
   }
@@ -418,11 +418,11 @@ test('keys from another duel, or acknowledging keys never sent, are ignored', ()
   const { sides, run } = pair();
   run(50);
   const [h] = sides;
-  const before = { acked: h.acked, theirsTo: h.theirsTo, inputs: [...h.inputs[1]] };
+  const before = { acked: h.guests[0].acked, theirsTo: h.guests[0].theirsTo, inputs: [...h.inputs[1]] };
   // The last duel started at tick 0 too, so its late keys look near enough to this one's.
-  h.receive({ type: 'in', w: (h.seed + 7919) >>> 0, t: h.theirsTo, b: [31, 31, 31], at: h.tick, ack: h.scheduledTo });
-  h.receive({ type: 'in', w: h.seed, t: h.theirsTo, b: [31, 31, 31], at: h.tick, ack: h.scheduledTo + 5 });
-  assert.deepEqual({ acked: h.acked, theirsTo: h.theirsTo, inputs: [...h.inputs[1]] }, before);
+  h.receive({ type: 'in', w: (h.seed + 7919) >>> 0, t: h.guests[0].theirsTo, b: [31, 31, 31], at: h.tick, ack: h.scheduledTo });
+  h.receive({ type: 'in', w: h.seed, t: h.guests[0].theirsTo, b: [31, 31, 31], at: h.tick, ack: h.scheduledTo + 5 });
+  assert.deepEqual({ acked: h.guests[0].acked, theirsTo: h.guests[0].theirsTo, inputs: [...h.inputs[1]] }, before);
 });
 
 test('a longer delay carries the held keys through the gap; a shorter one skips a tick and still sends every frame\'s keys', () => {
@@ -626,8 +626,8 @@ test('inputs and fingerprints far from the current tick are dropped', () => {
   run(50);
   const [h, g] = sides;
   const before = h.inputs[1].size;
-  h.receive({ type: 'in', w: h.seed, t: 1e6, b: new Array(1000).fill(0), at: 0, ack: h.acked });
-  h.receive({ type: 'in', w: h.seed, t: 0, b: new Array(100000).fill(0), at: 0, ack: h.acked });
+  h.receive({ type: 'in', w: h.seed, t: 1e6, b: new Array(1000).fill(0), at: 0, ack: h.guests[0].acked });
+  h.receive({ type: 'in', w: h.seed, t: 0, b: new Array(100000).fill(0), at: 0, ack: h.guests[0].acked });
   assert.equal(h.inputs[1].size, before);
   h.receive({ type: 'hash', t: h.tick + 60, h: 1 });
   assert.equal(h.hostHashes.size, 0, 'the host takes no fingerprints');

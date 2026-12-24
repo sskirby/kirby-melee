@@ -50,6 +50,8 @@ test('every ability, status, hazard, power-up and gate is drawn without an error
       bodies.add(w.theme.centralBody.kind);
       for (const h of w.hazards) for (const phase of ['warning', 'firing'] as const) { Object.assign(h, { phase, t: 2, duration: 2, front: w.centralBody.r + 100 }); draw(); }
     };
+    // The first ship has everything the gauntlet's upgrades can build in (its fire is lit as it thrusts).
+    Object.assign(k.config.ships[0], { gear: Object.assign({}, ...k.config.gauntlet.upgrades.map((u) => u.fit)) });
     // Every ship with each of its abilities, in one match, as building a hull takes most of the time.
     for (let i = 0; i < ids.length; i += 2) for (const slot of ['primary', 'secondary'] as const) {
       if (slot === 'primary') match(i, i + 1);

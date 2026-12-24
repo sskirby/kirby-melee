@@ -3,7 +3,7 @@
 // The host decides everything, and its word on a tick takes the whole way there and back (Lockstep.delayTicks). So
 // the guest keeps two worlds: the one that the host has told it all about (`truth`, Lockstep.world), and a guess at what
 // comes next (`world`), a few ticks ahead of it, which is what it draws and hears. The guess is played with our own keys as they
-// are scheduled, and with the host's as far as we know them: beyond that, it goes on holding the last ones.
+// are scheduled, and with the others' as far as we know them: beyond that, it goes on holding the last ones.
 //
 // When the host's word turns out to be something else, the guess is made afresh: a copy of the truth, played on
 // silently to where the picture was. The ships glide to their new places (`drift`), and what happened in it that we
@@ -67,7 +67,7 @@ export class Foresight {
   revisions = 0;
   /** Seconds of the fight played in the last frame. */
   played = 0;
-  /** The keys it was played with, both players' packed, from the truth's next tick on. */
+  /** The keys it was played with, all players' packed, from the truth's next tick on. */
   private readonly guessed = new Map<number, number>();
   /** What it showed that the host has not told us of yet, as long as it still may. */
   private shown: Shown[] = [];
@@ -131,28 +131,30 @@ export class Foresight {
     this.onEvent(here, this.world);
   }
 
-  /** Both players' packed keys for each tick from the truth's next one up to `to`: what we know of them, and our guess at the rest. */
-  private *keysTo(to: number): Generator<[number, [number, number]]> {
-    const { inputs: [hosts, ours], own, tick } = this.lock;
-    let host = hosts.get(tick - 1) ?? 0, mine = ours.get(tick - 1) ?? 0, known = true;
+  /** Every player's packed keys for each tick from the truth's next one up to `to`: what we know of them, and our guess at the rest. */
+  private *keysTo(to: number): Generator<[number, number[]]> {
+    const { inputs, own, tick, me } = this.lock, ours = inputs[me];
+    let last = inputs.map((keys) => keys.get(tick - 1) ?? 0), known = true;
     let asked = 0; // to pause or go on, too late for its tick: the host does it with the next one
     for (let t = tick - LATE; t < to; t++) {
       const told = ours.get(t), sent = own.get(t);
       if (told !== undefined) asked = (requestsOf(sent ?? 0) || asked) & ~requestsOf(told); // (of two, the last)
       if (t < tick) continue;
-      const hostTold = hosts.get(t);
-      if (hostTold === undefined && known) { known = false; host = this.holdsOn(host, t); }
-      host = hostTold ?? host;
-      mine = told ?? (sent ?? controlsOf(mine)) | asked;
+      const guessing = known && told === undefined; // (the host tells us of everybody's keys at once)
+      if (guessing) known = false;
+      last = last.map((keys, p) => {
+        if (p === me) return told ?? (sent ?? controlsOf(keys)) | asked;
+        return inputs[p].get(t) ?? (guessing ? this.holdsOn(p, keys, t) : keys);
+      });
       if (told === undefined) asked = 0;
-      yield [t, [host, mine]];
+      yield [t, last];
     }
   }
 
-  /** The keys the host probably goes on holding from tick `t`, after `last`. One to fire that was only just pressed is more likely tapped: holding it would show a second shot that never comes. */
-  private holdsOn(last: number, t: number): number {
+  /** The keys another player probably goes on holding from tick `t`, after `last`. One to fire that was only just pressed is more likely tapped: holding it would show a second shot that never comes. */
+  private holdsOn(player: number, last: number, t: number): number {
     let held = controlsOf(last);
-    for (let i = 2; i <= TAP && held & FIRE_BITS; i++) held &= ~FIRE_BITS | (this.lock.inputs[0].get(t - i) ?? 0);
+    for (let i = 2; i <= TAP && held & FIRE_BITS; i++) held &= ~FIRE_BITS | (this.lock.inputs[player].get(t - i) ?? 0);
     return held;
   }
 
@@ -160,7 +162,7 @@ export class Foresight {
   private wrong(): boolean {
     // (While a ship lives on by our leave only, every tick may bring word of its end.)
     if (this.loads !== this.truth.loads || this.fates !== this.fate() || this.world.spared || this.tick < this.lock.tick) return true;
-    for (const [t, keys] of this.keysTo(this.tick)) if (this.guessed.get(t) !== both(keys)) return true;
+    for (const [t, keys] of this.keysTo(this.tick)) if (this.guessed.get(t) !== together(keys)) return true;
     return false;
   }
 
@@ -230,8 +232,8 @@ export class Foresight {
   }
 
   /** Play tick `t`. */
-  private play(t: number, keys: [number, number]): void {
-    this.guessed.set(t, both(keys));
+  private play(t: number, keys: number[]): void {
+    this.guessed.set(t, together(keys));
     const flip = pauseFlip(keys, this.paused);
     if (flip >= 0) { this.paused = !this.paused; this.pausedBy = flip; }
     if (!this.paused) this.stepOn(keys.map(unpackInput));
@@ -299,4 +301,5 @@ export class Foresight {
 }
 
 const NO_KEYS: Input[] = [];
-const both = ([a, b]: readonly [number, number]) => a * 256 + b;
+/** As one number. (Seven bits each, so for up to seven players.) */
+const together = (keys: readonly number[]) => keys.reduce((all, k) => all * 128 + k, 0);

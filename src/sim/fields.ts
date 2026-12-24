@@ -1,7 +1,7 @@
 // Lingering areas: psionic storms, flak clouds and light walls.
 
 import { shootDown } from './projectiles.ts';
-import { damage, damageShip, damageAsteroid, FLAK } from './damage.ts';
+import { damage, damageShip, damageAsteroid, FIRE, FLAK } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Point, Wall, Zone } from '../entities.ts';
 
@@ -9,6 +9,7 @@ export function updateZones(world: World): void {
   for (const z of world.zones) {
     z.t -= world.dt;
     if (z.t <= 0) { z.alive = false; continue; }
+    if (z.look === 'fire') { scorch(world, z); continue; }
     if (z.damage || z.shredsShots) flakHits(world, z);
     if (!z.dps) continue;
     for (const t of world.hostileTargets(z.owner)) {
@@ -43,6 +44,22 @@ export function flakHits(world: World, z: Zone): void {
     for (const q of world.projectiles) {
       if (q.alive && q.owner.side !== z.owner.side && world.arena.distance(z, q) <= z.radius + q.r) shootDown(world, q);
     }
+  }
+}
+
+/** Seconds between two burns of a ship that stays in fire, however much of it there is. */
+const BURN_EVERY = 0.3;
+
+/** The fire a hot exhaust left: it burns the enemy ships in it again and again, and each drone once. */
+export function scorch(world: World, z: Zone): void {
+  for (const t of world.hostileTargets(z.owner)) {
+    if (world.arena.distance(z, t) > z.radius + t.r) continue;
+    if (t.kind === 'ship') {
+      if (t.burnCooldown) continue;
+      t.burnCooldown = BURN_EVERY;
+    } else if (z.hit[t.id]) continue;
+    z.hit[t.id] = true;
+    damage(world, t, z.damage, t.x, t.y, z.owner, FIRE);
   }
 }
 

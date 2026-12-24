@@ -14,12 +14,15 @@ export interface SentRun {
   release: string;
   /** The ship's id. */
   ship: string;
+  /** Of the daily run, whose seed is the day's (DayRun, src/day.ts), any number that tells this try from others. */
   seed: number;
   /** Which of the offers was taken after each win but the last. */
   picks: number[];
   /** Every key pressed (KeyLog, src/run-keys.ts). */
   keys: string;
   points: number;
+  /** The day it is of, if it is a daily run. */
+  day?: number;
 }
 
 /** One line of the list, as the service gives it out. */
@@ -35,7 +38,7 @@ export interface ShownRun {
 export const LISTED = 100;
 
 /** Why the service did not take a run. */
-export type Refusal = 'too-often' | 'not-a-run' | 'name' | 'sent-before' | 'full';
+export type Refusal = 'too-often' | 'not-a-run' | 'name' | 'sent-before' | 'full' | 'day-over';
 
 /** The longest run that can be sent, in steps of the simulation: close to an hour of fighting. */
 export const MAX_RUN_STEPS = 400_000;
@@ -61,11 +64,12 @@ const whole = (n: unknown, most: number): n is number => Number.isInteger(n) && 
 
 /** The run in what somebody sent, without anything else that was in it, or null if it can't be one. */
 export function asSentRun(sent: unknown): SentRun | null {
-  const { release, ship, seed, picks, keys, points } = (sent ?? {}) as Partial<Record<keyof SentRun, unknown>>;
+  const { release, ship, seed, picks, keys, points, day } = (sent ?? {}) as Partial<Record<keyof SentRun, unknown>>;
   if (typeof release !== 'string' || !/^[0-9a-f]{40}$/.test(release)) return null; // (a copy not built by GitHub is 'dev')
   if (typeof ship !== 'string' || !/^[\w-]{1,60}$/.test(ship)) return null;
   if (!whole(seed, 2 ** 32 - 1) || !whole(points, 1e9)) return null;
   if (!Array.isArray(picks) || picks.length > MAX_PICKS || !picks.every((p) => whole(p, 99))) return null;
   if (typeof keys !== 'string' || !keys || keys.length > MAX_KEYS_LENGTH || !/^[A-Za-z0-9+/]+={0,2}$/.test(keys)) return null;
-  return { release, ship, seed, picks: [...picks], keys, points };
+  if (day !== undefined && !whole(day, 1e6)) return null;
+  return { release, ship, seed, picks: [...picks], keys, points, ...(day !== undefined && { day }) };
 }

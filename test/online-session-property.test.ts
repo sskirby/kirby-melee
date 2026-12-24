@@ -10,7 +10,7 @@ import { check, seldom } from './property.ts';
 import { Room, shipped, wait, type RoomLink } from './room.ts';
 import { FakeGame } from './fakes/game.ts';
 import { RANDOM_SHIP } from '../src/picks.ts';
-import { MAX_DELAY_TICKS, SPECTATOR, type Channel } from '../src/net.ts';
+import { MAX_DELAY_TICKS, SPECTATOR, type Channel, type Lockstep } from '../src/net.ts';
 import { teamFits } from '../src/teams.ts';
 import { isReceived, PROTOCOL_VERSION, type NetMessage, type Received } from '../src/protocol.ts';
 
@@ -248,6 +248,9 @@ const LEAVES: Record<Way, string[]> = { 'guest to host': ['hello', 'bye'], 'host
 const MOST_CREW = Math.max(...config.ships.map((c) => c.crewMax ?? c.crew)), MOST_ENERGY = Math.max(...config.ships.map((c) => c.energy.max));
 const whole = (v: unknown, least: number, most = Infinity) => Number.isInteger(v) && (v as number) >= least && (v as number) <= most;
 
+/** The first of our ticks, or of our keys, that the other side has not said it has. */
+const ackedBy = (lock: Lockstep) => (lock.guests[0] ?? lock).acked;
+
 /** What the session keeps of what it was told is what it can use. */
 function keepsOnlySense({ online: session, world, teamMatch }: FakeGame) {
   const { lock, start, watchers, rtts, guestConfig, final, results, me } = session!;
@@ -269,8 +272,8 @@ function keepsOnlySense({ online: session, world, teamMatch }: FakeGame) {
   assert.equal(world!.ships.length, 2);
   assert.ok(whole(lock.tick, 0), `tick ${lock.tick}`);
   const ours = me === 0 ? lock.tick : lock.scheduledTo;
-  assert.ok(whole(lock.acked, 0, ours), `they have ours to ${lock.acked} of ${ours}`);
-  assert.ok(Number.isInteger(lock.lastRemoteTick), `they are at ${lock.lastRemoteTick}`);
+  assert.ok(whole(ackedBy(lock), 0, ours), `they have ours to ${ackedBy(lock)} of ${ours}`);
+  for (const { lastRemoteTick } of lock.guests) assert.ok(Number.isInteger(lastRemoteTick), `they are at ${lastRemoteTick}`);
   for (const keys of [...lock.inputs, lock.own]) for (const [t, bits] of keys) assert.ok(Number.isInteger(t) && Math.abs(t - lock.tick) < 5000 && whole(bits, 0, 127), `keys ${bits} at ${t}`);
   for (const [t, h] of lock.hostHashes) assert.ok(me !== 0 && lock.nearTick(t) && Number.isInteger(h), `fingerprint ${h} for ${t}`);
 }
@@ -282,7 +285,7 @@ for (const way of WAYS) {
       const m = JSON.parse(JSON.stringify(written)) as Msg; // as it travels
       const session = g.online!, { lock, me, matches } = session, { state, mode, hazardLevel } = g;
       const tick = lock?.tick, saidNext = session.next?.me, duels = g.teamMatch?.duels.length;
-      const keys = lock && [...lock.inputs, lock.own].map((k) => [...k]), acked = lock?.acked ?? 0, watching = session.watcherCount;
+      const keys = lock && [...lock.inputs, lock.own].map((k) => [...k]), acked = lock ? ackedBy(lock) : 0, watching = session.watcherCount;
       const picks = structuredClone(g.picks);
       sent.length = 0;
       tell(m);
@@ -311,7 +314,7 @@ for (const way of WAYS) {
         if (g.state !== state) assert.ok(ENDS[way].includes(m.type), `${m.type} went from ${state} to ${g.state}`);
         if (lock && session.lock) {
           assert.equal(lock.tick, tick, `${m.type} moved the match`);
-          assert.ok(lock.acked >= acked, 'they have fewer of our keys than before');
+          assert.ok(ackedBy(lock) >= acked, 'they have fewer of our keys than before');
           if (me !== SPECTATOR) {
             assert.deepEqual([...lock.own], keys![2], `${m.type} changed my keys`);
             if (m.type !== (me === 0 ? 'in' : 'ticks') || m.w !== lock.seed) assert.deepEqual(lock.inputs.map((k) => [...k]), keys!.slice(0, 2), 'keys from another duel');
