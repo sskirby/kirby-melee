@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sound } from '../src/audio.ts';
 import { fakeSound, soundConfig } from './fakes/synth.ts';
-import { byId, duel, run } from './arena.ts';
-import type { World } from '../src/sim.ts';
+import { byId, config, duel, run, weightless } from './arena.ts';
+import { World } from '../src/sim.ts';
 import type { Input } from '../src/types.ts';
 
 test('a weapon hit plays the most specific sound the events list has', () => {
@@ -71,6 +71,28 @@ test('a jump that comes off plays its spool-up out; one lost to a shutdown, or t
   dead.w.damageShip(dead.s, 999);
   dead.play(0.02);
   assert.equal(dead.synth.sounding().length, 0);
+});
+
+test('a gate is heard opening until its ship comes; one that nobody comes through any more falls silent', () => {
+  const opening = () => {
+    const w = new World(weightless, [byId('talon_interceptor'), byId('chrome_raider')], { seed: 3, reserves: [[byId('red_marlin')], []] });
+    const { sound, synth, clock } = fakeSound({ events: { 'gate.opening': 'whirl' }, sounds: { whirl: {} } });
+    w.onEvent = (ev, world: World) => sound.onEvent(ev, world);
+    const play = (seconds: number) => { for (let i = 0; i < seconds / w.dt; i++) { w.step([]); clock.currentTime += w.dt; sound.update(w); } };
+    w.damageShip(w.ships[0], 1000);
+    play(config.match.gate.waitSeconds - config.match.gate.openSeconds + 0.5);
+    assert.equal(synth.sounding().length, 1);
+    return { w, synth, play };
+  };
+  const came = opening();
+  came.play(1.2);
+  assert.equal(came.w.ships[0].alive, true);
+  assert.deepEqual(came.synth.played.map((p) => p.fadedAt), [null]);
+
+  const decided = opening();
+  decided.w.damageShip(decided.w.ships[1], 1000);
+  decided.play(0.05);
+  assert.equal(decided.synth.sounding().length, 0);
 });
 
 test('a charge falls silent when the ship holding it blows up', () => {

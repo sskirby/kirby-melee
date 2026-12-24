@@ -140,6 +140,8 @@ test('a guest whose match has more ships sees its next one come through a gate, 
   const { ahead, lock } = r.guest.online!, { arena } = ahead!.world;
   for (const { world } of [r.host, r.guest]) world!.beforeStep = () => { if (Math.round(world!.time / world!.dt) === 300) world!.damageShip(world!.ships[1], 1000); };
   const gates = new Set<string>();
+  const told: string[] = [];
+  r.guest.happened = (ev) => { if (ev.type === 'gate') told.push(`${ev.phase} ${ev.player}`); };
   let lost = false, jumped = 0, came = 0, last: { id: number; x: number; y: number } | null = null, frame = 0;
   r.play(6, 60, WAY, () => {
     if (ahead!.world.ships[1].alive && !came && !lost) return;
@@ -156,6 +158,7 @@ test('a guest whose match has more ships sees its next one come through a gate, 
   const { gate } = r.guest.world!.game.match;
   assert.ok(Math.abs(came / 60 - gate.waitSeconds) < 0.3, `it came after ${came / 60} s`);
   assert.equal(gates.size, 1, 'one gate, which stays where it is');
+  assert.deepEqual(told, ['opening 1', 'arrived 1'], 'heard once each');
   assert.ok(jumped < 20, `it jumped ${jumped}`);
   assert.deepEqual([ahead!.world.ships[1].cfg.id, lock!.world.ships[1].cfg.id, r.host.world!.ships[1].cfg.id, lock!.resyncs], ['red_marlin', 'red_marlin', 'red_marlin', 0]);
   const { angle } = ahead!.world.ships[1];
@@ -220,6 +223,19 @@ function events(r: Room<FakeGame, FakeGame>, type: SimEvent['type']) {
   return seen;
 }
 const stepOf = (w: World) => Math.round(w.time / w.dt);
+
+test('a gate that opens somewhere else than the guest foresaw is heard once, and another player\'s as well', async () => {
+  const { r, ahead } = await flying(), gates = events(r, 'gate');
+  const opening = (player: number, x: number) => ({ type: 'gate', phase: 'opening', player, time: 1.5, x, y: 0 }) as const;
+  const { step } = ahead.world;
+  ahead.world.step = (inputs) => { ahead.world.step = step; step.call(ahead.world, inputs); ahead.world.emit(opening(0, 0)); };
+  r.play(1 / 30, 60, WAY);
+  assert.equal(gates.length, 1);
+  ahead.confirmed(opening(0, 900));
+  assert.equal(gates.length, 1);
+  ahead.confirmed(opening(1, 900));
+  assert.equal(gates.length, 2);
+});
 
 test('after a duel the ships drift on for the guest as well, with what happens to them', async () => {
   const { r, ahead, lock, play } = await flying();

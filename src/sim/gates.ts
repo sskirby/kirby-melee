@@ -62,7 +62,10 @@ export function updateGates(world: World): void {
     if (gate && gate.t <= 0) arrived.push(world.ships[seat] = nextShip(world, s, gate));
   });
   // (Only once all are there, so that of two that arrive together both have the other to aim at.)
-  for (const s of arrived) shootOut(world, s);
+  for (const s of arrived) {
+    shootOut(world, s);
+    world.emit({ type: 'gate', phase: 'arrived', player: s.player, x: s.x, y: s.y });
+  }
   // (Last, as a new gate keeps away from where the ships are going. It takes a step at least, or its ship would never find it.)
   for (const s of world.ships) {
     if (s.alive || over || shipsToCome(world, s) <= 0 || gateOf(world, s) || s.lostFor < waitSeconds - openSeconds) continue;
@@ -74,8 +77,9 @@ export function updateGates(world: World): void {
 const gateOf = (world: World, lost: Ship): Gate | undefined => world.gates.find((g) => g.player === lost.player && g.t > -world.dt);
 
 function open(world: World, lost: Ship, t: number): void {
-  const r = gateSize(shipAfter(world, lost)!);
-  world.add(world.gates, { id: world.nextId++, kind: 'gate', player: lost.player, ...clearSpot(world, lost), r, t });
+  const r = gateSize(shipAfter(world, lost)!), { x, y } = clearSpot(world, lost);
+  world.add(world.gates, { id: world.nextId++, kind: 'gate', player: lost.player, x, y, r, t });
+  world.emit({ type: 'gate', phase: 'opening', player: lost.player, time: t, x, y });
 }
 
 /**

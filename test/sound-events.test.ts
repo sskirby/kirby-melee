@@ -67,6 +67,10 @@ test('each kind of event plays its sound', () => {
       [{ type: 'powerUp', phase: 'arriving', ...at }, ['powerUpArrive']], [{ type: 'powerUp', phase: 'gone', ...at }, ['fizzle']],
       [{ type: 'powerUp', phase: 'taken', ...ship }, ['powerUpTake']],
     ],
+    gate: [
+      [{ type: 'gate', phase: 'opening', player: 0, time: 1.5, x: 0, y: 0 }, ['gateOpen']],
+      [{ type: 'gate', phase: 'arrived', player: 0, x: 0, y: 0 }, ['gateArrive']],
+    ],
     dock: [[{ type: 'dock', crew: 1, ...ship }, ['heal']]],
     transform: [[{ type: 'transform', mode: 1, ...ship }, []]], // heard through the ability that did it
     spool: [[{ type: 'spool', time: 1, ...ship }, ['spool']]],
@@ -138,7 +142,7 @@ test('a hazard\'s sound lasts as long as what it announces', () => {
     { duration: 'time' }, null as never, 0, 0, { time: 2.5 });
   assert.equal(lasts, 2.5);
   // ...and every build-up has one.
-  for (const event of ['hazard.flare.warning', 'hazard.jets.warning', 'charge', 'spool']) {
+  for (const event of ['hazard.flare.warning', 'hazard.jets.warning', 'charge', 'spool', 'gate.opening']) {
     const recipe = shipped.sounds![shipped.events![event] as string];
     assert.ok((recipe.layers ?? [recipe]).some((layer) => layer.duration === 'time'), event);
   }

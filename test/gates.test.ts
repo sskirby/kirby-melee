@@ -9,6 +9,7 @@ import { CLOSING_SECONDS, swapShip } from '../src/sim/gates.ts';
 import { afflict, spawnProjectile } from '../src/sim/projectiles.ts';
 import { normAngle, radians } from '../src/angles.ts';
 import { speedOf } from '../src/motion.ts';
+import type { SimEvent } from '../src/entities.ts';
 import type { GameConfig, ShipConfig } from '../src/types.ts';
 import { ability } from './helpers.ts';
 import { byId, calm, config, run, ships, weightless } from './arena.ts';
@@ -44,6 +45,17 @@ test('a player who loses a ship has the next one shoot out of a gate at the near
   assert.deepEqual([w.gates.length, gate.x, gate.y], [1, x, y]);
   run(w, CLOSING_SECONDS);
   assert.equal(w.gates.length, 0);
+});
+
+test('everyone is told when a gate starts to open, how long that takes, and when the ship is there', () => {
+  const w = four(), told: (SimEvent & { type: 'gate' })[] = [];
+  w.onEvent = (ev) => { if (ev.type === 'gate') told.push(ev); };
+  lose(w, 1);
+  run(w, waitSeconds + CLOSING_SECONDS + 1);
+  const [opening, arrived] = told;
+  assert.deepEqual(told.map((ev) => [ev.phase, ev.player]), [['opening', 1], ['arrived', 1]]);
+  assert.ok(opening.phase === 'opening' && Math.abs(opening.time - openSeconds) < 0.03);
+  assert.deepEqual([opening.x, opening.y], [arrived.x, arrived.y]);
 });
 
 test('its keys fly the new ship, and nothing the lost one had is left on it', () => {
