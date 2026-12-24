@@ -2,7 +2,7 @@
 
 /**
  * For an UPDATE: erases all that was sent and all that came of it. The ship and seed stay, or the same run could be sent
- * again. A new column that holds anything of a run belongs here too (a test looks).
+ * again, and the day of a daily run, with which it is deleted a week later. A new column that holds anything of a run belongs here too (a test looks).
  */
 export const ERASE = `name = '', release = '', picks = '', keys = '', points = 0, sent_at = 0, secret_hash = NULL,
   season = NULL, won = NULL, of = NULL, upgrades = NULL, repairs = NULL, balance = NULL, problem = NULL,

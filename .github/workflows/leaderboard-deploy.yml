@@ -9,6 +9,10 @@ on:
     paths:
       - leaderboard/**
       - src/sent-run.ts
+      - src/day.ts
+      - src/opponents.ts
+      - config/ships/** # the daily run is drawn from them
+      - config/gauntlet.json
       - src/player-name.ts
       - src/sentry-dsn.ts
       - .github/workflows/leaderboard-deploy.yml

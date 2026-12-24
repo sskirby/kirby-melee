@@ -1,6 +1,7 @@
 // The shared gauntlet leaderboard's service, a Cloudflare Worker with a D1 database (README.md says how it all fits together).
 //
 //   GET  /runs?season=1   the best runs of a season that have been checked, and the best on its newest balance version
+//   GET  /runs/daily      what everyone flies today, and the best run of each player who has. ?day=20811 for one of the days before
 //   POST /runs            a finished run ({ name, secret, ...SentRun }), which nobody sees until its replay came to the same points
 //   POST /runs/delete     { secrets }: erases the runs that were sent with these, and says which those were ({ deleted: ids })
 //
@@ -10,9 +11,13 @@
 // when a run comes in and no other new one was waiting. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
 import { asSentRun, hashOf, isSecret, LISTED, MAX_DELETED, MAX_KEYS_LENGTH, MARK_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
+import { dayAt, endOf, firstKept, type DayRun } from '../src/day.ts';
+import { drawOpponents } from '../src/opponents.ts';
+import { makeRng } from '../src/util.ts';
 import { ERASE } from './erase.ts';
 import { nameToShow } from './names.ts';
 import { report } from './report.ts';
+import { FIGHTS, SHIPS } from './roster.ts';
 import { senderOf } from './sender.ts';
 
 /** The parts of Cloudflare's D1 that this uses. */
@@ -51,25 +56,63 @@ const refuse = (status: number, error: Refusal) => answer(status, { error });
 /** How long a list is given out again without asking the database, which may read only so many rows a day. */
 const LIST_MS = 60_000;
 /** The lists asked for lately, for as long as Cloudflare keeps this Worker running. */
-const lists = new WeakMap<Database, Map<number, { at: number; runs: ShownRun[] }>>();
+const lists = new WeakMap<Database, Map<string, { at: number; runs: ShownRun[] }>>();
 
-async function list(env: Env, season: number): Promise<Response> {
-  let known = lists.get(env.DB);
-  if (!known) lists.set(env.DB, known = new Map());
-  let latest = known.get(season);
-  if (!latest || Date.now() - latest.at >= LIST_MS) known.set(season, latest = { at: Date.now(), runs: await best(env, season) });
-  return answer(200, { runs: latest.runs }, 'public, max-age=60');
+async function known(env: Env, key: string, ask: () => Promise<ShownRun[]>): Promise<ShownRun[]> {
+  let all = lists.get(env.DB);
+  if (!all) lists.set(env.DB, all = new Map());
+  let latest = all.get(key);
+  if (!latest || Date.now() - latest.at >= LIST_MS) all.set(key, latest = { at: Date.now(), runs: await ask() });
+  return latest.runs;
 }
 
+const list = async (env: Env, season: number): Promise<Response> => answer(200, { runs: await known(env, `season ${season}`, () => best(env, season)) }, 'public, max-age=60');
+
+/** The columns of a list. */
+const SHOWN = `id, name, ship, points, won, of, upgrades, repairs, sent_at AS at, balance, substr(secret_hash, 1, ${MARK_LENGTH}) AS mark`;
+type ShownRow = Omit<ShownRun, 'upgrades'> & { upgrades: string };
+const asShown = (r: ShownRow): ShownRun => ({ ...r, upgrades: JSON.parse(r.upgrades) as string[] });
+
 async function best(env: Env, season: number): Promise<ShownRun[]> {
-  const shown = `FROM runs WHERE status = 'shown' AND season = ?`;
+  const shown = `FROM runs WHERE status = 'shown' AND season = ? AND day IS NULL`;
   const top = async (which: string, ...values: number[]) => (await env.DB.prepare(
-    `SELECT id, name, ship, points, won, of, upgrades, repairs, sent_at AS at, balance, substr(secret_hash, 1, ${MARK_LENGTH}) AS mark ${shown} ${which} ORDER BY points DESC, id LIMIT ${LISTED}`,
-  ).bind(season, ...values).all<Omit<ShownRun, 'upgrades'> & { upgrades: string }>()).results;
+    `SELECT ${SHOWN} ${shown} ${which} ORDER BY points DESC, id LIMIT ${LISTED}`,
+  ).bind(season, ...values).all<ShownRow>()).results;
   // (Two lists: runs flown on older versions may fill the first, and the game can show the newest version's alone.)
   const rows = [...await top(''), ...await top(`AND balance = (SELECT MAX(balance) ${shown})`, season)];
-  return [...new Map(rows.map((r) => [r.id, { ...r, upgrades: JSON.parse(r.upgrades) as string[] }])).values()]
+  return [...new Map(rows.map((r) => [r.id, asShown(r)])).values()]
     .sort((a, b) => b.points - a.points || a.id - b.id);
+}
+
+/** What everyone flies on a day, if there is anything. */
+async function dayRun(env: Env, day: number): Promise<DayRun | null> {
+  const row = await env.DB.prepare('SELECT day, seed, ship, opponents FROM days WHERE day = ?').bind(day).first<Omit<DayRun, 'opponents'> & { opponents: string }>();
+  return row && { ...row, opponents: JSON.parse(row.opponents) as string[] };
+}
+
+/** Today's, drawn by whoever asks first. Its ship is none of the last few days'. (Nobody can know it, or practise, before the day.) */
+async function todaysRun(env: Env, today: number): Promise<DayRun> {
+  const drawn = await dayRun(env, today);
+  if (drawn) return drawn;
+  const flown = (await env.DB.prepare('SELECT ship FROM days WHERE day >= ?').bind(firstKept(today)).all<{ ship: string }>()).results.map((r) => r.ship);
+  const [seed] = crypto.getRandomValues(new Uint32Array(1)), rng = makeRng(seed), fresh = SHIPS.filter((s) => !flown.includes(s.id));
+  const ship = fresh[Math.floor(rng() * fresh.length)];
+  const opponents = drawOpponents(ship, SHIPS, FIGHTS, rng).map((s) => s.id);
+  // (Two may ask at the same moment: the first one's counts.)
+  await env.DB.prepare('INSERT INTO days (day, seed, ship, opponents) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING day').bind(today, seed, ship.id, JSON.stringify(opponents)).first();
+  return (await dayRun(env, today))!;
+}
+
+/** The list of a day: each name's best run. `left`: how long today still lasts, in ms, as the player's clock may be wrong. */
+async function daily(env: Env, asked: string | null): Promise<Response> {
+  const now = Date.now(), today = dayAt(now), day = asked === null ? today : Number(asked);
+  if (!Number.isInteger(day) || day < firstKept(today) || day > today) return answer(400, { error: 'day' });
+  const run = day === today ? await todaysRun(env, today) : await dayRun(env, day);
+  const runs = run ? await known(env, `day ${day}`, async () => (await env.DB.prepare(
+    `SELECT * FROM (SELECT ${SHOWN}, ROW_NUMBER() OVER (PARTITION BY lower(name) ORDER BY points DESC, id) AS place FROM runs WHERE day = ? AND status = 'shown') WHERE place = 1 ORDER BY points DESC, id LIMIT ${LISTED}`,
+  ).bind(day).all<ShownRow & { place?: number }>()).results.map(({ place, ...r }) => asShown(r))) : [];
+  const left = endOf(today) - now;
+  return answer(200, { today, left, run, runs }, `public, max-age=${Math.min(60, Math.floor(left / 1000))}`);
 }
 
 /** The body as text, or null if it is longer than any run. (Its length may be missing or a lie, so it is counted on the way.) */
@@ -90,9 +133,24 @@ async function jsonOf(request: Request): Promise<unknown> {
   try { return JSON.parse(await bodyOf(request) ?? 'null'); } catch { return null; }
 }
 
-const HOUR_MS = 60 * 60_000;
+const HOUR_MS = 60 * 60_000, DAY_MS = 24 * HOUR_MS;
 /** How far apart the timer's ticks are. */
 const TICK_MS = 5 * 60_000;
+
+/** So many of a season's best runs are kept, and as many of the best on its newest balance version: more than are listed, to take the place of those that players delete. */
+const KEPT = 500;
+/** The others go so many days after they were sent. */
+const KEPT_DAYS = 30;
+
+/** Delete the runs that no list has any more. (Runs that wait, failed or were erased are none of this one's business.) */
+const tidy = async (env: Env, now: number) => env.DB.prepare(
+  `DELETE FROM runs WHERE id IN (SELECT id FROM (
+     SELECT id, sent_at, balance, MAX(balance) OVER (PARTITION BY season) AS newest,
+       ROW_NUMBER() OVER (PARTITION BY season ORDER BY points DESC, id) AS place,
+       ROW_NUMBER() OVER (PARTITION BY season, balance ORDER BY points DESC, id) AS place_on_version
+     FROM runs WHERE status = 'shown' AND day IS NULL
+   ) WHERE sent_at < ? AND place > ${KEPT} AND NOT (balance IS newest AND place_on_version <= ${KEPT}))`,
+).bind(now - KEPT_DAYS * DAY_MS).all();
 
 /** The workflow that checks runs. */
 const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml';
@@ -132,17 +190,23 @@ async function take(request: Request, env: Env, context: Context): Promise<Respo
   if (!run) return refuse(400, 'not-a-run');
   const { name: typed, secret } = sent as { name?: unknown; secret?: unknown }, name = nameToShow(typed);
   if (!name) return refuse(400, 'name');
+  const day = run.day ?? null;
+  if (day !== null) {
+    const today = dayAt(Date.now()), of = day >= firstKept(today) && day <= today ? await dayRun(env, day) : null;
+    if (!of) return refuse(410, 'day-over');
+    if (of.ship !== run.ship) return refuse(400, 'not-a-run');
+  }
   const picks = JSON.stringify(run.picks);
   const hash = isSecret(secret) ? await hashOf(secret) : null;
   // (`deletable`: the player can delete it with this secret. Not a run that somebody else sent, or that came without one.)
   const stored = await env.DB.prepare(
-    `INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at, secret_hash) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+    `INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at, secret_hash, day) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE (SELECT COUNT(*) FROM runs WHERE status = 'unchecked') < ${MAX_WAITING} ON CONFLICT DO NOTHING RETURNING id`,
-  ).bind(name, run.release, run.ship, run.seed, picks, run.keys, run.points, Date.now(), hash).first<{ id: number }>();
+  ).bind(name, run.release, run.ship, run.seed, picks, run.keys, run.points, Date.now(), hash, day).first<{ id: number }>();
   if (!stored) {
     const before = await env.DB.prepare(
-      `SELECT status IN ('unchecked', 'shown') AND name = ? AND release = ? AND picks = ? AND keys = ? AND points = ? AS same, secret_hash = ? AS theirs FROM runs WHERE seed = ? AND ship = ?`,
-    ).bind(name, run.release, picks, run.keys, run.points, hash, run.seed, run.ship).first<{ same: number; theirs: number | null }>();
+      `SELECT status IN ('unchecked', 'shown') AND seed = ?1 AND name = ?3 AND release = ?4 AND picks = ?5 AND keys = ?6 AND points = ?7 AS same, secret_hash = ?8 AS theirs FROM runs WHERE (seed = ?1 AND ship = ?2) OR (day = ?9 AND keys = ?6) ORDER BY seed = ?1 DESC`,
+    ).bind(run.seed, run.ship, name, run.release, picks, run.keys, run.points, hash, day).first<{ same: number; theirs: number | null }>();
     if (!before) return refuse(503, 'full');
     // The answer to the first time may have got lost, so the same run once more gets the same answer.
     const deletable = !!before.theirs;
@@ -168,6 +232,7 @@ export default {
   async fetch(request: Request, env: Env, context: Context): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/runs/delete') return request.method === 'POST' ? erase(request, env) : answer(405, { error: 'method' });
+    if (url.pathname === '/runs/daily') return request.method === 'GET' ? daily(env, url.searchParams.get('day')) : answer(405, { error: 'method' });
     if (url.pathname !== '/runs') return answer(404, { error: 'not-found' });
     if (request.method === 'GET') {
       const season = Number(url.searchParams.get('season'));
@@ -179,9 +244,13 @@ export default {
   },
   /**
    * Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the last one.
-   * If the last check failed, the next is started on the hour.
+   * If the last check failed, the next is started on the hour. The runs of days that are no longer kept go then too, and
+   * once a day the runs that no list has.
    */
   async scheduled({ scheduledTime }: { scheduledTime: number }, env: Env): Promise<void> {
-    if ((await waiting(env, scheduledTime)).ready) await startCheck(env, scheduledTime % HOUR_MS < TICK_MS);
+    const onTheHour = scheduledTime % HOUR_MS < TICK_MS;
+    if (onTheHour) for (const table of ['runs', 'days']) await env.DB.prepare(`DELETE FROM ${table} WHERE day < ?`).bind(firstKept(dayAt(scheduledTime))).all();
+    if (scheduledTime % DAY_MS < TICK_MS) await tidy(env, scheduledTime); // (once a day, as it reads every run)
+    if ((await waiting(env, scheduledTime)).ready) await startCheck(env, onTheHour);
   },
 };

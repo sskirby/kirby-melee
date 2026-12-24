@@ -4,10 +4,12 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, MouseEvent as ReactMouseEvent } from 'react';
 import { keyLabel } from './input.ts';
-import { SKILL_NAMES } from './skill.ts';
+import { SKILL_NAMES, type Skill } from './skill.ts';
 import { scoreText } from './teams.ts';
-import { Button, CardList, cx, Hint, HoldButton, Note, Overlay, Panel, Sub, SwitchButton, Title, useKeysTakeFocus } from './ui-kit.tsx';
+import { Badge, Button, Card, CardList, cx, Hint, HoldButton, Note, Overlay, Panel, Sub, SwitchButton, Title, useKeysTakeFocus } from './ui-kit.tsx';
 import { scrollToShow } from './ui-layout.ts';
+import { dayName } from './day.ts';
+import type { DayList } from './daily.ts';
 import { combined, type GauntletRun, type Offer, type RunRecord } from './gauntlet.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
 import { goesLater, mayPress, TRIES_ALONE, type Deleting, type Sending } from './leaderboard.ts';
@@ -26,16 +28,107 @@ const crewText = (crew: number): string => `${crew} crew`;
 
 /** Beside the ship list, where the second player's would be: the best runs so far. */
 export function GauntletPanel({ g }: GameProps) {
-  const [everyone, setEveryone] = useState(false);
+  // (The daily run is about the others, so theirs is the list it opens with.)
+  const [everyone, setEveryone] = useState({ own: false, today: true }), which = g.today ? 'today' : 'own', shared = everyone[which];
+  const show = (on: boolean) => setEveryone({ ...everyone, [which]: on });
   return (
     <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col overflow-y-auto px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
       <div id="run-lists" role="group" aria-label="Best runs" className="mb-1.5 flex flex-none text-sm phone:text-xs">
-        <SwitchButton pressed={!everyone} onClick={() => setEveryone(false)}>Your best runs</SwitchButton>
-        <SwitchButton pressed={everyone} onClick={() => setEveryone(true)}>Leaderboard</SwitchButton>
+        <SwitchButton pressed={!shared} onClick={() => show(false)}>Your best runs</SwitchButton>
+        <SwitchButton pressed={shared} onClick={() => show(true)}>Leaderboard</SwitchButton>
       </div>
-      <UnsentNote g={g} askName={!everyone} className="mb-1.5 flex-none" />
-      {everyone ? <><SendAs g={g} /><SharedRuns g={g} className={LIST_IN_PANEL} /><DeleteRuns g={g} /></> : <BestRuns g={g} className={LIST_IN_PANEL} />}
+      <UnsentNote g={g} askName={!shared} className="mb-1.5 flex-none" />
+      {shared && <SendAs g={g} />}
+      {g.today ? <DayRuns g={g} shared={shared} className={LIST_IN_PANEL} />
+        : shared ? <SharedRuns g={g} className={LIST_IN_PANEL} /> : <BestRuns g={g} className={LIST_IN_PANEL} />}
+      {shared && <DeleteRuns g={g} />}
     </Panel>);
+}
+
+/** In the gauntlet: today's run, or a ship of the player's own. */
+export const DailySwitch = ({ g }: GameProps) => (
+  <>
+    <SwitchButton pressed={g.today} onClick={() => g.setToday(true)}>Today's run</SwitchButton>
+    <SwitchButton pressed={!g.today} onClick={() => g.setToday(false)}>Pick a ship</SwitchButton>
+  </>);
+
+const OLD_COPY = 'This copy of the game doesn\'t have all of today\'s ships. Reload the page to get the newest.';
+/** Why today's run can't be flown (yet). */
+const notToday = ({ daily }: Game): string => (daily.run ? OLD_COPY : daily.down ? 'Today\'s run can\'t be reached right now.' : 'Loading today\'s run…');
+
+/** Today's run in a few words, for a screen reader. */
+export function todaysNews(g: Game): string {
+  const ships = g.todaysShips;
+  return ships ? `Today's run: you fly the ${ships.ship.name}. Who comes: ${ships.opponents.map((s) => s.name).join(', ')}.` : notToday(g);
+}
+
+const SKILL_COLOR: Record<Skill, string> = { easy: 'text-[#8fd694]', normal: 'text-gold', hard: 'text-[#ff8d75]' };
+
+/** In place of the ship list: the ship everyone flies today, and who comes. */
+export function TodaysRun({ g, className }: GameProps & { className: string }) {
+  const { daily } = g, ships = g.todaysShips;
+  useEffect(() => { void daily.loadToday(); }, [daily]);
+  if (!ships) return <div className={className}><NoRuns>{notToday(g)} {daily.down && !daily.run && <Button className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={daily.loading} onClick={() => void daily.loadToday()}>Try again</Button>}</NoRuns></div>;
+  const { ship, opponents } = ships;
+  return (
+    <div className={cx('todays-run overflow-y-auto', className)}>
+      <ul className="m-0 list-none p-0">
+        <Card selected data-tip-ship={ship.id}>
+          <div className="flex items-start justify-between gap-2"><span className="name min-w-0 font-semibold wrap-anywhere">{ship.name} <span className="ml-1 text-2xs font-normal opacity-55">{ship.role}</span></span><Badge title="Balance score">{scoreText(ship.score)}</Badge></div>
+          <div className="text-xs opacity-70 phone:text-2xs">Everyone flies this ship today</div>
+        </Card>
+      </ul>
+      <h3 className="m-0 mt-3 mb-1 text-sm font-normal opacity-75 phone:mt-1 phone:mb-0 phone:text-xs">Who comes today</h3>
+      <ol className="who-comes m-0 list-none p-0 text-sm phone:grid phone:grid-flow-col phone:grid-cols-2 phone:gap-x-3 phone:text-2xs phone:max-[700px]:block" style={{ gridTemplateRows: `repeat(${Math.ceil(opponents.length / 2)}, auto)` }}>
+        {opponents.slice(0, g.config.gauntlet.fights.length).map((s, i) => {
+          const { skill } = g.config.gauntlet.fights[i];
+          return (
+            <li key={i} data-tip-ship={s.id} className="flex min-w-0 items-baseline gap-2 border-b border-line py-0.5 phone:gap-1.5 phone:py-px">
+              <span className="w-3 flex-none opacity-60">{i + 1}</span><b className="min-w-0 flex-1 truncate font-semibold">{s.name}</b>
+              <span className="text-xs opacity-60 phone:[display:none]">{scoreText(s.score)}</span><span className={cx('w-12 flex-none text-right text-xs phone:w-auto phone:text-2xs', SKILL_COLOR[skill])}>{SKILL_NAMES[skill]}</span>
+            </li>);
+        })}
+      </ol>
+    </div>);
+}
+
+/** The lists of a day, today's or one of the last: every player's best run, or this browser's runs. */
+function DayRuns({ g, shared, className }: GameProps & { shared: boolean; className: string }) {
+  const { daily } = g, { day, today, list } = daily;
+  if (day === null) return <NoRuns>{notToday(g)}</NoRuns>;
+  const go = (step: -1 | 1, label: string, text: string) => <Button aria-label={label} title={label} className="px-2.5 py-0.5 aria-disabled:opacity-35 phone:py-0" aria-disabled={!daily.has(step) || undefined} onClick={() => daily.go(step)}>{text}</Button>;
+  const ship = day !== today && list?.run ? g.shipById(list.run.ship)?.name : undefined;
+  return (
+    <>
+      <div className="day mb-1.5 flex flex-none items-center gap-2 text-sm phone:mb-1 phone:text-xs">
+        {go(-1, 'The day before', '‹')}
+        <span aria-live="polite" className="min-w-0 flex-1 text-center"><b>{day === today ? `Today, ${dayName(day)}` : dayName(day)}</b>{ship && <span className="opacity-75"> · {ship}</span>}</span>
+        {go(1, 'The day after', '›')}
+      </div>
+      {shared ? <SharedDay g={g} day={day} list={list} className={className} /> : <BestRuns g={g} day={day} className={className} />}
+      {day === today && <Countdown g={g} />}
+    </>);
+}
+
+function SharedDay({ g, day, list, className }: GameProps & { day: number; list: DayList | null; className: string }) {
+  const { daily, leaderboard } = g, { balance, mine, gone } = leaderboard, today = day === daily.today;
+  if (!list) return <NoRuns>{daily.down ? <>The leaderboard can't be reached right now. <Button className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={daily.loading} onClick={() => void daily.load()}>Try again</Button></> : 'Loading…'}</NoRuns>;
+  const runs = list.runs.filter((r) => !gone.has(r.id));
+  if (!runs.length) return <NoRuns>{today ? 'Nobody is on it yet today. Finish the run with a win or more to be the first.' : 'Nobody is on the list of that day.'}</NoRuns>;
+  // Runs from before a release that changed the balance are dimmed. A day of the past is only compared with itself.
+  const versions = runs.map((r) => r.balance ?? 0), now = today && balance === null ? null : Math.max(today ? balance! : 0, ...versions) || null;
+  return <RunList key={day} g={g} className={cx('shared-runs', className)} runs={runs} marked={(r) => !!r.mark && mine.has(r.mark)} now={now} sameShip />;
+}
+
+/** How long today's run lasts. When it is over, the next is loaded. */
+function Countdown({ g }: GameProps) {
+  const { daily } = g, [, again] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => { if (daily.run) again((n) => n + 1); else if (!daily.loading) void daily.loadToday(); }, 10_000);
+    return () => clearInterval(timer);
+  }, [daily]);
+  const minutes = Math.max(1, Math.ceil((daily.ends - Date.now()) / 60_000)), hours = Math.floor(minutes / 60);
+  return <p className="countdown m-0 mt-1.5 flex-none text-xs opacity-75 phone:mt-1">Next run in {hours > 0 && `${hours} h `}{minutes % 60} min.</p>;
 }
 
 const LIST_IN_PANEL = 'min-h-16 flex-1 phone:flex-none phone:overflow-visible';
@@ -66,9 +159,10 @@ function Picks({ g, run: { upgrades, repairs }, unknown }: GameProps & { unknown
     </span>);
 }
 
-/** This browser's best runs. The one just played stands out, and shows what was picked in it. */
-function BestRuns({ g, className }: GameProps & { className: string }) {
-  const { bestRuns } = g, latest = g.gauntlet?.over ? bestRuns[g.runRank]?.at : undefined;
+/** This browser's best runs, of a day or of its own ships. The one just played stands out, and shows what was picked in it. */
+function BestRuns({ g, day, className }: GameProps & { day?: number; className: string }) {
+  const bestRuns = day === undefined ? g.bestRuns : g.bestOf(day), latest = g.gauntlet?.over ? bestRuns[g.runRank]?.at : undefined;
+  if (!bestRuns.length && day !== undefined && day !== g.daily.today) return <NoRuns>None on that day.</NoRuns>;
   if (!bestRuns.length) return <NoRuns>{g.keepsRuns ? 'None yet. Win a fight to get on the list.' : NOT_KEPT}</NoRuns>;
   return <RunList g={g} className={cx('best-runs', className)} runs={bestRuns.map((r) => ({ ...r, id: r.at }))} marked={(r) => r.id === latest} first={latest} />;
 }
@@ -144,9 +238,9 @@ const NoRuns = ({ children }: { children: ReactNode }) => <p className="none m-0
 
 /**
  * A list of runs, best first. A run pressed shows what was picked in it; `first`: the one that does from the start.
- * `now`: the balance version of this game, which dims the runs flown on older ones.
+ * `sameShip`: they all flew the same, so it goes unsaid. `now`: the balance version of this game, which dims the runs flown on older ones.
  */
-function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<ShownRun, 'name' | 'balance'>>>({ g, runs, marked, first, now = null, className }: GameProps & { runs: readonly R[]; marked: (run: R) => boolean; first?: number; now?: number | null; className: string }) {
+function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<ShownRun, 'name' | 'balance'>>>({ g, runs, marked, first, now = null, sameShip, className }: GameProps & { runs: readonly R[]; sameShip?: boolean; marked: (run: R) => boolean; first?: number; now?: number | null; className: string }) {
   const [open, setOpen] = useState(first);
   const list = useRef<HTMLUListElement>(null), shown = useRef<HTMLLIElement>(null);
   // Low in the list, what a press opens would be out of sight. (On a phone it is the whole panel that scrolls.)
@@ -166,7 +260,7 @@ function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<Sho
                   className={cx('block w-full px-2.5 py-1 text-left text-sm phone:py-0.5 phone:text-xs', marked(r) ? 'border-gold bg-white/6' : 'border-line bg-transparent')}>
             <span className={cx('flex items-baseline gap-2 tabular-nums', old && 'older opacity-55' /* (alone: what is faint in the others would be too faint to read) */)}>
               <span className={cx('w-5 flex-none text-right phone:w-3.5', !old && 'opacity-60')}>{i + 1}</span>
-              <span className="min-w-0 flex-1 wrap-anywhere">{r.name && <><bdi className="by font-bold">{r.name}</bdi> </>}<span className={cx(r.name && 'text-xs', r.name && !old && 'opacity-70')}>{g.shipById(r.ship)?.name ?? (r.name ? 'A ship you don\'t have' : 'A ship you no longer have')}</span>{version('ml-1 [display:none] @max-[300px]:[display:inline]' /* (in a narrow list it has no column of its own: that would break the ships' names) */)}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere">{r.name && <><bdi className="by font-bold">{r.name}</bdi> </>}{!sameShip && <span className={cx(r.name && 'text-xs', r.name && !old && 'opacity-70')}>{g.shipById(r.ship)?.name ?? (r.name ? 'A ship you don\'t have' : 'A ship you no longer have')}</span>}{version('ml-1 [display:none] @max-[300px]:[display:inline]' /* (in a narrow list it has no column of its own: that would break the ships' names) */)}</span>
               {version('flex-none @max-[300px]:[display:none]')}
               <span className={cx('flex-none text-xs', r.won >= r.of ? 'text-gold' : !old && 'opacity-70')}>{r.won >= r.of ? 'Cleared' : `${r.won} of ${r.of}`}</span>
               <b className="w-12 flex-none text-right phone:w-9">{r.points.toLocaleString('en')}</b>
@@ -302,9 +396,9 @@ export function gauntletResult(g: Game): Result | null {
   return { title: 'Run over', color: g.colors[1], sub: (g.resultWorld ?? g.world)?.winner === -1 ? `You and the ${who} took each other out in fight ${number} of ${run.length}` : `The ${who} won fight ${number} of ${run.length}` };
 }
 
-const RANKS = ['Your best run yet!', 'Your second best run.', 'Your third best run.'];
+const RANKS = ['Your best run yet!', 'Your second best run.', 'Your third best run.'], DAY_RANKS = ['Your best run of the day!', 'Your second best run of the day.', 'Your third best run of the day.'];
 
-const rankText = (g: Game): string => (!g.keepsRuns ? NOT_KEPT : g.runRank >= 0 ? RANKS[g.runRank] ?? `Number ${g.runRank + 1} of your best runs.` : '');
+const rankText = (g: Game): string => (!g.keepsRuns ? NOT_KEPT : g.runRank >= 0 ? (g.runOf ? DAY_RANKS : RANKS)[g.runRank] ?? `Number ${g.runRank + 1} of your best runs${g.runOf ? ' of the day' : ''}.` : '');
 
 /** What the run was worth, for a screen reader. */
 export const runScoreNews = (g: Game): string => (g.gauntlet?.over ? `${pointsText(g.gauntlet.points)}. ${rankText(g)}` : '');
@@ -316,17 +410,20 @@ const SENT: Record<NonNullable<Sending>, string> = {
   'sent-before': 'This run has been sent already.',
   nameless: 'Type a name first, one of your own: "You" and "Player 1" don\'t count.',
   name: 'That name can\'t go on the leaderboard. Try another.',
+  'day-over': 'That day is no longer on the leaderboard.',
   'too-often': 'Too many runs at once. This one is sent by itself in a minute.',
   full: 'Too many runs are waiting to be checked. This one is sent by itself later.',
   'not-a-run': 'The leaderboard can\'t take this run.',
   down: 'The leaderboard can\'t be reached right now. This run is sent by itself later.',
 };
 
+const DAILY_SENT = 'Sent! The day\'s leaderboard shows your best run within a few minutes.';
+
 /** `kept`: the unsent runs are in the browser's storage. */
-const sentText = (sending: NonNullable<Sending>, kept: boolean): string => `${SENT[sending]}${kept || !goesLater(sending) ? '' : ' Keep this page open until then: your browser stores nothing.'}`;
+const sentText = (sending: NonNullable<Sending>, kept: boolean, daily = false): string => `${daily && sending === 'taken' ? DAILY_SENT : SENT[sending]}${kept || !goesLater(sending) ? '' : ' Keep this page open until then: your browser stores nothing.'}`;
 
 /** The same, for a screen reader. */
-export const sendingNews = ({ gauntlet, leaderboard: { sending, unsent } }: Game): string => (gauntlet?.over && sending ? sentText(sending, unsent.kept) : '');
+export const sendingNews = ({ gauntlet, runOf, leaderboard: { sending, unsent } }: Game): string => (gauntlet?.over && sending ? sentText(sending, unsent.kept, !!runOf) : '');
 
 const OVER_NEWS: Record<Over, [one: string, more: string]> = {
   old: ['A run you sent is too old for the leaderboard now.', 'runs you sent are too old for the leaderboard now.'],
@@ -413,7 +510,7 @@ function SendRun({ g }: GameProps) {
           {/* (Never `disabled`: it would lose the focus, and the next Enter is for a new run.) */}
           <Button ref={ref} id="btn-send-run" className="aria-disabled:opacity-50" aria-disabled={sending === 'sending'} onClick={() => g.sendRun()}>Send to the leaderboard</Button>
         </div>)}
-      {sending && <p {...left} className="sent outline-none m-0 max-w-md text-center text-gold">{sentText(sending, g.leaderboard.unsent.kept)}</p>}
+      {sending && <p {...left} className="sent outline-none m-0 max-w-md text-center text-gold">{sentText(sending, g.leaderboard.unsent.kept, !!g.runOf)}</p>}
       <UnsentNote g={g} />
     </div>);
 }
@@ -428,6 +525,6 @@ export function RunScore({ g }: GameProps) {
       <Note>{rankText(g)}</Note>
       <SendRun g={g} />
       {/* (A phone has no room for it here: the menu shows it.) */}
-      {g.bestRuns.length > 0 && <div className="w-[380px] max-w-[92vw] phone:[display:none]"><BestRuns g={g} className={cx('max-h-[26vh]', g.runToSend && 'short:max-h-[15vh]')} /></div>}
+      {g.itsBestRuns.length > 0 && <div className="w-[380px] max-w-[92vw] phone:[display:none]"><BestRuns g={g} day={g.runOf?.day} className={cx('max-h-[26vh]', g.runToSend && 'short:max-h-[15vh]')} /></div>}
     </>);
 }

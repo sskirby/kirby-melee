@@ -48,6 +48,7 @@ test('what cannot be a run is refused', () => {
     picks: [null, [-1], ['0'], Array(51).fill(0), { length: 1 }],
     keys: ['', 'a b', 'x'.repeat(MAX_KEYS_LENGTH + 4), 5],
     points: [-1, 0.5, NaN, '5'],
+    day: [-1, 0.5, '5', null, 1e7],
   };
   for (const [field, values] of Object.entries(bad)) for (const v of values) assert.equal(asSentRun({ ...RUN, [field]: v }), null, `${field}: ${v}`);
   for (const v of [null, undefined, 5, 'run', []]) assert.equal(asSentRun(v), null);

@@ -3,6 +3,7 @@
 // kept (src/unsent-runs.ts) and tried again, on later visits too, until it has arrived. The player can delete all
 // they sent from this browser, with the secrets it kept of them (src/sent-runs.ts).
 
+import { dayAt, firstKept } from './day.ts';
 import { hashOf, MARK_LENGTH, MAX_DELETED, SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
 import { BALANCE, RELEASE } from './release.ts';
 import { SentRuns, type SecretOfRun } from './sent-runs.ts';
@@ -32,12 +33,12 @@ export type Sending = null | 'sending' | Outcome | 'nameless';
 export type Deleting = null | 'deleting' | 'deleted' | 'too-often' | 'down';
 type Outcome = 'taken' | Refusal | 'down';
 /** After these, sending the same run once more changes nothing. */
-const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run'];
+const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run', 'day-over'];
 /** After these, the run goes by itself later. */
 export const goesLater = (sending: Sending): boolean => sending === 'down' || sending === 'full' || sending === 'too-often';
 /** Is it the player's to send the run on screen? */
 export const mayPress = (sending: Sending): boolean => !SETTLED.includes(sending) && !goesLater(sending);
-const REFUSALS: readonly Refusal[] = ['too-often', 'not-a-run', 'name', 'sent-before', 'full'];
+const REFUSALS: readonly Refusal[] = ['too-often', 'not-a-run', 'name', 'sent-before', 'full', 'day-over'];
 
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 
@@ -70,7 +71,7 @@ export class Leaderboard {
   readonly sent = new SentRuns();
   deleting: Deleting = null;
   /** The entries that were deleted: a list that was made before that may still come. */
-  private readonly gone = new Set<number>();
+  readonly gone = new Set<number>();
   /** The unsent runs are being sent because the player pressed the button for it. */
   resending = false;
   /** Runs were stuck and are no more, so the player is told how all of them stand, for a moment (`tell`). */
@@ -116,7 +117,7 @@ export class Leaderboard {
   }
 
   /** Work out the marks of the runs sent from here. A page that isn't served securely (a preview on another machine) has no means to. */
-  private async findMine(): Promise<void> {
+  async findMine(): Promise<void> {
     try { this.mine = new Set(await Promise.all(this.sent.read().map(async (s) => (await hashOf(s.secret)).slice(0, MARK_LENGTH)))); } catch { /* no mark, then */ }
   }
 
@@ -266,9 +267,10 @@ export class Leaderboard {
     return false;
   }
 
-  /** Was this run's release replaced so long ago that the leaderboard would refuse it? (If it was sent before this one was built, then it was replaced by that time, at the latest. Otherwise only the leaderboard knows: this page may be the old one.) */
+  /** Is this run of a day that is no longer kept, or was its release replaced so long ago that the leaderboard would refuse it? (If it was sent before this one was built, then it was replaced by that time, at the latest. Otherwise only the leaderboard knows: this page may be the old one.) */
   private tooOld({ run, at: sentAt }: UnsentRun): boolean {
     const { id, at } = this.release;
+    if (run.day !== undefined && run.day < firstKept(dayAt(Date.now()))) return true;
     return id !== 'dev' && id !== run.release && sentAt < at && Date.now() - at > TOO_OLD_MS;
   }
 
@@ -281,7 +283,7 @@ export class Leaderboard {
   /** A try to send a run is over. Keep its secret only if that is of use. */
   private async afterSending(secret: SecretOfRun, outcome: Outcome, deletable: boolean): Promise<void> {
     const arrived = outcome === 'taken' || outcome === 'sent-before';
-    if (outcome === 'not-a-run' || (arrived && !deletable)) this.sent.forget([secret.secret]);
+    if (outcome === 'not-a-run' || outcome === 'day-over' || (arrived && !deletable)) this.sent.forget([secret.secret]);
     // Another tab deleted the runs meanwhile, perhaps before this one arrived. If this fails, the player can do it again.
     else if (arrived && (this.sent.has(secret) || await this.erase([secret.secret]) !== 'deleted')) this.sent.markArrived(secret);
   }
@@ -303,6 +305,7 @@ export class Leaderboard {
     // (The leaderboard counts from when the run's release was replaced, which this page doesn't know.)
     const late = !!now && now.run.release !== this.release.id && Date.now() - now.at > TOO_OLD_MS;
     if (outcome === 'not-a-run') this.end(run, 'refused');
+    else if (outcome === 'day-over') this.end(run, 'old');
     else if (outcome === 'taken' && late) this.end(run, 'late');
     else if (SETTLED.includes(outcome)) this.unsent.remove(run);
     else if (outcome === 'name') this.unsent.change(run, { badName: true });
