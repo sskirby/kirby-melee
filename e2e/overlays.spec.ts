@@ -80,15 +80,10 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await page.keyboard.press('Escape');
   await tick(page);
   await expect(page.locator('#pause h1')).toHaveText('Paused');
-  // The human's battle keys, with their ship's ability names; none for the computer player.
-  const ship = await page.evaluate(() => window.kirbyMelee.config.ships[0]);
-  const keys = page.locator('#pause-keys .p0');
-  await expect(keys).toContainText(ship.name);
-  await expect(keys).toContainText(`F${ship.primary!.name}`);
-  await expect(keys).toContainText(`G${ship.secondary!.name}`);
-  await expect(keys).toContainText('A  DTurn');
-  await expect(keys).toContainText('WThrust');
-  await expect(page.locator('#pause-keys .p1')).toHaveCount(0);
+  // How to play has the keys, and goes back here.
+  await page.locator('#btn-pause-how').click();
+  await expect(page.locator('#how-to-play')).toContainText('A / D');
+  await page.locator('#btn-how-close').click();
   // Both fighting ships' full stat sheets, the computer's too, on their players' sides.
   const ships = await page.evaluate(() => window.kirbyMelee.config.ships.slice(0, 2));
   for (const [i, s] of ships.entries()) {
@@ -337,9 +332,6 @@ test('the HUD dims a held ability, and names one that has no name', async ({ pag
   await expect(held).toHaveCSS('opacity', '0.45');
   const fallback = slot.other === 'primary' ? 'Primary' : 'Special';
   await expect(page.locator(`#hud .ability[data-slot="${slot.other}"] .name`)).toHaveText(fallback);
-  await page.keyboard.press('Escape');
-  await tick(page);
-  await expect(page.locator('#pause-keys dd', { hasText: fallback })).toHaveCount(1);
 });
 
 test('a ship name too long for the HUD stays inside its panel', async ({ page }) => {

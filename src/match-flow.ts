@@ -166,7 +166,7 @@ export abstract class MatchFlow {
   gauntletChoice = 0;
   /** The screen that is up. */
   overlay: Overlay = 'menu';
-  /** The How to play screen is up, in place of the menu (`overlay` is still 'menu'). */
+  /** The How to play screen is up, in place of the menu or the pause screen (`overlay` stays as it was). */
   howToPlay = false;
   /** The connection to the other browser, while playing online. */
   online: OnlineSession | null = null;
@@ -709,14 +709,14 @@ export abstract class MatchFlow {
   }
 
   setOverlay(name: Overlay): void {
+    if (name !== 'menu' || this.overlay !== 'menu') this.howToPlay = false; // (the host's new tweaks, or the other player leaving, close it under no one who reads it)
     this.overlay = name;
-    if (name !== 'menu') this.howToPlay = false; // (the host's new tweaks, or the other player leaving, close it under no one who reads it)
     this.render();
   }
 
-  /** Open the How to play screen from the menu, or go back. Online no match starts under someone reading it: they are not ready until they say so again. */
+  /** Open the How to play screen from the menu or a pause, or go back. Online no match starts under someone reading it: they are not ready until they say so again. */
   showHowToPlay(on: boolean): void {
-    if (on && this.overlay !== 'menu') return;
+    if (on && this.overlay !== 'menu' && this.overlay !== 'pause' && !this.onlinePaused) return;
     this.howToPlay = on;
     if (on) {
       const mine = this.online && this.picks[this.online.me]; // (a spectator has none)

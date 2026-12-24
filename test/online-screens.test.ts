@@ -48,6 +48,20 @@ function destroy(g: Game | FakeGame, i: number): void {
   w.ships[i].alive = false;
   w.endTimer = 0.5 * w.dt;
 }
+test('How to play, opened the moment a guest pauses, stays up as the pause reaches the host', async () => {
+  const { p, r } = await dueling(joined), { game } = p;
+  p.press('Escape');
+  assert.equal(game.onlinePaused, true);
+  assert.equal(r.host.onlinePaused, false, 'not there yet');
+  game.showHowToPlay(true);
+  r.run(20);
+  assert.equal(r.host.onlinePaused, true);
+  assert.equal(p.shows('how-to-play'), true);
+  p.press('Escape');
+  r.run(20);
+  assert.deepEqual([p.shows('pause'), r.host.onlinePaused], [true, true], 'and Esc only closes it');
+});
+
 /** The host wins the duel, on both screens. */
 function hostWins(r: Duel, then = 'over'): void {
   destroy(r.host, 1);
@@ -75,9 +89,8 @@ for (const [me, [seat, sit]] of SEATS.entries()) test(`a duel on the ${seat}'s s
   r.run(20);
   assert.equal(them.onlinePaused, true);
   assert.match(p.text('pause'), /You paused/);
-  assert.match(p.text('pause-keys'), new RegExp(`Player ${me + 1} \\(you\\)`));
-  assert.match(p.text('pause-keys'), /W or ↑Thrust/);
-  assert.doesNotMatch(p.text('pause-keys'), new RegExp(`Player ${2 - me}`));
+  game.showHowToPlay(true);
+  assert.match(p.text('how-to-play'), /Online, use either set/);
   const frozen = game.world!.ships.map((s) => s.x);
   r.run(20);
   assert.deepEqual(game.world!.ships.map((s) => s.x), frozen);
@@ -110,7 +123,7 @@ test('someone who joins after the guest watches the match live, with the host\'s
   assert.equal(game.config.game.arena.width, 3000);
   r.run(2);
   assert.match(p.text('pause'), /Player 2 paused/);
-  assert.deepEqual([p.shows('btn-resume'), p.shows('pause-keys')], [false, false]);
+  assert.deepEqual([p.shows('btn-resume'), p.shows('btn-pause-how')], [false, true]);
   r.guest.togglePause();
   r.run(150); // over two fingerprint checks
   assert.equal(p.shows('pause'), false);
@@ -322,6 +335,23 @@ test('online, Enter or the button says ready and no fire key does, and the same 
   }
   takenBack('a budget', () => p.press('KeyD'));
   assert.equal(game.state, 'menu');
+});
+
+test('who reads How to play in a pause is told that the other has gone silent, and can stop waiting', async () => {
+  const { p, r } = await dueling(hosting), { game } = p;
+  p.press('Escape');
+  r.run(20);
+  game.showHowToPlay(true);
+  assert.equal(p.shows('net-wait'), false);
+  alone(p, 3.5);
+  game.online!.heard = performance.now() - 5000;
+  p.tick();
+  assert.equal(p.shows('how-to-play'), true);
+  assert.match(p.text('net-wait'), /^Waiting for opponent/);
+  assert.match(p.text('net-wait-left'), /^Ending in \d/);
+  assert.equal(p.text('btn-stop-waiting'), 'Stop waiting (hold)', 'with the mouse: Esc goes back');
+  p.press('Escape');
+  assert.equal(p.text('btn-stop-waiting'), 'Stop waiting (hold Esc)');
 });
 
 test('a match whose guest has gone silent counts down on the host\'s screen, and the host can stop waiting and keep the room', async () => {

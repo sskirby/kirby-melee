@@ -36,8 +36,8 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
     composer.render = () => {}; // (this frame is not looked at)
     k.tick(1 / 60);
     composer.render = compose;
-    // Close together in the middle of the screen, where the pause menu goes.
-    k.world!.ships.forEach((s, i) => { s.x = i ? 70 : -70; s.y = i ? 320 : 290; s.vx = s.vy = 0; });
+    // Close together in the middle of the screen, where the pause menu goes, the big one under the Quit button.
+    k.world!.ships.forEach((s, i) => { s.x = i ? -70 : 70; s.y = i ? 320 : 290; s.vx = s.vy = 0; });
     k.renderer.shake = 0;
     k.renderer.updateCamera(k.world, 0, true);
     k.renderer.render(k.world, 0);
