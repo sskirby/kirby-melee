@@ -67,6 +67,7 @@ test('each kind of event plays its sound', () => {
       [{ type: 'powerUp', phase: 'arriving', ...at }, ['powerUpArrive']], [{ type: 'powerUp', phase: 'gone', ...at }, ['fizzle']],
       [{ type: 'powerUp', phase: 'taken', ...ship }, ['powerUpTake']],
     ],
+    gate: [[{ type: 'gate', player: 0, x: 0, y: 0 }, ['gateArrive']]],
     dock: [[{ type: 'dock', crew: 1, ...ship }, ['heal']]],
     transform: [[{ type: 'transform', mode: 1, ...ship }, []]], // heard through the ability that did it
     spool: [[{ type: 'spool', time: 1, ...ship }, ['spool']]],
@@ -138,10 +139,12 @@ test('a hazard\'s sound lasts as long as what it announces', () => {
     { duration: 'time' }, null as never, 0, 0, { time: 2.5 });
   assert.equal(lasts, 2.5);
   // ...and every build-up has one.
-  for (const event of ['hazard.flare.warning', 'hazard.jets.warning', 'charge', 'spool']) {
+  for (const event of ['hazard.flare.warning', 'hazard.jets.warning', 'charge', 'spool', 'gate.opening']) {
     const recipe = shipped.sounds![shipped.events![event] as string];
     assert.ok((recipe.layers ?? [recipe]).some((layer) => layer.duration === 'time'), event);
   }
+  // A gate's stays loud until its ship comes, also in a mod whose gates take longer to open.
+  for (const layer of shipped.sounds!.gateOpen.layers!) if (layer.duration === 'time') assert.ok(layer.hold! >= 10);
 });
 
 test('the end of a fight, a guest joining and sound coming on each have their sound', () => {
@@ -152,13 +155,17 @@ test('the end of a fight, a guest joining and sound coming on each have their so
   assert.deepEqual(names, ['victory', 'defeat', 'stalemate', 'duelOver', 'duelOver', 'blip']);
 });
 
-test('engines, held abilities, a looping weapon, a shield running out and low crew are heard', () => {
+test('engines, opening gates, held abilities, a looping weapon, a shield running out and low crew are heard', () => {
   const { w, s, t, sound, names, loopSound } = listening();
   const heardNow = () => { sound.update(w); return names.splice(0).sort(); };
   s.shield = 1;
   assert.deepEqual(heardNow(), []);
   s.shield = 0; s.crew = 1;
   assert.deepEqual(heardNow(), ['lowCrewAlarm', 'shieldDown']);
+
+  w.gates = [{ id: 99, kind: 'gate', player: 0, x: 0, y: 0, r: 50, t: 1 }];
+  assert.deepEqual(heardNow(), ['gateOpen']);
+  w.gates = [];
 
   s.thrusting = t.thrusting = true;
   assert.deepEqual(heardNow(), ['engine', 'engine']);

@@ -3,7 +3,7 @@
 
 import { deepMerge } from './util.ts';
 import { ABILITY_DEFAULTS, BURST_DEFAULTS, SHIP_DEFAULTS } from './config-defaults.ts';
-import { checkFile, ConfigError, describeProblems, fillIn, problemText, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
+import { checkFile, ConfigError, describeProblems, fillIn, problemText, solidColors, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
 import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
 import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES, SLOTS } from './abilities/index.ts';
@@ -56,7 +56,7 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
       found = checkFile(kind, value, path);
     }
     problems.push(...found);
-    return value as T;
+    return solidColors(kind, value as T);
   };
   const refuse = () => {
     const serious = problems.filter((p) => !p.harmless);
