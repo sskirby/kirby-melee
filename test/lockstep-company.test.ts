@@ -262,7 +262,9 @@ test('a guest who is slow but does send its keys goes on holding them', () => {
 test('what a guest pressed or asked for over a second ago counts no more, but what it holds does', () => {
   const { h, played, hear, play } = hosting(3);
   play(500);
-  hear(2, [FIRE, 0, PAUSE, ...Array(h.tick - 4).fill(LEFT)]);
+  hear(2, [FIRE, 0]); // (it all comes at once, in several messages)
+  hear(2, [PAUSE, FIRE, 0]);
+  hear(2, Array(h.tick - h.guests[1].theirsTo).fill(LEFT));
   play(3);
   assert.deepEqual(played.slice(-3).map((all) => all[2]), [LEFT, LEFT, LEFT]);
   assert.equal(h.paused, false);

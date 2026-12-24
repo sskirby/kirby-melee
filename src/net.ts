@@ -55,7 +55,7 @@ export const MAX_DELAY_TICKS = 600;
  * how old a tick either side may still need.
  */
 const ALONE_SECONDS = 1;
-/** With several guests, the host sends each no more than this many ticks at once (it sends on as they are acknowledged, so as many as go by in the slowest round trip), or one far behind would take up the line of all... */
+/** With several guests, the host sends each no more than this many ticks at once (it sends on as they are acknowledged, so this is what goes by in a round trip of five seconds), or one far behind would take up the line of all... */
 const TICKS_AT_ONCE = 600;
 /** ...and one from whom nothing comes gets them only every so many flushes. */
 const FLUSHES_PER_TRY = 15;
@@ -216,6 +216,8 @@ class Guest {
   lastRemoteTick = 0;
   /** The host's request to pause waits until it has played all the keys of this guest up to here (Lockstep.pauseAgain). */
   pauseFrom = 0;
+  /** What it pressed or asked for before this tick, but which comes only now, counts no more. */
+  expired = 0;
   /** Flushes since it was last sent ticks. */
   unsent = 0;
   /** It was lost, or left too far behind, and the others play on without it (Lockstep.leave). */
@@ -623,8 +625,10 @@ export class Lockstep {
         // inputs that are never pruned.
         if (t > g.theirsTo || t + b.length > this.tick + 2 * MAX_DELAY_TICKS + HISTORY_TICKS) return true;
         g.begun = true;
-        const had = g.theirsTo, quiet = this.several && this.tick - g.keysCame > this.patience;
-        for (let i = g.theirsTo - t; i < b.length; i++) this.takeKeys(g, isInt(b[i]) ? b[i] & ALL_BITS : 0, quiet);
+        const had = g.theirsTo;
+        // After a long silence through which the others played on: what it did in it counts no more, however many messages tell of it.
+        if (this.several && this.tick - g.keysCame > this.patience) g.expired = this.tick - this.patience;
+        for (let i = g.theirsTo - t; i < b.length; i++) this.takeKeys(g, isInt(b[i]) ? b[i] & ALL_BITS : 0);
         if (t + b.length > had) g.keysCame = this.tick;
         if (b.length) g.owesAck = true;
         // Messages can arrive out of order: an older one says less.
@@ -693,14 +697,14 @@ export class Lockstep {
     }
   }
 
-  /** Host: a guest's keys for the next tick we had none for. `quiet`: they come after a long silence. */
-  private takeKeys(g: Guest, bits: number, quiet: boolean): void {
+  /** Host: a guest's keys for the next tick we had none for. */
+  private takeKeys(g: Guest, bits: number): void {
     const t = g.theirsTo++, theirs = this.inputs[g.player];
     if (t >= this.tick) { theirs.set(t, bits); return; }
     // Too late: that tick was played as if they still held what they held before. What they pressed, however
     // briefly, counts with the next, and so does the latest of what they asked for.
-    // (But not what it did long ago, in a silence through which the others played on: a shot or a pause that nobody expects any more.)
-    const old = quiet && this.tick - t > this.patience, asked = old ? 0 : bits & ~CONTROL_BITS;
+    // (But not what it did in a long silence: a shot or a pause that nobody expects any more.)
+    const old = t < g.expired, asked = old ? 0 : bits & ~CONTROL_BITS;
     if (!old) g.late = (asked ? g.late & CONTROL_BITS : g.late) | asked | (bits & CONTROL_BITS & ~g.held);
     g.held = bits & CONTROL_BITS;
     g.lapsed |= (theirs.get(this.tick - 1) ?? 0) & CONTROL_BITS & ~bits;
