@@ -19,12 +19,7 @@ export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
   p.age += dt;
   if (p.lifetime && p.age >= p.lifetime) { // a lifetime of 0 lasts until something destroys it
-    p.alive = false;
-    if (p.burst) burst(world, p);
-    else if (p.well) openWell(world, p);
-    else if (p.explode || p.flak) goOff(world, p);
-    else if (p.zone) openZone(world, p);
-    else world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color });
+    runOut(world, p);
     return;
   }
   if (p.orbit && !p.launched) { orbitProjectile(world, p); return; }
@@ -81,6 +76,16 @@ export function updateProjectile(world: World, p: Projectile): void {
       }
     }
   }
+}
+
+/** A shot's flight ends of itself, with its time up or its key let go: it bursts, opens or sets off what it carries. */
+export function runOut(world: World, p: Projectile): void {
+  p.alive = false;
+  if (p.burst) burst(world, p);
+  else if (p.well) openWell(world, p);
+  else if (p.explode || p.flak) goOff(world, p);
+  else if (p.zone) openZone(world, p);
+  else world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color });
 }
 
 /**
