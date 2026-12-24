@@ -78,7 +78,7 @@ raise it. The site's build and the job that checks runs both count it, which tak
 
 ## When something is wrong
 
-The owner hears of it from Sentry (project `kirby-melee`, environment `leaderboard`):
+The owner hears of it from Sentry (project `star-melee`, environment `leaderboard`):
 
 | Report | The check |
 |---|---|
@@ -152,7 +152,7 @@ and nothing is charged.
 From this folder, after `npm ci`:
 
 ```sh
-npx wrangler d1 migrations apply kirby-melee-leaderboard --local
+npx wrangler d1 migrations apply star-melee-leaderboard --local
 npx wrangler dev
 ```
 

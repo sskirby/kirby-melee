@@ -11,7 +11,7 @@ import { countEvent, reportError, reportPlayerProblem } from './telemetry.ts';
 import { sameRun, UnsentRuns, type Over, type UnsentRun } from './unsent-runs.ts';
 
 /** Where the service is: its name in leaderboard/wrangler.json, at the account's address. */
-export const LEADERBOARD_URL = 'https://kirby-melee-leaderboard.sskirby-melee.workers.dev/runs';
+export const LEADERBOARD_URL = 'https://star-melee-leaderboard.sskirby-melee.workers.dev/runs';
 /** How long to wait for an answer. */
 const GIVE_UP_MS = 15_000;
 /** How long to wait before going through the unsent runs again, by how often that was done since the last run was sent. */

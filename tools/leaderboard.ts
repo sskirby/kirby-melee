@@ -2,6 +2,7 @@
 // Runs the shared gauntlet leaderboard from GitHub's jobs (leaderboard/README.md):
 //
 //   node tools/leaderboard.ts prepare                    make what the account lacks (the database, a web address), and tell wrangler which database it is
+//   node tools/leaderboard.ts move                       bring the runs over from the name it had before, once
 //   node tools/leaderboard.ts fetch <runs.json>          take runs to check now, and write them to a file
 //   node tools/leaderboard.ts replay <runs.json> <verdicts.json>   play each again, with the release it was played on
 //   node tools/leaderboard.ts save <verdicts.json>       put those that came to the same points on the list
@@ -23,7 +24,8 @@ import { balanceOf } from './balance.ts';
 import { report } from '../leaderboard/report.ts';
 import type { Verdict } from './replay-run.ts';
 
-const DATABASE = 'kirby-melee-leaderboard';
+/** What Cloudflare calls both the service and its database. */
+const NAME = 'star-melee-leaderboard', OLD_NAME = 'kirby-melee-leaderboard';
 const WRANGLER_CONFIG = new URL('../leaderboard/wrangler.json', import.meta.url);
 /** The most runs fetched in one go. */
 const AT_ONCE = 200;
@@ -58,7 +60,7 @@ export type Query = (sql: string, ...params: (string | number | null)[]) => Prom
 /** The account's part of the service's web address (<service>.<this>.workers.dev), if it has none yet. */
 const SUBDOMAIN = 'kirby-melee-game';
 
-async function cloudflare<T>(method: 'GET' | 'POST' | 'PUT', at: string, body?: unknown): Promise<T> {
+async function cloudflare<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', at: string, body?: unknown): Promise<T> {
   const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
   if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must be set');
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}${at}`, {
@@ -69,12 +71,16 @@ async function cloudflare<T>(method: 'GET' | 'POST' | 'PUT', at: string, body?: 
   return said.result;
 }
 
-const databaseId = async (): Promise<string | undefined> =>
-  (await cloudflare<{ uuid: string; name: string }[]>('GET', `/d1/database?name=${DATABASE}`)).find((d) => d.name === DATABASE)?.uuid;
+const databaseId = async (name = NAME): Promise<string | undefined> =>
+  (await cloudflare<{ uuid: string; name: string }[]>('GET', `/d1/database?name=${name}`)).find((d) => d.name === name)?.uuid;
 
 async function connect(): Promise<Query> {
   const id = await databaseId();
   if (!id) throw new Error('there is no database yet: deploy the leaderboard first');
+  return queryOf(id);
+}
+
+function queryOf(id: string): Query {
   return async (sql, ...params) => (await cloudflare<{ results: Row[] }[]>('POST', `/d1/database/${id}/query`, { sql, params }))[0].results;
 }
 
@@ -88,10 +94,35 @@ export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): P
     throw e;
   });
   if (!address?.subdomain) await cloudflare('PUT', '/workers/subdomain', { subdomain: SUBDOMAIN });
-  const id = await databaseId() ?? (await cloudflare<{ uuid: string }>('POST', '/d1/database', { name: DATABASE })).uuid;
+  const id = await databaseId() ?? (await cloudflare<{ uuid: string }>('POST', '/d1/database', { name: NAME })).uuid;
   const config = JSON.parse(readFileSync(wranglerConfig, 'utf8'));
   config.d1_databases[0].database_id = id;
   writeFileSync(wranglerConfig, JSON.stringify(config, null, 2));
+}
+
+/**
+ * Bring everything over from the database that the leaderboard had under its old name. The old service goes first, so that no
+ * run arrives there meanwhile: browsers keep theirs until the new one takes them. That one is deployed only after this, so
+ * once it is there all is done, and this must not bring back what was deleted since. Can be run again if it broke off.
+ */
+export async function move(): Promise<void> {
+  const services = (await cloudflare<{ id: string }[]>('GET', '/workers/scripts')).map((s) => s.id);
+  if (services.includes(NAME)) return;
+  const old = await databaseId(OLD_NAME), now = await databaseId();
+  if (!old) return;
+  if (!now) throw new Error('there is no new database yet');
+  if (services.includes(OLD_NAME)) await cloudflare('DELETE', `/workers/scripts/${OLD_NAME}?force=true`);
+  const from = queryOf(old), to = queryOf(now);
+  for (const [table, key] of [['days', 'day'], ['runs', 'id']]) {
+    const keys = async (query: Query) => (await query(`SELECT ${key} AS key FROM ${table} ORDER BY ${key}`)).map((r) => r.key);
+    const all = await keys(from);
+    for (const at of all) { // (one by one, as a run can be large)
+      const [row] = await from(`SELECT * FROM ${table} WHERE ${key} = ?`, at), columns = Object.keys(row);
+      await to(`INSERT OR REPLACE INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`, ...Object.values(row));
+    }
+    if (String(await keys(to)) !== String(all)) throw new Error(`not all ${table} came over`);
+    console.log(`${all.length} ${table} moved`);
+  }
 }
 
 /**
@@ -249,6 +280,7 @@ export function check(repo: string, runs: Waiting[], { main, first, good = JSON.
 
 async function main([command, ...files]: string[]): Promise<void> {
   if (command === 'prepare') { await prepare(); return; }
+  if (command === 'move') { await move(); return; }
   if (command === 'fetch') {
     const runs = await take(await connect(), Date.now());
     writeFileSync(files[0], JSON.stringify(runs));
@@ -277,7 +309,7 @@ async function main([command, ...files]: string[]): Promise<void> {
     console.log(`${removed} removed`);
     return;
   }
-  throw new Error('prepare, fetch, replay, save, failed or remove? (see the top of this file)');
+  throw new Error('prepare, move, fetch, replay, save, failed or remove? (see the top of this file)');
 }
 
 if (import.meta.main) await main(process.argv.slice(2));

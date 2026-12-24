@@ -8,7 +8,7 @@ import path from 'node:path';
 import worker, * as exported from '../leaderboard/worker.ts';
 import { senderOf } from '../leaderboard/sender.ts';
 import { nameToShow } from '../leaderboard/names.ts';
-import { check, prepare, readVerdicts, releaseProblem, remove, reportRuns, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
+import { check, move, prepare, readVerdicts, releaseProblem, remove, reportRuns, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
 import { goodRun } from './gauntlet-player.ts';
 import { SEASON, type SentRun, type ShownRun, hashOf, MARK_LENGTH } from '../src/sent-run.ts';
@@ -465,7 +465,7 @@ test('the first deploy claims an address and makes the database, and the next on
   let error = { code: 10001, message: 'busy' };
   after(() => rmSync(path.dirname(file), { recursive: true, force: true }));
   copyFileSync(new URL('../leaderboard/wrangler.json', import.meta.url), file);
-  let subdomain = '', databases = [{ uuid: 'other', name: 'kirby-melee-leaderboard-2' }];
+  let subdomain = '', databases = [{ uuid: 'other', name: 'star-melee-leaderboard-2' }];
   t.mock.method(globalThis, 'fetch', async (url: string, { method, body }: RequestInit) => {
     const at = url.split('/accounts/acc')[1], sent = body ? JSON.parse(body as string) : null;
     if (method !== 'GET') asked.push(`${method} ${at}`);
@@ -484,6 +484,39 @@ test('the first deploy claims an address and makes the database, and the next on
     assert.deepEqual(asked, ['PUT /workers/subdomain', 'POST /d1/database'], round);
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).d1_databases[0].database_id, 'ours');
   }
+});
+
+test('all that the leaderboard had under its old name comes over, once, and nothing arrives at the old service meanwhile', async (t) => {
+  const old = service(), now = service(), secret = '0'.repeat(32), done: string[] = [];
+  await old.post({ ...RUN, name: 'Sean', secret });
+  await old.post({ ...RUN, seed: 8, name: 'Ann' });
+  await save(old.query, [passes(1)]);
+  await old.ask('/runs/daily'); // (draws the day's run)
+  let services = ['kirby-melee-leaderboard', 'other'], breaks = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, { method, body }: RequestInit) => {
+    const at = url.split('/accounts/acc')[1], result = (r: unknown) => Response.json({ success: true, errors: [], result: r });
+    if (at === '/workers/scripts') return result(services.map((id) => ({ id })));
+    if (method === 'DELETE') { done.push(at); services = services.filter((s) => !at.startsWith(`/workers/scripts/${s}?`)); return result(null); }
+    if (at.startsWith('/d1/database?')) return result([{ uuid: 'old', name: 'kirby-melee-leaderboard' }, { uuid: 'now', name: 'star-melee-leaderboard' }]);
+    const { sql, params } = JSON.parse(body as string);
+    if (sql.startsWith('INSERT') && breaks-- === 1) return Response.json({ success: false, errors: [{ code: 1, message: 'busy' }] }, { status: 500 });
+    assert.ok(!services.includes('kirby-melee-leaderboard'), 'nothing is read before the old service is gone');
+    return result([{ results: await (at.includes('/old/') ? old : now).query(sql, ...params) }]);
+  });
+  Object.assign(process.env, { CLOUDFLARE_API_TOKEN: 'token', CLOUDFLARE_ACCOUNT_ID: 'acc' });
+  t.after(() => { delete process.env.CLOUDFLARE_API_TOKEN; delete process.env.CLOUDFLARE_ACCOUNT_ID; });
+  t.mock.method(console, 'log', () => {});
+  const all = async (s: typeof old) => [await s.query('SELECT * FROM runs ORDER BY id'), await s.query('SELECT * FROM days')];
+  breaks = 3; // (at the second run)
+  await assert.rejects(move(), /busy/);
+  await move();
+  assert.deepEqual(await all(now), await all(old));
+  assert.deepEqual([(await all(now)).map((rows) => rows.length), done], [[2, 1], ['/workers/scripts/kirby-melee-leaderboard?force=true']]);
+  assert.deepEqual((await now.del([secret])).body.deleted, [1], 'its player can still delete it');
+  // The next deploys don't bring that one back.
+  services.push('star-melee-leaderboard');
+  await move();
+  assert.deepEqual(await now.list(), []);
 });
 
 /** A repository to stand in for ours, with a commit each day from `NOW` on. */
