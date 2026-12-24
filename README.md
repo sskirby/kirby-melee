@@ -92,7 +92,7 @@ sticks to syntax that can simply be erased (no `enum` or `namespace`).
 | Player 2 | ← / → | ↑ | . | / |
 
 In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
-the list, down (S / ↓) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target). Holding an up or down key repeats it, at your system's key-repeat delay and rate.
+the list, down (S / ↓) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target), but in a melee, whose seats have buttons. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.

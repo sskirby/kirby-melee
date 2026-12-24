@@ -124,6 +124,8 @@ export abstract class MatchFlow {
   crowd: PlayerPick[] = [];
   /** Those who fly in the melee on screen, or flew in it: the room may have changed since. Null if it is another kind of fight. */
   fightCrowd: PlayerPick[] | null = null;
+  /** The seats of this keyboard's melee, while online play has others. */
+  private seatsHere: PlayerPick[] = [];
   /** What the menu was last set to for local play: remembered in this browser, and put back after playing online. */
   localChoices: LocalChoices = loadLocalChoices();
   /** The ship each player gets next if they picked Random, drawn ahead so that it can be built ahead too. */
@@ -356,8 +358,8 @@ export abstract class MatchFlow {
   restoreChoices(): void {
     const { mode, today = false, players } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
-    this.crowd = [];
-    if (this.mode === 'melee') this.sitDown();
+    if (this.mode === 'melee' && !this.crowd.length) this.sitDown();
+    for (const p of this.crowd) this.refit(p); // (they may be from before other tweaks)
     this.today = today;
     this.pair.forEach((pick, i) => {
       const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen = first.budget, target } = players[i] ?? {};
@@ -366,7 +368,7 @@ export abstract class MatchFlow {
       Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, target, skill, budget, sort, filter: '' });
       if (redraw) this.rollTeam(pick);
     });
-    if (this.pair[1].target) this.setPilots(1, 'target');
+    if (this.pair[1].target) { this.pair[0].human = true; this.pair[1].human = false; }
     this.oneHumanByTouch();
   }
 
@@ -580,6 +582,14 @@ export abstract class MatchFlow {
     pick.keep = { of: String(team), places: kept };
   }
 
+  /** Teams are drawn from these ships under these budget rules: draw this one again if it no longer fits. */
+  private refit(pick: PlayerPick): void {
+    const { config: { ships, teams } } = this, budget = this.withinBudgets(pick.budget);
+    if (budget === pick.budget && pick.team && teamFits(pick.team, budget, ships, teams)) return;
+    pick.budget = budget;
+    this.rollTeam(pick);
+  }
+
   /** The places in this player's team of the ships they keep, lowest first. */
   keptOf({ keep, team }: PlayerPick): number[] { return keep?.of === String(team) ? keep.places : []; }
 
@@ -723,9 +733,7 @@ export abstract class MatchFlow {
     this.teamMatch = this.gauntlet = null; // its ships may not exist in this config
     for (const p of [...this.pair, ...this.crowd]) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
-      // Teams are drawn from these ships under these budget rules, so draw again if they no longer fit.
-      const budget = this.withinBudgets(p.budget);
-      if (budget !== p.budget || !p.team || !teamFits(p.team, budget, ships, teams)) { p.budget = budget; this.rollTeam(p); }
+      this.refit(p);
     }
     this.render();
   }
@@ -1099,7 +1107,10 @@ export abstract class MatchFlow {
     // (A host whose last guest left has a session waiting for this one, with the spectators.)
     const isNew = !this.online?.waiting || this.online.link !== link, melee = isNew && this.mode === 'melee' && me === 0;
     if (isNew) {
-      if (this.mode === 'melee') { this.mode = 'duel'; this.crowd = []; } // (the seats of this keyboard, which are back on leaving, as the menu's own mode is: restoreChoices)
+      // (The seats of this keyboard are back on leaving, as the menu's own mode is: restoreChoices.)
+      if (!this.online) this.seatsHere = this.crowd;
+      this.crowd = [];
+      if (this.mode === 'melee') this.mode = 'duel';
       this.online = new OnlineSession(this, link, me, code);
     }
     if (this.mode === 'gauntlet') this.mode = 'duel';
@@ -1183,8 +1194,10 @@ export abstract class MatchFlow {
     const o = this.online;
     this.online = null;
     o?.close();
-    if (this.mode === 'melee') this.mode = 'duel'; // (that was the room's, and what the menu was set to comes back below)
-    this.crowd = [];
+    if (o) {
+      if (this.mode === 'melee') this.mode = 'duel'; // (that was the room's, and what the menu was set to comes back below)
+      this.crowd = this.seatsHere;
+    }
     this.fightCrowd = null;
     if (o) { this.tally = NO_TALLY; this.fightNames = NO_NAMES; } // it was against them
     this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together

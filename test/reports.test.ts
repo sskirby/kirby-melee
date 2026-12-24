@@ -29,6 +29,13 @@ test('each match started is counted, and each finished duel reported: ships, cre
   assert.deepEqual([winner, loser, pilot_1, pilot_2, winner_pilot, tweaked], [a, b, 'human', 'ai-easy', 'human', 'no']);
 });
 
+test('a melee at one keyboard is counted too', async () => {
+  const { game } = await openGame();
+  game.setMode('melee');
+  game.startMatch({ seed: 1 });
+  assert.deepEqual(counted, ['match/melee/vs-ai']);
+});
+
 test('a fight of the gauntlet is told apart from a duel, with the upgrades of the ship', async () => {
   const p = await openGame(), { game } = p;
   game.setHuman(1, true); // of the duel, who has no part in this

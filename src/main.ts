@@ -190,7 +190,7 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- menu
 
-  /** The key that switches between duel, team battle and gauntlet: none if a player's key does something else here. (Their primary ability's does nothing, but for keeping a ship of their team.) */
+  /** The key that switches between the modes: none if a player's key does something else here. (Their primary ability's does nothing, but for keeping a ship of their team.) */
   get modeKey(): string | undefined { return this.unlessFlown(this.config.controls.mode, this.withTeams ? [] : ['primary']); }
 
   /** The key that starts the result screen's replay: none if a player flies with it, as they may still be pressing it when the fight ends, or if tweaks from before it came gave it another use. */

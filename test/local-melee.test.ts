@@ -63,6 +63,10 @@ test('by touch alone nobody can join: a remembered player 2 is a computer, and t
   assert.deepEqual(p.buttons('open-seats'), ['Add computer']);
   p.game.addSeat('player 2');
   assert.deepEqual(seats(p), ['person', 'hard']);
+  // Nor when the menu was on something else.
+  const duel = await openGame({ saved: { 'kirbyMelee.picks': JSON.stringify({ mode: 'duel', players: [], crowd: [{}, { human: true }] }) }, touch: true });
+  duel.game.setMode('melee');
+  assert.deepEqual(seats(duel), ['person', 'normal']);
 });
 
 test('each of the two has their own keys for their team, and none change a computer\'s or who flies', async () => {
@@ -81,6 +85,9 @@ test('each of the two has their own keys for their team, and none change a compu
   for (const key of ['ArrowUp', 'ArrowRight']) p.press(key);
   assert.ok(game.crowd[1].budget > game.crowd[0].budget);
   assert.match(columns(p)[1], /budget/, 'and it says what they do there');
+  assert.doesNotMatch(p.text('players'), /human\/CPU/, 'the special key does nothing there');
+  const news = p.all('id="announcer"')[0];
+  assert.match(words(news), /Player 1: .*Player 2: .*Computer 3: .*Computer 4: /);
 });
 
 test('the seats are remembered: who flies, how well, and a budget that was changed', async () => {
@@ -100,6 +107,44 @@ test('the seats are remembered: who flies, how well, and a budget that was chang
   assert.deepEqual(parseLocalChoices('{"players":[],"crowd":[null,{"human":1,"skill":"godlike","budget":"x"},{"human":true}]}').crowd, [{}, {}, { human: true }]);
   const odd = await openGame({ saved: { 'kirbyMelee.picks': '{"mode":"melee","players":[],"crowd":[{},{},{},{"human":true},{},{}]}' } });
   assert.deepEqual(seats(odd), ['person', 'normal', 'normal', 'normal']);
+  const none = await openGame({ saved: { 'kirbyMelee.picks': '{"mode":"melee","players":[],"crowd":[]}' } });
+  assert.deepEqual(seats(none), ['person', 'normal'], 'never fewer than two');
+});
+
+/** The seats as this browser remembers them. */
+const remembered = (p: BareGame) => parseLocalChoices(p.page.localStorage.all()['kirbyMelee.picks']).crowd;
+
+test('a budget nobody changed is not remembered, and the seats are kept by a visit that never looks at them', async () => {
+  const { p, game } = await melee();
+  game.addSeat('player 2');
+  game.setSkill(3, 'hard');
+  assert.deepEqual(remembered(p)!.map((s) => s.budget), [undefined, undefined, undefined, undefined], 'so that a tweak of the usual one counts');
+  game.setMode('duel');
+  const saved = p.page.localStorage.all(), q = await openGame({ saved });
+  assert.equal(q.game.crowd.length, 0);
+  q.game.setHuman(1, true);
+  assert.deepEqual(remembered(q), remembered(p));
+});
+
+test('the teams of the seats stay as they are through other modes', async () => {
+  const { game } = await melee(), teams = game.crowd.map((s) => s.team.join());
+  game.setMode('duel');
+  game.setMode('melee');
+  assert.deepEqual(game.crowd.map((s) => s.team.join()), teams);
+});
+
+test('a target in the duel is no matter to the seats of a melee', async () => {
+  const p = await openGame(), { game } = p;
+  game.setTarget();
+  game.setMode('melee');
+  game.addSeat('player 2');
+  const q = await openGame({ saved: p.page.localStorage.all() });
+  assert.deepEqual(seats(q), ['person', 'person', 'normal', 'normal']);
+  goOnline(q);
+  q.game.leaveOnline();
+  assert.deepEqual(seats(q), ['person', 'person', 'normal', 'normal']);
+  q.game.setMode('duel');
+  assert.deepEqual(q.game.picks.map((s) => [s.human, !!s.target]), [[true, false], [false, true]]);
 });
 
 test('the fight: every whole team at once, flown by the people with their own keys and by computers of the skill they were given', async () => {
@@ -118,8 +163,27 @@ test('the fight: every whole team at once, flown by the people with their own ke
   const hud = words(p.html('id="hud"'));
   assert.match(hud, /P1.*P2.*Computer 3.*Computer 4 \(Easy\)/);
   assert.equal(p.all('class="ability').length || p.html('id="hud"').match(/data-slot=/g)!.length, 4, 'both have their keys in their box');
+  // Player 2's box is as big as player 1's, and mirrored to the last line.
+  const box = (i: number) => p.all(`class="p${i} `)[0];
+  assert.deepEqual([0, 1, 2, 3].map((i) => box(i).includes('w-[260px]')), [true, true, false, false]);
+  const label = (i: number) => /<[^>]*data-slot="primary"[^>]*>/.exec(box(i))![0].includes('flex-row-reverse');
+  assert.deepEqual([label(0), label(1)], [false, true]);
   game.togglePause();
   assert.match(p.text('pause-keys'), /Player 1.*Player 2/);
+});
+
+test('the result of a melee has no score of the duels before it', async () => {
+  const p = await openGame(), { game } = p;
+  game.startMatch({ seed: 3 });
+  p.destroy(1);
+  assert.equal(p.shows('tally'), true);
+  assert.match(words(p.all('id="announcer"')[0]), /Score:/);
+  game.showMenu();
+  game.setMode('melee');
+  game.startMatch({ seed: 3 });
+  lose(p, 1, 2);
+  assert.equal(p.shows('tally'), false);
+  assert.doesNotMatch(words(p.all('id="announcer"')[0]), /Score:/);
 });
 
 test('its result, a rematch with the same teams, and a duel after it without the computers\' names', async () => {
@@ -139,10 +203,37 @@ test('its result, a rematch with the same teams, and a duel after it without the
   lose(p, 0, 2, 3);
   assert.match(p.text('over'), /Player 2 wins!/);
   game.showMenu();
+  game.removeSeat(1);
+  game.startMatch({ seed: 3 });
+  lose(p, 0, 2);
+  assert.match(p.text('over'), /Computer 2 wins!/);
+  game.showMenu();
   game.setMode('duel');
   game.startMatch({ seed: 3 });
   assert.equal(game.fightCrowd, null);
   assert.doesNotMatch(p.text('hud'), /Computer/);
+  p.destroy(0);
+  assert.doesNotMatch(p.text('over'), /Computer 2/);
+});
+
+test('looking for others online, or playing with them, leaves the teams of the seats as they were', async () => {
+  const { p, game } = await melee();
+  game.addSeat('player 2');
+  game.toggleKeep(0, 0);
+  const now = () => game.crowd.map((s) => [s.team.join(), s.human, game.keptOf(s).length].join(' ')), before = now();
+  game.leaveOnline(); // (Cancel in the dialog, before anyone came)
+  assert.deepEqual(now(), before);
+  for (const me of [0, 1]) {
+    goOnline(p, me);
+    game.leaveOnline();
+    assert.deepEqual([game.mode, ...now()], ['melee', ...before]);
+  }
+});
+
+test('only a host brings it: a guest whose menu was on it asks for nothing', async () => {
+  const { game } = await melee(), sent: string[] = [];
+  game.connectOnline({ send: (m: { type: string }) => sent.push(m.type), close() {} } as unknown as NetLink, 1, 'TEST');
+  assert.ok(!sent.includes('ask-mode'), sent.join());
 });
 
 test('a host brings the melee online, without the seats of this keyboard, which are back on leaving', async () => {

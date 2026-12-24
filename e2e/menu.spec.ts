@@ -213,6 +213,8 @@ test('the columns of a melee hold all their buttons, on a small phone and in win
     await openGame(page);
     for (const online of [false, true]) {
       if (online) await goOnline(page);
+      // Keys with long names, of a number pad, take more room.
+      else await page.evaluate(() => Object.assign(window.kirbyMelee.config.controls.players[1], { thrust: 'Numpad8', down: 'Numpad5', left: 'Numpad4', right: 'Numpad6', primary: 'NumpadAdd' }));
       await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('melee'); k.addSeat('player 2'); for (let i = 0; i < 3; i++) k.addSeat('computer'); });
       await expect(page.locator('.player')).toHaveCount(4);
       for (const [width, height] of phone ? [[568, 320], [667, 375], [932, 430]] : [[700, 600], [960, 640], [1280, 720], [1920, 1080]]) {
@@ -225,6 +227,14 @@ test('the columns of a melee hold all their buttons, on a small phone and in win
           }).map((b) => b.textContent);
         }));
         expect(out, `${width}x${height}`).toEqual([]);
+        // Nothing is cut off in the middle of a letter, or lies over what is under it.
+        const spoiled = await page.evaluate(() => [...document.querySelectorAll('.player')].flatMap((column) => {
+          const worth = column.querySelector('.worth')!, w = worth.getBoundingClientRect(), room = worth.parentElement!.getBoundingClientRect();
+          const cut = w.width > 0 && w.top < room.bottom - 1 && w.right > room.right + 1;
+          const keys = column.querySelector('.keys')?.getBoundingClientRect(), budget = column.querySelector('.budget')!.getBoundingClientRect();
+          return [cut && 'points', keys && keys.height > 0 && (keys.bottom > budget.top + 1 || keys.top < column.getBoundingClientRect().top) && 'keys'].filter(Boolean);
+        }));
+        expect(spoiled, `${width}x${height}`).toEqual([]);
         if (width >= 900) expect(await page.locator('#players').evaluate((el) => el.scrollWidth - el.clientWidth), `${width} wide`).toBeLessThanOrEqual(0);
       }
     }

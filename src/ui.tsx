@@ -176,7 +176,7 @@ function pickNews(g: Game, i: number): string {
   if (theirs && o.waiting && i === 1) return 'Player 2: nobody yet.'; // the guest left
   const kept = theirs ? [] : g.keptOf(pick);
   const picked = g.withTeams ? `${pick.budget} points, ${pick.team.map((id, at) => `${g.ship(id).name}${kept.includes(at) ? ' (kept)' : ''}`).join(', ')}` : pick.ship === RANDOM_SHIP ? 'Random' : g.shipById(pick.ship)?.name;
-  return `${theirs ? o.nameOf(i) : `Player ${i + 1}`}: ${[
+  return `${theirs ? o.nameOf(i) : `${g.mode === 'melee' && !pick.human ? 'Computer' : 'Player'} ${i + 1}`}: ${[
     theirs && pick.human && !pick.ready ? 'choosing' : picked,
     o ? !pick.human && `skill ${SKILL_NAMES[pick.skill]}` : g.practising && i === 1 ? 'target' : pick.human || g.mode === 'gauntlet' ? 'human' : `computer (${SKILL_NAMES[pick.skill]})`,
     theirs && !o.watching && (g.mode === 'melee' ? pick.away : o.theirAway) && 'switched away',
@@ -288,11 +288,11 @@ function Menu({ g }: GameProps) {
     <Overlay id="menu" dim="dark" bar={!!g.online} dense>
       <HowToPlayButton g={g} />
       {/* On a phone the name, the switches and the full-screen button share one row, beside the How to play button. */}
-      <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[720px]:gap-2 phone:pr-2 phone:pl-13">
+      <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[800px]:gap-2 phone:pr-2 phone:pl-13">
         <Logo />
         <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 min-[960px]:max-[1110px]:gap-x-4 phone:flex-nowrap phone:gap-x-3">
           {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
-          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto phone:[&>button]:px-2 phone:max-[720px]:[&>button]:px-1.5', g.touchUi ? 'w-96' : 'w-104 min-[960px]:max-[1110px]:w-72 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
+          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto phone:[&>button]:px-2 phone:max-[800px]:[&>button]:px-1.5', g.touchUi ? 'w-96' : 'w-104 min-[960px]:max-[1110px]:w-72 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
             {g.modes.map((mode) => (
               <SwitchButton key={mode} pressed={g.mode === mode} disabled={!g.mayPickMode} onClick={() => g.setMode(mode)}>{MODE_NAMES[mode]}</SwitchButton>))}
             <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] min-[960px]:max-[1110px]:[display:none] phone:[display:none]">{g.modeKey && !g.touchUi && g.mayPickMode ? `${keyLabel(g.modeKey)} switches` : ''}</span>
@@ -592,7 +592,8 @@ function TeamPick({ g, i }: PlayerProps) {
         {(budgets || !melee) && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8')} title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>}
         <span className={cx('val text-center phone:min-w-9 phone:text-xl font-extrabold text-(--pc)', melee ? 'min-w-9 text-2xl phone:min-w-8!' : 'min-w-14 text-3xl')}>{pick.budget}</span>
         {(budgets || !melee) && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8')} title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>}
-        <span className={cx('h-8 flex-1 overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70', melee && 'phone:[display:none]')}>{scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts{!melee && <span className={ROOMY}> spent</span>}<br />{n} ship{n === 1 ? '' : 's'}</span>
+        {/* (Where there is no room for it, it wraps to a second line, out of sight, rather than being cut off.) */}
+        <span className={cx('flex h-8 min-w-0 flex-1 flex-wrap overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70', melee && 'phone:[display:none]')}><span className="h-8 w-px" /><span className="worth">{scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts{!melee && <span className={ROOMY}> spent</span>}<br />{n} ship{n === 1 ? '' : 's'}</span></span>
         {(draws || !melee) && <Button className={cx('phone:px-2.5', melee && 'ml-auto px-2.5 phone:px-1.5! phone:text-xs')} title={kept.length ? 'Draw new ships for those you don\'t keep' : 'Draw a new random team'} onClick={() => g.reroll(i)}>New<span className={melee ? '[display:none]' : ROOMY}> team</span></Button>}
       </div>
       <CardList ref={ships} className="team-list min-h-0 flex-1">
@@ -891,13 +892,13 @@ function teamResult(g: Game): Result | null {
 const drawsNote = (draws: number): string => (!draws ? '' : `, ${draws} draw${draws === 1 ? '' : 's'}`);
 
 /** The running score over rematches, for a screen reader. */
-const tallyNews = (g: Game): string => (matchesIn(g.tally)
+const tallyNews = (g: Game): string => (matchesIn(g.tally) && !g.fightCrowd
   ? `Score: ${g.playerName(0)} ${g.tally.wins[0]}, ${g.playerName(1)} ${g.tally.wins[1]}${drawsNote(g.tally.draws)}.` : '');
 
 /** The running score over rematches. Nothing if there is none: someone else has taken the seat across. */
 function TallyLine({ g }: GameProps) {
   const { tally } = g;
-  if (!matchesIn(tally)) return null;
+  if (!matchesIn(tally) || g.fightCrowd /* it is of duels and team battles */) return null;
   const side = (i: number) => <bdi style={{ color: g.colors[i] }}>{g.playerName(i)}</bdi>; // (a name in a script that runs the other way must not swap the numbers)
   return (
     <p id="tally" className="m-0 text-lg tabular-nums">
