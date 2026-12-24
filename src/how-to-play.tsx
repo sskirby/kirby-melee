@@ -121,7 +121,7 @@ function PowerUps({ g }: { g: Game }) {
 /** What each player's keys do in a fight. Online a player flies with either set. */
 function KeysHelp({ g }: { g: Game }) {
   const { players, pause } = g.config.controls;
-  const colors = g.inTeams && !g.crowd[1]?.human ? g.config.game.render.playerColors : g.colors; // (two teams' are for those who are there)
+  const colors = g.inTeams && !g.crowd[1]?.human ? [g.colors[0], g.config.game.render.playerColors[1]] : g.colors; // (a team's are for those who are there)
   return (
     <>
       <table className="mb-1.5 w-full text-left [&_td]:pr-2 [&_td]:wrap-anywhere [&_th]:pr-2 [&_th]:font-normal">

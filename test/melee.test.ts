@@ -82,6 +82,12 @@ test('only the host changes the hazards and the budgets of a melee, and a new bu
   assert.deepEqual(r.all((g) => [g.hazardLevel, !!g.crowd[2].ready]), [['high', false], ['high', false], ['high', false]]);
 });
 
+test('a budget that a tweak left with a fraction keeps nobody from being ready', async () => {
+  const r = await melee(2, { host: { 'config/teams.json': { meleeBudget: 60.4 } } });
+  ready(r);
+  assert.equal(r.host.state, 'playing');
+});
+
 test('any player can pick a melee, or another mode in one, but whoever watches can not', async () => {
   const r = await room(), modes = () => r.all((g) => g.mode);
   r.guest.setMode('melee');

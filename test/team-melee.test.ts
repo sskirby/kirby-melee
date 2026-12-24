@@ -142,11 +142,13 @@ test('the ships that both teams start in are the ones built ahead', async () => 
 
 test('How to play shows player 2\'s keys in a colour of their own, though a computer has their seat', async () => {
   const { p, game } = await teams(), { playerColors, teamColors } = game.config.game.render;
-  game.switchSide(1); // (the computer, over to blue: not while orange has nobody else)
   game.addSeat('computer');
   game.switchSide(1);
   game.showHowToPlay(true);
   assert.ok(p.html('id="how-to-play"').includes(playerColors[1]));
+  game.switchSide(0);
+  assert.ok(p.html('id="how-to-play"').includes(game.colors[0]) && game.colors[0] !== playerColors[0], 'player 1 is there, and orange');
+  game.switchSide(0);
   game.showHowToPlay(false);
   game.addSeat('player 2');
   game.removeSeat(3);
