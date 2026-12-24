@@ -740,7 +740,7 @@ test('text boxes have letters big enough that an iPhone does not zoom in on them
   await expect(page.locator('#invite-link')).toHaveCSS('font-size', '16px');
 });
 
-test('fingers can not zoom the page, on the menu or in a fight, but still scroll a list', async ({ page }) => {
+test('fingers can not zoom the page, on the menu, in a fight or on the pause screen, but still scroll a list', async ({ page }) => {
   await noPixels(page);
   // An iPhone lets fingers zoom whatever the viewport says, so the styles have to stop them by themselves: they get a page without that limit.
   await page.route((url) => url.pathname === '/', async (route) => {
@@ -762,8 +762,13 @@ test('fingers can not zoom the page, on the menu or in a fight, but still scroll
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     return page.evaluate(() => visualViewport!.scale);
   };
+  // Safari forgets what the page around it says inside anything that scrolls, so each of those has to say it itself.
+  const zoomInSafari = () => page.evaluate(() => [...document.querySelectorAll('*')]
+    .filter((el) => /auto|scroll/.test(getComputedStyle(el).overflow) && !['none', 'pan-x pan-y'].includes(getComputedStyle(el).touchAction))
+    .map((el) => `${el.tagName}#${el.id}.${el.className}`));
   const list = '.ships >> nth=0';
   expect(await zoomAfterPinch(list)).toBe(1);
+  expect(await zoomInSafari()).toEqual([]);
   await drag(await centre(page, list), 1);
   await expect.poll(() => page.locator(list).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 
@@ -773,6 +778,10 @@ test('fingers can not zoom the page, on the menu or in a fight, but still scroll
   });
   await tick(page);
   for (const sel of ['#view', '#touch-controls']) expect(await zoomAfterPinch(sel), sel).toBe(1);
+  await page.locator('#touch-pause').tap();
+  await expect(page.locator('#pause')).toBeVisible();
+  expect(await zoomAfterPinch('#pause')).toBe(1);
+  expect(await zoomInSafari()).toEqual([]);
 });
 
 test('a player who left full screen gets it back with a button, on the menu or the pause screen', async ({ page }) => {
