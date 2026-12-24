@@ -1063,6 +1063,9 @@ test('on the pause screen a tap on the speaker opens the volume slider, the only
 test('a tap leaves no focus ring behind, and a key brings it back', async ({ page }) => {
   await openGame(page);
   const ring = (sel: string) => page.locator(sel).evaluate((el) => getComputedStyle(el).outlineStyle);
+  // Before anything is touched: what a screen focuses as it comes up.
+  await page.locator('#btn-how').focus();
+  expect(await ring('#btn-how')).toBe('none');
   await page.locator('#btn-how').tap();
   await expect(page.locator('#btn-how-close')).toBeFocused(); // (still there for a keyboard or a screen reader)
   expect(await ring('#btn-how-close')).toBe('none');
@@ -1077,4 +1080,14 @@ test('a tap leaves no focus ring behind, and a key brings it back', async ({ pag
   expect(await ring('#btn-resume')).toBe('none');
   await page.keyboard.press('Shift');
   expect(await ring('#btn-resume')).toBe('solid');
+  await page.locator('#btn-quit').tap();
+
+  // A text box keeps its ring, and what is typed on the phone's own keyboard brings none to the buttons.
+  await page.locator('#btn-online').tap();
+  await page.locator('#lobby-name').tap();
+  await page.keyboard.type('Ada');
+  expect(await ring('#lobby-name')).not.toBe('none');
+  await page.keyboard.press('Enter');
+  await page.locator('#btn-host').focus();
+  expect(await ring('#btn-host')).toBe('none');
 });

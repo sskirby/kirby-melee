@@ -91,8 +91,9 @@
 
 /* The pause menu's highlight gives way to the focus on another button, as Enter presses that one. (Outside the layers, or the utility class that draws it would win.) */
 body:has(button:focus-visible:not(.sel)) button.sel { outline: none; }
-/* A finger has no use for the pause's highlight either, which is what Enter would press. (Other `sel`s say what is chosen.) */
-html:is([data-pointer='touch'], [data-pointer='pen']) :is(#pause, #net-wait) button.sel { outline: none; }
+/* A finger has no use either for the ring on what Enter would press (`selected`: the pause's buttons, the gauntlet's
+   offers). Not so a switch that is on (aria-pressed), whose ring says so. */
+html:is([data-pointer='touch'], [data-pointer='pen']) button.sel:not([aria-pressed]) { outline: none; }
 
 /* ---- config tweaks editor
    The editor (src/editor.ts) is plain DOM built from HTML strings, so it keeps

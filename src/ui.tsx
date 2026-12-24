@@ -14,7 +14,7 @@ import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } fr
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { keyLabel } from './input.ts';
+import { isTextBox, keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, unsentNews } from './gauntlet-ui.tsx';
@@ -70,7 +70,8 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
   const page = document.documentElement;
   if (window.matchMedia('(pointer: coarse)').matches) page.dataset.pointer = 'touch';
   window.addEventListener('pointerdown', (e) => { page.dataset.pointer = e.pointerType; }, true);
-  window.addEventListener('keydown', () => { delete page.dataset.pointer; }, true);
+  // A phone's keyboard on the screen sends keys too, to a text box. Only Tab from one says there is a real keyboard.
+  window.addEventListener('keydown', (e) => { if (page.dataset.pointer !== 'touch' || e.key === 'Tab' || !isTextBox(e.target)) delete page.dataset.pointer; }, true);
   // Once the "could not start" screen has taken over, whatever the game still does draws nothing.
   return { render: () => { if (mounted === root) draw(); } };
 }
