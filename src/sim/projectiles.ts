@@ -14,7 +14,7 @@ import { cos, hypot, sin } from '../trig.ts';
 import { volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
-import type { Blast, Body, CentralBody, Projectile, Ship, Turns, Zone } from '../entities.ts';
+import type { Blast, Body, CentralBody, ChainReaction, Projectile, Ship, Turns, Zone } from '../entities.ts';
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
@@ -316,27 +316,33 @@ function startChain(turns: Turns, p: Projectile): void {
 }
 
 /**
- * The chain reactions go one link further: all of their new blasts, and then a new one, for each of them, for every wreck in its
- * blasts that has not gone off in it yet: a rock, a solid shot, a drone or a ship, whatever destroyed it in these turns. (Which
- * came first is chance.) It is as big as the bomb's own, or for a rock its size times radiusPerSize if that is bigger. However
- * many of them reach a ship or drone, one bomb hurts it once.
+ * The chain reactions run their course, link by link: all of their new blasts, and then a new one, for each of them, for every
+ * wreck in its blasts that has not gone off in it yet: a rock, a solid shot, a drone or a ship, whatever destroyed it in these
+ * turns. (Which came first is chance.) It is as big as the bomb's own, or for a rock its size times radiusPerSize if that is
+ * bigger. However many of them reach a ship or drone, one bomb hurts it once.
  */
 export function spreadChains(world: World, turns: Turns): void {
-  for (const c of turns.chains) {
-    for (const b of c.next) blast(world, c.bomb, b, c.hurt);
-    c.blasts.push(...c.next);
-    c.next = [];
-  }
-  for (const c of turns.chains) {
-    const { radius, chain } = c.bomb.explode!;
-    for (const e of turns.wrecks) {
-      if (c.set.has(e.id) || (e.kind === 'projectile' && !isSolid(e))) continue;
-      const side = e.kind === 'asteroid' ? null : e.kind === 'ship' ? e.side : e.owner.side;
-      if (side === c.bomb.owner.side || !c.blasts.some((b) => inBlast(world, b, e))) continue;
-      c.set.add(e.id);
-      c.next.push({ x: e.x, y: e.y, radius: Math.max(radius, e.kind === 'asteroid' ? e.r * chain!.radiusPerSize : 0) });
+  do {
+    for (const c of turns.chains) {
+      for (const b of c.next) blast(world, c.bomb, b, c.hurt);
+      c.blasts.push(...c.next);
+      c.next = [];
     }
+    for (const c of turns.chains) c.next = nextBlasts(world, turns, c);
+  } while (turns.chains.some((c) => c.next.length));
+}
+
+/** The blasts of the wrecks that a chain reaction has reached and not set off yet. */
+function nextBlasts(world: World, turns: Turns, c: ChainReaction): Blast[] {
+  const { radius, chain } = c.bomb.explode!, next: Blast[] = [];
+  for (const e of turns.wrecks) {
+    if (c.set.has(e.id) || (e.kind === 'projectile' && !isSolid(e))) continue;
+    const side = e.kind === 'asteroid' ? null : e.kind === 'ship' ? e.side : e.owner.side;
+    if (side === c.bomb.owner.side || !c.blasts.some((b) => inBlast(world, b, e))) continue;
+    c.set.add(e.id);
+    next.push({ x: e.x, y: e.y, radius: Math.max(radius, e.kind === 'asteroid' ? e.r * chain!.radiusPerSize : 0) });
   }
+  return next;
 }
 
 /**

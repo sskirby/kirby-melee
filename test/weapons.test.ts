@@ -420,6 +420,19 @@ test('a molecular disruptor shot down beside a ship destroys it before the jump 
   assert.equal(weaver.alive, false);
 });
 
+test('a ship at the end of a long chain reaction is gone before the dive it makes after its own shot', () => {
+  const w = new World(weightless, ['formic_breaker', 'nova_ascendant', 'teardrop_probe', 'talon_interceptor'].map(byId), { seed: 2 });
+  const [formic, nova, probe, talon] = w.ships;
+  for (const [s, x, y] of [[formic, -1500, 900], [nova, -20, 800], [probe, 0, 1240], [talon, 100, 1240]] as const) Object.assign(s, { x, y, vx: 0, vy: 0, angle: 0 });
+  probe.crew = 5;
+  const rest = (owner: Ship, y: number) => spawnProjectile(w, owner, { x: 0, y, angle: radians(0), speed: 0, ab: ability(owner.cfg, 'secondary', 'projectile') });
+  rest(formic, 965);
+  for (const y of [1030, 1095, 1160]) rest(talon, y);
+  w.step([{}, { primary: true }, { primary: true, secondary: true }]);
+  assert.equal(probe.alive, false);
+  assert.ok(!w.events.some((e) => e.type === 'blink'));
+});
+
 test('point-defense lasers shoot down an incoming missile before the ship', () => {
   const { w, s, t } = duel('nova_ascendant', 'talon_interceptor');
   t.x = 500; t.angle = radians(Math.PI);
