@@ -740,6 +740,41 @@ test('text boxes have letters big enough that an iPhone does not zoom in on them
   await expect(page.locator('#invite-link')).toHaveCSS('font-size', '16px');
 });
 
+test('fingers can not zoom the page, on the menu or in a fight, but still scroll a list', async ({ page }) => {
+  await noPixels(page);
+  // An iPhone lets fingers zoom whatever the viewport says, so the styles have to stop them by themselves: they get a page without that limit.
+  await page.route((url) => url.pathname === '/', async (route) => {
+    const response = await route.fetch(), html = await response.text(), limit = ', maximum-scale=1, user-scalable=no';
+    expect(html, 'an iPhone needs this not to zoom in on a small text box').toContain(limit);
+    await route.fulfill({ response, body: html.replace(limit, '') });
+  });
+  await openGame(page);
+  const cdp = await page.context().newCDPSession(page);
+  /** Drags one finger, or two apart, 100 px in small steps, as a browser only takes slow moves for a scroll or a pinch. */
+  const drag = async ({ x, y }: { x: number; y: number }, fingers: 1 | 2) => {
+    const at = (d: number): Point[] => fingers === 1 ? [{ x, y: y - d, id: 1 }] : [{ x: x - 20 - d, y, id: 1 }, { x: x + 20 + d, y, id: 2 }];
+    await touch(cdp, 'touchStart', at(0));
+    for (let d = 10; d <= 100; d += 10) await touch(cdp, 'touchMove', at(d));
+    await touch(cdp, 'touchEnd', []);
+  };
+  const zoomAfterPinch = async (sel: string) => {
+    await drag(await centre(page, sel), 2);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return page.evaluate(() => visualViewport!.scale);
+  };
+  const list = '.ships >> nth=0';
+  expect(await zoomAfterPinch(list)).toBe(1);
+  await drag(await centre(page, list), 1);
+  await expect.poll(() => page.locator(list).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 7 });
+  });
+  await tick(page);
+  for (const sel of ['#view', '#touch-controls']) expect(await zoomAfterPinch(sel), sel).toBe(1);
+});
+
 test('a player who left full screen gets it back with a button, on the menu or the pause screen', async ({ page }) => {
   await openGame(page);
   const full = () => page.evaluate(() => !!document.fullscreenElement);
