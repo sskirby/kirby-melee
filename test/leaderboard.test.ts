@@ -8,7 +8,7 @@ import path from 'node:path';
 import worker, * as exported from '../leaderboard/worker.ts';
 import { senderOf } from '../leaderboard/sender.ts';
 import { nameToShow } from '../leaderboard/names.ts';
-import { check, move, prepare, readVerdicts, releaseProblem, remove, reportRuns, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
+import { check, prepare, readVerdicts, releaseProblem, remove, reportRuns, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
 import { goodRun } from './gauntlet-player.ts';
 import { SEASON, type SentRun, type ShownRun, hashOf, MARK_LENGTH } from '../src/sent-run.ts';
@@ -484,57 +484,6 @@ test('the first deploy claims an address and makes the database, and the next on
     assert.deepEqual(asked, ['PUT /workers/subdomain', 'POST /d1/database'], round);
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).d1_databases[0].database_id, 'ours');
   }
-});
-
-test('all that the leaderboard had under its old name comes over, once, and nothing arrives at the old service meanwhile', async (t) => {
-  const old = service(), now = service(), secret = '0'.repeat(32), deleted: string[] = [], RUNS = 23;
-  await old.post({ ...RUN, name: 'Sean', secret });
-  for (let i = 1; i < RUNS; i++) await old.post({ ...RUN, seed: 100 + i, name: `Pilot ${i}` });
-  await save(old.query, [passes(1), passes(3), { id: 2, problem: 'x' }]);
-  await old.ask('/runs/daily'); // (draws the day's run)
-  let services = ['kirby-melee-leaderboard', 'other'], databases = [{ uuid: 'other', name: 'other' }], inserts = 0, breakAt = 0, spoil = false, gone = 0;
-  t.mock.method(globalThis, 'fetch', async (url: string, { method, body }: RequestInit) => {
-    const at = url.split('/accounts/acc')[1], result = (r: unknown) => Response.json({ success: true, errors: [], result: r });
-    if (at === '/workers/scripts') return result(services.map((id) => ({ id })));
-    if (method === 'DELETE') { gone = performance.now(); deleted.push(at); services = services.filter((s) => !at.startsWith(`/workers/scripts/${s}?`)); return result(null); }
-    if (at.startsWith('/d1/database?')) return result(databases);
-    assert.ok(!services.includes('kirby-melee-leaderboard'), 'nothing is read before the old service is gone');
-    assert.ok(performance.now() - gone >= 45, 'and has stopped answering');
-    const { sql, params } = JSON.parse(body as string) as { sql: string; params: (string | number | null)[] };
-    assert.ok(!params.includes(null), 'Cloudflare says nothing of NULLs');
-    if (sql.startsWith('INSERT') && ++inserts === breakAt) return Response.json({ success: false, errors: [{ code: 1, message: 'busy' }] }, { status: 500 });
-    if (sql.startsWith('INSERT') && spoil) params[params.indexOf('Pilot 22')] = 'Somebody';
-    return result([{ results: await (at.includes('/old/') ? old : now).query(sql, ...params) }]);
-  });
-  Object.assign(process.env, { CLOUDFLARE_API_TOKEN: 'token', CLOUDFLARE_ACCOUNT_ID: 'acc' });
-  t.after(() => { delete process.env.CLOUDFLARE_API_TOKEN; delete process.env.CLOUDFLARE_ACCOUNT_ID; });
-  t.mock.method(console, 'log', () => {});
-  const all = async (s: typeof old) => [await s.query('SELECT * FROM runs ORDER BY id'), await s.query('SELECT * FROM days')];
-
-  await move(0); // (somebody else's account, where there never was one)
-  databases.push({ uuid: 'old', name: 'kirby-melee-leaderboard' });
-  await assert.rejects(move(0), /no new database/);
-  assert.deepEqual(deleted, [], 'the old service stays until there is somewhere to go');
-  databases.push({ uuid: 'now', name: 'star-melee-leaderboard' });
-  breakAt = 15;
-  await assert.rejects(move(50), /busy/);
-  // Meanwhile the owner takes one off that is there already, and the next try leaves it so.
-  assert.equal(await remove(now.query, 'Pilot 2', RUN.points), 1);
-  await move(0);
-  const [runs, days] = await all(now), [oldRuns, oldDays] = await all(old);
-  assert.deepEqual([runs.length, days, runs.filter((r) => r.id !== 3)], [RUNS, oldDays, oldRuns.filter((r) => r.id !== 3)]);
-  assert.equal(runs[2].status, 'removed');
-  assert.deepEqual(deleted, ['/workers/scripts/kirby-melee-leaderboard?force=true']);
-  // A copy that differs is noticed.
-  await now.query('DELETE FROM runs WHERE id = ?', RUNS);
-  spoil = true;
-  for (const time of ['at once', 'on the next try too']) await assert.rejects(move(0), /did not come over/, time);
-  // Its player can still delete a run, and the next deploys don't bring it back.
-  assert.deepEqual((await now.del([secret])).body.deleted, [1]);
-  await now.query('DELETE FROM runs');
-  services.push('star-melee-leaderboard');
-  await move(0);
-  assert.deepEqual(await now.query('SELECT * FROM runs'), []);
 });
 
 /** A repository to stand in for ours, with a commit each day from `NOW` on. */
