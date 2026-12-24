@@ -382,6 +382,32 @@ test.describe('with a finger', () => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
   });
+
+  test('a finger that slides off "End the run" while holding it does not end the run', async ({ page }) => {
+    await openGauntlet(page);
+    await page.locator('#btn-fight').tap();
+    await tick(page);
+    await destroy(page, 1);
+    const cdp = await page.context().newCDPSession(page), button = page.locator('#btn-between-quit');
+    // Chromium takes any slide for scrolling, which ends the touch. An iPhone does only where something can scroll.
+    await button.evaluate((el) => { el.style.touchAction = 'none'; });
+    const { x, y, width, height } = (await button.boundingBox())!, finger = { x: x + width / 2, y: y + height / 2, id: 1 };
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: typeof finger[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await touch('touchStart', finger);
+    await tick(page, 20);
+    await touch('touchMove', { ...finger, x: finger.x + 5 }); // still on it
+    await tick(page, 20);
+    await expect(button).toHaveAttribute('style', /accent\) 6\d(\.\d+)?%/);
+    for (const by of [40, 80, 120]) await touch('touchMove', { ...finger, x: x + width + by });
+    await tick(page, 90);
+    expect(await state(page)).toBe('between');
+    await expect(button).not.toHaveAttribute('style', /accent/);
+    await touch('touchEnd');
+    await touch('touchStart', finger); // and held to the end it still works
+    await tick(page, 70);
+    expect(await state(page)).toBe('menu');
+    await touch('touchEnd');
+  });
 });
 
 test.describe('by touch', () => {
