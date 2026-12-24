@@ -1252,7 +1252,8 @@ function ShipCards({ g }: GameProps) {
     // The wheel moves the list under a still mouse on purpose.
     const wheel = () => { resting = false; };
     document.addEventListener('wheel', wheel, { passive: true });
-    document.documentElement.addEventListener('mouseleave', hide);
+    const leave = () => { closed = null; hide(); };
+    document.documentElement.addEventListener('mouseleave', leave);
     return () => {
       for (const type of ['pointerover', 'pointerdown', 'pointermove'] as const) document.removeEventListener(type, pointer, true);
       document.removeEventListener('mousedown', press, true);
@@ -1260,7 +1261,7 @@ function ShipCards({ g }: GameProps) {
       for (const type of ['mouseover', 'mousemove'] as const) document.removeEventListener(type, over);
       document.removeEventListener('keydown', key, true);
       document.removeEventListener('wheel', wheel);
-      document.documentElement.removeEventListener('mouseleave', hide);
+      document.documentElement.removeEventListener('mouseleave', leave);
     };
   }, []);
   // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.

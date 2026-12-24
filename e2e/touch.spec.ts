@@ -350,7 +350,8 @@ test('a mouse or trackpad on a touch screen picks a ship from under its own stat
 });
 
 test('a stylus taps a ship\'s stat card open and shut as a finger does, and hovers as a mouse does', async ({ page }) => {
-  await page.setViewportSize({ width: 893, height: 533 }); // narrow enough that the card lies over the list
+  // Narrow enough that the card lies over the list, and tall enough that no pick scrolls it, whatever the fonts.
+  await page.setViewportSize({ width: 893, height: 800 });
   await openGame(page);
   const cards = page.locator('.ships').first().locator('.ship-card'), tip = page.locator('#ship-tip');
   const pick = () => page.evaluate(() => window.kirbyMelee.picks[0].ship);
