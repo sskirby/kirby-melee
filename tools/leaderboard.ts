@@ -132,7 +132,10 @@ export async function move(wait = 30_000): Promise<void> {
         const filled = Object.entries(row).filter(([, value]) => value !== null);
         await to(`INSERT INTO ${table} (${filled.map(([column]) => column).join(', ')}) VALUES (${filled.map(() => '?').join(', ')})`, ...filled.map(([, value]) => value));
       }
-      if (!isDeepStrictEqual(await read(to), rows)) throw new Error(`some ${table} did not come over as they were`);
+      if (!isDeepStrictEqual(await read(to), rows)) {
+        await to(`DELETE FROM ${table} WHERE ${key} IN (SELECT value FROM json_each(?))`, batch); // (or the next try takes them for good)
+        throw new Error(`some ${table} did not come over as they were`);
+      }
     }
     console.log(`${missing.length} ${table} moved, ${there.size} were there`);
   }

@@ -492,13 +492,14 @@ test('all that the leaderboard had under its old name comes over, once, and noth
   for (let i = 1; i < RUNS; i++) await old.post({ ...RUN, seed: 100 + i, name: `Pilot ${i}` });
   await save(old.query, [passes(1), passes(3), { id: 2, problem: 'x' }]);
   await old.ask('/runs/daily'); // (draws the day's run)
-  let services = ['kirby-melee-leaderboard', 'other'], databases = [{ uuid: 'other', name: 'other' }], inserts = 0, breakAt = 0, spoil = false;
+  let services = ['kirby-melee-leaderboard', 'other'], databases = [{ uuid: 'other', name: 'other' }], inserts = 0, breakAt = 0, spoil = false, gone = 0;
   t.mock.method(globalThis, 'fetch', async (url: string, { method, body }: RequestInit) => {
     const at = url.split('/accounts/acc')[1], result = (r: unknown) => Response.json({ success: true, errors: [], result: r });
     if (at === '/workers/scripts') return result(services.map((id) => ({ id })));
-    if (method === 'DELETE') { deleted.push(at); services = services.filter((s) => !at.startsWith(`/workers/scripts/${s}?`)); return result(null); }
+    if (method === 'DELETE') { gone = performance.now(); deleted.push(at); services = services.filter((s) => !at.startsWith(`/workers/scripts/${s}?`)); return result(null); }
     if (at.startsWith('/d1/database?')) return result(databases);
     assert.ok(!services.includes('kirby-melee-leaderboard'), 'nothing is read before the old service is gone');
+    assert.ok(performance.now() - gone >= 45, 'and has stopped answering');
     const { sql, params } = JSON.parse(body as string) as { sql: string; params: (string | number | null)[] };
     assert.ok(!params.includes(null), 'Cloudflare says nothing of NULLs');
     if (sql.startsWith('INSERT') && ++inserts === breakAt) return Response.json({ success: false, errors: [{ code: 1, message: 'busy' }] }, { status: 500 });
@@ -516,7 +517,7 @@ test('all that the leaderboard had under its old name comes over, once, and noth
   assert.deepEqual(deleted, [], 'the old service stays until there is somewhere to go');
   databases.push({ uuid: 'now', name: 'star-melee-leaderboard' });
   breakAt = 15;
-  await assert.rejects(move(0), /busy/);
+  await assert.rejects(move(50), /busy/);
   // Meanwhile the owner takes one off that is there already, and the next try leaves it so.
   assert.equal(await remove(now.query, 'Pilot 2', RUN.points), 1);
   await move(0);
@@ -527,7 +528,7 @@ test('all that the leaderboard had under its old name comes over, once, and noth
   // A copy that differs is noticed.
   await now.query('DELETE FROM runs WHERE id = ?', RUNS);
   spoil = true;
-  await assert.rejects(move(0), /did not come over/);
+  for (const time of ['at once', 'on the next try too']) await assert.rejects(move(0), /did not come over/, time);
   // Its player can still delete a run, and the next deploys don't bring it back.
   assert.deepEqual((await now.del([secret])).body.deleted, [1]);
   await now.query('DELETE FROM runs');
