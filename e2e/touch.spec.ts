@@ -696,7 +696,7 @@ test('on a phone the lists fill the height however little is in them', async ({ 
   await expect(page.locator('#ship-tip')).toHaveCount(0);
   await ship.tap({ position: { x: 20, y: 10 } });
   await expect(page.locator('#ship-tip')).toBeVisible();
-  await ship.tap({ position: { x: 20, y: 10 } }); // (closes them)
+  await page.locator('#ship-tip').tap(); // (closes them)
   await expect(page.locator('#ship-tip')).toHaveCount(0);
   await expect(keep).toHaveText('Kept');
 });
