@@ -165,6 +165,8 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   await destroy(page, 1);
   await offers(page).first().click();
   await destroy(page, 0);
+  // (The run just flown, with no name, is held where the build counts as a release, as on CI. It would go with the next.)
+  await page.evaluate(() => window.kirbyMelee.leaderboard.held.write([]));
   await page.evaluate(() => { const g = window.kirbyMelee; g.runToSend = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [0], keys: 'AAAA', points: 9 }; g.render(); });
   await page.locator('#btn-send-run').click();
   await expect(page.locator('#send-run')).toContainText('Type a name first');
