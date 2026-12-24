@@ -188,6 +188,8 @@ test('settings that contradict each other are pointed out, but can be played wit
   const { gauntlet } = await load({}), [a, b] = gauntlet.upgrades, fight = gauntlet.fights[0];
   assert.equal(await harmless({ 'config/gauntlet.json': { fights: [{ ...fight, score: [20, 10] }], upgrades: [a, b, { ...b, id: a.id }] } }),
     'config/gauntlet.json: fights[0].score[0] (20) must not be more than fights[0].score[1] (10)\nconfig/gauntlet.json: upgrades[2].id is the same as upgrades[0].id, so the two share one limit');
+  const { multiply: _, ...bare } = a;
+  assert.equal(await harmless({ 'config/gauntlet.json': { upgrades: [b, bare, { ...bare, id: 'c', fit: {} }] } }), [1, 2].map((i) => `config/gauntlet.json: upgrades[${i}] ("${a.name}") does nothing, so it is never offered: it needs multiply or fit`).join('\n'));
 });
 
 test('a key that does nothing, or two things, is pointed out', async () => {
@@ -414,4 +416,11 @@ test('an error report leaves out names typed as keys, and only the typed part of
   // Text that is also in the message's own words: the quote at its end is what was typed.
   const [first] = Object.keys((await fsRead('config/sound.json') as { sounds: Record<string, unknown> }).sounds);
   assert.match(await report({ 'config/sound.json': { sounds: { [first]: { wave: ' or ' } } } }), / or "[a-z]+", not \(typed text\)$|, not \(typed text\)$/m);
+});
+
+test('limits set on one field count, on top of those of its type', () => {
+  const root: Schema = { definitions: { Count: { type: 'integer', minimum: 0 } }, type: 'object', properties: { shots: { $ref: '#/definitions/Count', minimum: 3, maximum: 9 }, any: { $ref: '#/definitions/Count' } } };
+  const wrong = (value: unknown) => checkValue(value, root, 'f.json').length;
+  assert.deepEqual([{ shots: 2 }, { shots: 10 }, { shots: 3.5 }, { any: -1 }].map(wrong), [1, 1, 1, 1]);
+  assert.deepEqual([{ shots: 3 }, { shots: 9 }, { any: 0 }, { any: 10 }].map(wrong), [0, 0, 0, 0]);
 });

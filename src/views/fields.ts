@@ -1,8 +1,8 @@
 // Things that fill an area or stand in space: gravity wells, psionic storms,
-// flak clouds and light walls. Their shaders and shapes are in src/fx.
+// flak clouds, burning exhaust and light walls. Their shaders and shapes are in src/fx.
 
 import * as THREE from 'three';
-import { wellView, stormView, flakView, type FieldView } from '../fx/fields.ts';
+import { wellView, stormView, flakView, fireView, type FieldView } from '../fx/fields.ts';
 import { WallSegment } from '../fx/beams.ts';
 import { FULL_TURN } from '../angles.ts';
 import { Emission } from '../emission.ts';
@@ -74,6 +74,22 @@ export class FlakView implements EntityView<Zone> {
   }
 
   /** Posed by the cloud's own age, not the match clock (see flakView). */
+  update(e: Zone): void { this.field.update(e.duration - e.t, lifeLeft(e)); }
+
+  dispose(): void { this.field.dispose(); }
+}
+
+/** A bit of the burning trail behind a ship with a hot exhaust. */
+export class FireView implements EntityView<Zone> {
+  obj: THREE.Object3D;
+  field: FieldView;
+
+  constructor(host: ViewHost, e: Zone) {
+    this.field = fireView(e.color, e.radius, e.id);
+    this.obj = this.field.obj;
+    host.root.add(this.obj);
+  }
+
   update(e: Zone): void { this.field.update(e.duration - e.t, lifeLeft(e)); }
 
   dispose(): void { this.field.dispose(); }

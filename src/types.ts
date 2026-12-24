@@ -242,7 +242,6 @@ export interface CentralBodyType {
   land?: number;
   iceCaps?: number;
   glow?: number;
-  /** @maximum 1 */
   rings?: NonNegative;
   rotationSpeed?: Degrees;
   asteroidColors?: Color[];
@@ -513,7 +512,40 @@ export interface UpgradeStats {
   maxSpeed?: Positive;
   turnRate?: Positive;
   abilityCost?: Positive;
+  primaryCost?: Positive;
 }
+
+/** What an upgrade of the gauntlet builds into a ship that changes how it plays (src/sim/gear.ts). */
+export interface Gear {
+  swing?: {
+    angle: Degrees;
+    /** @minimum 3 */
+    shots: Count;
+  };
+  bankShot?: { bounces: Count };
+  mineLayer?: {
+    damage: Positive;
+    triggerRadius: Positive;
+    lifetime: Positive;
+    /** @minimum 0.1 */
+    every: number;
+  };
+  hotExhaust?: {
+    damage: Positive;
+    radius: Positive;
+    lifetime: Positive;
+    /** @minimum 0.05 */
+    every: number;
+  };
+  ram?: {
+    damage: Positive;
+    /** @minimum 1 @maximum 360 */
+    arc: Degrees;
+  };
+}
+
+/** A ship as it flies: with what the gauntlet's upgrades built into it, if any. */
+export type FittedShip = ShipConfig & { gear?: Gear };
 
 export interface GauntletUpgrade {
   /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
@@ -523,7 +555,8 @@ export interface GauntletUpgrade {
   icon: string;
   description: string;
   limit: Count;
-  multiply: UpgradeStats;
+  multiply?: UpgradeStats;
+  fit?: Gear;
 }
 
 /** One fight of a gauntlet: who comes, and where. */
