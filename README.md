@@ -1,4 +1,4 @@
-# Kirby Melee
+# Star Melee
 
 **[Play it in your browser: sskirby.github.io/kirby-melee](https://sskirby.github.io/kirby-melee/)**
 
@@ -49,7 +49,7 @@ The mise tasks that need packages run `npm ci` for you when `package-lock.json` 
 
 ```sh
 mise run serve      # dev server; or: npm start, or: node tools/serve.ts
-# prints: Kirby Melee (<branch>) at http://localhost:8000/
+# prints: Star Melee (<branch>) at http://localhost:8000/
 ```
 
 `tools/serve.ts` takes the first free port from 8000 up, so each git worktree

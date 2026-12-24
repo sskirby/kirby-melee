@@ -14,7 +14,7 @@ test('the title and "Loading" show until the game has its files', async ({ page 
   await openGame(page, { wait: false });
   // An error in a browser extension's script is no failure of the game's.
   await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'x', filename: 'chrome-extension://x/y.js' })));
-  await expect(page.locator('#loading')).toHaveText(/^\s*KIRBY MELEE\s*Loading\.\.\.\s*$/, { useInnerText: true });
+  await expect(page.locator('#loading')).toHaveText(/^\s*STAR MELEE\s*Loading\.\.\.\s*$/, { useInnerText: true });
   arrive();
   await waitForGame(page);
   await expect(page.locator('#menu')).toBeVisible();
@@ -24,7 +24,7 @@ test('the title and "Loading" show until the game has its files', async ({ page 
 test('when the code itself does not arrive, the page says so and offers a reload', async ({ page }) => {
   await page.route(/\/assets\/.*\.js$/, (route) => route.abort());
   await openGame(page, { wait: false });
-  await expect(page.locator('#loading')).toHaveText(/^\s*KIRBY MELEE\s*The game could not be downloaded.*Reload\s*$/s, { useInnerText: true });
+  await expect(page.locator('#loading')).toHaveText(/^\s*STAR MELEE\s*The game could not be downloaded.*Reload\s*$/s, { useInnerText: true });
   await expect(page.getByRole('alert'), 'read out by a screen reader').toContainText('could not be downloaded');
   await page.unroute(/\/assets\/.*\.js$/);
   await page.getByRole('button', { name: 'Reload' }).click();
@@ -36,7 +36,7 @@ test.describe('code that does not run', () => {
   test('is said so, not waited for', async ({ page }) => {
     await page.route(/\/assets\/index.*\.js$/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'let a = @;' }));
     await openGame(page, { wait: false });
-    await expect(page.locator('#loading')).toHaveText(/^\s*KIRBY MELEE\s*The game does not run in this browser.*Reload\s*$/s, { useInnerText: true });
+    await expect(page.locator('#loading')).toHaveText(/^\s*STAR MELEE\s*The game does not run in this browser.*Reload\s*$/s, { useInnerText: true });
   });
 });
 

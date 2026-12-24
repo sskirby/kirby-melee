@@ -6,6 +6,7 @@
 // environment "live-check", and GoatCounter counts it as a bot.
 import { test, expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { REPOSITORY } from './repository.ts';
 
 /** Open the game with its clock stopped (as openGame does in e2e/fixtures.ts, but at any address). */
 async function open(page: Page, query: string): Promise<void> {
@@ -25,7 +26,7 @@ async function open(page: Page, query: string): Promise<void> {
 async function holds(request: APIRequestContext, served: string, release: string): Promise<boolean> {
   if (served === release) return true;
   const token = process.env.GH_TOKEN; // (without one, GitHub answers only 60 questions an hour)
-  const r = await request.get(`https://api.github.com/repos/sskirby/kirby-melee/compare/${release}...${served}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const r = await request.get(`https://api.github.com/repos/${REPOSITORY}/compare/${release}...${served}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   return r.ok() && (await r.json() as { status: string }).status === 'ahead';
 }
 

@@ -38,7 +38,7 @@ class PageElement extends Target {
 }
 
 class PageDocument extends Target {
-  title = 'Kirby Melee';
+  title = 'Star Melee';
   visibilityState = 'visible';
   fullscreenEnabled = false;
   body = new PageElement();

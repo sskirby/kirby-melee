@@ -266,7 +266,7 @@ each with its own server. To serve yours:
 1. From the root of your own worktree, run `mise run serve` in the background.
    Don't pass a port: it takes the first free one from 8000 up.
 2. Read the URL from its output line
-   (`Kirby Melee (<branch>) at http://localhost:<port>/`) and give that URL to the
+   (`Star Melee (<branch>) at http://localhost:<port>/`) and give that URL to the
    person. Never assume 8000.
 3. Leave it running while the person tests. It's the Vite dev server: it
    reads files from disk with caching off, so after new commits a reload is

@@ -1006,7 +1006,7 @@ function Online({ g }: GameProps) {
   };
   const share = async () => {
     const { status } = u;
-    try { await navigator.share({ title: 'Kirby Melee', text: 'Fight me in Kirby Melee!', url: u.link }); }
+    try { await navigator.share({ title: 'Star Melee', text: 'Fight me in Star Melee!', url: u.link }); }
     catch (err) {
       const closed = err instanceof DOMException && (err.name === 'AbortError' || err.name === 'InvalidStateError' /* it is up already */);
       if (!closed && u.status === status /* or there is worse news */) u.setStatus('Could not share the link. Copy it instead.', true);
