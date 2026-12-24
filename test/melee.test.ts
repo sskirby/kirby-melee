@@ -337,7 +337,7 @@ test('back to duels with the first who joined gone: the next joins again to play
   r.host.setMode('duel');
   r.settle();
   assert.equal(r.watchers[0].joining, 'TEST');
-  assert.match(r.host.awaiting!.reason, /left/);
+  assert.equal(r.host.awaiting!.reason, 'C joins again to play against you.');
   assert.equal(r.watchers[1].online!.me, SPECTATOR);
   r.watchers.shift();
   r.join(await browser());
@@ -478,6 +478,7 @@ test('a player who comes back to a melee with another release plays it to the en
   r.runUntil(() => r.host.state === 'over' && r.host.crowd.length === 2, 'they have left');
   r.settle();
   assert.match(back.parted!.reason, /The host's copy of the game is older than yours/);
+  assert.match(r.host.toastText!, /^Your copy of the game is older than C's.*Reload the page/, 'and so is the host, whose copy it is');
   assert.equal(names(r.host), 'AB');
 });
 
@@ -673,17 +674,6 @@ test('a computer\'s ships can\'t be kept: there would be nothing to show for it'
   assert.deepEqual(r.host.keptOf(r.host.crowd[0]), [0]);
 });
 
-test('the host is told if its room code no longer works when whoever joined first leaves a melee, which goes on', async () => {
-  const r = await melee(3);
-  ready(r);
-  r.run(30);
-  r.hostLink.broker = 'gone';
-  r.guest.leaveOnline();
-  r.settle();
-  assert.match(r.host.toastText!, /room code has stopped working/);
-  assert.equal(r.host.state, 'playing');
-});
-
 test('whoever joined first floods the host with messages: only they are out', async () => {
   const r = await melee(3);
   for (let i = 0; i < 20_000; i++) r.guestLink.send({ type: 'name', who: 1, name: 'x' });
@@ -729,4 +719,46 @@ test('a player whose pick crosses a melee that ends and another that begins sees
   r.settle();
   assert.deepEqual(teams(r.guest), teams(r.host));
   assert.equal(!!r.guest.crowd[1].ready, !!r.host.crowd[1].ready);
+});
+
+test('back to duels, whoever joined first plays the host, though they have come back on another connection', async () => {
+  const r = await melee(3);
+  r.hostLink.token = r.guestLink.token = 'token-1';
+  r.host.online!.melee!.seats[1].token = 'token-1';
+  ready(r);
+  r.run(30);
+  r.guestLink.drop();
+  const back = await again(r, 'token-1');
+  back.myName = 'B';
+  r.settle();
+  assert.equal(back.online!.me, 1);
+  finish(r);
+  r.host.showMenu();
+  r.host.setMode('duel');
+  r.settle();
+  assert.equal(r.host.awaiting!.reason, 'B joins again to play against you.');
+  assert.deepEqual([back.joining, r.watchers[0].joining], ['TEST', null]);
+});
+
+test('a page that reloads in the picker, and is back before the host missed it, has its seat and team, and no computer goes', async () => {
+  const r = await melee(3);
+  r.host.online!.melee!.addComputer();
+  r.settle();
+  const [team] = [r.host.crowd[2].team];
+  r.watchers.pop();
+  const back = await again(r);
+  r.settle();
+  assert.deepEqual([back.online!.me, r.host.crowd.map((p) => p.human)], [SPECTATOR, [true, true, true, false]]);
+  r.ends[0].drop();
+  r.settle();
+  assert.deepEqual([back.online!.me, back.crowd[2].team, r.host.crowd.map((p) => p.human)], [2, team, [true, true, true, false]]);
+});
+
+test('two players in one browser, whose pages bring the same token, each have a seat', async () => {
+  const r = await melee(3);
+  const twin = await again(r);
+  r.settle();
+  assert.equal(twin.online!.me, SPECTATOR, 'the page of the first may have died');
+  r.pass(3);
+  assert.deepEqual([r.watchers[0].online!.me, twin.online!.me], [2, 3]);
 });

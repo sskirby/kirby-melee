@@ -14,12 +14,12 @@
 import { AIPilot } from './ai.ts';
 import { makeRng, type Rng } from './util.ts';
 import { cleanName } from './player-name.ts';
-import { otherRelease } from './release.ts';
+import { otherRelease, type Release } from './release.ts';
 import { teamFits } from './teams.ts';
 import { MELEE_SEATS, seatNames, type PlayerPick } from './match-flow.ts';
 import type { Channel, Lockstep } from './net.ts';
 import type { OnlineSession } from './online.ts';
-import { isInt, type NetMessage, type PilotInfo, type Received } from './protocol.ts';
+import { isInt, isNum, type NetMessage, type PilotInfo, type Received } from './protocol.ts';
 
 /** A player who lost touch gets the match back at most this often (ms): sending it takes a while. */
 const GIVE_BACK_MS = 2000;
@@ -35,6 +35,8 @@ interface Seat {
   leftAt: number;
   /** The last of the player's picks that has come (they number them). */
   heard: number;
+  /** Their copy of the game is newer than ours, so they leave after the match. */
+  newer?: boolean;
 }
 
 const seatFor = (ch: Channel | null = null): Seat => ({ ch, token: ch?.token ?? '', leftAt: 0, heard: 0 });
@@ -100,11 +102,26 @@ export class MeleeRoom {
 
   sayMyName(): void { this.crowd[0].name = this.session.game.myName; }
 
+  /**
+   * Whoever is at the other end of `ch` may have a seat still, on a connection that we have yet to miss (`left`). Once we hear from that one again
+   * it is somebody else, from another tab of the same browser: `seatLate`.
+   */
+  private maybeSeated(ch: Channel): boolean {
+    const seat = ch.token ? this.seats.find((s) => s.ch && s.token === ch.token) : undefined;
+    return !!seat && this.session.heardFrom(seat.ch!) <= this.session.cameAt(ch);
+  }
+
+  /** Every now and then: a seat for whoever had to wait until we knew that they are somebody else. */
+  seatLate(): void {
+    if (this.playing || (this.crowd.length >= MELEE_SEATS && this.crowd.every((p) => p.human))) return;
+    for (const ch of this.everyone()) if (this.seatOf(ch) < 0 && !this.maybeSeated(ch)) { this.tell(); return; }
+  }
+
   /** Give a seat to whoever has none, as long as there are any: a computer makes room for a person. */
   fill(): void {
     if (this.playing) return;
     for (const ch of this.everyone()) {
-      if (this.seatOf(ch) >= 0) continue;
+      if (this.seatOf(ch) >= 0 || this.maybeSeated(ch)) continue;
       if (this.crowd.length >= MELEE_SEATS) {
         const computer = this.crowd.findLastIndex((p) => !p.human);
         if (computer < 0) break;
@@ -178,17 +195,18 @@ export class MeleeRoom {
     const seat = this.seats[i], name = session.nameOf(i);
     seat.ch = null;
     this.flyers = this.flyers.map((c) => (c === ch ? null : c));
+    // They may be here already, let in to watch as we had yet to notice.
+    const back = [...this.everyone()].find((c) => this.seatOf(c) < 0 && !!c.token && c.token === seat.token);
+    if (back) { this.takeOver(i, back); return; }
     if (this.playing) {
-      // They may be here already, let in to watch as we had yet to notice.
-      const back = [...this.everyone()].find((c) => this.seatOf(c) < 0 && !!c.token && c.token === seat.token);
-      if (back) { this.takeOver(i, back); return; }
       if (forGood) seat.token = '';
       this.flyFor(i);
       session.game.toast(`${name} ${forGood ? 'left' : 'lost the connection'}, so the computer flies their ship.`);
       return;
     }
     this.unseat(i);
-    session.game.toast(`${name} left.`);
+    if (seat.newer) session.game.toast(`Your copy of the game is older than ${name}'s, who can't play on with you. Reload the page for the latest version, then host again.`, 30000, true);
+    else session.game.toast(`${name} left.`);
     this.tell();
     session.maybeStart(); // (as above)
   }
@@ -327,7 +345,12 @@ export class MeleeRoom {
     session.game.crowd = this.crowd.map((p) => ({ ...p, lost: false })); // (the result still says for whom the computer flew)
     this.tell();
     // Whoever came back to the match with another copy of the game can't play the next with us. Our hello tells their page so, which leaves.
-    for (const sp of session.spectators) if (sp.release !== undefined && otherRelease(session.game.release, sp.release)) session.greet(sp.ch, true);
+    for (const sp of session.spectators) {
+      if (sp.release === undefined || !otherRelease(session.game.release, sp.release)) continue;
+      const at = (sp.release as Partial<Release> | null)?.at, seat = this.seats[this.seatOf(sp.ch)];
+      if (seat) seat.newer = isNum(at) && at > session.game.release.at;
+      session.greet(sp.ch, true);
+    }
   }
 
   /** Something for one of the players of the match, or for everyone. */

@@ -428,6 +428,8 @@ export class OnlineLobby {
 
   /** Host, waiting for the other player: our link to the matchmaking server (which our room code lives on) changed. */
   brokerChanged(link: NetLink, state: BrokerState): void {
+    // (In a duel nobody needs the code until the guest has left. A melee has room for more, and goes on without it: the menu says so too.)
+    if (state === 'gone' && this.game.online?.link === link && this.game.online.melee) this.game.toast('Your room code has stopped working, so nobody else can join.');
     if (this.pending !== link || this.code === null) return;
     this.serverLost = state === 'lost';
     if (state === 'lost') this.setStatus(SERVER_LOST, true);
@@ -740,11 +742,14 @@ export class OnlineSession {
   /** Host: ...of a spectator, or a player of a melee. */
   patienceFor(ch: Channel): number { return this.patienceWith(!!this.game.crowd[this.melee?.seatOf(ch) ?? -1]?.away); }
 
+  /** Host: performance.now() of the last message from this end... */
+  heardFrom(ch: Channel): number { return ch === this.link ? this.heard : this.spectators.find((sp) => sp.ch === ch)?.heard ?? 0; }
+
+  /** ...and when they came. */
+  cameAt(ch: Channel): number { return this.spectators.find((sp) => sp.ch === ch)?.came ?? -Infinity; }
+
   /** Host: nothing was heard from this end for longer than a hiccup. */
-  quiet(ch: Channel): boolean {
-    const heard = ch === this.link ? this.heard : this.spectators.find((sp) => sp.ch === ch)?.heard ?? 0;
-    return performance.now() - heard >= SILENT_SECONDS * 1000;
-  }
+  quiet(ch: Channel): boolean { return performance.now() - this.heardFrom(ch) >= SILENT_SECONDS * 1000; }
 
   /** Seconds until we take the other side to be gone, or the host gives up on a guest who is; null while we hear from them. */
   get givesUpIn(): number | null {
@@ -855,6 +860,7 @@ export class OnlineSession {
       }
       // Spectators ping us; one that has gone quiet has gone.
       for (const sp of this.spectators.slice()) if (now - sp.heard > this.patienceFor(sp.ch)) { sp.ch.close(); this.dropSpectator(sp); }
+      this.melee?.seatLate();
     }, game.config.net.pingSeconds * 1000);
   }
 
@@ -985,19 +991,16 @@ export class OnlineSession {
     if (this.linkLost) return;
     this.linkLost = true;
     this.pings.clear();
-    const broker = this.link.closeSeat?.();
+    this.link.closeSeat?.();
     this.melee!.left(this.link, forGood);
-    this.sayCodeGone(broker);
   }
 
-  /** Host, in a melee, which goes on without the room code. */
-  sayCodeGone(broker: BrokerState | undefined): void {
-    if (broker === 'gone') this.game.toast('Your room code has stopped working, so nobody else can join.');
-  }
+  /** Host: nobody can join with the room code any more. */
+  get codeGone(): boolean { return this.me === 0 && this.link.broker === 'gone'; }
 
   /** Host: hang up on someone in the room who has come back on another connection. */
   hangUpOn(ch: Channel): void {
-    if (ch === this.link) { this.linkLost = true; this.sayCodeGone(this.link.closeSeat?.()); return; }
+    if (ch === this.link) { this.linkLost = true; this.link.closeSeat?.(); return; }
     const sp = this.spectators.find((s) => s.ch === ch);
     if (sp) this.dropSpectator(sp);
     ch.close();
@@ -1010,15 +1013,16 @@ export class OnlineSession {
       this.melee.tell();
       return;
     }
-    const last = this.melee!, first = this.spectators.find((sp) => last.seatOf(sp.ch) >= 0);
+    const last = this.melee!, seat = last.seats.findIndex((s) => !!s.ch && s.ch !== this.link), first = this.spectators.find((sp) => seat > 0 && last.seatOf(sp.ch) === seat);
     const other = this.linkLost ? undefined : this.game.crowd[last.seatOf(this.link)]; // (without a seat, they are about to say: leaveMelee)
+    const who = this.nameOf(seat);
     this.names = [this.game.myName, other?.name ?? ''];
     this.away = [this.game.hidden, !!other?.away];
     this.melee = null;
     this.game.crowd = [];
-    if (this.linkLost) { // those left came to watch, as far as their connections go: the first joins again to play
+    if (this.linkLost) { // those left came to watch, as far as their connections go: the first of them joins again to play
       this.linkLost = false;
-      this.guestLeft('Whoever joined first has left.');
+      this.guestLeft(first ? `${who} joins again to play against you.` : 'Everyone else has left.');
       const room = this.game.online;
       if (first && room?.maySit) room.offerSeat(first);
       return;

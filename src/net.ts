@@ -819,6 +819,8 @@ export interface Channel {
   holdSeat?: () => BrokerState;
   /** Host: hang up on the guest, and give the seat to nobody: whoever joins from now on comes through onSpectator, that guest too. Says as freeSeat, which opens the seat again. */
   closeSeat?: () => BrokerState;
+  /** Host: the link to the matchmaking server, which the room code lives on. */
+  readonly broker?: BrokerState;
   /** Host: the guest asks for its seat again though it still has it. Say whether it was lost, unnoticed until now, and the seat is held for it (holdSeat). */
   onReturn?: () => boolean;
 }

@@ -47,11 +47,11 @@ export function OpenSeats({ g }: GameProps) {
   return (
     <Panel color="var(--color-edge)" id="open-seats" className="flex min-w-[190px] flex-1 flex-col items-center justify-center gap-3 border-dashed phone:min-w-[140px] px-3 py-3 text-center phone:gap-1.5 phone:px-2 phone:py-1.5">
       <h2 className="m-0 text-lg phone:text-sm">{free === 1 ? '1 open seat' : `${free} open seats`}</h2>
-      <p className="m-0 text-sm opacity-75 phone:text-2xs">Friends can join with the room code</p>
-      <div className="text-3xl font-black tracking-[4px] text-gold select-all phone:text-lg">{o.code}</div>
+      <p className="m-0 text-sm opacity-75 phone:text-2xs">{o.codeGone ? 'Your room code has stopped working: host again to let others in' : 'Friends can join with the room code'}</p>
+      {!o.codeGone && <div className="text-3xl font-black tracking-[4px] text-gold select-all phone:text-lg">{o.code}</div>}
       {o.me === 0 && (
         <>
-          {link && <Button id="btn-seat-link" className="phone:px-2 phone:py-1 phone:text-xs" onClick={copy}>Copy link</Button>}
+          {link && !o.codeGone && <Button id="btn-seat-link" className="phone:px-2 phone:py-1 phone:text-xs" onClick={copy}>Copy link</Button>}
           <Button id="btn-add-computer" className="phone:px-2 phone:py-1 phone:text-xs" onClick={() => o.melee?.addComputer()}>Add computer</Button>
         </>)}
     </Panel>);

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, words, type BareGame } from './bare-game.ts';
 import { browser, meet, type Room } from './room.ts';
-import { SPECTATOR } from '../src/net.ts';
+import { SPECTATOR, type NetLink } from '../src/net.ts';
 import type { FakeGame } from './fakes/game.ts';
 
 const NAMES = ['Ana', 'Bo', 'Cy', 'Di', 'Ed'];
@@ -231,4 +231,14 @@ test('while the host looks elsewhere, a player is told so and can\'t resume', as
   r.run(20);
   assert.match(p.text('pause'), /Ana switched away\. You can go on once they are back\./);
   assert.match(p.html('id="btn-resume"'), /disabled=""/);
+});
+
+test('once the room code no longer works, the host\'s menu does not offer it', async () => {
+  const { p, r } = await melee(3, 0);
+  r.hostLink.broker = 'gone';
+  p.game.render();
+  assert.match(p.text('open-seats'), /Your room code has stopped working: host again to let others in/);
+  assert.doesNotMatch(p.text('open-seats'), /TEST|Copy link/);
+  p.game.lobby.brokerChanged(r.hostLink as unknown as NetLink, 'gone');
+  assert.match(p.text('toast'), /nobody else can join/);
 });

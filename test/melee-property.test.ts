@@ -151,7 +151,7 @@ test('whatever they do in a room, in any order, all see the same seats, teams an
       host.setMode('melee');
       p.room.settle();
     }
-    wait(3000); // (nobody lost is brought back more often: GIVE_BACK_MS)
+    p.room.pass(3); // (nobody lost is brought back more often: GIVE_BACK_MS)
     if (host.onlinePaused) host.togglePause();
     for (let i = 0; i < 240; i++) { for (const g of p.here) g.tick(1 / 60); p.room.settle(); }
 
