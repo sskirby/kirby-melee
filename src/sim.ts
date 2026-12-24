@@ -116,6 +116,10 @@ export class World {
   loads = 0;
   /** What waits until every ship has done the same part of its turn, while they take them (takeTurns), and then until every shot has moved, every drone has, and every shot has hit (together). Null at any other time, when it happens at once. */
   turns: Turns | null = null;
+  /** This world is only a guess at what comes next (src/foresight.ts): a ship without crew left flies on, until the host says it is lost. */
+  spares = false;
+  /** Whether it has let one do so. */
+  spared = false;
   /** Called with every event as it happens (e.g. the sound system). */
   onEvent?: (ev: SimEvent, world: World) => void;
   /** Called as each step begins (the renderer remembers where everything was: src/between-steps.ts). */

@@ -511,6 +511,7 @@ test('a guest sent a broken ending, or a world that only breaks once it is drawn
   const drawn = await guest.page.evaluate(() => {
     const k = window.kirbyMelee, w = k.world!;
     k.setRendering(true);
+    k.online!.ahead = null; // as for a spectator: a guest's guess at what comes next (src/foresight.ts) would meet them before any drawing
     k.updateAbilityLabels = () => {}; // the HUD's labels would meet the empty ships as the result comes up, before any drawing
     // Everything the checks look at is there, but the ships themselves are empty.
     const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player, side: x.side })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null };

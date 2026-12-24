@@ -115,3 +115,17 @@ test('a new shot is drawn as far behind as the ship that fired it, and flies on 
   assert.ok(Math.abs(at(0.1) - last - 0.2 * step) < 0.01, `${at(0.1) - last}`);
   assert.ok(s.alive);
 });
+
+test('a ship that is to be drawn aside from its place is, and nothing of that stays', () => {
+  const { w, s, t, between } = setup();
+  s.vx = 240;
+  w.step();
+  const before = JSON.stringify(saveWorld(w)), drift = new Map([[s.id, { x: 30, y: -20, angle: radians(0.5) }]]);
+  for (const share of [0, 0.5, 1]) {
+    const plain = drawn(between, share, () => [s.x, s.y, s.angle, t.x]);
+    let seen: number[] = [];
+    between.draw(share, () => { seen = [s.x, s.y, s.angle, t.x]; }, drift);
+    assert.deepEqual(seen, [plain[0] + 30, plain[1] - 20, plain[2] + 0.5, plain[3]]);
+    assert.equal(JSON.stringify(saveWorld(w)), before);
+  }
+});
