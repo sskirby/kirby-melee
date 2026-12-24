@@ -2,13 +2,14 @@
 // Nothing is drawn (test/bare-game.ts), so how it looks, and that the shaders compile, is checked in e2e/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Color } from 'three';
+import { Color, NormalBlending } from 'three';
 import type { Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
 import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
+import type { Prop } from '../src/props.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
@@ -365,6 +366,30 @@ for (const [ship, slot] of [['bastion_carrier', 'secondary'], ['ravager_hulk', '
     assert.deepEqual(hues(mine.id), hues(theirs.id));
   });
 }
+
+test('every light of a drone, and the exhaust of every shot that has one, takes its player\'s colour, whatever is behind it', async () => {
+  const { buildDrone, buildProjectile, DRONE_TYPES } = await import('../src/props.ts'); // not at the top: it needs the page that bare-game.ts stands in for
+  const lights = (build: (owner: string) => Prop) => {
+    const of = (owner: string) => parts(build(owner).obj, (m) => m.material as MeshBasicMaterial);
+    const other = of('#00ff00'), owned = of('#ff0000').filter((m, i) => !m.color.equals(other[i].color));
+    assert.ok(owned.every((m) => m.blending === NormalBlending), 'not added to what is behind it');
+    return owned.length;
+  };
+  const drones = { fighter: 4, leech: 4, swarmer: 2, boarder: 1 };
+  assert.deepEqual(Object.fromEntries(DRONE_TYPES.map((type) => [type, lights((owner) => buildDrone(type, owner))])), drones);
+  const shots = { missile: 2, slug: 1, shell: 1, spit: 1, plasma: 1, knife: 1, needle: 1, caustic: 1, flame: 1, mine: 1, crystal: 0 };
+  assert.deepEqual(Object.fromEntries(Object.keys(shots).map((look) => [look, lights((owner) => buildProjectile(look, '#0000ff', undefined, owner)!)])), shots);
+});
+
+test('a mine of a player the config has no colour for has a white ring, like their ship', async () => {
+  const { k, w, r } = await fighting(['mire_leech', 'mire_leech'], 5);
+  k.config.game.render.playerColors.length = 1;
+  for (const s of w.ships) use(w, s, 'secondary');
+  r.sync(w, 0);
+  const [first, second] = w.projectiles.map((p) => parts(r.views.get(p.id)!.obj, (m) => (m.material as MeshBasicMaterial | undefined)?.color));
+  assert.equal(second.length, first.length, 'a ring too');
+  assert.equal(second.at(-1)!.getHexString(), 'ffffff');
+});
 
 test('a quick shot keeps its weapon\'s colour whoever fires it, and shows no owner', async () => {
   const { w, r } = await fighting(['torch_corvette', 'torch_corvette'], 5);

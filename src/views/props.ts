@@ -55,7 +55,7 @@ const showsOwner = (e: Drone | Projectile): boolean => e.kind === 'drone' || !!e
 
 /**
  * Any other drone, or a shot: it points the way it is heading, and its moving parts move. One turned by an
- * effector takes its new colour, on the hull of the ship that launched it.
+ * effector takes its new owner's colour, and a shot its new weapon's, on the hull of the ship that launched it.
  */
 export class PropView implements EntityView<Drone | Projectile> {
   host: ViewHost;
@@ -75,15 +75,17 @@ export class PropView implements EntityView<Drone | Projectile> {
   }
 
   ownerOf(e: Drone | Projectile): Color | undefined {
-    return showsOwner(e) ? this.host.game.render.playerColors[e.owner.player] : undefined;
+    return showsOwner(e) ? this.playerColor(e) : undefined;
   }
+
+  playerColor(e: Drone | Projectile): Color { return this.host.game.render.playerColors[e.owner.player] ?? '#ffffff'; }
 
   /** The meshes for `e`, added to the scene. Sets `moving` to match. */
   make(e: Drone | Projectile): THREE.Object3D {
     const { host } = this, hull = launcherOf(e).cfg.model;
     let made: THREE.Object3D;
     if (e.kind === 'drone') {
-      const { obj, anim } = buildDrone(e.type, e.color, hull, this.owner);
+      const { obj, anim } = buildDrone(e.type, this.playerColor(e), hull);
       obj.scale.setScalar(e.r);
       made = obj;
       this.moving = anim;
