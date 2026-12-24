@@ -9,7 +9,7 @@
 // It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), which this starts
 // when a run comes in and no other new one was waiting. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
-import { asSentRun, isSecret, LISTED, MAX_DELETED, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
+import { asSentRun, hashOf, isSecret, LISTED, MAX_DELETED, MAX_KEYS_LENGTH, MARK_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { ERASE } from './erase.ts';
 import { nameToShow } from './names.ts';
 import { report } from './report.ts';
@@ -64,7 +64,7 @@ async function list(env: Env, season: number): Promise<Response> {
 async function best(env: Env, season: number): Promise<ShownRun[]> {
   const shown = `FROM runs WHERE status = 'shown' AND season = ?`;
   const top = async (which: string, ...values: number[]) => (await env.DB.prepare(
-    `SELECT id, name, ship, points, won, of, upgrades, repairs, sent_at AS at, balance ${shown} ${which} ORDER BY points DESC, id LIMIT ${LISTED}`,
+    `SELECT id, name, ship, points, won, of, upgrades, repairs, sent_at AS at, balance, substr(secret_hash, 1, ${MARK_LENGTH}) AS mark ${shown} ${which} ORDER BY points DESC, id LIMIT ${LISTED}`,
   ).bind(season, ...values).all<Omit<ShownRun, 'upgrades'> & { upgrades: string }>()).results;
   // (Two lists: runs flown on older versions may fill the first, and the game can show the newest version's alone.)
   const rows = [...await top(''), ...await top(`AND balance = (SELECT MAX(balance) ${shown})`, season)];
@@ -120,12 +120,6 @@ async function startCheck({ GITHUB_TOKEN }: Env, time: boolean): Promise<void> {
 /** How many runs wait, how many of them may be checked now, and the first of those that no check has taken yet. */
 const waiting = async (env: Env, now: number) => (await env.DB.prepare(`SELECT COUNT(*) AS n, COUNT(CASE WHEN retry_at <= ?1 THEN 1 END) AS ready, MIN(CASE WHEN taken = 0 AND retry_at <= ?1 THEN id END) AS first FROM runs WHERE status = 'unchecked'`)
   .bind(now).first<{ n: number; ready: number; first: number | null }>())!;
-
-/** What is kept of a run's secret: enough to know it again, and no help to anyone who sees the database. */
-async function hashOf(secret: string): Promise<string> {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
-  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 const senderIn = (request: Request) => ({ key: senderOf(request.headers.get('cf-connecting-ip') ?? '') });
 

@@ -89,6 +89,10 @@ The database has only the secret's SHA-256 hash. **Delete my runs** sends the se
 hashes match: everything but the ship and seed, which stop the same run from being sent again. Runs that are waiting or
 failed go too, and those that haven't arrived aren't sent any more.
 
+The list gives out the first 16 characters of each run's hash (`mark`), by which the browser that has the secret knows the
+run as its own, whatever name it was sent under. It can't delete anything, and as each run has its own secret, it doesn't
+say that two runs are one player's.
+
 - The service may still give a deleted run out for up to a minute.
 - Cloudflare can bring the database back as it was on any of the last 7 days (30 on the paid plan), deleted runs too. That can't
   be turned off. After doing so, delete those runs again.
