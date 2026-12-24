@@ -127,7 +127,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 | `energyDrain` | `0` | Energy the target ship loses on a hit, unless a shield or invulnerability stops it. |
 | `autoAim` |  | Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces. |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
-| `chain` |  | Arcs on from what it hits to more targets: { jumps, range }. |
+| `chain` |  | Arcs on from the first thing it hits, whatever that is, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far). |
 | `duration` | `0.1` | Seconds the beam stays on screen (it hits only once). |
 | `width` | `3` | How thick the beam is drawn. Most beams hit only along their centre line; a "tendril" look hits anything its whole writhing band touches, which is much wider. |
 | `sweepTime` | `0.5` | With sweepArc: seconds the sweep takes. |
