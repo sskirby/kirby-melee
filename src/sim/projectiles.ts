@@ -3,11 +3,12 @@
 
 import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Radians } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
-import { afterTurns, isCloaked, type ShotLaunch } from './common.ts';
+import { afterTurns, isCloaked, isLoose, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
 import { bankOff, banks, canBank, swing } from './gear.ts';
 import { countActive } from './abilities.ts';
+import { updateClaw } from './claw.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, BLAST } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -18,7 +19,13 @@ import type { Body, CentralBody, Projectile, Ship, Zone } from '../entities.ts';
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
+  if (p.held) return; // it goes where the claw goes
   p.age += dt;
+  if (p.tether) {
+    // A claw doesn't burst or fade at the end of its time: it goes home.
+    if (!p.owner.alive || (p.lifetime && p.age >= p.lifetime)) p.returning = true;
+    if (p.returning) { updateClaw(world, p); return; }
+  }
   if (p.lifetime && p.age >= p.lifetime) { // a lifetime of 0 lasts until something destroys it
     runOut(world, p);
     return;
@@ -132,7 +139,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     speed: o.speed ?? ab.speed ?? 0, mult: o.mult ?? 1,
     explode: ab.explode ?? null, fuse: !!ab.fuse, zone: ab.zone ?? null, flak: ab.flak ?? null,
     corrode: ab.corrode ?? null, status: ab.status ?? null,
-    pierces: !!ab.pierces, hits: ab.pierces ? new Set() : null,
+    pierces: !!ab.pierces, hits: ab.pierces || ab.tether ? new Set() : null,
     orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? radians(0),
     returns: ab.returns ?? null, returning: false, bounces: ab.bounces ?? 0,
     noFriendly: !!(o.noFriendly || ab.orbit || ab.returns),
@@ -301,7 +308,7 @@ function detonate(world: World, p: Projectile): void {
       if (d.alive && !done.has(d.id) && d.owner.side !== owner.side && inBlast(d)) { done.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
     }
     for (const q of world.projectiles) {
-      if (q.alive && q !== p && q.owner.side !== owner.side && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
+      if (isLoose(q) && q !== p && q.owner.side !== owner.side && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
     }
     for (const a of [...world.solidAsteroids(), ...broken]) {
       if (done.has(a.id) || !inBlast(a)) continue;

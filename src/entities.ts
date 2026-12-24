@@ -27,6 +27,8 @@ export interface Asteroid extends Body {
   kind: 'asteroid';
   hp: number;
   maxHp: number;
+  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id, and where it hangs, from there. */
+  held?: { by: number; x: number; y: number };
   /**
    * How much of a rock is there, 0 to 1 (missing = all of it): a new rock grows
    * in, and a shower rock shrinks away once it has wrapped and is out of sight.
@@ -140,6 +142,8 @@ export interface Drone extends Body {
   offY?: number;
   color: Color;
   returning: boolean;
+  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id, and where it hangs, from there. */
+  held?: { by: number; x: number; y: number };
 }
 
 /** The settings a shot is made from: an ability, or a few fields for a burst shard or a drone's bolt. */
@@ -191,6 +195,10 @@ export interface Projectile extends Body {
   hitId?: number;
   color: Color;
   look: string;
+  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id, and where it hangs, from there. */
+  held?: { by: number; x: number; y: number };
+  /** The ship that this claw holds on to. */
+  grip?: Ship | null;
 }
 
 /**
@@ -287,6 +295,8 @@ export interface PowerUp extends Moving {
   t: number;
   duration: number;
   alive: boolean;
+  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id, and where it hangs, from there. */
+  held?: { by: number; x: number; y: number };
 }
 
 /** One segment of a light wall, from (x, y) along (dx, dy). */

@@ -55,8 +55,10 @@
     "tether": {
       "duration": 4,
       "reelSpeed": 220,
-      "minLength": 60
-    }
+      "minLength": 60,
+      "returnSpeed": 500
+    },
+    "maxActive": 1
   },
   "ai": {
     "preferredRange": 360

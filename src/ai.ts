@@ -14,7 +14,7 @@ import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
-import { isOwn } from './sim/common.ts';
+import { isLoose, isOwn } from './sim/common.ts';
 import { arcsOnTo } from './sim/beams.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
@@ -532,6 +532,7 @@ export class AIPilot {
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
     const w = this.world, s = this.ship;
     for (const a of w.solidAsteroids()) {
+      if (a.held) continue; // on a claw: it bumps into nothing
       const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
       const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
@@ -1058,7 +1059,7 @@ export class AIPilot {
   /** Is any enemy shot or drone within `range` of us? */
   hostileWithin(range: number): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.side !== s.side && w.arena.distance(s, p) < range)
+    return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && w.arena.distance(s, p) < range)
       || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(s, d) < range);
   }
 
@@ -1071,7 +1072,7 @@ export class AIPilot {
   /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
   beingSought(): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.side !== s.side && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
+    return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
       || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
@@ -1079,7 +1080,7 @@ export class AIPilot {
   threatsWithin(radius: number, unshielded = false): number {
     const w = this.world, s = this.ship;
     let threats = 0;
-    for (const p of w.projectiles) if (p.owner.side !== s.side && w.arena.distance(s, p) < radius && !(unshielded && this.shieldStops(p))) threats++;
+    for (const p of w.projectiles) if (isLoose(p) && p.owner.side !== s.side && w.arena.distance(s, p) < radius && !(unshielded && this.shieldStops(p))) threats++;
     for (const d of w.drones) if (d.owner.side !== s.side && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
     return threats;
   }
@@ -1153,7 +1154,7 @@ export class AIPilot {
   incoming(t: number): boolean {
     const w = this.world, s = this.ship;
     for (const p of w.projectiles) {
-      if (p.owner.side === s.side) continue;
+      if (!isLoose(p) || p.owner.side === s.side) continue;
       const dx = w.arena.dx(s, p), dy = w.arena.dy(s, p);
       const distance = hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.

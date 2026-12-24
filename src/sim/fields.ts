@@ -2,6 +2,7 @@
 
 import { shootDown } from './projectiles.ts';
 import { damage, damageShip, damageAsteroid, FIRE, FLAK } from './damage.ts';
+import { isLoose } from './common.ts';
 import type { World } from '../sim.ts';
 import type { Point, Wall, Zone } from '../entities.ts';
 
@@ -42,7 +43,7 @@ export function flakHits(world: World, z: Zone): void {
   }
   if (z.shredsShots) {
     for (const q of world.projectiles) {
-      if (q.alive && q.owner.side !== z.owner.side && world.arena.distance(z, q) <= z.radius + q.r) shootDown(world, q);
+      if (isLoose(q) && q.owner.side !== z.owner.side && world.arena.distance(z, q) <= z.radius + q.r) shootDown(world, q);
     }
   }
 }
@@ -82,7 +83,7 @@ export function collideWalls(world: World): void {
     }
     if (!w.alive) continue;
     for (const p of world.projectiles) {
-      if (!p.alive || p.owner.side === w.owner.side || wallDist(world, w, p) > p.r + 2) continue;
+      if (!isLoose(p) || p.owner.side === w.owner.side || wallDist(world, w, p) > p.r + 2) continue;
       w.alive = false;
       shootDown(world, p);
       break;

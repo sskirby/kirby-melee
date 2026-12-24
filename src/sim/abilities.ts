@@ -6,7 +6,7 @@ import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
-import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isOwn, type JumpSpec } from './common.ts';
+import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
@@ -360,7 +360,7 @@ function happen(world: World, s: Ship, ab: ImprobabilityAbility, kind: Improbabi
     }
     case 'petunias':
       for (const p of world.projectiles) {
-        if (p.alive && p.owner.side !== s.side) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: '#ff7ad8' }); }
+        if (isLoose(p) && p.owner.side !== s.side) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: '#ff7ad8' }); }
       }
       break;
     case 'whale': {
@@ -438,7 +438,7 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
  * An enemy that jumps in the same step, without firing first, is met where it lands.
  */
 function dive(world: World, s: Ship, ab: BlinkAbility, path: Ray, distance: number): void {
-  const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.owner.side !== s.side)];
+  const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => isLoose(p) && p.owner.side !== s.side)];
   for (const t of pool) {
     if (!t.alive) continue;
     const entry = path.entry(t, t.r + s.r * 0.7, distance);
@@ -558,13 +558,13 @@ function sweepAway(world: World, s: Ship, ab: AreaAbility): void {
   };
   for (const t of world.ships) if (t.alive && t.side !== s.side && push(t)) applyStatus(world, t, ab.status, ab.color);
   for (const a of world.solidAsteroids()) push(a, 0.5);
-  const drones = world.drones.filter((d) => d.alive && d.owner.side !== s.side), shots = world.projectiles.filter((p) => p.alive && p.owner.side !== s.side);
+  const drones = world.drones.filter((d) => d.alive && d.owner.side !== s.side), shots = world.projectiles.filter((p) => isLoose(p) && p.owner.side !== s.side);
   if (ab.subvert) {
     // An effector turns them on a ship as it flies on from this step, pushed and all. (Two effectors turn each other's.)
     const caught = { drones: drones.filter(reaches), shots: shots.filter(reaches) };
     afterTurns(world, () => {
       for (const d of caught.drones) if (d.alive) subvertDrone(world, s, d, ab);
-      for (const p of caught.shots) if (p.alive) subvertShot(world, s, p, ab);
+      for (const p of caught.shots) if (isLoose(p) && !p.tether) subvertShot(world, s, p, ab);
     });
     return;
   }
@@ -576,7 +576,7 @@ function sweepAway(world: World, s: Ship, ab: AreaAbility): void {
   }
 }
 
-/** Effector: an enemy shot changes sides and turns on its maker, or just turns back if its maker is cloaked. */
+/** Effector: an enemy shot (but a claw, which is on its ship's chain) changes sides and turns on its maker, or just turns back if its maker is cloaked. */
 export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbility): void {
   p.launcher ??= p.owner;
   p.owner = s;

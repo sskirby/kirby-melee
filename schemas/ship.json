@@ -616,6 +616,9 @@
     },
     "minLength": {
      "$ref": "#/definitions/NonNegative"
+    },
+    "returnSpeed": {
+     "$ref": "#/definitions/Positive"
     }
    },
    "required": [

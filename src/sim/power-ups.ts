@@ -156,7 +156,8 @@ function nearestShip(world: World, p: PowerUp, counts: (s: Ship) => boolean = ()
   return near;
 }
 
-function take(world: World, p: PowerUp, s: Ship): void {
+/** The ship has it: what that does for it. */
+export function take(world: World, p: PowerUp, s: Ship): void {
   const { what } = p;
   // A share of its full crew, so that it is worth as much to a small ship as to a big one.
   if (what.crewShare) s.crew = Math.min(s.crewMax, s.crew + Math.max(1, Math.round(s.cfg.crew * what.crewShare)));

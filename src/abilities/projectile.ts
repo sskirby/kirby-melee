@@ -7,7 +7,7 @@ import type { AbilityBase, Count, NonNegative, Positive, StatusConfig, WholeNumb
 
 export interface BurstConfig { count: Count; damage: number; speed: number; lifetime: NonNegative }
 export interface FlakConfig { radius: Positive; damage: number; duration: NonNegative; shellScale?: Positive }
-export interface TetherConfig { duration: NonNegative; reelSpeed?: NonNegative; minLength?: NonNegative }
+export interface TetherConfig { duration: NonNegative; reelSpeed?: NonNegative; minLength?: NonNegative; returnSpeed?: Positive }
 
 export interface SalvoConfig { count: Count; interval: Positive }
 
@@ -113,8 +113,8 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (w) => [['Gravity well', `${w.radius} wide for ${w.duration}s`]],
     },
     tether: {
-      doc: 'Grapples the ship it hits and reels it in: { duration (s), reelSpeed, minLength }.',
-      card: (t) => [['Grapples for', t.duration, 's']],
+      doc: 'A claw on a chain, which goes out for `lifetime` and comes back: { duration (s), reelSpeed, minLength, returnSpeed }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks, enemy drones and solid enemy shots come home with it and are crushed at the hull; a power-up is the ship\'s. It comes back at returnSpeed (as fast as it went out, if left out).',
+      card: (t) => [['Grapples for', t.duration, 's'], ['Grabs', 'all in its way']],
     },
     status: STATUS_FIELD,
     flak: {

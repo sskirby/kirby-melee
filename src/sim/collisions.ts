@@ -1,8 +1,8 @@
 // Bodies bumping into each other, and shots hitting things.
 
 import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
-import { LATCHING } from './common.ts';
-import { attachTether } from './ships.ts';
+import { isLoose, LATCHING } from './common.ts';
+import { clawCatches } from './claw.ts';
 import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
@@ -62,13 +62,13 @@ export function collide(world: World): void {
   const ships = world.ships.filter((s) => s.alive);
   centralBodyHits(world, ships);
   shipsBump(world, ships);
-  const rocks = world.solidAsteroids();
+  const rocks = world.solidAsteroids().filter((a) => !a.held); // (what a claw carries bumps into nothing)
   rocksBump(world, ships, rocks);
   dronesBumpRocks(world, rocks);
   dronesLatchOn(world, ships);
   together(world, () => {
     shotsHitShots(world);
-    for (const p of world.projectiles) if (p.alive) shotHits(world, p, ships);
+    for (const p of world.projectiles) if (isLoose(p)) shotHits(world, p, ships);
     collideWalls(world);
   });
 }
@@ -146,7 +146,7 @@ function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
 /** Drones bounce off asteroids. */
 function dronesBumpRocks(world: World, rocks: Asteroid[]): void {
   for (const d of world.drones) {
-    if (!d.alive || d.attached) continue;
+    if (!d.alive || d.attached || d.held) continue;
     for (const a of rocks) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
   }
 }
@@ -154,7 +154,7 @@ function dronesBumpRocks(world: World, rocks: Asteroid[]): void {
 /** Leeches and boarders latch on to enemy ships, swarmers blow themselves up on them; fighters just fly. */
 function dronesLatchOn(world: World, ships: Ship[]): void {
   for (const d of world.drones) {
-    if (!d.alive || !LATCHING.has(d.type) || d.attached || d.returning) continue;
+    if (!d.alive || !LATCHING.has(d.type) || d.attached || d.returning || d.held) continue;
     for (const s of ships) {
       if (s.side === d.owner.side || !s.alive) continue;
       if (world.arena.touching(d, s) && d.type === 'swarmer') {
@@ -179,10 +179,10 @@ function shotsHitShots(world: World): void {
   const shots = world.projectiles;
   for (let i = 0; i < shots.length; i++) {
     const a = shots[i];
-    if (!a.alive) continue;
+    if (!isLoose(a) || a.tether) continue; // (a claw takes them along instead)
     for (let j = i + 1; j < shots.length; j++) {
       const b = shots[j];
-      if (!b.alive || a.owner.side === b.owner.side) continue;
+      if (!isLoose(b) || b.tether || a.owner.side === b.owner.side) continue;
       if (!(a.destroysProjectiles || b.destroysProjectiles || a.shootable || b.shootable)) continue;
       if (world.arena.touching(a, b, 2)) {
         const killB = a.destroysProjectiles || b.shootable, killA = b.destroysProjectiles || a.shootable;
@@ -199,6 +199,7 @@ function shotsHitShots(world: World): void {
 
 /** One shot against the central body, ships, drones and asteroids. */
 function shotHits(world: World, p: Projectile, ships: Ship[]): void {
+  if (p.tether) { clawCatches(world, p, ships); return; }
   const combat = world.game.combat;
   if (world.arena.touching(p, world.centralBody)) {
     if (banks(p, world.centralBody) || p.bounces > 0 || p.returns) { ricochet(world, p, world.centralBody); return; }
@@ -218,7 +219,6 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       push(s, p);
       damageShip(world, s, p.damage, p.x, p.y, null, shotBy(p));
       if (s !== p.owner) afflict(world, s, p);
-      if (p.tether && s.alive && s.crew > 0 && s !== p.owner) attachTether(world, p.owner, s, p.tether);
       if (p.pierces) { p.hits!.add(s.id); continue; }
       if (p.returns) { p.returning = true; p.hitId = s.id; break; }
       endShot(world, p);
