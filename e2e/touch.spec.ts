@@ -688,6 +688,22 @@ test('on a phone the lists fill the height however little is in them', async ({ 
   const bottom = async (sel: string) => { const b = (await page.locator(sel).first().boundingBox())!; return b.y + b.height; };
   expect((await page.locator('#menu-bar').boundingBox())!.y - await bottom('#players')).toBeLessThan(10);
   expect(await bottom('#players') - await bottom('#players .team-list')).toBeLessThan(10);
+
+  // A tap on a ship shows its stats, and one on its Keep button keeps it, without the stats over it.
+  const ship = page.locator('.team-list li').first(), keep = ship.locator('.keep');
+  await keep.tap();
+  await expect(keep).toHaveText('Kept');
+  await expect(page.locator('#ship-tip')).toHaveCount(0);
+  await ship.tap({ position: { x: 20, y: 10 } });
+  await expect(page.locator('#ship-tip')).toBeVisible();
+  await page.locator('#ship-tip').tap(); // (closes them)
+  await expect(page.locator('#ship-tip')).toHaveCount(0);
+  await expect(keep).toHaveText('Kept');
+  // Beside another finger too, for which browsers send no click.
+  const { x, y, width, height } = (await keep.boundingBox())!, touch = await page.context().newCDPSession(page);
+  const finger = { x: 400, y: 5, id: 1 }, tap = { x: x + width / 2, y: y + height / 2, id: 2 };
+  for (const [type, touchPoints] of [['touchStart', [finger]], ['touchStart', [finger, tap]], ['touchEnd', [finger]], ['touchEnd', []]] as const) await touch.send('Input.dispatchTouchEvent', { type, touchPoints: [...touchPoints] });
+  await expect(keep).toHaveText('Keep');
 });
 
 test('on a phone with a keyboard the menu fits too, and picking by key keeps the card clear of the buttons', async ({ page }) => {
