@@ -45,6 +45,14 @@
 (* is late. The model lets it schedule the next one at any moment, up to   *)
 (* Ahead ticks ahead.                                                      *)
 (*                                                                         *)
+(* With Company there are other guests, who keep the host playing. They are *)
+(* not in the model, as the host deals with each guest apart: it plays on  *)
+(* however long this one is silent, and whether it is there or not. It     *)
+(* stops only where it would lose ticks that this guest lacks: there it    *)
+(* leaves it behind (Leave), as if its connection had been lost. A guest   *)
+(* who is back (Return) goes on from the tick that the others are at,      *)
+(* without a pause.                                                        *)
+(*                                                                         *)
 (* The guest's page may reload, or its connection may be lost, at any      *)
 (* moment (action Drop): what is on its way between the players is lost,   *)
 (* and so is all the guest knew. Once the host notices (Hold) its match    *)
@@ -69,6 +77,7 @@ CONSTANTS
   MaxPresses,  \* pause / resume key presses, and pages going out of sight, in all
   MaxDrift,    \* times a copy may drift, in all
   Spectating,  \* whether a spectator joins
+  Company,     \* whether other guests play too, who keep the host going
   MaxDrops,    \* times the guest's page is lost and comes back, in all
   Drifters     \* the copies that may drift: a subset of {G, S} (fewer keeps a check quick)
 
@@ -97,7 +106,7 @@ VARIABLES
   asked,     \* the last thing the guest asked for that the host has played, for checking
   presses,   \* pause / resume presses so far
   drifts,    \* drifts so far
-  link,      \* between the players: "up", "down" (the guest is gone, unnoticed) or "held" (the host waits for it)
+  link,      \* between the players: "up", "down" (the guest is gone, unnoticed) or "held" (the host waits for it, or with Company plays on without it)
   drops      \* times the guest was lost so far
 
 keyVars == <<own, sent>>
@@ -226,17 +235,18 @@ Play(mine) ==
 
 (* Lockstep.advance for the host. *)
 HostStep ==
-  /\ begun /\ link # "held"
   /\ node[H].tick < MaxTick
-  /\ node[H].tick < heard + History
-  /\ node[H].tick < heard + Alone \/ theirsTo > node[H].tick \/ late # "N"
+  /\ \/ Company /\ link = "held"
+     \/ /\ begun /\ link # "held"
+        /\ node[H].tick < heard + History - 1
+        /\ Company \/ node[H].tick < heard + Alone \/ theirsTo > node[H].tick \/ late # "N"
   /\ Play(node[H].req)
   /\ UNCHANGED <<specReady, joined, keyVars, theirsTo, heard, begun, presses, drifts>>
 
 (* A player presses pause (or resume): Game.togglePause. *)
 Press(p) ==
   /\ presses < MaxPresses
-  /\ node[p].started /\ link # "held"
+  /\ node[p].started /\ (link # "held" \/ (Company /\ p = H))
   /\ node[p].tick < MaxTick
   /\ node' = [node EXCEPT ![p].req = IF node[p].paused THEN "R" ELSE "P"]
   /\ presses' = presses + 1
@@ -247,6 +257,7 @@ Press(p) ==
 HostLooksAway ==
   /\ presses < MaxPresses
   /\ node[H].tick < MaxTick /\ ~node[H].paused
+  /\ Company /\ link # "held" => node[H].tick < heard + History - 1 \* (or it leaves the guest behind first)
   /\ Play("P")
   /\ presses' = presses + 1
   /\ UNCHANGED <<specReady, joined, keyVars, theirsTo, heard, begun, drifts>>
@@ -374,6 +385,9 @@ RecvMatch(m) ==
                           !.myH = Empty, !.hostH = {}, !.awaiting = FALSE, !.pending = NoSnap],
           <<>>, specReady)
 
+(* What the guest had scheduled for tick n and later is not played (forgetKeys). *)
+Forget(n) == [t \in TickRange |-> IF t >= n THEN {None} ELSE node[H].inp[1][t]]
+
 (* The guest's page or its connection is gone. What it had played is forgotten with it: the host's
    match is the one that goes on. *)
 Drop ==
@@ -390,18 +404,30 @@ Hold ==
   /\ link' = "held"
   /\ UNCHANGED <<node, chan, specReady, joined, keyVars, hostVars, presses, drifts, drops>>
 
+(* The others have played on for so long that the host would soon lack ticks this guest has yet to hear of: it goes on
+   without it (Lockstep.leave). The guest has to join again, which its page does as if it had been lost. *)
+Leave ==
+  /\ Company /\ link \in {"up", "down"} /\ begun
+  /\ node[H].tick >= heard + History - 1
+  /\ link' = "held"
+  /\ node' = [node EXCEPT ![G] = [InitNode(G) EXCEPT !.started = FALSE], ![H].inp[1] = Forget(node[H].tick)]
+  /\ chan' = [chan EXCEPT !["HG"] = <<>>, !["GH"] = <<>>]
+  /\ own' = Empty /\ sent' = 0 /\ late' = "N"
+  /\ UNCHANGED <<specReady, joined, theirsTo, heard, begun, asked, presses, drifts, drops>>
+
 (* The guest is back in its seat: the host pauses for it, starts its lockstep afresh (Lockstep.pauseFor, startAt), and
    sends the match as it stands (OnlineSession.sendGame). *)
 Return ==
   LET s == node[H]
       t == s.tick
-      r == IF s.paused THEN [s |-> s, out |-> <<>>]
+      r == IF s.paused \/ Company THEN [s |-> s, out |-> <<>>]
            ELSE FullStep([s EXCEPT !.inp[0][t] = {}, !.inp[1][t] = {"P"}], H)
       n == r.s.tick
   IN /\ link = "held" /\ link' = "up"
-     /\ node' = [node EXCEPT ![H] = [r.s EXCEPT !.inp = [q \in {0, 1} |-> NoInputs], !.req = "N"]]
+     /\ node' = [node EXCEPT ![H] = IF Company THEN [s EXCEPT !.inp[1] = Forget(t)] \* (Lockstep.rejoin: the others' keys still count)
+                                    ELSE [r.s EXCEPT !.inp = [q \in {0, 1} |-> NoInputs], !.req = "N"]]
      /\ chan' = [Send(chan, r.out) EXCEPT !["HG"] = <<[type |-> "match", n |-> n, p |-> r.s.paused]>>, !["GH"] = <<>>]
-     /\ theirsTo' = n /\ heard' = n /\ late' = "N" /\ begun' = FALSE /\ asked' = "N"
+     /\ theirsTo' = n /\ heard' = n /\ late' = "N" /\ begun' = Company /\ asked' = "N"
      /\ own' = Empty /\ sent' = n
      /\ UNCHANGED <<specReady, joined, presses, drifts, drops>>
 
@@ -430,7 +456,7 @@ Receive(c) ==
 Done ==
   /\ node[H].tick = MaxTick
   \* (A guest lost so late that the host, with the keys it had, still played to the end has no match to come back to.)
-  /\ node[G].tick = MaxTick \/ link = "down"
+  /\ node[G].tick = MaxTick \/ link = "down" \/ (Company /\ link = "held")
   /\ \A c \in Chans : chan[c] = <<>> \/ (link = "down" /\ c = "HG")
   /\ ~joined \/ node[S].tick = MaxTick
 
@@ -442,7 +468,7 @@ Next ==
         \/ Join
         \/ \E c \in Chans : Receive(c)
      /\ UNCHANGED linkVars
-  \/ Drop \/ Hold \/ Return
+  \/ Drop \/ Hold \/ Leave \/ Return
   \/ Done /\ UNCHANGED vars
 
 Spec == Init /\ [][Next]_vars
@@ -462,7 +488,7 @@ Together == link = "up" /\ node[G].started
    the guest had sent, and a tick for each thing asked for late (or as the host looked away). *)
 LeadBound == Together =>
   /\ node[G].tick <= node[G].fed /\ node[G].fed <= node[H].tick
-  /\ node[H].tick <= node[G].tick + Alone + Ahead + 1 + presses
+  /\ node[H].tick <= node[G].tick + (IF Company THEN History ELSE Alone + Ahead + 1 + presses)
 
 (* Whatever the guest asked for last counts, however late it came. *)
 RequestsCount ==

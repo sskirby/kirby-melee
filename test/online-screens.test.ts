@@ -577,7 +577,7 @@ test('someone who comes to watch between two duels sees the standings, not the p
   alone(p, 1);
 });
 
-for (const me of [0, 1, SPECTATOR]) test(`a team battle on the screen of ${['the host', 'the guest', 'a spectator'][me]}: who is ready between the duels, the countdown, and the result`, async () => {
+for (const me of [0, 1, SPECTATOR]) test(`a team battle on the screen of ${['the host', 'the guest', 'a spectator'].at(me)}: who is ready between the duels, the countdown, and the result`, async () => {
   const p = await openGame(), { game } = p;
   const [host, guest, watcher] = await Promise.all([0, 1, SPECTATOR].map((i) => (i === me ? game : browser())));
   const r = await meet<Game | FakeGame, Game | FakeGame, Game | FakeGame>(host, guest), all = [host, guest, watcher];
@@ -605,7 +605,7 @@ for (const me of [0, 1, SPECTATOR]) test(`a team battle on the screen of ${['the
     r.runUntil(() => all.every((g) => g.state === then), then);
   };
   win(2, 'between');
-  assert.match(p.text('between'), [/You won the duel/, /Your opponent won the duel/, /Player 1 won the duel/][me]);
+  assert.match(p.text('between'), [/You won the duel/, /Your opponent won the duel/, /Player 1 won the duel/].at(me)!);
   // Losing the focus stops nothing here, and a tap of Esc only says to hold it.
   p.blur();
   p.press('Escape');
@@ -637,8 +637,8 @@ for (const me of [0, 1, SPECTATOR]) test(`a team battle on the screen of ${['the
   assert.deepEqual(game.world!.ships.map((s) => [s.cfg.id, s.crew]), [[ids[0], 2], [ids[2], game.ship(ids[2]).crew]]);
   r.run(5);
   win(1, 'over');
-  assert.match(p.text('over'), [/Your team wins!/, /Your team lost/, /Player 1's team wins!/][me]);
-  assert.equal(p.text('tally'), ['You 1 – 0 Your opponent', 'Your opponent 1 – 0 You', 'Player 1 1 – 0 Player 2'][me]);
+  assert.match(p.text('over'), [/Your team wins!/, /Your team lost/, /Player 1's team wins!/].at(me)!);
+  assert.equal(p.text('tally'), ['You 1 – 0 Your opponent', 'Your opponent 1 – 0 You', 'Player 1 1 – 0 Player 2'].at(me));
   // The host goes back to the picker while the guest still looks at the result: the spectator follows the host.
   host.showMenu();
   r.run(2);
