@@ -586,6 +586,8 @@ test('a ship with a battering ram shows what it covers, on its nose and nowhere 
   assert.equal(k.renderer.shipView(t.id)!.ram, undefined);
   const half = toRadians(upgrade.fit!.ram!.arc) / 2, { uHalf, uK, uAlpha } = ram!.mesh.material.uniforms;
   near(uHalf.value, half, 1e-9);
+  assert.ok(ram!.mesh.visible && ram!.mesh.parent === k.renderer.shipView(s.id)!.obj, 'it is on the ship');
+  assert.ok(ram!.mesh.scale.x > 1.3 && ram!.mesh.scale.x === ram!.mesh.scale.y, 'and reaches round the hull');
   const heat = () => { k.tick(1 / 60); return uK.value; };
   s.vx = s.vy = 0;
   assert.equal(heat(), 0);

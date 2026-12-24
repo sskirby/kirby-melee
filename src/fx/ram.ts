@@ -23,7 +23,7 @@ const BOW_WAVE = `
   float streak = behind * exp(ahead * 5.0) * pow(noise(vec2(a * 22.0, r * 2.0 + uTime * 7.0)), 3.0);
   vec3 color = mix(vec3(1.0, 0.36, 0.06), vec3(1.2, 0.85, 0.42), skin);
   // It ends where the ram does: what is beside or behind that isn't covered.
-  c = vec4(color, (1.0 - smoothstep(0.7, 1.03, along)) * (skin * (0.5 + 0.35 * uK) + (flame + 1.8 * streak) * (0.25 + 0.55 * uK)));`;
+  c = vec4(color, (1.0 - smoothstep(0.88, 1.06, along)) * (skin * (0.5 + 0.35 * uK) + (flame + 1.8 * streak) * (0.25 + 0.55 * uK)));`;
 
 export class RamWave {
   mesh: FxMesh;
