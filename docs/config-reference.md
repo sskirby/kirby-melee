@@ -460,13 +460,18 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `combat.secondaryRepeatsPerSecond` | The same for the secondary ability. Keep it low: a press that lasts longer than one turn of it uses the ability twice. A transformation flips once per press, at up to repeatsPerSecond. |
 | `combat.heldRestartSeconds` | An ability that works while its key is held (tractor beam, stasis web, held beam, light wall) cuts out when the battery is empty. With the key still down, it comes back once the battery holds this many seconds of its drain, or is full. Pressing the key again brings it back at once, for as long as the energy lasts. The ship's other ability uses the same battery, so holding a gun down too can keep it from ever charging that far. At 0 it flickers on every bit of regen. |
 | `match` | How a match starts and ends. |
-| `match.startPositions` | Where each player starts: one { x, y, angle } per player. |
+| `match.startPositions` | Where each player starts: one { x, y, angle } per player. With more players than places, two start in the same one. |
 | `match.startPositions[].x` | Start position, across. |
 | `match.startPositions[].y` | Start position, up. |
 | `match.startPositions[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
 | `match.startOrbiting` | Ships start on a circular orbit round the central body (counter-clockwise), so nobody falls straight in. |
-| `match.endDelay` | Seconds the match keeps running after a ship dies, before the result shows. |
-| `match.replaySeconds` | How long before the ship died "Watch replay" on the result screen starts, in seconds. Its timeline goes back to the rest of the fight. |
+| `match.endDelay` | Seconds the match keeps running after the loss that decides it, before the result shows. |
+| `match.replaySeconds` | How long before that loss "Watch replay" on the result screen starts, in seconds. Its timeline goes back to the rest of the fight. |
+| `match.gate` | How a player's next ship comes into a fight that goes on, when each player brings several: a gate opens somewhere clear, away from the other ships, and the ship shoots out of it towards the nearest enemy in sight. |
+| `match.gate.waitSeconds` | Seconds from losing a ship until the next one comes. |
+| `match.gate.openSeconds` | How many of those the gate is open for everyone to see before the ship comes through. |
+| `match.gate.speed` | How fast the ship comes out of the gate, in arena units a second. |
+| `match.gate.guardSeconds` | Seconds the new ship can't be hurt, unless it uses an ability first. |
 | `ai` | The computer pilot. |
 | `ai.aimErrorDegrees` | How far off its aim wanders, re-rolled every reactionTime seconds. |
 | `ai.reactionTime` | Seconds between its decisions: how often it re-plans and re-rolls its aim error. |
@@ -535,11 +540,11 @@ The keyboard keys. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowU
 | Field | What it does |
 |---|---|
 | `players` | Each player's keys, Player 1 first. Online, either set flies your ship. |
-| `players[].thrust` | Fire the engine. In the menu: pick the previous ship (in a team battle, raise your budget). |
-| `players[].down` | Only used in the menu: pick the next ship (in a team battle, lower your budget). Optional: right also picks the next ship. |
-| `players[].left` | Turn left (counter-clockwise). In the menu: pick the previous ship (in a team battle, draw a new team). |
-| `players[].right` | Turn right (clockwise). In the menu: pick the next ship (in a team battle, draw a new team). |
-| `players[].primary` | Use the ship's first ability. |
+| `players[].thrust` | Fire the engine. In the menu: pick the previous ship (in a team battle, go up to the ship before, and from the first to your budget). |
+| `players[].down` | Only used in the menu: pick the next ship (in a team battle, go down to the next ship). Optional: right also picks the next ship. |
+| `players[].left` | Turn left (counter-clockwise). In the menu: pick the previous ship (in a team battle, draw a new team, or lower your budget when you are on it). |
+| `players[].right` | Turn right (clockwise). In the menu: pick the next ship (in a team battle, draw a new team, or raise your budget when you are on it). |
+| `players[].primary` | Use the ship's first ability. In the menu, in a team battle: keep a ship when a new team is drawn, or let go of it (not with Enter, which starts the match). |
 | `players[].secondary` | Use the ship's second (special) ability. In the menu: switch the player between human and computer, or in the gauntlet between today's run and picking a ship. |
 | `pause` | Pause and resume the match (online, for both players); after a match, back to the menu. Between duels of a team battle, a tap pauses the countdown (not online) and holding it for a second quits the battle (online: leaves the game). Also closes the config editor and the online dialog. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `mute` | Turn sound off and on. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |

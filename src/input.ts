@@ -95,6 +95,9 @@ export class Keyboard {
     return pressed.length > 0;
   }
 
+  /** Does this key do what Enter does on the screens? */
+  isEnter(code: string): boolean { return this.enterKeys.includes(code); }
+
   /**
    * Like consume(), but a held key also counts each time it repeats, at the
    * delay and rate set in the player's OS (the browser's keydown repeats).

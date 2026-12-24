@@ -9,11 +9,12 @@ const humans = (p: BareGame) => p.game.picks.map((pick) => pick.human);
 const clickPilot = (p: BareGame, i: number, name: 'Human' | 'Computer') => { p.game.setHuman(i, name === 'Human'); p.tick(); };
 const clickShip = (p: BareGame, i: number, id: string) => p.game.choose(i, id);
 
-test('the fire keys do nothing in the picker, in any mode: Enter starts the match', async () => {
+test('the fire keys do nothing in the picker, in any mode, but for keeping a ship (test/menu.test.ts): Enter starts the match', async () => {
   for (const mode of ['duel', 'team', 'gauntlet'] as const) {
     const p = await openGame(), { game } = p;
     game.setMode(mode);
     clickPilot(p, 1, 'Human');
+    if (mode === 'team') for (const key of ['KeyW', 'ArrowUp']) p.press(key); // to the budget: there is no ship to keep
     const picks = JSON.stringify(game.picks), column = p.html('id="players"');
     for (const key of ['KeyF', 'Period']) p.press(key);
     assert.equal(game.state, 'menu', mode);
@@ -199,6 +200,28 @@ test('a player who flies with T uses it on the menu, where it no longer switches
   assert.match(q.text('mode-tabs'), /T switches/);
   q.press('KeyT');
   assert.equal(q.game.mode, 'team');
+  // But for in a team battle, where it keeps a ship.
+  assert.doesNotMatch(q.text('mode-tabs'), /switches/);
+  q.press('KeyT');
+  assert.deepEqual([q.game.mode, q.game.keptOf(q.game.picks[0])], ['team', [0]]);
+});
+
+test('a player without a key for down goes round from the budget to the last ship', async () => {
+  const { players: [{ down: _, ...one }, two] } = await readJson('config/controls.json');
+  const p = await openGame({ tweaks: { 'config/controls.json': { players: [one, two] } } }), { game } = p, [pick] = game.picks;
+  game.setMode('team');
+  assert.match(p.text('players'), /W move · F keep · A\/D new team/);
+  const n = pick.team.length;
+  assert.deepEqual([1, 2, 3].map(() => { p.press('KeyW'); return game.teamRow(pick); }), [0, n, n - 1]);
+});
+
+test('the picker does not say that a fire key on Enter keeps a ship, as Enter starts the match', async () => {
+  const p = await withKeys({ primary: 'Enter' });
+  p.game.setMode('team');
+  assert.doesNotMatch(p.text('players'), /Enter keep/);
+  assert.match(p.text('players'), /\. keep/, 'player 2 has another key for it');
+  p.press('Enter');
+  assert.equal(p.game.state, 'playing');
 });
 
 test('holding a picker key repeats it, as the system repeats the key', async () => {
@@ -212,9 +235,15 @@ test('holding a picker key repeats it, as the system repeats the key', async () 
   // The team budget repeats too.
   game.setMode('team');
   const { budget } = game.picks[1], { budgetStep, minBudget } = game.config.teams;
-  for (let i = 0; i < 2; i++) { p.down('ArrowDown'); p.tick(); }
-  p.up('ArrowDown');
+  const hold = (key: string, times: number) => { for (let i = 0; i < times; i++) { p.down(key); p.tick(); } p.up(key); };
+  p.press('ArrowUp');
+  hold('ArrowLeft', 2);
   assert.equal(game.picks[1].budget, Math.max(minBudget, budget - 2 * budgetStep));
+  hold('ArrowRight', 3);
+  assert.equal(game.picks[1].budget, Math.max(minBudget, budget - 2 * budgetStep) + 3 * budgetStep);
+  // ...and so does moving over the ships.
+  hold('ArrowDown', 3);
+  assert.equal(game.teamRow(game.picks[1]), 3);
 });
 
 test('Random draws different ships from match to match, and stays the pick', async () => {

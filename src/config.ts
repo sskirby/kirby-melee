@@ -158,6 +158,7 @@ function contradictions({ game, net, teams, gauntlet }: Config): Problem[] {
   const { asteroids, centralBody, powerUps, variety } = game;
   const pairs: [file: string, low: string, high: string, range: readonly (number | undefined)[] | undefined][] = [
     ['config/game.json', 'asteroids.minRadius', 'asteroids.maxRadius', [asteroids.minRadius, asteroids.maxRadius]],
+    ['config/game.json', 'match.gate.openSeconds', 'match.gate.waitSeconds', [game.match.gate.openSeconds, game.match.gate.waitSeconds]],
     ['config/teams.json', 'minBudget', 'maxBudget', [teams.minBudget, teams.maxBudget]],
     ['config/teams.json', 'minBudget', 'defaultBudget', [teams.minBudget, teams.defaultBudget]],
     ['config/teams.json', 'defaultBudget', 'maxBudget', [teams.defaultBudget, teams.maxBudget]],

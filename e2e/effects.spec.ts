@@ -6,7 +6,7 @@ import { plainPictures } from './fakes/painter.ts';
 // Tiny: nothing is looked at, and software GL pays per pixel. (The shaders are still compiled.)
 test.use({ viewport: { width: 320, height: 200 } });
 
-test('every ability, status, hazard and power-up is drawn without an error', async ({ page }) => {
+test('every ability, status, hazard, power-up and gate is drawn without an error', async ({ page }) => {
   // A shader that fails to compile is only a console error in three.js.
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -85,11 +85,14 @@ test('every ability, status, hazard and power-up is drawn without an error', asy
     b.status.shutdown = 2;
     a.boost = { what: w.game.powerUps.kinds[0], t: 5, duration: 5 };
     w.powerUpTimer = 0;
+    w.gates.push({ id: w.nextId++, kind: 'gate', player: 0, x: a.x + 300, y: a.y, r: 60, t: 0.5 });
     play(0.05);
     draw();
-    return { bodies: [...bodies].sort(), looks: [...looks.keys()], undrawn: [...looks].filter(([, drawn]) => !drawn).map(([name]) => name), unused: ids.length * 2 - used.size, programs: gl.info.programs!.length };
+    const gate = !!k.renderer.views.get(w.gates[0].id)?.obj.visible;
+    return { gate, bodies: [...bodies].sort(), looks: [...looks.keys()], undrawn: [...looks].filter(([, drawn]) => !drawn).map(([name]) => name), unused: ids.length * 2 - used.size, programs: gl.info.programs!.length };
   });
   expect(seen.bodies).toEqual(['blackHole', 'planet', 'star']);
+  expect(seen.gate).toBe(true);
   expect(seen.unused).toBe(0);
   expect(seen.looks).toContain('drone decoy of red_marlin');
   expect(seen.undrawn).toEqual([]);

@@ -67,8 +67,8 @@ for (const [me, [seat, sit]] of SEATS.entries()) test(`a duel on the ${seat}'s s
   r.settle();
   r.ready();
   r.run(30);
-  const { game } = p, at = (ids: ReadonlySet<number>) => [...ids].map((id) => game.world!.ships.findIndex((s) => s.id === id));
-  assert.deepEqual([game.playersHere(), at(game.sound.ownShips), at(game.renderer.ownShips)], [[me], [me], [me]]);
+  const { game } = p;
+  assert.deepEqual([game.playersHere(), [...game.sound.ownSeats], [...game.renderer.ownSeats]], [[me], [me], [me]]);
   assert.match(p.text('net-info'), /1 watching/);
 
   p.press('Escape');
@@ -117,7 +117,7 @@ test('someone who joins after the guest watches the match live, with the host\'s
   assert.deepEqual(game.world!.ships.map((s) => s.cfg.id), r.host.world!.ships.map((s) => s.cfg.id));
   assert.ok(game.online!.lock!.tick > r.host.online!.lock!.tick - 30);
   assert.equal(game.online!.lock!.resyncs, 0);
-  assert.deepEqual([game.playersHere(), [...game.sound.ownShips], [...game.renderer.ownShips]], [[], [], []], 'no cues for a ship of their own');
+  assert.deepEqual([game.playersHere(), [...game.sound.ownSeats], [...game.renderer.ownSeats]], [[], [], []], 'no cues for a ship of their own');
   assert.match(p.text('net-info'), /Watching/);
   // Their Esc doesn't pause.
   p.press('Escape');
@@ -302,8 +302,17 @@ test('online, Enter or the button says ready and no fire key does, and the same 
   takenBack('the button again', () => game.startMatch());
   assert.equal(game.picks[0].team, team, 'with the same team');
   takenBack('a new team', () => p.press('KeyD'));
+  // Keeping a ship is only for the next draw. (Player 2's is not ours to keep.)
+  p.press('Enter');
+  for (const key of ['KeyF', 'Period', 'KeyF', 'KeyW']) { p.press(key); assert.equal(ready(), true, key); } // (either set of keys; and up to the budget)
+  assert.deepEqual(game.picks.map((pick) => game.keptOf(pick)), [[0], []]);
+  const columns = p.html('id="players"').split('data-player="1"');
+  assert.deepEqual(columns.map((html) => /class="[^"]*keep /.test(html)), [true, false], 'no Keep on theirs');
+  game.toggleKeep(1, 0);
+  assert.deepEqual(game.keptOf(game.picks[1]), []);
+  p.press('Enter');
   // A budget already at its limit changes nothing.
-  for (const [limit, step, key] of [['maxBudget', 1, 'KeyW'], ['minBudget', -1, 'KeyS']] as const) {
+  for (const [limit, step, key] of [['maxBudget', 1, 'KeyD'], ['minBudget', -1, 'KeyA']] as const) {
     while (game.picks[0].budget !== teams[limit]) game.stepBudget(0, step);
     p.press('Enter');
     game.stepBudget(0, step);
@@ -311,7 +320,7 @@ test('online, Enter or the button says ready and no fire key does, and the same 
     assert.equal(ready(), true, limit);
     p.press('Enter');
   }
-  takenBack('a budget', () => p.press('KeyW'));
+  takenBack('a budget', () => p.press('KeyD'));
   assert.equal(game.state, 'menu');
 });
 

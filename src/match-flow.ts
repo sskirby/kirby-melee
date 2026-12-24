@@ -25,7 +25,7 @@ import { packInput } from './net.ts';
 import { KeyLog } from './run-keys.ts';
 import { asSentRun, MAX_RUN_STEPS, type SentRun } from './sent-run.ts';
 import { forSeats, NO_TALLY, withResult, type Tally } from './tally.ts';
-import { drawTeam, teamFits, TeamMatch, type DuelResult } from './teams.ts';
+import { redrawTeam, teamFits, TeamMatch, type DuelResult } from './teams.ts';
 import { countEvent, type MatchStats } from './telemetry.ts';
 import { countFightFiles } from './tweaks.ts';
 import type { SimEvent } from './entities.ts';
@@ -51,6 +51,10 @@ export interface PlayerPick {
   skill: Skill;          // how well the computer flies, when it does
   budget: number;
   team: string[];
+  /** Which ships of the team stay when a new one is drawn, by their places. Counts only for the team it was said of (`of`): keptOf. Never sent online. */
+  keep?: { of: string; places: number[] };
+  /** Team battles: the row of the column that this player's keys are on: 0 the budget, 1 the first ship, ... (teamRow). Never sent online. */
+  row?: number;
   /** Online: this player waits for the match to start. (A local one starts at once, for everyone.) */
   ready?: boolean;
   /** How this column's ship list is sorted, and what was typed to filter it. Only this browser's view of it: never sent online. */
@@ -428,10 +432,27 @@ export abstract class MatchFlow {
     this.pickChanged(this.picks[i]);
   }
 
-  /** Draw a new random team that fits this player's budget. */
+  /** Draw a new random team that fits this player's budget, around the ships they keep. */
   rollTeam(pick: PlayerPick): void {
-    pick.team = drawTeam(this.config.ships, pick.budget, this.config.teams);
+    const { team, kept } = redrawTeam(this.config.ships, pick.budget, this.config.teams, { team: pick.team, kept: this.keptOf(pick) });
+    pick.team = team;
+    pick.keep = { of: String(team), places: kept };
   }
+
+  /** The places in this player's team of the ships they keep, lowest first. */
+  keptOf({ keep, team }: PlayerPick): number[] { return keep?.of === String(team) ? keep.places : []; }
+
+  /** Keep the ship at place `at` of player i's team when a new one is drawn, or let go of it again. */
+  toggleKeep(i: number, at: number): void {
+    if (this.online && i !== this.online.me) return;
+    const pick = this.picks[i], kept = this.keptOf(pick);
+    if (!(at in pick.team)) return;
+    pick.keep = { of: String(pick.team), places: kept.includes(at) ? kept.filter((k) => k !== at) : [...kept, at].sort((a, b) => a - b) };
+    this.render();
+  }
+
+  /** The row of a player's column that their keys are on in a team battle: 0 the budget, 1 the first ship, ... */
+  teamRow({ row = 1, team }: PlayerPick): number { return Math.min(row, team.length); }
 
   /** Whether there was room for a step: at the limit nothing changes. */
   changeBudget(pick: PlayerPick, dir: number): boolean {
@@ -491,13 +512,23 @@ export abstract class MatchFlow {
     return changed;
   }
 
-  /** Team mode picker keys: thrust / down change the budget, left / right draw a new team. */
+  /** Team mode picker keys: thrust / down move over the budget and the ships, left / right change the budget or draw a new team, and fire keeps a ship. */
   teamPickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
     let changed = false;
+    const move = (d: number) => {
+      const row = Math.max(0, Math.min(pick.team.length, this.teamRow(pick) + d));
+      if (row !== this.teamRow(pick)) { pick.row = row; this.render(); }
+    };
     const budget = (d: number) => { if (this.changeBudget(pick, d)) { pick.ready = false; changed = true; } };
-    if (this.keys.consumeRepeating(k.thrust)) budget(1);
-    if (this.keys.consumeRepeating(k.down)) budget(-1);
-    if (this.keys.consume(k.left) || this.keys.consume(k.right)) { this.rollTeam(pick); pick.ready = false; changed = true; }
+    // (Without a key for down, up goes round to the last ship.)
+    if (this.keys.consumeRepeating(k.thrust)) move(this.teamRow(pick) || k.down ? -1 : pick.team.length);
+    if (this.keys.consumeRepeating(k.down)) move(1);
+    const row = this.teamRow(pick);
+    if (row === 0) {
+      if (this.keys.consumeRepeating(k.left)) budget(-1);
+      if (this.keys.consumeRepeating(k.right)) budget(1);
+    } else if (this.keys.consume(k.left) || this.keys.consume(k.right)) { this.rollTeam(pick); pick.ready = false; changed = true; }
+    if (this.keys.consume(k.primary) && row > 0) this.toggleKeep(this.picks.indexOf(pick), row - 1);
     return changed;
   }
 
@@ -555,10 +586,10 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel } = {}): void {
+  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][] } = {}): void {
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills,
-      options: { crew: start.crew, energy: start.energy, hazardLevel: start.hazards ?? this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
+      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, hazardLevel: start.hazards ?? this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
