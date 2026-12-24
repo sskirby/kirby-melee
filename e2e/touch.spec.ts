@@ -374,6 +374,9 @@ test('a stylus taps a ship\'s stat card open and shut as a finger does, and hove
   expect(await pick()).toBe('random');
   await pen('mouseMoved', x + 2, y); // (a stylus lifting off is still over the ship)
   await expect(tip).toHaveCount(0);
+  await pen('mouseMoved', -1, -1); // off the page and back onto the ship: its card shows again
+  await pen('mouseMoved', x + 2, y);
+  await expect(tip).toBeVisible();
   await pen('mouseMoved', right, other.y + other.height - 4);
 
   // Hovering opens a card on the way to a tap: on the ship's own row, under that card, one tap still picks it.
