@@ -30,13 +30,16 @@ Three browsers (host, guest, one spectator), covering:
   host's world over,
 - a spectator joining mid-match,
 - a guest whose page or connection is lost at any moment, and who comes back: the host
-  pauses and starts its lockstep afresh from there, and the guest's starts from the world it is sent.
+  pauses and starts its lockstep afresh from there, and the guest's starts from the world it is sent,
+- a guest among others (up to four can play): the host never waits for it, leaves it behind where it would otherwise
+  have to, and takes it back in without a pause. The others aren't modelled, as the host deals with each guest apart.
 
 | Property | Meaning |
 | --- | --- |
 | `InputsAgree` | Every browser plays the same two inputs at every tick, and is paused or not after it alike |
-| `LeadBound` | The guest is never ahead of the host, nor behind it by much more than the host may play alone |
-| `RequestsCount` | The last pause or resume the guest asked for is played, however late it came |
+| `LeadBound` | The guest is never ahead of the host, nor behind it by much more than the host may play alone (among other guests: than the ticks the host keeps) |
+| `RequestsCount` | The last pause or resume the guest asked for is played, however late it came (among other guests: unless it came after so long a silence that nobody expects it any more) |
+| `LeftIsForgotten` | Once the others play on without a guest, nothing it had scheduled or asked for is played any more |
 | `ReplayComplete` | A resync's replay always finds the inputs it needs |
 | `PendingAhead` | A snapshot waiting for its tick is never passed by |
 | `ResyncAnswered` | Once a copy asks for the host's world, it is on its way; a copy never waits for one that will not come |
@@ -79,6 +82,7 @@ module, `node tools/tla.ts Match.Duel` just one.
 - `Lockstep.Spectator.cfg`: a spectator who joins at any moment, falls behind and drifts.
 - `Lockstep.Resync.cfg`: a guest that drifts, with the shortest input history: it can play on past the snapshot it asked for.
 - `Lockstep.Rejoin.cfg`: a guest that is lost and comes back, with a pause and a spectator watching.
+- `Lockstep.Company.cfg`: a guest among others, whom the host plays on with: it falls behind, is left behind or lost, and comes back.
 - `Match.Duel.cfg`: duel matches and rematches, with the host changing its tweaks once.
 - `Match.Team.cfg`: team battles of two duels, and rematches.
 - `Match.Levels.cfg`: duel matches and a rematch, with both players changing the hazard level twice in all.

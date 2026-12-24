@@ -541,7 +541,7 @@ export class OnlineSession {
   askedForSeat = false;
   /** Guest and spectators: how many are watching, as the host last said. */
   watchers = 0;
-  /** Host: inputs played since the last feed to spectators, in pairs, from tick feedStart. */
+  /** Host: every player's inputs played since the last feed to spectators, tick by tick, from tick feedStart. */
   feed: number[] = [];
   feedStart = 0;
   /** We have hung up, though the last fight or its result may still be on screen. */
@@ -1790,11 +1790,11 @@ export class OnlineSession {
       if (!lock.paused) { this.wentAway = [...this.away]; this.resumed = false; }
       g.pauseChoice = 0; g.holdSound(); g.render();
     };
-    lock.onTick = (t, a, b) => {
-      if (!lock.paused) recording?.add([a, b]);
+    lock.onTick = (t, ...keys) => {
+      if (!lock.paused) recording?.add(keys);
       if (this.me !== 0 || !this.spectators.some((sp) => sp.ready)) return;
       if (!this.feed.length) this.feedStart = t;
-      this.feed.push(a, b);
+      this.feed.push(...keys);
     };
     if (this.me === 0) {
       this.feed = [];
