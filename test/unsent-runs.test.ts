@@ -482,3 +482,16 @@ test('a new name that could not be sent yet goes by itself', async () => {
   await pass(60);
   assert.deepEqual([asked, inBrowser(p)], [[[1, 'Ann'], [1, 'Ann']], []]);
 });
+
+test('a run that sends itself and arrives says nothing, and an older one that is stuck is called earlier', async () => {
+  const p = await goodRun(), { game } = p;
+  game.setMyName('Ann');
+  await game.leaderboard.send(run(99), 'Ann');
+  game.leaderboard.unsent.change(run(99), { tries: 3 });
+  game.leaderboard.nextRun();
+  answer = (seed) => (seed === 99 ? down() : taken());
+  game.sendRun(true);
+  await settle();
+  assert.equal(game.leaderboard.sending, 'taken');
+  assert.match(p.text('send-run'), /^An earlier run hasn't reached the leaderboard yet\./);
+});

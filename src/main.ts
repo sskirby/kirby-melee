@@ -156,6 +156,7 @@ export class Game extends MatchFlow {
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
   nextShips(): ShipConfig[] {
     if (this.gauntlet && this.state === 'between') return [this.gauntlet.ship, this.gauntlet.fight.ship];
+    if (this.mode === 'gauntlet' && this.today) return this.todaysShips ? [this.todaysShips.ship, this.todaysShips.opponents[0]] : [];
     if (this.mode === 'gauntlet') return [this.ship(this.upcoming(0))]; // (who comes is drawn as the run starts)
     // (On the way back to the menu, the battle is gone before the state changes.)
     if (this.state === 'between' && this.teamMatch) return this.teamMatch.nextDuel().ids.map((id) => this.ship(id));
@@ -806,6 +807,7 @@ export class Game extends MatchFlow {
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]);
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
+    if (this.state === 'menu' && this.mode === 'gauntlet' && this.today) this.daily.keepUp();
     this.holdOn(dt);
     this.countDown(dt);
     const muteKey = this.config.controls.mute;

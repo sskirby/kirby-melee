@@ -72,6 +72,37 @@ for (const [where, viewport, hasTouch] of [['a full list', { width: 960, height:
   });
 }
 
+/** Have the service answer with these days' runs, today's first, each with one player on its list. */
+const answerDaily = async (page: Page) => {
+  const DAY = 20811, opponents = ['formic_breaker', 'torch_corvette', 'variable_kestrel', 'grid_lightjet', 'red_marlin', 'teardrop_probe', 'golden_improbability', 'zealot_lantern'];
+  await page.route(/\/runs\/daily/, (route) => {
+    const day = Number(new URL(route.request().url()).searchParams.get('day') ?? DAY), ship = day === DAY ? 'chrome_raider' : 'iron_swarm';
+    const run = { id: 1, name: day === DAY ? 'Vega' : 'Orbit', ship, points: 900, won: 6, of: 8, upgrades: [], repairs: 0, at: 0, balance: 1, mark: null };
+    return route.fulfill({ json: { today: DAY, left: 3_600_000, run: { day, seed: 3, ship, opponents }, runs: [run] }, headers: { 'access-control-allow-origin': '*' } });
+  });
+};
+
+test('today\'s run by mouse: see who comes and the list of the day and of the day before, fly it, and go back to picking a ship', async ({ page }) => {
+  await answerDaily(page);
+  await openGauntlet(page);
+  await page.getByRole('button', { name: 'Today\'s run' }).click();
+  await expect(page.locator('.who-comes li')).toHaveCount(8);
+  await expect(page.locator('.who-comes li').first()).toContainText('Formic Breaker');
+  await page.locator('#run-lists').getByRole('button', { name: 'Leaderboard' }).click();
+  await expect(page.locator('#gauntlet')).toContainText('Vega');
+  await page.getByRole('button', { name: 'The day before' }).click();
+  await expect(page.locator('#gauntlet')).toContainText('Orbit');
+  await page.getByRole('button', { name: 'The day after' }).click();
+  await expect(page.locator('#gauntlet')).toContainText('Vega');
+  await page.locator('#btn-fight').click();
+  await tick(page);
+  expect(await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.cfg.id))).toEqual(['chrome_raider', 'formic_breaker']);
+  await destroy(page, 0);
+  await page.locator('#btn-menu').click();
+  await page.getByRole('button', { name: 'Pick a ship' }).click();
+  await expect(page.locator('#players .ships [data-id="talon_interceptor"]')).toHaveClass(/sel/);
+});
+
 test('the leaderboard: look at it from the menu, and send a run to it under a typed name', async ({ page }) => {
   const shown = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: i ? `Pilot ${i}` : 'Ann', ship: 'red_marlin', points: 3000 - i, won: 8, of: 8, upgrades: ['gyros'], repairs: 1, at: i, balance: i % 3 ? 4 : 3 }));
   let refused = true, down = false, never = false;
@@ -83,9 +114,13 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   });
   await openGauntlet(page);
   await page.evaluate(() => { window.kirbyMelee.leaderboard.balance = 4; });
+  // A long list scrolls in its panel: switching to it moves nothing.
+  const places = () => Promise.all(['#run-lists', '#players .player', '#gauntlet', '#btn-fight'].map((at) => page.locator(at).boundingBox()));
+  const before = await places();
   await page.getByRole('button', { name: 'Leaderboard' }).click();
   const runs = page.locator('.shared-runs li');
   await expect(runs).toHaveCount(30);
+  expect(await places()).toEqual(before);
   // The name to send runs under can be changed there, and cleared. The player's own runs stay marked meanwhile.
   await page.getByRole('button', { name: 'Your best runs' }).click();
   await page.evaluate(({ id, name, ...own }) => { const g = window.kirbyMelee; g.setMyName(name); g.bestRuns = [own]; g.render(); }, shown[0]);
@@ -357,7 +392,8 @@ for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [10
   test.describe(hasTouch ? 'on a phone or tablet' : 'on a computer', () => {
     test.use({ hasTouch, isMobile: hasTouch });
 
-    test('switching to the gauntlet moves nothing in the menu, and nothing covers its text', async ({ page }) => {
+    test('switching to the gauntlet and to today\'s run moves nothing in the menu, and nothing covers its text', async ({ page }) => {
+      await answerDaily(page);
       await openGame(page);
       const layout = () => page.evaluate(() => ['#menu h1', '#mode-tabs', '#players', '#players > :first-child', '#players > :last-child', '#menu-bar'].map((sel) => {
         const { x, y, width } = document.querySelector(sel)!.getBoundingClientRect();
@@ -371,6 +407,12 @@ for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [10
         // (The lit tab's bolder name takes a few pixels, more in some fonts.)
         const moved = (await layout()).filter((box, i) => box.some((v, j) => typeof v === 'number' && Math.abs(v - (duel[i][j] as number)) > 8));
         expect(moved, `${width}x${height}`).toEqual([]);
+        const picking = await layout();
+        await page.evaluate(() => window.kirbyMelee.setToday(true));
+        await expect(page.locator('.who-comes')).toBeVisible();
+        expect(await layout(), `today's run at ${width}x${height}`).toEqual(picking);
+        expect(await page.locator('#players > *').evaluateAll((panels) => panels.filter((p) => p.scrollWidth > p.clientWidth + 1).map((p) => p.id || p.className)), `nothing is wider than its panel at ${width}x${height}`).toEqual([]);
+        await page.evaluate(() => window.kirbyMelee.setToday(false));
         const covered = await page.evaluate(() => {
           const k = window.kirbyMelee, range = document.createRange(), hit: string[] = [];
           let cards = 0;

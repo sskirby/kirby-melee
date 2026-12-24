@@ -21,7 +21,7 @@ export type MatchMode = 'duel' | 'team'; // (a gauntlet is never played online)
 export type LockstepMessage =
   /** Guest: its packed inputs `b` for ticks t, t+1... of the duel with seed `w`; `at` is the tick it is at, `ack` the first it lacks the host's word on. */
   | { type: 'in'; w: number; t: number; b: number[]; at: number; ack: number }
-  /** Host: what it played: both players' packed inputs for ticks t, t+1..., as pairs [p1, p2, p1, p2...]; `ack` is the first tick it lacks the guest's keys for, and `came` the tick it was about to play when the latest of them came. */
+  /** Host: what it played: every player's packed inputs for ticks t, t+1..., tick by tick [p1, p2, p1, p2...]; `ack` is the first tick it lacks this guest's keys for, and `came` the tick it was about to play when the latest of them came. */
   | { type: 'ticks'; w: number; t: number; b: number[]; ack: number; came: number }
   /** Host: the world's fingerprint at tick t. */
   | { type: 'hash'; t: number; h: number }
@@ -29,7 +29,7 @@ export type LockstepMessage =
   | { type: 'resync' }
   /** Host: the world at tick n, whether the match is paused, and who paused or resumed it last (Lockstep.pausedBy). */
   | { type: 'snap'; n: number; s: WorldState; p: boolean; by: number }
-  /** Host to spectators: both players' packed inputs for ticks t, t+1..., as pairs [p1, p2, p1, p2...]. */
+  /** Host to spectators: every player's packed inputs for ticks t, t+1..., tick by tick [p1, p2, p1, p2...]. */
   | { type: 'feed'; t: number; b: number[] };
 
 /** One player's choice in the picker, as the host shows it to spectators. */

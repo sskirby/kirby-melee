@@ -240,12 +240,14 @@ export function fillIn(kind: ConfigFileKind, value: unknown, shipped: unknown): 
   return fill(value, shipped, root);
 }
 
-/** Follow a $ref to what it stands for, and the name of its type. */
+/** Follow a $ref to what it stands for, within any narrower limits set beside it, and the name of its type. */
 function resolve(schema: Schema, root: Schema): { schema: Schema; name?: string } {
   let name: string | undefined;
   while (schema.$ref) {
     name ??= schema.$ref.replace('#/definitions/', '');
-    schema = root.definitions![schema.$ref.replace('#/definitions/', '')];
+    const { $ref, minimum, maximum } = schema;
+    schema = root.definitions![$ref.replace('#/definitions/', '')];
+    if (minimum !== undefined || maximum !== undefined) schema = { ...schema, ...(minimum !== undefined && { minimum }), ...(maximum !== undefined && { maximum }) };
   }
   return { schema, name };
 }

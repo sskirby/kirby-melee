@@ -40,8 +40,9 @@ test('a run: pick a ship, win, choose with the keys, lose, and find the run on t
   assert.match(p.text('gauntlet'), /None yet/);
   assert.match(p.html('id="hazard-level"'), /class="[^"]*\binvisible\b/, 'each fight sets its own hazards');
   assert.equal(p.all('data-player').length, 1);
-  p.press('KeyG'); // switches a duel's player to the computer: nothing here
-  assert.deepEqual([game.state, game.picks[0].human], ['menu', true]);
+  p.press('KeyG'); // switches a duel's player to the computer, and here to today's run (test/daily-run.test.ts)
+  p.press('KeyG');
+  assert.deepEqual([game.state, game.picks[0].human, game.today], ['menu', true, false]);
   p.press('Enter');
   assert.equal(game.state, 'playing');
   assert.equal(p.text('run-line'), 'Fight 1 of 8 · 0 points');
@@ -87,6 +88,20 @@ test('a run: pick a ship, win, choose with the keys, lose, and find the run on t
   const again = await openGame({ saved: p.page.localStorage.all() });
   assert.equal(again.game.mode, 'gauntlet');
   assert.match(best(again)[0], listed[0]);
+});
+
+test('an upgrade that changes how the ship plays is named with what the others come to', async () => {
+  const p = await gauntlet(), { game } = p;
+  only('reactor', 'ram')(p);
+  game.startMatch({ seed: 5 });
+  win(p);
+  take(p, 'Battering ram');
+  assert.ok(game.world!.ships[0].cfg.gear?.ram);
+  win(p);
+  assert.match(p.text('announcer'), /In all: battering ram\. Next:/);
+  take(p, 'Tuned reactor');
+  win(p);
+  assert.match(p.text('announcer'), /In all: energy refill \+25%, battering ram\. Next:/);
 });
 
 test('a run on the list keeps what was picked in it, up to the moment it is left', async () => {
@@ -230,7 +245,7 @@ test('each fight has the crew, pilot, hazards and seed the run says, whatever th
   const said = () => [[run.ship.id, run.fight.ship.id], [true, false], run.fight.seed, { crew: [run.crew, null], skills: ['normal', run.fight.skill], hazards: run.fight.hazards }];
   const want = [said()];
   win(p, 4);
-  game.chooseOffer(run.offers.findIndex((o) => 'upgrade' in o && !o.upgrade.multiply.crew));
+  game.chooseOffer(run.offers.findIndex((o) => 'upgrade' in o && !o.upgrade.multiply?.crew));
   want.push(said());
   assert.deepEqual(seen, want);
   const [me] = game.world!.ships;
