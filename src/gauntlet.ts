@@ -13,7 +13,8 @@ import { hashText } from './net.ts';
 import { drawOpponents } from './opponents.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { Skill } from './skill.ts';
-import type { Ability, Config, GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
+import { canBank, canSwing } from './sim/gear.ts';
+import type { Ability, Config, FittedShip, GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
 
 /** What a win offers: crew back, or an upgrade. */
 export type Offer = { repair: number } | { upgrade: GauntletUpgrade };
@@ -31,7 +32,7 @@ export class GauntletRun {
   /** The ships that come, one for each fight. */
   readonly opponents: readonly ShipConfig[];
   /** The ship as it flies now. */
-  ship: ShipConfig;
+  ship: FittedShip;
   crew: number;
   /** The upgrades picked so far, in order. */
   readonly upgrades: GauntletUpgrade[] = [];
@@ -68,7 +69,7 @@ export class GauntletRun {
   }
 
   /** What that fight is started with, the player's ship first. */
-  get start(): { ships: ShipConfig[]; seed: number; crew: (number | null)[]; skills: Skill[]; hazards: HazardLevel } {
+  get start(): { ships: FittedShip[]; seed: number; crew: (number | null)[]; skills: Skill[]; hazards: HazardLevel } {
     const { ship, seed, skill, hazards } = this.fight;
     return { ships: [this.ship, ship], seed, crew: [this.crew, null], skills: ['normal', skill], hazards };
   }
@@ -108,7 +109,7 @@ export class GauntletRun {
   /** The upgrades come in an order of their own for each seed, whatever was picked before or is new in the game: players with the same seed are offered the same, but for what they can't take any more. */
   private drawOffers(seed: number): Offer[] {
     const place = new Map(this.rules.upgrades.map((u) => [u, makeRng(parseInt(hashText(`${seed} ${u.id}`), 16))()]));
-    const pool = this.rules.upgrades.filter((u) => this.upgrades.filter((taken) => taken.id === u.id).length < u.limit).sort((a, b) => place.get(a)! - place.get(b)!);
+    const pool = this.rules.upgrades.filter((u) => this.upgrades.filter((taken) => taken.id === u.id).length < u.limit && suits(this.ship, u)).sort((a, b) => place.get(a)! - place.get(b)!);
     const repair = this.missing(this.rules.repair);
     const offers: Offer[] = repair ? [{ repair }] : [];
     offers.push(...pool.slice(0, Math.max(0, this.rules.choices - offers.length)).map((upgrade) => ({ upgrade })));
@@ -129,7 +130,7 @@ export class GauntletRun {
     }
     this.upgrades.push(offer.upgrade);
     const before = this.ship.crew;
-    this.ship = upgraded(this.ship, offer.upgrade.multiply);
+    this.ship = withUpgrade(this.ship, offer.upgrade);
     const { crew, crewMax = crew } = this.ship;
     this.crew = Math.max(1, Math.min(crewMax, this.crew + Math.max(0, crew - before)));
     return true;
@@ -142,16 +143,30 @@ export const rulesHash = ({ game, ships, gauntlet }: Pick<Config, 'game' | 'ship
 /** What these upgrades come to together: the product of their multipliers, for each stat they touch. */
 export function combined(upgrades: readonly GauntletUpgrade[]): UpgradeStats {
   const all: UpgradeStats = {};
-  for (const { multiply } of upgrades) {
+  for (const { multiply = {} } of upgrades) {
     for (const stat of Object.keys(multiply) as (keyof UpgradeStats)[]) all[stat] = (all[stat] ?? 1) * (multiply[stat] ?? 1);
   }
   return all;
 }
 
+/** Whether an upgrade does what it says for this ship: a main gun to change, a shot to bounce, a special to leave mines with. */
+export function suits({ primary, secondary }: ShipConfig, { multiply, fit = {} }: GauntletUpgrade): boolean {
+  if (fit.swing && !(primary && canSwing(primary))) return false; // or the cheaper gun would come without its price
+  return Object.keys(multiply ?? {}).some((stat) => stat !== 'primaryCost' || !!primary) || !!fit.hotExhaust || !!fit.ram || !!fit.swing
+    || (!!fit.bankShot && [primary, secondary].some((ab) => !!ab && canBank(ab)))
+    || (!!fit.mineLayer && !!secondary);
+}
+
 /** A copy of the ship with an upgrade built in. */
-export function upgraded(ship: ShipConfig, m: UpgradeStats): ShipConfig {
+export function withUpgrade(ship: FittedShip, { multiply, fit }: Pick<GauntletUpgrade, 'multiply' | 'fit'>): FittedShip {
+  const better = multiply ? upgraded(ship, multiply) : ship;
+  return fit ? { ...better, gear: { ...better.gear, ...fit } } : better;
+}
+
+/** A copy of the ship with its stats multiplied. */
+export function upgraded(ship: FittedShip, m: UpgradeStats): FittedShip {
   const crewed = (crew: number) => Math.max(1, Math.round(crew * (m.crew ?? 1)));
-  const copy: ShipConfig = {
+  const copy: FittedShip = {
     ...ship,
     crew: crewed(ship.crew),
     ...(ship.crewMax !== undefined ? { crewMax: crewed(ship.crewMax) } : {}),
@@ -160,9 +175,8 @@ export function upgraded(ship: ShipConfig, m: UpgradeStats): ShipConfig {
     maxSpeed: ship.maxSpeed * (m.maxSpeed ?? 1),
     turnRate: times(ship.turnRate, m.turnRate ?? 1),
   };
-  const cost = m.abilityCost ?? 1;
   for (const slot of ['primary', 'secondary'] as const) {
-    const ab = ship[slot];
+    const ab = ship[slot], cost = (m.abilityCost ?? 1) * (slot === 'primary' ? m.primaryCost ?? 1 : 1);
     if (ab && cost !== 1) copy[slot] = cheaper(ab, cost);
   }
   return copy;

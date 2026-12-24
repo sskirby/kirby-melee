@@ -7,6 +7,7 @@
 //    rim, lit from inside by lightning that strikes somewhere new every moment.
 //  - flakView:  a flak burst (Bastion Carrier's Flak Screen). A hot flash that
 //    blooms into a ragged puff of grey smoke, glinting with shrapnel while it hangs.
+//  - fireView:  a lick of the burning trail a hot exhaust leaves.
 //  - Pulses:    expanding area blasts (Deflector Pulse, Shutdown Field, Effector),
 //    each with its own look: a hexagonal shield ripple, an EMP that throws arcs
 //    of lightning, or rings of turning glyphs.
@@ -294,6 +295,38 @@ export function flakView(color: THREE.ColorRepresentation, radius: number, seed:
       u.fade.value = rampUp(1 - life, 0.45);
     },
     dispose: () => freeTree(g),
+  };
+}
+
+// ------------------------------------------------------------------ fire
+
+/** How much wider than the fire that burns its picture is, as its edge is ragged and fades out. */
+const FIRE_EXTENT = 1.7;
+
+const FIRE = /* glsl */ `
+  uniform vec3 color; uniform float time, fade, heat, seed;
+  varying vec2 vUv;
+  ${NOISE}
+  void main() {
+    float r = length(vUv);
+    float lick = fbm(vUv * 2.6 + vec2(seed, seed * 1.7 - time * 1.6));
+    float body = smoothstep(0.95, 0.15, r + (lick - 0.45) * 0.9);
+    vec3 c = mix(color, vec3(1.0, 0.85, 0.5), heat * body * 0.7);
+    gl_FragColor = vec4(c * (0.5 + 0.7 * lick + 0.6 * heat), body * fade);
+  }`;
+
+export function fireView(color: THREE.ColorRepresentation, radius: number, seed: number): FieldView {
+  const u = { color: { value: new THREE.Color(color) }, time: { value: 0 }, fade: { value: 0 }, heat: { value: 1 }, seed: { value: (seed % 97) * 1.37 } };
+  const size = 2 * radius * FIRE_EXTENT;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), shader(FIRE, u));
+  return {
+    obj: mesh,
+    update(age, life) {
+      u.time.value = age;
+      u.heat.value = rampDown(life, 0.35);
+      u.fade.value = 0.75 * rampUp(1 - life, 0.6);
+    },
+    dispose: () => freeTree(mesh),
   };
 }
 

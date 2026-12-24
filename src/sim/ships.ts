@@ -7,6 +7,7 @@ import { SLOTS } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
 import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
 import { continueSalvo, endBursts, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
+import { swing, updateGear } from './gear.ts';
 import { fireBeam } from './beams.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
@@ -71,6 +72,7 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
   }
   const buff = s.buff?.ab;
   s.wallHitCooldown = Math.max(0, s.wallHitCooldown - dt);
+  if (s.burnCooldown) s.burnCooldown = Math.max(0, s.burnCooldown - dt);
   for (const k of Object.keys(s.status) as (keyof Ship['status'])[]) s.status[k] = Math.max(0, s.status[k] - dt);
   updateDots(world, s);
   if (s.status.shutdown > 0) s.holdCharge = null; // a charge being built up drains away
@@ -83,6 +85,7 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
   s.thrusting = !!input.thrust;
   if (s.thrusting) burnEngine(world, s, s, dt);
   world.integrate(s, !buff?.ignoreGravity);
+  if (c.gear) updateGear(world, s);
   if (s.trail) {
     s.trailTimer -= dt;
     if (s.trailTimer <= 0) {
@@ -222,7 +225,7 @@ export function updateOngoing(world: World, s: Ship): void {
       const { ab, mult = 1 } = s.charging;
       s.charging = null;
       // A beam fed by the whole battery is wider as well as harder-hitting.
-      fireBeam(world, s, ab, s.angle, { mult, width: (ab.width ?? 3) * Math.sqrt(mult) });
+      fireBeam(world, s, ab, turned(s.angle, swing(s, ab)), { mult, width: (ab.width ?? 3) * Math.sqrt(mult) });
     }
   }
   if (s.sweep) {
@@ -230,7 +233,7 @@ export function updateOngoing(world: World, s: Ship): void {
     sw.t += dt;
     const k = rampUp(sw.t, sw.ab.sweepTime);
     const angle = turned(s.angle, toRadians(degrees(sw.ab.sweepArc / 2 - sw.ab.sweepArc * k)));
-    fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult });
+    fireBeam(world, s, sw.ab, sw.off ? turned(angle, sw.off) : angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult });
     if (k >= 1) s.sweep = null;
   }
   for (const slot of SLOTS) continueSalvo(world, s, slot);

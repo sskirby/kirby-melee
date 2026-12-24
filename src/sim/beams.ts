@@ -5,6 +5,7 @@ import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
+import { bankCourse } from './gear.ts';
 import { angleOf, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -23,29 +24,50 @@ export function fireBeam(
   { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, allShots = false }:
     { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; allShots?: boolean } = {},
 ): number {
-  const ray = fromNose(world, s, angle);
+  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, allShots });
+}
+
+/** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off`. */
+function shine(
+  world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians,
+  { hitSet, visualDuration, mult, width, emit, allShots }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; allShots: boolean },
+  off: Asteroid | CentralBody | null = null,
+): number {
+  let stopped: Asteroid | CentralBody | null = null; // the body it ended on, which a bank shot bounces off
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from
   const dodged = new Set<number>(); // ships that dodged this beam, which its arcs can't hit either
+  const met = hitSet ?? new Set<number>(); // what it has hit or been dodged by, which it doesn't hit again once it has bounced
   const dmg = ab.damage * mult;
   for (const h of beamHits(world, s, ab, ray, drawn, allShots)) {
     if (h.at > stopT) break;
-    if (h.t.kind === 'centralBody') { stopT = h.at; break; }
+    if (h.t === off) continue;
+    if (h.t.kind === 'centralBody') { stopT = h.at; stopped = h.t; break; }
     const t = h.t;
-    if (hitSet?.has(t.id)) { if (!ab.pierces) { stopT = h.at; break; } continue; }
+    if (met.has(t.id)) {
+      if (ab.pierces) continue;
+      stopT = h.at;
+      if (t.kind === 'asteroid') stopped = t;
+      break;
+    }
     const { x: hx, y: hy } = ray.pointAt(h.at);
     // A ship behind a holo-field may not be where the beam thinks it is.
-    if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { hitSet?.add(h.t.id); dodged.add(h.t.id); continue; }
-    if (!ab.pierces) stopT = h.at;
-    hitSet?.add(h.t.id);
+    if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { met.add(h.t.id); dodged.add(h.t.id); continue; }
+    if (!ab.pierces) { stopT = h.at; if (t.kind === 'asteroid') stopped = t; }
+    met.add(h.t.id);
     // (A held beam does no damage between its ticks.)
     if (t.kind === 'projectile' || dmg > 0) afterTurns(world, () => beamHit(world, s, ab, t, dmg, mult, hx, hy));
     if (t.kind !== 'projectile' && dmg > 0) first ??= t;
     if (!ab.pierces) break;
   }
-  if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
-  if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet, dodged);
+  if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look, ...(off ? { arc: true } : {}) });
+  if (off) return stopT;
+  if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, s.cfg.gear?.bankShot ? met : hitSet, dodged);
+  if (stopped && emit && s.cfg.gear?.bankShot) {
+    const at = ray.pointAt(stopT), way = bankCourse(world, s, at, stopped);
+    if (way !== null) shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, allShots }, stopped);
+  }
   return stopT;
 }
 

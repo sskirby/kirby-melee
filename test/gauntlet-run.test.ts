@@ -90,6 +90,20 @@ test('a run: pick a ship, win, choose with the keys, lose, and find the run on t
   assert.match(best(again)[0], listed[0]);
 });
 
+test('an upgrade that changes how the ship plays is named with what the others come to', async () => {
+  const p = await gauntlet(), { game } = p;
+  only('reactor', 'ram')(p);
+  game.startMatch({ seed: 5 });
+  win(p);
+  take(p, 'Battering ram');
+  assert.ok(game.world!.ships[0].cfg.gear?.ram);
+  win(p);
+  assert.match(p.text('announcer'), /In all: battering ram\. Next:/);
+  take(p, 'Tuned reactor');
+  win(p);
+  assert.match(p.text('announcer'), /In all: energy refill \+25%, battering ram\. Next:/);
+});
+
 test('a run on the list keeps what was picked in it, up to the moment it is left', async () => {
   const p = await gauntlet(), { game } = p;
   only('reactor', 'gyros')(p);
@@ -231,7 +245,7 @@ test('each fight has the crew, pilot, hazards and seed the run says, whatever th
   const said = () => [[run.ship.id, run.fight.ship.id], [true, false], run.fight.seed, { crew: [run.crew, null], skills: ['normal', run.fight.skill], hazards: run.fight.hazards }];
   const want = [said()];
   win(p, 4);
-  game.chooseOffer(run.offers.findIndex((o) => 'upgrade' in o && !o.upgrade.multiply.crew));
+  game.chooseOffer(run.offers.findIndex((o) => 'upgrade' in o && !o.upgrade.multiply?.crew));
   want.push(said());
   assert.deepEqual(seen, want);
   const [me] = game.world!.ships;

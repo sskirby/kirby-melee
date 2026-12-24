@@ -303,7 +303,7 @@ const crewLine = ({ crew, ship, gained }: GauntletRun): string => `${ship.name}:
 const nextLine = ({ fight }: GauntletRun): string => `${fight.ship.name}, ${SKILL_NAMES[fight.skill]} pilot, balance score ${scoreText(fight.ship.score)}`;
 
 const STAT_NAMES: Record<keyof UpgradeStats, string> = {
-  crew: 'crew', energy: 'energy', regen: 'energy refill', abilityCost: 'ability costs', thrust: 'thrust', maxSpeed: 'top speed', turnRate: 'turning',
+  crew: 'crew', energy: 'energy', regen: 'energy refill', abilityCost: 'ability costs', primaryCost: 'main gun cost', thrust: 'thrust', maxSpeed: 'top speed', turnRate: 'turning',
 };
 
 /** The upgrades the ship has, each with how often it was picked, and what they come to: "energy refill +56%, turning +6%". Null without any. */
@@ -314,6 +314,7 @@ function builtIn({ upgrades, ship, base }: GauntletRun): { picked: [GauntletUpgr
     const percent = Math.round(((all[stat] ?? 1) - 1) * 100);
     return percent ? [`${STAT_NAMES[stat]} ${percent > 0 ? '+' : '−'}${Math.abs(percent)}%`] : [];
   });
+  effects.push(...counted(upgrades.filter((u) => u.fit)).map(([u]) => u.name.toLowerCase()));
   return { picked: counted(upgrades), effects: effects.join(', ') || 'no change' };
 }
 
