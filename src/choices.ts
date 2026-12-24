@@ -2,7 +2,7 @@
 // mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it or it is a target, and how well the computer does. Read and written
 // here; the MatchFlow (match-flow.ts) and the Game (main.ts) say when, and check them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
-// Also the player's name, the best runs of the gauntlet, whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
+// Also the player's name, the best runs of the gauntlet and of the last days' daily runs, whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
 // and the room that a host whose page reloads for an update opens again.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
@@ -11,9 +11,11 @@
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isSkill } from './skill.ts';
 import { isShipSort } from './picks.ts';
+import { DAYS_KEPT } from './day.ts';
 import { parseRuns, withRun, type RunRecord } from './gauntlet.ts';
 import { isMode, type Mode } from './modes.ts';
 import { cleanName } from './player-name.ts';
+import { parseList } from './saved-list.ts';
 import type { PlayerPick } from './match-flow.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
@@ -22,6 +24,7 @@ const SHAKE_KEY = 'kirbyMelee.cameraShake';
 const VISITED_KEY = 'kirbyMelee.visited';
 const NAME_KEY = 'kirbyMelee.name';
 const RUNS_KEY = 'kirbyMelee.gauntlet';
+const DAY_RUNS_KEY = 'kirbyMelee.dayRuns';
 const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
 /** In the tab's own storage, which a reload keeps, and in the browser's, for a tab that was closed: another tab may play in another room. */
 const SEAT_KEY = 'kirbyMelee.seat';
@@ -29,7 +32,7 @@ const SEAT_KEY = 'kirbyMelee.seat';
 /** What is remembered of one player's column of the menu. */
 export type PlayerChoice = Pick<PlayerPick, 'ship' | 'human' | 'target' | 'skill' | 'budget' | 'sort'>;
 /** The local choices: all of them as the menu has them, but perhaps only some as read back. */
-export interface LocalChoices { mode?: Mode; players: Partial<PlayerChoice>[] }
+export interface LocalChoices { mode?: Mode; /** In the gauntlet, today's run rather than a ship of the player's own. */ today?: boolean; players: Partial<PlayerChoice>[] }
 
 function read(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -61,6 +64,28 @@ export function saveBestRun(run: RunRecord, known: readonly RunRecord[]): RunRec
   write(RUNS_KEY, JSON.stringify(runs));
   return runs;
 }
+
+/** The best runs of a day (src/day.ts) played in this browser, best first. */
+export interface DayRuns { day: number; runs: RunRecord[] }
+
+export function parseDayRuns(text: string | null): DayRuns[] {
+  return (parseList(text) as (Partial<Record<keyof DayRuns, unknown>> | null)[])
+    .flatMap((d) => (Number.isSafeInteger(d?.day) ? [{ day: d!.day as number, runs: parseRuns(JSON.stringify(d!.runs ?? null)) }] : []));
+}
+
+/** The best runs of the last days played in this browser, the newest day first. */
+export const loadDayRuns = (): DayRuns[] => parseDayRuns(read(DAY_RUNS_KEY));
+
+/** The same once this run is among its day's, which is saved. `known`: as in saveBestRun. */
+export function saveDayRun(day: number, run: RunRecord, known: readonly DayRuns[]): DayRuns[] {
+  const saved = loadDayRuns(), all = [...known, ...saved];
+  const days = [...new Set([day, ...all.map((d) => d.day)])].sort((a, b) => b - a).slice(0, DAYS_KEPT).map((d) => ({
+    day: d, runs: withAll(all.flatMap((o) => (o.day === d ? o.runs : [])), d === day ? run : undefined),
+  }));
+  write(DAY_RUNS_KEY, JSON.stringify(days));
+  return days;
+}
+const withAll = (runs: readonly RunRecord[], last?: RunRecord): RunRecord[] => [...runs, ...(last ? [last] : [])].reduce<RunRecord[]>(withRun, []);
 
 /** Whether the camera shakes, as last picked on the pause screen, or null if it never was. */
 export function loadCameraShake(): boolean | null {
@@ -95,6 +120,7 @@ export function parseLocalChoices(text: string | null): LocalChoices {
   const players: unknown[] = Array.isArray(saved?.players) ? saved.players : [];
   return {
     ...(isMode(saved?.mode) ? { mode: saved.mode } : {}),
+    ...(saved?.today === true ? { today: true } : {}),
     players: players.map((p: any) => ({
       ...(typeof p?.ship === 'string' ? { ship: p.ship } : {}),
       ...(typeof p?.human === 'boolean' ? { human: p.human } : {}),

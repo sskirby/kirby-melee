@@ -185,7 +185,7 @@ test.describe('on a phone', () => {
     await openGame(page);
     await page.evaluate(() => {
       const k = window.kirbyMelee;
-      k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 2, 'TEST');
+      k.connectOnline({ send() {}, close() {} } as unknown as NetLink, -1 /* SPECTATOR */, 'TEST');
       Object.defineProperty(k.online!, 'waiting', { value: true });
       k.newHere = true;
       k.render();

@@ -6,6 +6,7 @@ import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward 
 import { afterTurns, isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
+import { bankOff, banks, canBank, swing } from './gear.ts';
 import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, BLAST } from './damage.ts';
@@ -137,6 +138,8 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     noFriendly: !!(o.noFriendly || ab.orbit || ab.returns),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
+  const { bankShot } = owner.cfg.gear ?? {};
+  if (bankShot && o.ability && canBank(o.ability)) p.banks = bankShot.bounces;
   world.add(world.projectiles, p);
   return p;
 }
@@ -174,6 +177,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
     spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: freeOrbitPlace(world, s, ab) });
     return;
   }
+  const aside = swing(s, ab);
   const noseX = cos(s.angle), noseY = sin(s.angle);
   const count = ab.count ?? 1;
   const spread = toRadians(ab.spread ?? degrees(0));
@@ -202,7 +206,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
         if (ab.jitter) off += toRadians(times(ab.jitter, world.rng() * 2 - 1));
         // Side-by-side shots line up across the firing direction.
         const mx = ring ? 0 : m.x - fs * lateral, my = m.y + fc * lateral;
-        const a = radians(s.angle + side + off);
+        const a = turned(radians(s.angle + side + off), aside);
         const startR = ring ? s.r + ab.radius + 2 : 0;
         spawnProjectile(world, s, {
           x: s.x + mx * noseX - my * noseY + cos(a) * startR,
@@ -394,7 +398,8 @@ export function ricochet(world: World, p: Projectile, body: Body | CentralBody):
   if (away < 0) kick(p, nx, ny, -2 * away);
   const out = body.r + p.r + 1 - d;
   if (out > 0) world.arena.shift(p, nx * out, ny * out);
-  if (p.bounces > 0) p.bounces--;
+  if (banks(p, body)) { p.banks!--; bankOff(world, p, body); }
+  else if (p.bounces > 0) p.bounces--;
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
 }
 

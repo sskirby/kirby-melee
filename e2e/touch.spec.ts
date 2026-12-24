@@ -857,7 +857,7 @@ test('text boxes have letters big enough that an iPhone does not zoom in on them
 
 test('fingers can not zoom the page, on the menu, in a fight or on the pause screen, but still scroll a list', async ({ page }) => {
   await noPixels(page);
-  // An iPhone lets fingers zoom whatever the viewport says, so the styles have to stop them by themselves: they get a page without that limit.
+  // An iPhone lets fingers zoom whatever the viewport says, so the styles have to stop pinches by themselves: they get a page without that limit.
   await page.route((url) => url.pathname === '/', async (route) => {
     const response = await route.fetch(), html = await response.text(), limit = ', maximum-scale=1, user-scalable=no';
     expect(html, 'an iPhone needs this not to zoom in on a small text box').toContain(limit);
@@ -1065,7 +1065,7 @@ test('hosting on a phone, the link goes to the share sheet, and the screen stays
   await expect.poll(lit).toBe(0);
   // Safari refuses a page that wasn't just tapped, as for a spectator who came by a link: the first tap gets it.
   await page.evaluate(() => { (window as Window & { refuse?: string }).refuse = 'light'; });
-  await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 2, 'TEST'));
+  await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, -1 /* SPECTATOR */, 'TEST'));
   expect(await page.evaluate(() => window.kirbyMelee.spectating)).toBe(true);
   expect(await lit()).toBe(0);
   await page.evaluate(() => { (window as Window & { refuse?: string }).refuse = ''; });

@@ -182,6 +182,10 @@ function contradictions({ game, net, teams, gauntlet }: Config): Problem[] {
   const ids = gauntlet.upgrades.map((u) => u.id);
   problems.push(...ids.flatMap((id, i): Problem[] => (ids.indexOf(id) < i
     ? [{ where: `config/gauntlet.json: upgrades[${i}].id`, message: `is the same as upgrades[${ids.indexOf(id)}].id, so the two share one limit`, harmless: true }] : [])));
+  gauntlet.upgrades.forEach((u, i) => {
+    if (u.multiply || Object.keys(u.fit ?? {}).length) return;
+    problems.push({ where: `config/gauntlet.json: upgrades[${i}]`, message: `("${u.name.slice(0, 40)}") does nothing, so it is never offered: it needs multiply or fit`, harmless: true });
+  });
   // A power-up that touches the central body is gone. The smallest body has its orbit nearest.
   const nearest = powerUps.orbitRadii[0], smallest = centralBody.radius * (variety.centralBodyRadiusMultiplier?.[0] ?? 1);
   if (powerUps.enabled && (nearest - 1) * smallest <= powerUps.radius) {

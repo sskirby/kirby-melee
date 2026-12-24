@@ -184,6 +184,18 @@ test('a deploy that is run again finds the site it uploaded, not the first try\'
   assert.deepEqual(names, Array(3).fill('github-pages-${{ github.run_attempt }}')); // the upload, and both tries at deploying it
 });
 
+test('the leaderboard is deployed again when any file of its service changes', () => {
+  const seen = new Set<string>(), visit = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    if (file.endsWith('.ts')) for (const [, from] of read(file).matchAll(/^import (?!type )[^;]*?from '(\.[^']+)'/gm)) visit(new URL(from, new URL(file, root)).href.slice(root.href.length));
+  };
+  visit('leaderboard/worker.ts');
+  assert.ok(seen.size > 40);
+  const listed = [...read('.github/workflows/leaderboard-deploy.yml').matchAll(/^      - ([\w./*-]+)/gm)].map((m) => m[1]);
+  assert.deepEqual([...seen].filter((f) => !listed.some((l) => (l.endsWith('/**') ? f.startsWith(l.slice(0, -2)) : f === l))), []);
+});
+
 test('the job that plays strangers\' leaderboard runs never has a secret, and the ones with the token never play a run', () => {
   const workflow = code('leaderboard-check.yml'), jobs = workflow.split(/^  (?=\w+:$)/m).filter((j) => /^(fetch|replay|save):/.test(j));
   assert.equal(jobs.length, 3);

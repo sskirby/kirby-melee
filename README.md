@@ -321,12 +321,16 @@ Every `config/teams.json` setting is in [docs/config-reference.md](docs/config-r
 Pick **Gauntlet** at the top of the menu. One player flies one ship against a line of eight computer ships, each
 harder than the last: at first light ships with easy pilots, at the end the strongest ships with hard ones, and more
 hazards. The crew you have left goes on to the next fight, and a fifth of the full crew comes back
-after each win. Then you pick one of three: a repair, or an upgrade that lasts for the whole run. When your ship is lost the
+after each win. Then you pick one of three: a repair, or an upgrade that lasts for the whole run. Most make the ship better at something; five change how it plays:
+a cheaper main gun that swings from side to side, shots that bounce off rocks at the enemy, mines, burning exhaust, and a ram on the nose. When your ship is lost the
 run is over, even if it takes the other one along.
 
 A win is worth 100 points against an easy pilot, 200 against a normal one and 300 against a hard one, times the
 opponent's balance score over your ship's (without its upgrades), and up to half as much again for the crew you
 have left. The menu lists the best ten runs played in this browser; press one to see the upgrades and repairs picked in it. Runs with tweaked rules or ships are not kept.
+
+**Today's run**, above the ship list, is the same for everyone: the ship, the opponents and the upgrades on offer. A new one comes every day at midnight in Toronto
+(05:00 UTC). Fly it as often as you like. It has a leaderboard of its own with each player's best run, and the arrows above it lead to the six days before.
 
 **Leaderboard**, next to that list, has the best hundred runs of all players. When a run with at least one win ends, it is
 sent by itself under your name, which everyone sees. Without a name, the result screen asks for one first: type it and press **Send to the leaderboard**.

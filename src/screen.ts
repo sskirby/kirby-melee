@@ -18,6 +18,11 @@ export function goFullScreen(): void {
 
 /**
  * Keeps fingers from zooming the page, where the styles alone may not: Safari also tells the page of a pinch, which can refuse it.
+ *
+ * These listeners do more than refuse pinches, so don't remove them: with one thumb on the stick, quick taps on a fire button
+ * were a double tap to Safari, which zoomed in to 1.6 times. Listening to these events, even without refusing any, is what stops
+ * it (seen in Apple's simulator, iOS 27.3, with listeners that aren't passive; no test here can show it, as Chromium doesn't do this).
+ *
  * Should a page be zoomed in all the same, the class `zoomed` lets a pinch bring it back (styles.css), in a fight too.
  */
 export function stopZoom(): void {

@@ -7,6 +7,8 @@ import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
 import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
+import { withUpgrade } from '../src/gauntlet.ts';
+import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
 import type { Ship } from '../src/entities.ts';
@@ -572,6 +574,51 @@ test('a local pause shows only the players\' own ships when cloaked, not the com
   const { game: k } = await openGame();
   k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
   assert.deepEqual([...k.playersShips()], [k.world!.ships[0].id]);
+});
+
+test('a ship with a battering ram shows what it covers, on its nose and nowhere else', async () => {
+  const { game: k } = await openGame();
+  const upgrade = k.config.gauntlet.upgrades.find((u) => u.fit?.ram)!, [a, b] = k.config.ships;
+  k.newWorld([withUpgrade(a, upgrade), b], [true, true], 2);
+  k.setRendering(true);
+  k.tick(1 / 60);
+  const [s, t] = k.world!.ships, { ram } = k.renderer.shipView(s.id)!;
+  assert.equal(k.renderer.shipView(t.id)!.ram, undefined);
+  const half = toRadians(upgrade.fit!.ram!.arc) / 2, { uHalf, uK, uAlpha } = ram!.mesh.material.uniforms;
+  near(uHalf.value, half, 1e-9);
+  assert.ok(ram!.mesh.visible && ram!.mesh.parent === k.renderer.shipView(s.id)!.obj, 'it is on the ship');
+  assert.ok(ram!.mesh.scale.x > 1.3 && ram!.mesh.scale.x === ram!.mesh.scale.y, 'and reaches round the hull');
+  const heat = () => { k.tick(1 / 60); return uK.value; };
+  s.vx = s.vy = 0;
+  assert.equal(heat(), 0);
+  s.vx = 200;
+  const warm = heat();
+  s.vx = 400;
+  assert.ok(warm > 0 && heat() > warm, 'longer flames the faster it goes');
+  assert.equal(uAlpha.value, 1);
+  s.cloak = t.cloak = 9;
+  play(k, 60);
+  assert.ok(uK.value === 0 && uAlpha.value < 0.5, 'it gives a cloaked ship away');
+});
+
+test('a hot exhaust is drawn as fire, which goes out', async () => {
+  const { game: k } = await openGame();
+  const upgrade = k.config.gauntlet.upgrades.find((u) => u.fit?.hotExhaust)!, [a, b] = k.config.ships;
+  k.newWorld([withUpgrade(a, upgrade), b], [true, true], 2);
+  k.setRendering(true);
+  const w = k.world!;
+  for (let i = 0; i < 20; i++) w.step([{ thrust: true }]);
+  k.tick(1 / 60);
+  const [z] = w.zones, view = k.renderer.views.get(z.id)!;
+  assert.ok(view instanceof FireView);
+  const { fade } = (view.obj as Mesh<never, ShaderMaterial>).material.uniforms, lit = fade.value;
+  assert.ok(lit > 0.5);
+  z.t = z.duration * 0.1;
+  k.tick(1 / 60);
+  assert.ok(fade.value < lit / 2);
+  z.t = 0;
+  play(k, 3);
+  assert.ok(!k.renderer.views.has(z.id));
 });
 
 test('a player\'s next ship: its gate opens in their colour, the ship comes out with its own overlays, and the gate closes', async () => {

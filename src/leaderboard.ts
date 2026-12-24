@@ -32,12 +32,12 @@ export type Sending = null | 'sending' | Outcome | 'nameless';
 export type Deleting = null | 'deleting' | 'deleted' | 'too-often' | 'down';
 type Outcome = 'taken' | Refusal | 'down';
 /** After these, sending the same run once more changes nothing. */
-const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run'];
+const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run', 'day-over'];
 /** After these, the run goes by itself later. */
 export const goesLater = (sending: Sending): boolean => sending === 'down' || sending === 'full' || sending === 'too-often';
 /** Is it the player's to send the run on screen? */
 export const mayPress = (sending: Sending): boolean => !SETTLED.includes(sending) && !goesLater(sending);
-const REFUSALS: readonly Refusal[] = ['too-often', 'not-a-run', 'name', 'sent-before', 'full'];
+const REFUSALS: readonly Refusal[] = ['too-often', 'not-a-run', 'name', 'sent-before', 'full', 'day-over'];
 
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 
@@ -61,7 +61,7 @@ export class Leaderboard {
   /** The list couldn't be loaded the last time. (An older one may still be in `runs`.) */
   down = false;
   sending: Sending = null;
-  /** That run went without the player pressing anything. */
+  /** That run went without the player pressing anything, and nothing has gone wrong with it. */
   byItself = false;
   /** The run that `sending` is about: an answer about an earlier one says nothing about the one on screen. */
   private onScreen: SentRun | null = null;
@@ -70,7 +70,7 @@ export class Leaderboard {
   readonly sent = new SentRuns();
   deleting: Deleting = null;
   /** The entries that were deleted: a list that was made before that may still come. */
-  private readonly gone = new Set<number>();
+  readonly gone = new Set<number>();
   /** The unsent runs are being sent because the player pressed the button for it. */
   resending = false;
   /** Runs were stuck and are no more, so the player is told how all of them stand, for a moment (`tell`). */
@@ -116,7 +116,7 @@ export class Leaderboard {
   }
 
   /** Work out the marks of the runs sent from here. A page that isn't served securely (a preview on another machine) has no means to. */
-  private async findMine(): Promise<void> {
+  async findMine(): Promise<void> {
     try { this.mine = new Set(await Promise.all(this.sent.read().map(async (s) => (await hashOf(s.secret)).slice(0, MARK_LENGTH)))); } catch { /* no mark, then */ }
   }
 
@@ -281,7 +281,7 @@ export class Leaderboard {
   /** A try to send a run is over. Keep its secret only if that is of use. */
   private async afterSending(secret: SecretOfRun, outcome: Outcome, deletable: boolean): Promise<void> {
     const arrived = outcome === 'taken' || outcome === 'sent-before';
-    if (outcome === 'not-a-run' || (arrived && !deletable)) this.sent.forget([secret.secret]);
+    if (outcome === 'not-a-run' || outcome === 'day-over' || (arrived && !deletable)) this.sent.forget([secret.secret]);
     // Another tab deleted the runs meanwhile, perhaps before this one arrived. If this fails, the player can do it again.
     else if (arrived && (this.sent.has(secret) || await this.erase([secret.secret]) !== 'deleted')) this.sent.markArrived(secret);
   }
@@ -303,6 +303,7 @@ export class Leaderboard {
     // (The leaderboard counts from when the run's release was replaced, which this page doesn't know.)
     const late = !!now && now.run.release !== this.release.id && Date.now() - now.at > TOO_OLD_MS;
     if (outcome === 'not-a-run') this.end(run, 'refused');
+    else if (outcome === 'day-over') this.end(run, 'old');
     else if (outcome === 'taken' && late) this.end(run, 'late');
     else if (SETTLED.includes(outcome)) this.unsent.remove(run);
     else if (outcome === 'name') this.unsent.change(run, { badName: true });
@@ -311,7 +312,11 @@ export class Leaderboard {
       if (tries === TRIES_ALONE) reportError(new Error('A run can\'t be sent to the leaderboard'), { why: outcome });
       this.unsent.change(run, { tries });
     }
-    if (onScreen) this.sending = outcome;
+    if (onScreen) {
+      this.sending = outcome;
+      // (What went wrong is said, so how it ends is too.)
+      if (outcome !== 'taken' && outcome !== 'sent-before') this.byItself = false;
+    }
     this.changed();
     return outcome;
   }

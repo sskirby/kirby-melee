@@ -7,9 +7,11 @@
 // main.ts, called through one of the abstract methods if it can't wait for the next frame.
 
 import { AIPilot } from './ai.ts';
-import { loadBestRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveHazardLevel, saveLocalChoices, saveName, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
+import { loadBestRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
+import { Daily } from './daily.ts';
+import { firstKept } from './day.ts';
 import { Leaderboard } from './leaderboard.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isMode, MODES, type Mode } from './modes.ts';
@@ -31,7 +33,7 @@ import type { SimEvent } from './entities.ts';
 import type { Keyboard } from './input.ts';
 import type { BrokerState, Channel, NetLink } from './net.ts';
 import { cleanName } from './player-name.ts';
-import type { Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
+import type { Config, FittedShip, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /**
  * What takes holding a button (HoldButton) or its key, as it can't be undone: leave a team battle or a gauntlet run, between its
@@ -115,16 +117,27 @@ export abstract class MatchFlow {
   teamSeed?: number;
   /** The gauntlet being flown, or whose result is on screen. */
   gauntlet: GauntletRun | null = null;
+  /** In the gauntlet, today's run is picked rather than a ship of the player's own. */
+  today = false;
+  /** The day of the run being flown, if it is a daily run, and a number that tells this try from others. */
+  runOf: { day: number; attempt: number } | null = null;
   /** When it began: which run it is in the list of best runs. */
   private gauntletStart = 0;
   /** Every key pressed in it. */
   private runKeys = new KeyLog();
   /** This browser's best runs, best first. */
   bestRuns: RunRecord[] = loadBestRuns();
+  /** The same for the daily runs of the last days. */
+  dayRuns: DayRuns[] = loadDayRuns();
   /** The finished run on screen, as the shared leaderboard takes it, or null if it can't (sendable). */
   runToSend: SentRun | null = null;
   /** The best runs of every player, and how sending one goes. */
   readonly leaderboard = new Leaderboard(() => this.render());
+  /** What everyone flies today, and the best runs of each day. */
+  readonly daily = new Daily(() => this.render(), async (today) => {
+    this.leaderboard.sent.forgetBefore(firstKept(today));
+    await this.leaderboard.findMine();
+  });
   /** The highlighted choice between two fights of a gauntlet. */
   gauntletChoice = 0;
   /** The screen that is up. */
@@ -302,15 +315,16 @@ export abstract class MatchFlow {
   rememberChoices(): void {
     if (this.online) return;
     // A budget left at the default isn't a choice: it follows the default if that is tweaked.
-    this.localChoices = { mode: this.mode, players: this.picks.map(({ ship, human, target, skill, budget, sort }, i) => ({ ship, human, ...(target ? { target } : {}), skill, sort, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
+    this.localChoices = { mode: this.mode, ...(this.today && { today: true }), players: this.picks.map(({ ship, human, target, skill, budget, sort }, i) => ({ ship, human, ...(target ? { target } : {}), skill, sort, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
     // With the player's tweaks off for this visit, a ship of theirs may be missing from the menu: that is no reason to forget it.
     if (!(this.tweaks.tweaksOff && this.tweaks.saved)) saveLocalChoices(this.localChoices);
   }
 
   /** Put the menu back to what it was last set to for local play. What was never chosen, or isn't in this config, is as on a first visit. */
   restoreChoices(): void {
-    const { mode, players } = this.localChoices, { ships, teams } = this.config;
+    const { mode, today = false, players } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
+    this.today = today;
     this.picks.forEach((pick, i) => {
       const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen = first.budget, target } = players[i] ?? {};
       const budget = this.withinBudgets(chosen);
@@ -331,6 +345,19 @@ export abstract class MatchFlow {
       this.rememberChoices();
     }
     this.render();
+  }
+
+  /** In the gauntlet: today's run, the same for everyone, or a ship of the player's own. */
+  setToday(on: boolean): void {
+    this.today = on;
+    this.rememberChoices();
+    this.render();
+  }
+
+  /** The ships of today's run. Null until they are known, or if this copy of the game hasn't got them all: it may be an old one, or tweaked. */
+  get todaysShips(): { ship: ShipConfig; opponents: ShipConfig[] } | null {
+    const { run } = this.daily, ship = run && this.shipById(run.ship), opponents = run?.opponents.flatMap((id) => this.shipById(id) ?? []) ?? [];
+    return ship && opponents.length === run.opponents.length ? { ship, opponents } : null;
   }
 
   /** The modes there are to pick from here. */
@@ -485,8 +512,11 @@ export abstract class MatchFlow {
       // Online, this browser drives only its own column, with either set of keys.
       if (this.online) { if (i === this.online.me) changed = this.online.menuKeys(pick); return; }
       const k = controls.players[i];
-      changed = this.pickKeys(pick, k) || changed;
-      if (this.mode !== 'gauntlet' && this.keys.consume(k.secondary)) { this.nextPilot(i); changed = true; }
+      if (!(this.mode === 'gauntlet' && this.today)) changed = this.pickKeys(pick, k) || changed;
+      if (this.keys.consume(k.secondary)) {
+        if (this.mode === 'gauntlet') this.today = !this.today; else this.nextPilot(i);
+        changed = true;
+      }
     });
     if (!changed) return;
     this.rememberChoices();
@@ -588,7 +618,7 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; practice?: boolean } = {}): void {
+  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; practice?: boolean } = {}): void {
     this.practice = !!start.practice;
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills,
@@ -636,6 +666,11 @@ export abstract class MatchFlow {
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during the last match (applyTweaks)
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false, target: false, skill: skills?.[i] ?? 'normal' })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, target: false, skill: skills?.[i] ?? 'normal' })); }
+    if (this.mode === 'gauntlet' && this.today && !this.todaysShips) {
+      if (this.state !== 'menu') this.showMenu(); // the day is over: see what the new one brings
+      void this.daily.loadToday();
+      return;
+    }
     for (const p of this.picks) p.ready = false;
     this.teamMatch = this.gauntlet = null;
     if (this.mode === 'gauntlet') { this.startGauntlet(seed); return; }
@@ -714,15 +749,18 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- gauntlet
 
-  /** One run of the gauntlet, with player 1's ship. The same seed brings the same opponents and offers. */
+  /** One run of the gauntlet: today's, or with player 1's ship. The same seed brings the same opponents and offers. */
   private startGauntlet(seed = Math.floor(Math.random() * 2 ** 32)): void {
-    const [ship] = this.resolveShips();
+    const todays = this.today ? this.todaysShips : null, { run } = this.daily;
+    const ship = todays?.ship ?? this.ship(this.resolveShips()[0]);
     this.trackMatch();
     this.gauntletStart = Date.now();
     this.runKeys = new KeyLog();
     this.runToSend = null;
     this.leaderboard.nextRun();
-    this.gauntlet = new GauntletRun(this.ship(ship), this.config.ships, this.config.gauntlet, seed);
+    this.runOf = todays && { day: run!.day, attempt: seed };
+    if (todays) countEvent('gauntlet/daily');
+    this.gauntlet = new GauntletRun(ship, this.config.ships, this.config.gauntlet, todays ? run!.seed : seed, todays?.opponents);
     this.startGauntletFight(this.gauntlet);
   }
 
@@ -754,11 +792,19 @@ export abstract class MatchFlow {
   get keepsRuns(): boolean { return this.fightTweaked === 'no'; }
 
   private saveRun({ base, points, won, length, upgrades, repairs }: GauntletRun): void {
-    if (won && this.keepsRuns) this.bestRuns = saveBestRun({ at: this.gauntletStart, ship: base.id, points, won, of: length, upgrades: upgrades.map((u) => u.id), repairs }, this.bestRuns);
+    if (!won || !this.keepsRuns) return;
+    const run = { at: this.gauntletStart, ship: base.id, points, won, of: length, upgrades: upgrades.map((u) => u.id), repairs };
+    if (this.runOf) this.dayRuns = saveDayRun(this.runOf.day, run, this.dayRuns); else this.bestRuns = saveBestRun(run, this.bestRuns);
   }
 
-  /** Where the run on screen stands in the list of best runs: 0 is the best, -1 not in it. */
-  get runRank(): number { return this.bestRuns.findIndex((r) => r.at === this.gauntletStart); }
+  /** This browser's best runs of a day. */
+  bestOf(day: number): readonly RunRecord[] { return this.dayRuns.find((d) => d.day === day)?.runs ?? []; }
+
+  /** The list of best runs that the run on screen may be in. */
+  get itsBestRuns(): readonly RunRecord[] { return this.runOf ? this.bestOf(this.runOf.day) : this.bestRuns; }
+
+  /** Where the run on screen stands in that list: 0 is the best, -1 not in it. */
+  get runRank(): number { return this.itsBestRuns.findIndex((r) => r.at === this.gauntletStart); }
 
   /**
    * This finished run, as the shared leaderboard takes it. Null if it can't: a tweaked one, a copy of the game that no release
@@ -766,7 +812,7 @@ export abstract class MatchFlow {
    */
   private sendable(run: GauntletRun): SentRun | null {
     if (!run.won || !this.keepsRuns || this.release.rules !== rulesHash(this.config) || this.runKeys.steps > MAX_RUN_STEPS) return null;
-    return asSentRun({ release: this.release.id, ship: run.base.id, seed: run.seed, picks: run.picks, keys: this.runKeys.text(), points: run.points });
+    return asSentRun({ release: this.release.id, ship: run.base.id, seed: this.runOf?.attempt ?? run.seed, picks: run.picks, keys: this.runKeys.text(), points: run.points, day: this.runOf?.day });
   }
 
   /** Send the finished run to the shared leaderboard, under this player's name. It goes `byItself` if they have one as it ends. */
@@ -778,7 +824,7 @@ export abstract class MatchFlow {
   resendRuns(): void { void this.leaderboard.resend(this.myName); }
 
   /** Delete every run that was sent to the shared leaderboard from this browser. */
-  deleteRuns(): void { void this.leaderboard.deleteSent(); }
+  deleteRuns(): void { void this.leaderboard.deleteSent().then(() => { if (this.leaderboard.deleting === 'deleted') void this.daily.reload(); }); }
 
   /** Take what a win offered, and on to the next fight. (With nothing left to take, that fight failed to start: try again.) */
   chooseOffer(index: number): void {
@@ -913,7 +959,7 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- online (see online.ts)
 
-  /** Both browsers are connected (OnlineLobby, or a test's fake link): start the session. `me` is 0 host, 1 guest, 2 spectator. */
+  /** Both browsers are connected (OnlineLobby, or a test's fake link): start the session. `me` is 0 host, 1 guest, or SPECTATOR. */
   connectOnline(link: Channel, me: number, code: string): void {
     // (A host whose last guest left has a session waiting for this one, with the spectators.)
     if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this, link, me, code);

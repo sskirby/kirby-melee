@@ -7,12 +7,12 @@ import { packInput, unpackInput } from './net.ts';
 import { loadWorld, saveWorld, type WorldState } from './netstate.ts';
 import { World, type WorldOptions } from './sim.ts';
 import type { Skill } from './skill.ts';
-import type { GameConfig, Input, ShipConfig } from './types.ts';
+import type { FittedShip, GameConfig, Input } from './types.ts';
 
 /** What a fight is built from, but for its seed. */
 export interface FightSetup {
   game: GameConfig;
-  ships: ShipConfig[];
+  ships: FittedShip[];
   /** Which ships people fly: the computer flies the others. */
   humans: boolean[];
   /** How well the computer flies each of those (default normal). */
