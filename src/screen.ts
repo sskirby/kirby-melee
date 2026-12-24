@@ -1,5 +1,5 @@
 // What the game asks of a phone's or tablet's screen: all of it (full screen, or on an iPhone
-// the home screen icon that gives it), and that it stays lit while someone waits or watches.
+// the home screen icon that gives it), that fingers don't zoom it, and that it stays lit while someone waits or watches.
 // Browsers differ in what they allow, so everything here does nothing where it isn't allowed.
 
 /** Opened from its home screen icon, the game has the screen to itself already. */
@@ -14,6 +14,22 @@ export function goFullScreen(): void {
   document.documentElement.requestFullscreen({ navigationUI: 'hide' })
     .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
     .catch(() => {}); // refused or unsupported: play in the page as it is
+}
+
+/**
+ * Keeps fingers from zooming the page, where the styles alone may not: Safari also tells the page of a pinch, which can refuse it.
+ * Should a page be zoomed in all the same, the class `zoomed` lets a pinch bring it back (styles.css), in a fight too.
+ */
+export function stopZoom(): void {
+  const view = window.visualViewport;
+  const zoomed = () => !!view && view.scale > 1.01; // (a little more than 1 is rounding)
+  // A Mac's trackpad sends this event too, and may zoom.
+  document.addEventListener('gesturestart', (e) => {
+    if (!zoomed() && window.matchMedia('(pointer: coarse)').matches) e.preventDefault();
+  }, { passive: false });
+  const mark = () => { document.documentElement.classList.toggle('zoomed', zoomed()); };
+  view?.addEventListener('resize', mark);
+  mark(); // (a page that was reloaded can start zoomed in)
 }
 
 /** Calls `onChange` when the page may have become full screen, or stopped being it. */
