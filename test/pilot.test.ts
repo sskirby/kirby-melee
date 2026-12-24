@@ -106,7 +106,9 @@ const rows: Row[] = [
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'holds a nova that cannot be shot down only for a shot that destroys others', press: both(enemyAt(420), shotAhead(300)), leave: both(enemyAt(420), shotAhead(300), shredding) },
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'throws a nova that cannot be shot down at an enemy that faces it, but not at one too close', press: both(enemyAt(420), turnedFromUs(0)), leave: both(enemyAt(300), turnedFromUs(0)) },
   { ship: 'shard_lattice', slot: 'primary', type: 'projectile', decision: 'holds its crystal in flight, and bursts it beside the enemy', press: both(enemyAt(600), crystalShortOfEnemyBy(300)), leave: both(enemyAt(600), crystalShortOfEnemyBy(80)) },
-  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'holds its storm in flight, and opens it over the enemy', press: both(enemyAt(600), stormShortOfEnemyBy(200)), leave: both(enemyAt(600), stormShortOfEnemyBy(80)) },
+  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'holds its storm in flight, and opens it over the enemy', press: both(enemyAt(600), stormShortOfEnemyBy(200)), leave: both(enemyAt(600), stormShortOfEnemyBy(110)) },
+  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'flies its storm at the decoy it fired at, though the enemy is behind it', press: both(enemyAt(-500), stormBefore(400, 300)), leave: both(enemyAt(-500), stormBefore(400, 60)) },
+  { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'lets its storm fly on when the enemy cloaks', press: both(enemyAt(600), stormShortOfEnemyBy(300), cloaked), leave: both(enemyAt(600), stormShortOfEnemyBy(110)) },
   { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'opens a storm that has missed once it is past the enemy', press: both(enemyAt(400), stormBeside(-50)), leave: both(enemyAt(400), stormBeside(50)) },
   { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'throws its claw, but not while it has the enemy hooked', press: enemyAt(300), leave: both(enemyAt(300), hooked) },
   { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays mines when the enemy is near, wherever the nose points', press: enemyAt(400, 180), leave: enemyAt(500) },
@@ -242,6 +244,10 @@ function stormAt(place: (t: Ship) => { x: number; y: number }): Setup {
 }
 /** Our storm is in flight, this far short of the enemy's hull. */
 function stormShortOfEnemyBy(gap: number): Setup { return stormAt((t) => ({ x: t.x - t.r - gap, y: t.y })); }
+/** The enemy's decoy is this far ahead of us, and our storm this far short of it. */
+function stormBefore(decoyAt: number, gap: number): Setup {
+  return both(droneAt(decoyAt, 'decoy'), ({ w, s, t }) => stormAt(() => ({ x: w.drones[0].x - gap, y: s.y }))({ w, s, t }));
+}
 /** Our storm is flying past the enemy, too far to the side to reach it, and has come this much further than it. */
 function stormBeside(further: number): Setup { return stormAt((t) => ({ x: t.x + further, y: t.y + 300 })); }
 /** Our crystal is in flight, this far short of the enemy's hull. */

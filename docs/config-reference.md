@@ -105,7 +105,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
 | `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
 | `maxActive` |  | Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
-| `burstOnRelease` |  | With burst, well or zone: one shot per press, which flies on while the key is held (for its `lifetime` at most). Letting go bursts it, or opens its well or zone, where it is. |
+| `burstOnRelease` |  | With burst, well or zone: one shot per press, which flies on while the key is held (for its `lifetime` at most). Letting go bursts it, or opens its well or zone, where it is. Does nothing with holdCharge. |
 | `fuse` |  | With explode: goes off only at the end of its life, not on contact. |
 
 ### `beam`

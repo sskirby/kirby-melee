@@ -787,10 +787,19 @@ export class AIPilot {
     return sit.distance < sit.preferredRange * REVERSE_TOO_CLOSE && sit.closingSpeed > fast;
   }
 
-  /** Has our shot come as close to the enemy as it will, if both keep drifting as they do now? */
-  past(shot: Projectile, enemy: Ship): boolean {
+  /**
+   * Is our crystal or storm where it should be let go: next to what it flies at, or (a storm) past it? That is the
+   * enemy, or a decoy that draws the shot. While the enemy is cloaked, the shot flies on toward where it was.
+   */
+  reached(shot: Projectile, ab: ProjectileAbility, enemy: Ship | null): boolean {
     const { arena } = this.world;
-    return timeOfClosestApproach(arena.dx(shot, enemy), arena.dy(shot, enemy), enemy.vx - shot.vx, enemy.vy - shot.vy) <= 0;
+    const lure = this.world.lureOf(this.ship, shot);
+    const target = lure?.kind === 'drone' ? lure : enemy;
+    if (!target) return false;
+    const near = ab.zone ? ab.zone.radius * STORM_OPEN_SHARE : BURST_DISTANCE;
+    if (arena.distance(shot, target) <= near + target.r) return true;
+    // (Past it: as near as it will come, if both keep drifting as they do now.)
+    return !!ab.zone && timeOfClosestApproach(arena.dx(shot, target), arena.dy(shot, target), target.vx - shot.vx, target.vy - shot.vy) <= 0;
   }
 
   /** Fire (or keep holding) a projectile weapon? */
@@ -815,8 +824,7 @@ export class AIPilot {
     if (ab.burstOnRelease) {
       // Hold while our crystal or storm flies; let go when it is next to the enemy.
       const mine = w.projectiles.find((p) => isOwn(p, s, ab));
-      const near = ab.zone ? ab.zone.radius * STORM_OPEN_SHARE : BURST_DISTANCE;
-      if (mine) return !!enemy && w.arena.distance(mine, enemy) > near + enemy.r && mine.age < ab.lifetime - BURST_BEFORE_END && !(ab.zone && this.past(mine, enemy));
+      if (mine) return mine.age < ab.lifetime - BURST_BEFORE_END && !this.reached(mine, ab, enemy);
       // Our shot is gone but the key is still down: let go so the next press fires.
       if (s.heldShot[slot]) return false;
     }

@@ -5,9 +5,10 @@ import { degrees, HALF_TURN, normAngle, radians, toRadians, turned, type Radians
 import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
+import { endsOnRelease } from '../abilities/projectile.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
-import { fireProjectiles, burst, endShot, shootDown } from './projectiles.ts';
+import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
@@ -98,7 +99,7 @@ function hasEnergyFor(s: Ship, ab: Ability): boolean {
 
 /**
  * Whether an ability answers its key as far as energy goes: it is running (which may take the battery down to
- * nothing), a held shot is out there to burst on release, or there is the energy to use it. One cut out for want of
+ * nothing), a held shot is out there to burst or open on release, or there is the energy to use it. One cut out for want of
  * energy doesn't, for as long as its key is still held.
  */
 export function isPowered(world: World, s: Ship, slot: Slot): boolean {
@@ -229,10 +230,10 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
 
 export function release(world: World, s: Ship, slot: Slot): void {
   const ab = s.cfg[slot];
-  if (ab?.type === 'projectile' && ab.burstOnRelease && (ab.burst || ab.well || ab.zone)) {
-    // (They burst, or open what they carry, even if they are shot down in the same step.)
+  if (ab?.type === 'projectile' && endsOnRelease(ab)) {
+    // (They burst, or open what they carry, even if they are shot down in the same step. A bomb has gone off by then.)
     const out = world.projectiles.filter((p) => p.alive && isOwn(p, s, ab));
-    afterTurns(world, () => { for (const p of out) { if (p.burst) { p.alive = false; burst(world, p); } else endShot(world, p); } });
+    afterTurns(world, () => { for (const p of out) if (p.alive || !(p.explode || p.flak)) runOut(world, p); });
   }
 }
 

@@ -144,7 +144,9 @@ function attack(world: World, s: Ship, keys: Keys): void {
       // key keeps that one flying instead of auto-repeating.
       if (useAbility(world, s, slot, pressed) && ab.type === 'projectile' && ab.burstOnRelease) s.heldShot[slot] = true;
     }
-    if (!held) s.heldShot[slot] = false;
+    // (A shutdown lets go of the shot in flight, but a key still down after it doesn't fire another.)
+    const down = ab.type === 'projectile' && ab.burstOnRelease ? !!keys[slot] : held;
+    if (!down) s.heldShot[slot] = false;
     if (!held && was) release(world, s, slot);
   }
   // (Unless a hit destroys it or shuts it down first.)

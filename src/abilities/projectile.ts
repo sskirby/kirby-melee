@@ -66,6 +66,9 @@ export function shotsPerUse(ab: ProjectileAbility): number {
   return (ab.maxActive ? Math.min(volley, ab.maxActive) : volley) * Math.max(1, ab.salvo?.count ?? 1) * (1 + (ab.burst?.count ?? 0));
 }
 
+/** Does letting go of the key end its shots' flight? (A charged shot is only fired then.) */
+export const endsOnRelease = (ab: ProjectileAbility): boolean => !!ab.burstOnRelease && !ab.holdCharge && !!(ab.burst || ab.well || ab.zone);
+
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
 function sidesWords(sides: number[]): string {
   const named: Record<string, string> = { 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };
@@ -168,8 +171,8 @@ export const projectile = defineAbility<ProjectileAbility>({
     triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
     maxActive: { doc: 'Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don\'t count, and stolen ones it turns back can take it past the limit.' },
     burstOnRelease: {
-      doc: 'With burst, well or zone: one shot per press, which flies on while the key is held (for its `lifetime` at most). Letting go bursts it, or opens its well or zone, where it is.',
-      card: () => [['Flies until', 'you let go']],
+      doc: 'With burst, well or zone: one shot per press, which flies on while the key is held (for its `lifetime` at most). Letting go bursts it, or opens its well or zone, where it is. Does nothing with holdCharge.',
+      card: (_, ab) => (endsOnRelease(ab) ? [['Flies until', 'you let go']] : []),
     },
     fuse: { doc: 'With explode: goes off only at the end of its life, not on contact.' },
   },

@@ -165,6 +165,37 @@ test('a gravity well that waits for its key opens on release too', () => {
   assert.deepEqual([w.wells.length, w.projectiles.length], [1, 0]);
 });
 
+test('a shot that lets go of its storm as its key comes up ends as when its time is up, and a charged one flies on', () => {
+  const ends = (patch: object, seconds: number) => {
+    const { w } = duel('psion_arbiter', 'iron_swarm', { aCfg: withAbility('psion_arbiter', 'secondary', { lifetime: 0.5, ...patch }), rules: weightless });
+    w.ships[0].angle = radians(Math.PI / 2);
+    hold(w, seconds, [{ secondary: true }]);
+    w.step([{}]);
+    return { zones: w.zones.length, blasts: w.events.filter((e) => e.type === 'explosion').length, flying: w.projectiles.length };
+  };
+  const bomb = { explode: { radius: 50, damage: 1 } };
+  assert.deepEqual(ends(bomb, 0.2), { zones: 0, blasts: 1, flying: 0 });
+  assert.deepEqual(ends({ holdCharge: { maxTime: 1, maxMultiplier: 2 } }, 0.2), { zones: 0, blasts: 0, flying: 1 });
+});
+
+test('a shutdown opens the storm in flight, and a key held all through it does not fire another', () => {
+  for (const id of ['psion_arbiter', 'shard_lattice']) {
+    const slot = id === 'psion_arbiter' ? 'secondary' : 'primary';
+    const { w, s } = duel(id, 'iron_swarm', { rules: weightless });
+    s.angle = radians(Math.PI / 2);
+    const step = (down: boolean) => w.step([{ [slot]: down }]);
+    const shots = () => w.events.filter((e) => e.type === 'ability' && e.id === s.id).length;
+    for (let i = 0; i < 10; i++) step(true);
+    s.status.shutdown = 0.2;
+    step(true);
+    assert.equal(w.projectiles.some((p) => p.ability === s.cfg[slot]), false, `${id}: let go of`);
+    for (let i = 0; i < 0.5 / w.dt; i++) step(true);
+    assert.equal(shots(), 1, id);
+    step(false); step(true);
+    assert.equal(shots(), 2, `${id}: a new press fires`);
+  }
+});
+
 test('holding the burst crystal key keeps one crystal until release', () => {
   const { w, s } = duel('shard_lattice', 'iron_swarm');
   s.angle = radians(Math.PI / 2);
