@@ -225,15 +225,15 @@ test('ticks played while the match is paused do not count as flown, nor as playe
 test('a guest that never says it has our ticks, however many keys it sends, stops the host before it lacks them itself', () => {
   const { h } = hosting();
   let longest = 0;
-  h.send = (m) => { if (m.type === 'ticks') longest = Math.max(longest, m.b.length / 2); };
+  h.send = (m) => { if (m.type === 'ticks') { longest = Math.max(longest, m.b.length / 2); assert.ok(m.b.every(Number.isInteger)); } };
   for (let i = 0; i < 4000; i++) {
     h.receive({ type: 'in', w: h.seed, t: h.theirsTo, b: [0, 0, 0, 0], at: 0, ack: 0 });
     h.advance(NO_KEYS);
     h.advance(NO_KEYS);
     h.flush();
   }
-  assert.equal(h.tick, 1200);
-  assert.equal(longest, 1200);
+  assert.equal(h.tick, 1199);
+  assert.equal(longest, 1199);
 });
 
 test('starting again from a tick, a host knows nothing of what the guest held or asked for, and waits until it begins', () => {
@@ -256,9 +256,9 @@ test('nonsense about how far the other side is counts for nothing', () => {
   h.receive({ type: 'in', w: h.seed, t: 1, b: [0], at: 1e6, ack: 2 });
   assert.deepEqual([h.lastRemoteTick, h.theirsTo], [0, 1]);
   const g = new Lockstep({ world: new World(game, [ships[2], ships[5]], { seed: 77 }), me: 1, delayTicks: 4, hashEvery: 60, send: () => {} });
-  g.receive({ type: 'ticks', w: g.seed, t: 0, b: Array(2 * 1201).fill(0), ack: 0 });
+  g.receive({ type: 'ticks', w: g.seed, t: 0, b: Array(2 * 1201).fill(0), ack: 0, came: 0 });
   assert.equal(g.backlog, 0, 'more than we keep');
-  g.receive({ type: 'ticks', w: g.seed, t: 0, b: [0, 0], ack: 0 });
+  g.receive({ type: 'ticks', w: g.seed, t: 0, b: [0, 0], ack: 0, came: 0 });
   assert.equal(g.backlog, 1);
   assert.ok(g.owesAck, 'and says so, or the host would send it for ever');
 });
@@ -286,7 +286,7 @@ test('the host begins once the guest has, and waits for one who says nothing for
   const h = new Lockstep({ world: new World(game, [ships[2], ships[5]], { seed: 77 }), me: 0, delayTicks: 4, hashEvery: 60, send: (m) => sent.push(m) });
   assert.equal(h.advance(NO_KEYS), false, 'nobody there yet');
   h.flush();
-  assert.deepEqual(sent, [{ type: 'ticks', w: h.seed, t: 0, b: [], ack: 0 }], 'asks for a word');
+  assert.deepEqual(sent, [{ type: 'ticks', w: h.seed, t: 0, b: [], ack: 0, came: 0 }], 'asks for a word');
   h.receive({ type: 'in', w: h.seed, t: 0, b: [0], at: 0, ack: 0 });
   let n = 0;
   while (h.advance(NO_KEYS)) n++;
@@ -303,14 +303,14 @@ test('what the host says was played is what the guest plays, whatever it asked f
   g.onTick = (...a) => played.push(a);
   const keys = { ...NO_KEYS, thrust: true };
   assert.equal(g.advance(keys), false, 'nothing without the host');
-  g.receive({ type: 'ticks', w: g.seed, t: 0, b: [LEFT, 0, LEFT, FIRE], ack: 0 });
-  g.receive({ type: 'ticks', w: g.seed, t: 1, b: [0, 0, THRUST, 0], ack: 0 }); // tick 1 again: we have it
+  g.receive({ type: 'ticks', w: g.seed, t: 0, b: [LEFT, 0, LEFT, FIRE], ack: 0, came: 0 });
+  g.receive({ type: 'ticks', w: g.seed, t: 1, b: [0, 0, THRUST, 0], ack: 0, came: 0 }); // tick 1 again: we have it
   while (g.advance(keys));
   assert.deepEqual(played, [[0, LEFT, 0], [1, LEFT, FIRE], [2, THRUST, 0]]);
-  g.receive({ type: 'ticks', w: g.seed, t: 5, b: [0, 0], ack: 0 });
-  g.receive({ type: 'ticks', w: g.seed + 1, t: 3, b: [0, 0], ack: 0 });
-  g.receive({ type: 'ticks', w: g.seed, t: 3, b: [0, 0], ack: 1000 });
-  g.receive({ type: 'ticks', w: g.seed, t: 3, b: [0, 0, 0], ack: 0 });
+  g.receive({ type: 'ticks', w: g.seed, t: 5, b: [0, 0], ack: 0, came: 0 });
+  g.receive({ type: 'ticks', w: g.seed + 1, t: 3, b: [0, 0], ack: 0, came: 0 });
+  g.receive({ type: 'ticks', w: g.seed, t: 3, b: [0, 0], ack: 1000, came: 0 });
+  g.receive({ type: 'ticks', w: g.seed, t: 3, b: [0, 0, 0], ack: 0, came: 0 });
   assert.equal(g.backlog, 0, 'none after a gap, for another duel, that has keys we never sent, or in half');
 });
 
@@ -445,7 +445,7 @@ test('a longer delay carries the held keys through the gap; a shorter one skips 
   play({ right: true }); // tick 2 + 6 = 8 is already scheduled: nothing new
   assert.equal(lock.scheduledTo, 9);
   play({ right: true }); // tick 3 + 6 = 9
-  lock.receive({ type: 'ticks', w: lock.seed, t: lock.tick, b: [], ack: 9 }); // the host has had the first lot
+  lock.receive({ type: 'ticks', w: lock.seed, t: lock.tick, b: [], ack: 9, came: 0 }); // the host has had the first lot
   lock.flush();
   assert.deepEqual(sent[1], [packInput(keys({ right: true }))]);
   lock.retune(2);

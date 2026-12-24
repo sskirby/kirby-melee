@@ -243,7 +243,7 @@ Press(p) ==
   /\ UNCHANGED <<chan, specReady, joined, keyVars, hostVars, drifts>>
 
 (* The host's page goes out of sight: it plays a tick with a pause at once, as it plays no more until it is back (Lockstep.pauseNow).
-   The same happens as it hears that the guest's has (Lockstep.pauseFor), in case the guest's own request is lost for a while. *)
+   It does so with its next tick as it hears that the guest's has (Lockstep.guestLooksAway), in case the guest's own request is lost for a while. *)
 HostLooksAway ==
   /\ presses < MaxPresses
   /\ node[H].tick < MaxTick /\ ~node[H].paused

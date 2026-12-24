@@ -1352,8 +1352,7 @@ export class OnlineSession {
         if (!isPlayer(msg.who) || typeof msg.away !== 'boolean' || (!this.watching && msg.who !== them)) { this.outOfTurn(msg); break; }
         this.setAway(msg.who, msg.away);
         // Their page asks for a pause with its last keys, but those can get lost, and it sends no more while out of sight.
-        const { lock } = this;
-        if (this.me === 0 && msg.away && lock?.begun && g.state === 'playing' && !this.absence) { lock.pauseFor(1); lock.flush(); this.flushFeed(); }
+        if (this.me === 0 && msg.away) this.lock?.guestLooksAway();
         break;
       }
       case 'name':
@@ -1862,6 +1861,7 @@ export class OnlineSession {
     const from = lock.tick;
     const played = this.playable(() => this.work.run(() => {
       while ((g.acc >= world.dt || this.missed >= world.dt || behind()) && steps < 30) {
+        this.timing.catchingUp = this.missed >= world.dt;
         if (!lock.advance(this.localInput())) { waiting = true; break; }
         if (this.missed >= world.dt) this.missed -= world.dt;
         else g.acc = Math.max(0, g.acc - world.dt);
@@ -1875,6 +1875,7 @@ export class OnlineSession {
     // Our clock is the tick we are at and what we still owe. Where it did not go on by the time that went by, our keys go out later or sooner.
     this.timing.behind += (dt + missed + owed - g.acc - this.missed) / world.dt - (lock.tick - from);
     this.timing.owing = g.acc / world.dt;
+    this.timing.catchingUp = false;
     if (waiting) this.missed = Math.max(0, this.missed - dt); // the host stood still too, or it would have been told by now
     this.owed.spare = Math.min(this.owed.spare, lock.backlog);
     this.owed.least = Math.min(this.owed.least, g.acc);

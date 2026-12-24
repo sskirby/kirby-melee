@@ -1937,6 +1937,7 @@ test('the pause of a page that went out of sight gets through though its first k
   r.guest.hide();
   r.settle();
   // The word that they are away comes on the channel that loses nothing, and pauses the match by itself.
+  r.host.tick(1 / 60);
   assert.deepEqual([r.host.online!.lock!.paused, r.host.online!.lock!.pausedBy], [true, 1]);
   r.guestLink.loses = () => false;
   r.pass(1);
@@ -2495,6 +2496,22 @@ test('with adaptiveDelay off, both players\' delays are the one in the settings,
   r.guest.online!.setReady();
   r.play(6, 60, 0.02);
   assert.deepEqual([r.host, r.guest].map((g) => g.online!.lock!.delayTicks), [18, 18]);
+});
+
+test('the guest\'s keys are in time on screens of any two speeds, and when its page stood still twice in a row', async () => {
+  for (const [rate, guestFrames, hostFrames] of [[60, 1, 1], [120, 2, 1], [120, 1, 2], [60, 2, 1], [144, 3, 1]] as const) {
+    const r = await room(), name = `host ${rate / hostFrames}, guest ${rate / guestFrames} frames a second`;
+    r.host.online!.setReady();
+    r.guest.online!.setReady();
+    const play = (seconds: number, seen?: () => void, stands?: (at: number, p: number) => boolean) => r.play(seconds, rate, 0.04, seen, guestFrames, hostFrames, stands);
+    play(12);
+    const host = r.host.online!.lock!, guest = r.guest.online!.lock!, { lateTicks } = host, before = guest.delayTicks;
+    play(10);
+    assert.ok(host.lateTicks - lateTicks <= 12, `${name}: ${host.lateTicks - lateTicks} of 1200 ticks without them`);
+    play(3, undefined, (at, p) => p === 1 && at < 0.5);
+    play(3, undefined, (at, p) => p === 1 && at < 0.5);
+    play(5, () => assert.ok(guest.delayTicks <= before + 4, `${name}: ${before} ticks before, then ${guest.delayTicks}`));
+  }
 });
 
 test('a guest whose page stands still again and again, or has under 10 frames a second, keeps up with the host', async () => {
