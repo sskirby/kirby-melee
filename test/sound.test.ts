@@ -229,6 +229,8 @@ test('a build-up of next to no time is heard as it begins, though not for what i
     play(0.01, { secondary: true });
     assert.equal(synth.played.length, 1);
     s.spool!.t = 0.15;
+    sound.update(w, undefined, undefined, 0.9); // (which starts it afresh)
+    assert.equal(synth.played.length, 1);
     sound.reset();
     play(0.01);
     assert.equal(synth.played.length, 1);
