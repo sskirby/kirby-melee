@@ -16,6 +16,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { asSentRun, type SentRun } from '../src/sent-run.ts';
 import type { PlayedRun } from '../src/gauntlet-replay.ts';
 import type { DayRun } from '../src/day.ts';
@@ -41,6 +43,8 @@ const BREAKDOWNS = 3;
 const RETRY_MS = 60 * 60 * 1000;
 /** So many of the runs that failed are kept, the newest, to look at. By number, not age: at 100 KB for the largest that can be sent, junk then never fills the database (500 MB). */
 const KEEP_FAILED = 1000;
+/** So many rows are read in one go when the leaderboard moves. */
+const MOVED_AT_ONCE = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run that waits to be checked: without its name, as the file is open to anyone who can see the repository's jobs. */
@@ -103,25 +107,34 @@ export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): P
 /**
  * Bring everything over from the database that the leaderboard had under its old name. The old service goes first, so that no
  * run arrives there meanwhile: browsers keep theirs until the new one takes them. That one is deployed only after this, so
- * once it is there all is done, and this must not bring back what was deleted since. Can be run again if it broke off.
+ * once it is there all is done, and this must not bring back what was deleted since. If it broke off, it can be run
+ * again, and leaves what has come over as it is. `wait`: how long the old service may still answer after it is deleted, in ms.
  */
-export async function move(): Promise<void> {
+export async function move(wait = 30_000): Promise<void> {
   const services = (await cloudflare<{ id: string }[]>('GET', '/workers/scripts')).map((s) => s.id);
   if (services.includes(NAME)) return;
   const old = await databaseId(OLD_NAME), now = await databaseId();
   if (!old) return;
   if (!now) throw new Error('there is no new database yet');
-  if (services.includes(OLD_NAME)) await cloudflare('DELETE', `/workers/scripts/${OLD_NAME}?force=true`);
+  if (services.includes(OLD_NAME)) {
+    await cloudflare('DELETE', `/workers/scripts/${OLD_NAME}?force=true`);
+    await sleep(wait);
+  }
   const from = queryOf(old), to = queryOf(now);
   for (const [table, key] of [['days', 'day'], ['runs', 'id']]) {
-    const keys = async (query: Query) => (await query(`SELECT ${key} AS key FROM ${table} ORDER BY ${key}`)).map((r) => r.key);
-    const all = await keys(from);
-    for (const at of all) { // (one by one, as a run can be large)
-      const [row] = await from(`SELECT * FROM ${table} WHERE ${key} = ?`, at), columns = Object.keys(row);
-      await to(`INSERT OR REPLACE INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`, ...Object.values(row));
+    const keys = async (query: Query) => (await query(`SELECT ${key} AS key FROM ${table} ORDER BY ${key}`)).map((r) => r.key as number);
+    const there = new Set(await keys(to)), missing = (await keys(from)).filter((k) => !there.has(k));
+    for (let i = 0; i < missing.length; i += MOVED_AT_ONCE) {
+      const batch = JSON.stringify(missing.slice(i, i + MOVED_AT_ONCE));
+      const read = (query: Query) => query(`SELECT * FROM ${table} WHERE ${key} IN (SELECT value FROM json_each(?)) ORDER BY ${key}`, batch);
+      const rows = await read(from);
+      for (const row of rows) { // (Without its NULLs, which are what a column is when left out: Cloudflare doesn't say what becomes of one that is sent.)
+        const filled = Object.entries(row).filter(([, value]) => value !== null);
+        await to(`INSERT INTO ${table} (${filled.map(([column]) => column).join(', ')}) VALUES (${filled.map(() => '?').join(', ')})`, ...filled.map(([, value]) => value));
+      }
+      if (!isDeepStrictEqual(await read(to), rows)) throw new Error(`some ${table} did not come over as they were`);
     }
-    if (String(await keys(to)) !== String(all)) throw new Error(`not all ${table} came over`);
-    console.log(`${all.length} ${table} moved`);
+    console.log(`${missing.length} ${table} moved, ${there.size} were there`);
   }
 }
 
