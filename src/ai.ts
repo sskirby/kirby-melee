@@ -258,7 +258,7 @@ class Situation {
   distance = Infinity;
   /** How far we'd have to turn to bring our weapon onto the aim point (which leads a moving target). */
   aimOff: Radians = HALF_TURN;
-  /** How far we'd have to turn to throw our storm where the target will be when it gets there; unset without one. */
+  /** How far we'd have to turn to throw our storm where the target will be when it gets there; unset without one, or if it is our main gun (then `aimOff` says so). */
   stormOff?: Radians;
   /** How far we'd have to turn to point our nose straight at the target; unset with no enemy. */
   noseOff?: Radians;
@@ -549,11 +549,11 @@ export class AIPilot {
       aim = radians(aim - toRadians(weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a))));
     }
     const storm = stormOf(s);
-    if (storm) {
+    if (storm && storm !== weapon) {
       const throwAt = this.leadFor(storm, target);
       sit.stormOff = normAngle(throwAt - s.angle);
       // Beyond the reach of its main gun, it aims the storm instead, when it can throw one.
-      if (weapon !== storm && !s.charging && distance > abilityRange(weapon) + target.r && this.canThrow(storm)) aim = throwAt;
+      if (!s.charging && distance > abilityRange(weapon) + target.r && this.canThrow(storm)) aim = throwAt;
     }
     sit.target = target;
     sit.distance = distance;
@@ -700,37 +700,37 @@ export class AIPilot {
 
   /**
    * Would this only hit the enemy's shield (or a moment when nothing hurts it, as after a blink), because it gets there before that ends?
-   * What does something through a shield is never wasted: a tether, a gravity well, a leech, a push, a web or a tractor. Nor is what waits: a mine, a light wall.
+   * What does something through a shield is never wasted: a tether, a gravity well, a leech, a push, a web or a tractor. Nor is a light
+   * wall, which waits, or a shot at a decoy.
    */
   wastedOnShield(slot: Slot, ab: Ability, sit: Situation): boolean {
-    const s = this.ship, { enemy, target } = sit;
+    const w = this.world, s = this.ship, { enemy, target } = sit;
     if (!enemy || !target) return false;
-    const guard = guardLeft(enemy);
+    const guard = guardLeft(enemy), aimed = target === enemy;
     if (guard <= 0) return false;
-    // What goes for whatever we aim at does hurt a decoy.
-    const aimed = target === enemy;
-    const gap = Math.max(0, this.world.arena.distance(s, enemy) - s.r - enemy.r);
+    const gap = Math.max(0, w.arena.distance(s, enemy) - s.r - enemy.r);
     switch (ab.type) {
       case 'projectile': {
-        if (ab.tether || ab.well || ab.triggerRadius) return false;
-        if (ab.spawnAt === 'enemy') return guard > ab.lifetime;
-        if (ab.orbit) return guard > ab.lifetime || gap < ab.orbit.strikeRange; // further off, they circle us until it is over
-        if (s.heldShot[slot] || s.holdCharge?.slot === slot) return false; // it is in flight, or charging (see wantShot)
+        if (s.heldShot[slot] || s.holdCharge?.slot === slot) return false; // it is in flight, or charging: see wantShot
         // A burst all round is also for shots and drones.
         if ((ab.spread ?? 0) >= WIDE_SPREAD && this.hostileWithin(abilityRange(ab) + WIDE_SHOT_MARGIN)) return false;
+        // Knives circle us until an enemy is near.
+        if (ab.orbit && gap >= ab.orbit.strikeRange && guard <= (ab.lifetime || Infinity)) return false;
         // One that we charge is worth letting go of a while after we start.
         return this.stoppedByShield(ab, sit, ab.holdCharge ? ab.holdCharge.maxTime * CHARGED_ENOUGH : 0);
       }
       case 'beam':
-        return guard > ab.chargeTime && (ab.autoAim ? this.world.autoTarget(s, ab) === enemy : aimed);
+        if (ab.chain && this.hostileWithin(ab.chain.range, enemy)) return false; // it arcs on to those
+        return guard > ab.chargeTime && (ab.autoAim ? w.autoTarget(s, ab) === enemy : aimed);
       case 'channel':
-        return ab.damagePerSecond > 0 && aimed;
+        return ab.damagePerSecond > 0 && !ab.trail && aimed;
       case 'summon':
-        return ab.drone !== 'decoy' && ab.drone !== 'leech' && guard > gap / Math.max(1, ab.speed);
+        if (ab.drone === 'decoy' || ab.drone === 'leech') return false;
+        return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (only boarders pass over a decoy)
       case 'buff':
         return !!ab.ramDamage && s.buff?.ab !== ab && guard > gap / Math.max(1, s.cfg.maxSpeed * ab.maxSpeedMultiplier);
       case 'area':
-        return !!ab.status;
+        return !!ab.status && !ab.push;
       case 'teleport':
         return ab.destination === 'behindEnemy' && guard > ab.spoolTime;
       default:
@@ -738,12 +738,30 @@ export class AIPilot {
     }
   }
 
-  /** Would a shot fired at our target this many seconds from now get there while the enemy's shield is still up? (Not if we aim at a decoy.) */
+  /** Would a shot at our target, this many seconds from now, do its harm while the enemy's shield is still up? (Not if we aim at a decoy.) */
   stoppedByShield(ab: ProjectileAbility, sit: Situation, wait = 0): boolean {
     const { enemy, target } = sit;
-    if (!enemy || target !== enemy) return false;
-    const speed = (ab.homing?.maxSpeed ?? ab.speed) + Math.max(0, sit.closingSpeed);
-    return guardLeft(enemy) > wait + Math.max(0, sit.distance - this.ship.r - enemy.r) / Math.max(1, speed);
+    if (!enemy || ab.tether || ab.well) return false;
+    // A bomb on a timer goes off at the end of it, whatever it meets.
+    if (ab.fuse || ab.spawnAt === 'enemy') return guardLeft(enemy) > wait + (ab.lifetime || Infinity);
+    return target === enemy && guardLeft(enemy) > wait + this.flightTime(ab, enemy);
+  }
+
+  /** How long a shot fired straight at this enemy takes to get there, if we both keep drifting as we do now. */
+  flightTime(ab: ProjectileAbility, enemy: Ship): number {
+    const { arena } = this.world, s = this.ship;
+    const dx = arena.dx(s, enemy), dy = arena.dy(s, enemy), distance = Math.max(1, hypot(dx, dy));
+    const gap = Math.max(0, distance - s.r - enemy.r - (ab.triggerRadius ?? 0));
+    const fleeing = speedToward(enemy.vx, enemy.vy, dx, dy, distance);
+    const launch = ab.speed + (ab.inheritVelocity ? speedToward(s.vx, s.vy, dx, dy, distance) * (ab.inheritFraction ?? 1) : 0);
+    const engine = ab.homing ?? ab.drift;
+    if (!engine) return gap / Math.max(1, launch - fleeing);
+    // One with an engine speeds up to its top speed, and then keeps that.
+    const start = Math.min(launch, engine.maxSpeed), speedingUp = (engine.maxSpeed - start) / Math.max(1, engine.acceleration);
+    const covered = ((start + engine.maxSpeed) / 2 - fleeing) * speedingUp;
+    if (covered < gap) return speedingUp + (gap - covered) / Math.max(1, engine.maxSpeed - fleeing);
+    const closing = start - fleeing; // gap = closing * t + acceleration / 2 * t * t
+    return (Math.sqrt(closing * closing + 2 * engine.acceleration * gap) - closing) / Math.max(1, engine.acceleration);
   }
 
   /** Would what this launches appear in a firing ion jet, which burns it up? (A flare is past too soon to wait for.) */
@@ -760,7 +778,7 @@ export class AIPilot {
     const { enemy, distance, danger } = sit;
     if (!this.safeLanding(ab, sit)) return false;
     // A damaging dive goes straight through an enemy dead ahead.
-    if (ab.pathDamage && enemy && guardLeft(enemy) <= 0 && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * DIVE_TARGET_SHARE))) return true;
+    if (ab.pathDamage && enemy && !(sit.target === enemy && guardLeft(enemy) > 0) && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * DIVE_TARGET_SHARE))) return true;
     // In danger from the central body: jump if we are pointing roughly away from it.
     if (sit.fromCentralBody()) return within(normAngle(angleOf(-sit.bodyDx, -sit.bodyDy) - s.angle), BLINK_ESCAPE_CONE);
     if (!enemy) return false;
@@ -830,7 +848,7 @@ export class AIPilot {
     const { enemy, distance } = sit;
     if (ab.status) return !!enemy && distance < ab.radius * AREA_STATUS_REACH + enemy.r;
     // Turning shots around is worth it behind a shield too; clearing them away isn't.
-    const threats = this.threatsWithin(ab.radius, !!ab.subvert || guardLeft(s) <= 0);
+    const threats = this.threatsWithin(ab.radius, !ab.subvert);
     if (ab.subvert) return threats >= AREA_THREATS || (threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY);
     return threats >= AREA_THREATS || (!!enemy && distance < ab.radius * AREA_PUSH_REACH + enemy.r);
   }
@@ -908,9 +926,10 @@ export class AIPilot {
       // A wide burst: fire when anything hostile is in its range.
       return this.hostileWithin(range + WIDE_SHOT_MARGIN) || distance < range + enemy.r;
     }
-    if (ab.zone) return distance < range && within(sit.stormOff ?? HALF_TURN, sit.hitTolerance(this.minimumAim.shot, enemy.r + ab.zone.radius * STORM_OPEN_SHARE));
-    const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, enemy.r) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
-    return distance < range && sit.aimedWithin(tolerance) && !this.bombsUs(ab, enemy);
+    // A storm needn't hit: it is enough that it opens over the target.
+    const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r, off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
+    const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, size) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
+    return distance < range && within(off, tolerance) && !this.bombsUs(ab, enemy);
   }
 
   /**
@@ -1002,11 +1021,11 @@ export class AIPilot {
     return gap < ab.range && gap > Math.max(s.r + enemy.r + TRACTOR_HULL_GAP, sit.preferredRange);
   }
 
-  /** Is any enemy shot or drone within `range` of us? */
-  hostileWithin(range: number): boolean {
+  /** Is any enemy shot or drone within `range` of us (or of somewhere else)? */
+  hostileWithin(range: number, from: Point = this.ship): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.side !== s.side && w.arena.distance(s, p) < range)
-      || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(s, d) < range);
+    return w.projectiles.some((p) => p.owner.side !== s.side && w.arena.distance(from, p) < range)
+      || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(from, d) < range);
   }
 
   /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
@@ -1016,11 +1035,11 @@ export class AIPilot {
       || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
-  /** How much is coming at us within `radius`: one for each enemy shot (or none, with `shots` false), DRONE_THREAT for each drone. */
-  threatsWithin(radius: number, shots = true): number {
+  /** How much is coming at us within `radius`: one for each enemy shot (without those that our own shield will stop, if `unshielded`), DRONE_THREAT for each drone. */
+  threatsWithin(radius: number, unshielded = false): number {
     const w = this.world, s = this.ship;
     let threats = 0;
-    if (shots) for (const p of w.projectiles) if (p.owner.side !== s.side && w.arena.distance(s, p) < radius) threats++;
+    for (const p of w.projectiles) if (p.owner.side !== s.side && w.arena.distance(s, p) < radius && !(unshielded && this.shieldStops(p))) threats++;
     for (const d of w.drones) if (d.owner.side !== s.side && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
     return threats;
   }
@@ -1076,11 +1095,20 @@ export class AIPilot {
     return within(normAngle(toUs - enemy.angle), Math.max(BEAM_THREAT_AIM, arc + hull));
   }
 
+  /** Is our own shield up, and will it still be when this shot has done all it can to us? (What works through a shield, a tether or a gravity well, it never stops.) */
+  shieldStops(p: Projectile): boolean {
+    const { arena } = this.world, s = this.ship, guard = guardLeft(s);
+    if (guard <= 0 || p.tether || p.well) return false;
+    const dx = arena.dx(s, p), dy = arena.dy(s, p), distance = hypot(dx, dy);
+    const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
+    const arrival = p.fuse ? (p.lifetime || Infinity) - p.age : Math.max(0, distance - s.r - p.triggerRadius) / Math.max(1, closingSpeed);
+    return guard > arrival + (p.zone?.duration ?? 0) + (p.flak?.duration ?? 0); // a storm goes on for a while
+  }
+
   /**
    * Is an enemy shot about to hit us within `t` seconds? A shot that is
    * closing on us but will pass wide of everything it could hurt us with
-   * doesn't count, unless it steers. Nor does one that gets here while our own shield is up, unless it does something
-   * through that. A mine hits from as far off as it goes off.
+   * doesn't count, unless it steers. Nor does one that our own shield stops. A mine hits from as far off as it goes off.
    */
   incoming(t: number): boolean {
     const w = this.world, s = this.ship;
@@ -1090,9 +1118,8 @@ export class AIPilot {
       const distance = hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      const arrival = (distance - s.r - p.triggerRadius) / closingSpeed;
-      if (!(closingSpeed > 0 && arrival < t)) continue;
-      if (guardLeft(s) > Math.max(0, arrival) && !p.tether && !p.well) continue;
+      if (!(closingSpeed > 0 && (distance - s.r - p.triggerRadius) / closingSpeed < t)) continue;
+      if (this.shieldStops(p)) continue;
       if (steers(p)) return true;
       // How near will it come, if we both keep going straight?
       const rvx = p.vx - s.vx, rvy = p.vy - s.vy;
@@ -1146,7 +1173,7 @@ function isBeam(ab: Ability | undefined): ab is BeamAbility {
 
 function abilityRange(ab: Ability | undefined): number {
   if (!ab) return 0;
-  if (ab.type === 'beam') return ab.range;
+  if (ab.type === 'beam' || ab.type === 'channel') return ab.range;
   if (ab.type === 'projectile') {
     if (ab.returns) return ab.speed * ab.returns.after * LONG_SHOT_RANGES;
     // A flak shell's cloud reaches past where the shell bursts.
