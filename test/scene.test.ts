@@ -737,3 +737,24 @@ test('in a fight with more ships to come, the next ones are built ahead, with th
   assert.deepEqual(have(), ids(2), 'and the one after it, though it is the same');
   shipYard.stop();
 });
+
+test('in a fight of more than two, the ships out of the player\'s view are pointed to, but not one that is cloaked or lost', async () => {
+  const { game: k } = await openGame(), { ships } = k.config;
+  const start = (n: number) => {
+    k.newWorld(ships.slice(0, n), Array(n).fill(true), 2);
+    const w = k.world!, r = k.renderer;
+    r.ownSeats = new Set([0]);
+    [[-200, -850], [200, 850], [0, 50], [-500, 840]].slice(0, n).forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
+    r.updateCamera(w, 0, true);
+    return { w, r, pointed: () => r.shipPointers(w, null).map((p) => p.player) };
+  };
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
+  const { w, r, pointed } = start(4);
+  assert.equal(r.view.h, k.config.game.render.camera.maxViewHeight);
+  assert.deepEqual(pointed(), [1, 3]);
+  w.ships[1].cloak = 1;
+  assert.deepEqual(pointed(), [3]);
+  w.ships[3].alive = false;
+  assert.deepEqual(pointed(), []);
+  assert.deepEqual(start(2).pointed(), [], 'a duel shows both as ever');
+});

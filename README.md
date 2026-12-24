@@ -327,6 +327,8 @@ The host can give an open seat to a computer pilot with **Add computer**, which 
 Everyone gets a random team that fits a budget (`meleeBudget` in `config/teams.json`, 60 to start with), and keeps or
 redraws ships as in a team battle. Any player can change the mode, and only the host the budgets and the hazards. The match starts once everyone is ready.
 When a ship is lost, its player's next one comes in through a gate, and the last player with ships left wins.
+Your camera shows everyone up to a limit (`render.camera.maxViewHeight`). Past that it stays with your own ship, and arrows at the edge
+point to the others. Whoever is out of ships, or watches, sees everyone.
 
 The match never waits for a guest. The computer flies for whoever loses the connection or has the game out of sight, until they are
 back: whoever reloads the page gets the same ships again with the same link. Those who are still gone at the end lose their seat.

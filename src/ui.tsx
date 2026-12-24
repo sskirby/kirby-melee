@@ -116,7 +116,7 @@ export function App({ g }: GameProps) {
       <Hud g={g} hidden={!hud} />
       {g.practice && ov === null && <PracticeBar g={g} />}
       {/* (It would lie over the pause menu and the result.) */}
-      {((ov === null && !g.onlinePaused) || ov === 'replay') && <PowerUpPointer />}
+      {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
       {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
       {ov === 'over' && <Over g={g} />}
@@ -1169,13 +1169,14 @@ function CrowdHud({ g, hidden, labelled }: GameProps & { hidden: boolean; labell
     </div>);
 }
 
-/** At the edge of the screen: the name of a power-up that is out of view, and an arrow the way it is. Game.updatePowerUpPointer moves it. It is over a phone's controls, which have the edges there, and lets touches through. */
-function PowerUpPointer() {
-  return (
-    <div id="power-up-pointer" className="pointer-events-none absolute top-0 left-0 z-15 flex items-center gap-1.5 rounded-md border border-current bg-space/85 px-2 py-0.5 text-2xs font-bold whitespace-nowrap" hidden>
-      <span className="name"></span><span className="arrow leading-none">➤</span>
-    </div>);
-}
+/** At the edge of the screen: the name of a power-up that is out of view, or of the player whose ship is, and an arrow the way it is. Game.updateEdgePointers moves them. They are over a phone's controls, which have the edges there, and let touches through. */
+const EdgePointers = ({ g }: GameProps) => <><EdgePointer id="power-up-pointer" />{g.fightCrowd?.map((_, i) => <EdgePointer key={i} id={`ship-pointer-${i}`} brief />)}</>;
+
+/** A `brief` one is only the arrow on a phone, where a name would cover much of the fight. */
+const EdgePointer = ({ id, brief }: { id: string; brief?: boolean }) => (
+  <div id={id} className="pointer-events-none absolute top-0 left-0 z-15 flex items-center gap-1.5 rounded-md border border-current bg-space/85 px-2 py-0.5 text-2xs font-bold whitespace-nowrap" hidden>
+    <span className={cx('name max-w-40 truncate', brief && 'phone:[display:none]')}></span><span className="arrow leading-none">➤</span>
+  </div>);
 
 /** One player's HUD box, mirrored for Player 2. On a phone it is small (and clear of the pause button), just the name and two thin bars, so that it covers less of the fight. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
 function HudPanel({ i, color, right = i > 0, small, children }: { i: number; color: Color; right?: boolean; small?: boolean; children: ReactNode }) {

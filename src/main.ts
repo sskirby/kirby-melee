@@ -16,7 +16,7 @@ import { circleMeetsBox } from './ui-layout.ts';
 import { shipAfter, shipsToCome } from './sim/gates.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { isPowered } from './sim/abilities.ts';
-import { times, turnIn } from './angles.ts';
+import { times, turnIn, type Radians } from './angles.ts';
 import { Sound } from './audio.ts';
 import { forgetInvite, OnlineLobby } from './online.ts';
 import { MatchStats, NetStats, countEvent, reportDuel, reportedShip, reportMatch } from './telemetry.ts';
@@ -601,7 +601,7 @@ export class Game extends MatchFlow {
       if (s.boost) { boost.textContent = `${s.boost.what.name} ${Math.ceil(s.boost.t)}`; boost.style.color = s.boost.what.color; }
       p.classList.toggle('dead', !s.alive);
     });
-    this.updatePowerUpPointer();
+    this.updateEdgePointers();
     const timeline = this.replay && document.querySelector<HTMLInputElement>('#replay-timeline');
     if (timeline) {
       const { position, length } = this.replay!;
@@ -612,16 +612,26 @@ export class Game extends MatchFlow {
     }
   }
 
-  /** Show which way a power-up is that is out of view (PowerUpPointer in ui.tsx). */
-  updatePowerUpPointer() {
-    const el = document.getElementById('power-up-pointer'), p = this.shown?.powerUps[0];
+  /** Show which way a power-up is that is out of view, and each ship of a crowd (EdgePointers in ui.tsx). */
+  updateEdgePointers() {
+    const p = this.shown?.powerUps[0], spot = p ? this.renderer.powerUpPointer(p) : null;
+    this.putPointer(document.getElementById('power-up-pointer'), spot, p?.what.color, p?.what.name);
+    const ships = this.shown ? this.renderer.shipPointers(this.shown, spot) : [];
+    this.world?.ships.forEach((s, i) => {
+      this.putPointer(document.getElementById(`ship-pointer-${i}`), ships.find((q) => q.player === i) ?? null, this.colors[i], this.pointerName(i));
+    });
+  }
+
+  /** What to call player i in the little room there is at the edge of the screen. */
+  pointerName(i: number): string { return i === this.you ? 'You' : this.fightNames[i] || `P${i + 1}`; }
+
+  private putPointer(el: HTMLElement | null, spot: { x: number; y: number; angle: Radians } | null, color = '', name = '') {
     if (!el) return;
-    const spot = p ? this.renderer.powerUpPointer(p) : null;
     el.hidden = !spot;
-    if (!p || !spot) return;
+    if (!spot) return;
     el.style.transform = `translate(${spot.x}px, ${spot.y}px) translate(-50%, -50%)`;
-    el.style.color = p.what.color;
-    el.querySelector('.name')!.textContent = p.what.name;
+    el.style.color = color;
+    el.querySelector('.name')!.textContent = name;
     el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${spot.angle}rad)`;
   }
 

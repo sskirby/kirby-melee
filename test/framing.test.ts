@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { Arena } from '../src/arena.ts';
-import { edgeSpot, follow, followSight, followWorld, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
+import { apart, edgeSpot, follow, followSight, followWorld, heldBy, newSight, outOfSight, OwnView, screenSpots, WIDEST, type View } from '../src/framing.ts';
 import { config, ships, weightless } from './arena.ts';
 import type { Point } from '../src/entities.ts';
 import type { CameraConfig } from '../src/types.ts';
@@ -234,4 +234,97 @@ test('the camera keeps to its settings: any margin round still ships, and no zoo
   pair[1].x = 2000;
   settle(view, fixed);
   assert.equal(view.h, h);
+});
+
+/** Four ships at rest at these places, with all that a player's camera is made from. */
+function crowd(places: Point[], aspect = 16 / 9) {
+  const w = new World(weightless, [ships[0], ships[1], ships[2], ships[3]].slice(0, places.length), { seed: 1 });
+  w.ships.forEach((s, i) => Object.assign(s, places[i], { vx: 0, vy: 0 }));
+  w.sight = newSight(w.arena, w.ships, w.camera);
+  const all: View = { x: 0, y: 0, h: 0 }, own = new OwnView();
+  let seat = 0;
+  /** Let the cameras follow for a frame. */
+  const look = (dt = w.dt, snap = false) => {
+    followSight(w.sight, w.arena, w.ships, w.camera, dt, snap);
+    followWorld(all, w, w.camera, aspect, dt, snap);
+    own.update(all, w.arena, heldBy(w, seat), w.camera, aspect, dt, snap);
+  };
+  look(0, true);
+  /** How far this ship is out of the player's view (below 0: in it). */
+  const out = (s: Point) => Math.max(Math.abs(w.arena.dx(own, s)) - own.h * aspect / 2, Math.abs(w.arena.dy(own, s)) - own.h / 2);
+  return { w, all, own, look, out, watch: (i: number) => { seat = i; } };
+}
+
+test('three ships that are nearest one another across the arena\'s edge are framed there, not from the first one out', () => {
+  // The short way from the first goes 1,900 right to one and 1,900 left to the other, which are 1,000 apart across the edge.
+  const { all } = crowd([{ x: 0, y: 0 }, { x: 1900, y: 0 }, { x: -1900, y: 0 }]);
+  assert.ok(all.h < 1900, `${all.h} high`);
+  assert.ok(Math.abs(all.x) > 1300, 'the middle of the two shorter gaps');
+});
+
+test('with everyone near, a player in a crowd sees them all; with them far apart no more than the limit, where their own ship is', () => {
+  const near = crowd([{ x: 0, y: 0 }, { x: 900, y: 0 }, { x: 0, y: 600 }, { x: 900, y: 600 }]);
+  assert.deepEqual([near.own.x, near.own.y, near.own.h], [near.all.x, near.all.y, near.all.h]);
+  const far = crowd([{ x: -200, y: -850 }, { x: 100, y: 50 }, { x: 0, y: -700 }, { x: 200, y: 850 }]), { w, own, look, out, watch } = far, { maxViewHeight, margin } = w.camera;
+  assert.ok(far.all.h > maxViewHeight + 100);
+  for (const i of [0, 3]) {
+    watch(i);
+    look(0, true);
+    assert.equal(own.h, maxViewHeight);
+    assert.ok(out(w.ships[i]) <= -margin, `ship ${i}`);
+    assert.ok(out(w.ships[3 - i]) > 0, 'the one furthest off is not in view');
+  }
+  watch(-1); // someone who only watches, or whose ships are all lost
+  look(0, true);
+  assert.equal(own.h, far.all.h);
+});
+
+test('a player in a crowd whose own ship is lost keeps its wreck in view, then sees everyone, then their next one\'s gate, never at a jump', () => {
+  const { w, all, own, look, out } = crowd([{ x: -1000, y: -1000 }, { x: 1000, y: 200 }, { x: 0, y: -900 }, { x: 1000, y: 1000 }]);
+  let most = 0;
+  const watch = (seconds: number) => {
+    for (let i = 0; i < seconds / w.dt; i++) {
+      const was = { x: own.x, y: own.y, h: own.h };
+      look();
+      most = Math.max(most, w.arena.distance(was, own), Math.abs(own.h - was.h));
+    }
+  };
+  const [lost] = w.ships;
+  Object.assign(lost, { alive: false, crew: 0, lostFor: 0.1 });
+  watch(1);
+  assert.ok(out(lost) < 0);
+  lost.lostFor = 2;
+  watch(3);
+  assert.ok(Math.abs(own.h - all.h) < 5, 'everyone');
+  const gate = { id: 99, kind: 'gate', player: 0, x: 1000, y: -1000, r: 60, t: 1.5 } as const;
+  w.gates.push(gate);
+  watch(2);
+  assert.ok(out(gate) < 0);
+  assert.ok(most < 60, `at most ${most} in a step`);
+});
+
+test('a player\'s view in a crowd goes smoothly after a ship that jumps, or that flies round behind the middle of the others', () => {
+  const { w, own, look, out } = crowd([{ x: 0, y: -900 }, { x: -700, y: 900 }, { x: 0, y: 500 }, { x: 700, y: 900 }]), [s] = w.ships;
+  let most = 0;
+  const follow = () => { const was = { x: own.x, y: own.y }; look(); most = Math.max(most, w.arena.distance(was, own)); };
+  s.x = 1600;
+  for (let i = 0; i < 2 / w.dt; i++) follow();
+  assert.ok(most < 60, `${most} in a step after a jump`);
+  most = 0;
+  // Round the arena, both ways at once.
+  for (let i = 0; i < 12 / w.dt; i++) {
+    s.x = w.arena.shortX(s.x + 450 * w.dt);
+    s.y = w.arena.shortY(s.y - 300 * w.dt);
+    follow();
+    assert.ok(out(s) < 0, `in view, after ${(i * w.dt).toFixed(1)} s`);
+  }
+  assert.ok(most < 90, `${most} in a step on its way round`);
+});
+
+test('pointers at the edge that would lie over each other are moved apart, toward the middle of the window', () => {
+  const at = (...ys: number[]) => ys.map((y) => ({ x: 80, y }));
+  assert.deepEqual(apart(at(300, 310, 300), 800).map((p) => p.y), [300, 324, 348]);
+  assert.deepEqual(apart(at(700, 700), 800).map((p) => p.y), [700, 676]);
+  assert.deepEqual(apart(at(300), 800, { x: 90, y: 295 }).map((p) => p.y), [319], 'and off the one that is there already');
+  assert.deepEqual(apart([{ x: 80, y: 300 }, { x: 1400, y: 300 }], 800).map((p) => p.y), [300, 300]);
 });

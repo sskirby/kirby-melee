@@ -64,10 +64,14 @@ type Way = Point & { id: number };
 function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, before?: readonly Way[]): Frame | null {
   if (!ships.length) return null;
   const a = ships[0], wreck = ships.some((s) => !s.alive), was = wreck && before?.[0]?.id === a.id ? before : null;
-  const ways = ships.map((s) => {
+  let ways = ships.map((s) => {
     const x = arena.dx(a, s), y = arena.dy(a, s), old = was?.find((w) => w.id === s.id);
     return { id: s.id, x: old ? old.x + arena.shortX(x - old.x) : x, y: old ? old.y + arena.shortY(y - old.y) : y };
   });
+  if (!was && ships.length > 2) {
+    const wx = closest(ways.map((w) => w.x), arena.width), wy = closest(ways.map((w) => w.y), arena.height);
+    ways = ways.map(({ id }, i) => ({ id, x: wx[i], y: wy[i] }));
+  }
   let minX = 0, maxX = 0, minY = 0, maxY = 0;
   ships.forEach(({ r }, i) => {
     const { x, y } = ways[i];
@@ -90,6 +94,21 @@ function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, a
     shiftY = (low > high ? (low + high) / 2 : clamp(y, low, high)) - y;
   }
   return { x: a.x + x, y: a.y + y, height, shiftX, shiftY, ways };
+}
+
+/**
+ * The same places on a line that wraps round every `size`, each on the lap that has them closest together: the short way from
+ * the first one to each can go left to one and right to another, when all of them are nearer to one another round the back.
+ */
+function closest(places: number[], size: number): number[] {
+  const inOrder = [...places].sort((p, q) => p - q);
+  let gap = inOrder[0] + size - inOrder.at(-1)!, start = inOrder[0]; // (the gap round the back: a tie leaves them as they are)
+  for (let i = 1; i < inOrder.length; i++) {
+    if (inOrder[i] - inOrder[i - 1] > gap) { gap = inOrder[i] - inOrder[i - 1]; start = inOrder[i]; }
+  }
+  // The box starts after the widest gap. The first place stays where it is.
+  const back = places[0] < start ? size : 0;
+  return places.map((p) => (p < start ? p + size : p) - back);
 }
 
 /**
@@ -146,6 +165,61 @@ export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: 
 export function followWorld(view: View, world: FramedWorld & Pick<World, 'arena' | 'sight'>, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
   view.ways = world.sight.wide.ways;
   follow(view, world.arena, framed(world), cam, aspect, dt, snap);
+}
+
+/** A ship that is further than this from where it was a frame ago has jumped there. */
+const LEAP = 100;
+
+/**
+ * What one player of a crowd sees: the view of everyone (followWorld), but no more than `maxViewHeight` of it, where their own
+ * ship is. It lies inside the view of everyone, so the simulation's views (Sight) hold for it too.
+ * `slip` is what is left of the last jump, when it turned to another ship, or its own jumped or passed behind the middle, to be eased away.
+ */
+export class OwnView implements View {
+  x = 0; y = 0; h = 0;
+  /** The thing it stays with, and the way to it from the middle of everyone. */
+  private held: number | undefined;
+  private way: Point = { x: 0, y: 0 };
+  /** Where it was. */
+  private at: Point = { x: 0, y: 0 };
+  private slip = { x: 0, y: 0, h: 0 };
+
+  /** Look at `all`, staying with `own` (nothing, for one who only watches: then it is all of it). */
+  update(all: View, arena: Arena, own: (Point & { id: number; r: number }) | undefined, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
+    if (Number.isNaN(aspect)) return; // (as in `follow`)
+    const h = own ? Math.min(all.h, cam.maxViewHeight) : all.h, way = own ? { x: arena.dx(all, own), y: arena.dy(all, own) } : { x: 0, y: 0 };
+    // How far off the middle of its own view the ship may be. Within that, the view is the middle of `all`.
+    const roomX = Math.max(0, h * aspect / 2 - cam.margin - (own?.r ?? 0)), roomY = Math.max(0, h / 2 - cam.margin - (own?.r ?? 0));
+    const x = all.x + way.x - clamp(way.x, -roomX, roomX), y = all.y + way.y - clamp(way.y, -roomY, roomY);
+    // Behind the middle of everyone, the ship goes from one edge of its view to the other at once.
+    const behind = (now: number, was: number, room: number) => now * was < 0 && Math.min(Math.abs(now), Math.abs(was)) > room;
+    const leapt = !!own && arena.distance(own, this.at) > LEAP;
+    if (snap) this.slip = { x: 0, y: 0, h: 0 };
+    else if (own && own.id === this.held && !leapt && (behind(way.x, this.way.x, roomX) || behind(way.y, this.way.y, roomY))) {
+      // By way of the ship, which so stays in view, though it can be shorter round the back of the arena.
+      this.slip = { x: arena.dx(own, this) - arena.dx(own, { x, y }), y: arena.dy(own, this) - arena.dy(own, { x, y }), h: this.h - h };
+    } else if (own?.id !== this.held || leapt) {
+      this.slip = { x: arena.shortX(this.x - x), y: arena.shortY(this.y - y), h: this.h - h };
+    } else {
+      const left = 1 - shareClosed(cam.followSpeed, dt);
+      this.slip.x *= left; this.slip.y *= left; this.slip.h *= left;
+    }
+    this.held = own?.id;
+    if (own) this.at = { x: own.x, y: own.y };
+    this.way = way;
+    this.x = arena.shortX(x + this.slip.x);
+    this.y = arena.shortY(y + this.slip.y);
+    this.h = h + this.slip.h;
+  }
+}
+
+/** Whether each player's camera stays with their own ship when everyone doesn't fit: with more than two ships in the fight. */
+export const isCrowd = (world: Pick<World, 'ships'>): boolean => world.ships.length > 2;
+
+/** What the camera of whoever flies for `seat` stays with: their ship while the camera has it in view (framed), or the gate their next one comes through. */
+export function heldBy(world: FramedWorld, seat: number): Framed | undefined {
+  const ship = world.ships.find((s) => s.player === seat), gate = world.gates.find((g) => g.player === seat && g.t > 0);
+  return framed(world).find((f) => f.id === ship?.id || f.id === gate?.id);
 }
 
 /** The squarest window the game is played in (a desktop window snapped to half a screen); phones held upright are asked to turn sideways. */
@@ -227,4 +301,21 @@ export function edgeSpot(arena: Arena, view: View, width: number, height: number
   const roomX = Math.max(1, width / 2 - EDGE_ROOM.side), roomY = height / 2 - Math.min(dy < 0 ? EDGE_ROOM.top : EDGE_ROOM.bottom, height * EDGE_ROOM_SHARE);
   const k = Math.min(roomX / Math.abs(dx), roomY / Math.abs(dy));
   return { x: width / 2 + dx * k, y: height / 2 + dy * k, angle: angleOf(dx, dy) };
+}
+
+/** The most room a pointer takes, with its name, in CSS pixels. */
+const POINTER_SIZE = { width: 200, height: 24 };
+
+/** Move each pointer that would lie over an earlier one, or over the one `taken`, toward the middle of a window this high, until it is clear of them all. */
+export function apart<T extends Point>(spots: readonly T[], height: number, taken: Point | null = null): T[] {
+  const placed: T[] = [], there: Point[] = taken ? [taken] : [];
+  for (const s of spots) {
+    const over = (y: number) => there.some((p) => Math.abs(p.x - s.x) < POINTER_SIZE.width && Math.abs(p.y - y) < POINTER_SIZE.height);
+    const step = s.y > height / 2 ? -1 : 1;
+    let y = s.y;
+    while (over(y)) y += step;
+    placed.push({ ...s, y });
+    there.push({ x: s.x, y });
+  }
+  return placed;
 }
