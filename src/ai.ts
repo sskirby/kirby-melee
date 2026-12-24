@@ -81,6 +81,8 @@ const DEFAULT_PREFERRED_RANGE = 250;
 /** Close in only while pointing this near the aim, and slower than this share of top speed. */
 const CLOSE_IN_AIM = fromDegrees(40);
 const CLOSE_IN_SPEED = 0.7;
+/** How far a ship with its guns at its sides turns its nose in from broadside-on while they can't reach: more costs it fights, as it takes longer to bring them round. */
+const BROADSIDE_LEAN = fromDegrees(30);
 /** Reverse course (a flip that keeps the nose) when closing faster than this share of top speed... */
 const REVERSE_SPEED = 0.6;
 /** ...while already nearer than this share of our preferred range... */
@@ -599,6 +601,12 @@ export class AIPilot {
       this.gunFirst = (this.gunFirst && turnRate > 0 && !linedUp) || distance <= preferred + (nearing > 0 ? nearing * turnTime : 0);
       if (!this.gunFirst) steer.heading = this.leadFor(undefined, target);
       linedUp = !this.gunFirst && within(sit.noseOff, CLOSE_IN_AIM);
+    }
+    // A broadside burns along its nose, across the line to them, which is a dodge in range but no way to get there: beyond the reach of its guns it leans in.
+    else if (gunAngle !== 0 && distance > abilityRange(weapon) + target.r) {
+      const lean = normAngle(sit.noseOff - sit.aimOff); // how much nearer the enemy than broadside-on our nose could point
+      steer.heading = turned(aim, radians(clamp(lean, -BROADSIDE_LEAN, BROADSIDE_LEAN)));
+      linedUp = within(normAngle(steer.heading - s.angle), CLOSE_IN_AIM);
     }
     if (distance > preferred && linedUp && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
   }
