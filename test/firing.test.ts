@@ -194,6 +194,15 @@ test('a shutdown opens the storm in flight, and a key held all through it does n
     step(false); step(true);
     assert.equal(shots(), 2, `${id}: a new press fires`);
   }
+  // A charged shot doesn't end on release, so it charges anew, as others do.
+  const charges = [true, false].map((burstOnRelease) => {
+    const { w, s } = duel('psion_arbiter', 'iron_swarm', { aCfg: withAbility('psion_arbiter', 'secondary', { burstOnRelease, holdCharge: { maxTime: 1, maxMultiplier: 2 } }), rules: weightless });
+    hold(w, 0.1, [{ secondary: true }]);
+    s.status.shutdown = 0.2;
+    hold(w, 0.5, [{ secondary: true }]);
+    return !!s.holdCharge;
+  });
+  assert.deepEqual(charges, [true, true]);
 });
 
 test('holding the burst crystal key keeps one crystal until release', () => {

@@ -4,6 +4,7 @@
 import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.ts';
 import { inverseMass, kick, limitSpeed, moveApart, speedAlong, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
+import { endsOnRelease } from '../abilities/projectile.ts';
 import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
 import { continueSalvo, endBursts, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
 import { fireBeam } from './beams.ts';
@@ -145,7 +146,7 @@ function attack(world: World, s: Ship, keys: Keys): void {
       if (useAbility(world, s, slot, pressed) && ab.type === 'projectile' && ab.burstOnRelease) s.heldShot[slot] = true;
     }
     // (A shutdown lets go of the shot in flight, but a key still down after it doesn't fire another.)
-    const down = ab.type === 'projectile' && ab.burstOnRelease ? !!keys[slot] : held;
+    const down = ab.type === 'projectile' && endsOnRelease(ab) ? !!keys[slot] : held;
     if (!down) s.heldShot[slot] = false;
     if (!held && was) release(world, s, slot);
   }
