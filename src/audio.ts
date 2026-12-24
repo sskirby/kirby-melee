@@ -161,21 +161,19 @@ type Started = { node: AudioScheduledSourceNode; offset?: number };
 /** A one-shot sound under way: its volume, its output (dry and reverb both hang off it), and when it ends (ctx time). */
 export interface PlayedSound { gain: GainNode; out: StereoPannerNode; end: number }
 
-/** An event whose sound builds up to something that is about to happen. */
-type BuildUpEvent = Extract<SimEvent, { type: 'charge' | 'spool' } | { type: 'gate'; phase: 'opening' }>;
+/** An event whose sound builds up to something the ship is about to do. */
+type BuildUpEvent = Extract<SimEvent, { type: 'charge' | 'spool' }>;
 interface BuildUp { ev: BuildUpEvent; gain: GainNode; done: number }
-/** Whether what `ev` announced is still to come. */
-function buildingUp(world: World, ev: BuildUpEvent): boolean {
-  // (Once the fight is decided, a gate goes back to closed.)
-  if (ev.type === 'gate') return world.endTimer === null && world.gates.some((g) => g.player === ev.player && g.t > 0);
-  const s = world.ships.find((ship) => ship.id === ev.id);
-  if (!s?.alive) return false;
+/** Whether the ship is still building up to what `ev` announced. */
+function buildingUp(s: Ship, ev: BuildUpEvent): boolean {
   if (ev.type === 'spool') return !!s.spool;
   return s.charging?.slot === ev.slot || s.holdCharge?.slot === ev.slot;
 }
 /** Seconds a build-up takes to fade when it is cut short, and how near its end it counts as finished. */
 const BUILD_UP_FADE = 0.05;
 const BUILD_UP_MARGIN = 0.1;
+/** A gate that opens in fewer seconds than this is not heard doing so. */
+const GATE_LEAST = 0.2;
 /** Seconds for everything to fade out as the fight is paused. */
 const PAUSE_FADE = 0.02;
 
@@ -556,8 +554,10 @@ export class Sound {
   loops = new Map<string, Loop>();
   /** Looped ability sounds being held down: `${soundName}:${shipId}` -> until when (ctx time) it keeps going. */
   held = new Map<string, { name: string; ship: number; until: number }>();
-  /** Charge, spool-up and gate-opening sounds under way: `${event}:${shipId}`, and the slot of a charge, or `gate:${player}`. They stop short when what they build up to is off (updateBuildUps). */
+  /** Charge and spool-up sounds under way: `${event}:${shipId}`, and the slot of a charge. They stop short when the ship does (updateBuildUps). */
   buildUps = new Map<string, BuildUp>();
+  /** The gates heard opening, by their player, and when each sound will have run its course. */
+  private gates = new Map<number, { gain: GainNode; done: number }>();
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
   /** The players flying from this screen: only they hear that their ship is low on crew or energy. */
   ownSeats: ReadonlySet<number> = new Set();
@@ -749,6 +749,7 @@ export class Sound {
   reset(): void {
     this.held.clear();
     for (const key of [...this.buildUps.keys()]) this.stopBuildUp(key);
+    for (const player of [...this.gates.keys()]) this.stopGate(player);
     for (const key of [...this.loops.keys()]) this.stopLoop(key, true);
   }
 
@@ -805,10 +806,7 @@ export class Sound {
         this.play(ev2sound[`hazard.${ev.hazard}.${ev.phase}`], ev.x, { time: ev.time });
         return;
       }
-      case 'gate':
-        if (ev.phase === 'opening') this.buildUp(ev, world);
-        else this.play(ev2sound['gate.arrived'], ev.x);
-        return;
+      case 'gate': this.play(ev2sound['gate.arrived'], ev.x); return;
       case 'powerUp': this.play(ev2sound[`powerUp.${ev.phase}`], ev.x); return;
       case 'hit': case 'impact': case 'deflect': {
         // By weapon: "hit.<look>", then "hit.kinetic" / "hit.energy", then plain "hit".
@@ -876,24 +874,44 @@ export class Sound {
     }
     for (const key of [...this.loops.keys()]) if (!want.has(key)) this.stopLoop(key);
     this.updateBuildUps(world);
+    this.updateGates(world);
   }
 
-  /** A ship starts charging a shot or spooling up a jump, or a gate to open: one such sound a weapon, so a quick second press takes over from the first. */
+  /**
+   * Gates that are opening. They are watched, rather than told of by an event, so that one that was cut short, by a stall
+   * online say, is heard again for the time it has left. Once the fight is decided they go back to closed, in silence.
+   */
+  private updateGates(world: World): void {
+    const opening = world.endTimer === null ? world.gates.filter((g) => g.t > 0) : [];
+    for (const player of [...this.gates.keys()]) if (!opening.some((g) => g.player === player)) this.stopGate(player);
+    for (const g of opening) {
+      if (this.gates.has(g.player) || g.t < GATE_LEAST) continue;
+      const played = this.play(this.cfg.events['gate.opening'], g.x, { time: g.t });
+      if (played) this.gates.set(g.player, { gain: played.gain, done: this.ctx!.currentTime + g.t - BUILD_UP_MARGIN });
+    }
+  }
+
+  private stopGate(player: number): void {
+    const { gain, done } = this.gates.get(player)!;
+    this.gates.delete(player);
+    if (this.ctx && this.ctx.currentTime < done) fadeOut(gain, this.ctx.currentTime);
+  }
+
+  /** A ship starts charging a shot or spooling up a jump: one such sound a weapon, so a quick second press takes over from the first. */
   buildUp(ev: BuildUpEvent, world: World): void {
-    const gate = ev.type === 'gate';
-    const key = gate ? `gate:${ev.player}` : ev.type === 'charge' ? `charge:${ev.id}:${ev.slot}` : `spool:${ev.id}`;
+    const key = ev.type === 'charge' ? `charge:${ev.id}:${ev.slot}` : `spool:${ev.id}`;
     this.stopBuildUp(key);
-    const x = gate ? ev.x : world.ships.find((s) => s.id === ev.id)?.x;
-    const played = this.play(this.cfg.events[gate ? 'gate.opening' : ev.type], x, ev);
+    const played = this.play(this.cfg.events[ev.type], world.ships.find((s) => s.id === ev.id)?.x, ev);
     if (played) this.buildUps.set(key, { ev, gain: played.gain, done: this.ctx!.currentTime + ev.time - BUILD_UP_MARGIN });
   }
 
-  /** Cut short the build-ups of ships that fired early, or lost the charge or the jump, and of gates that nobody comes through any more. One that ran its course plays out. */
+  /** Cut short the build-ups of ships that fired early, or lost the charge or the jump. One that ran its course plays out. */
   updateBuildUps(world: World): void {
     const now = this.ctx!.currentTime;
     for (const [key, b] of this.buildUps) {
+      const ship = world.ships.find((s) => s.id === b.ev.id);
       if (now >= b.done) this.buildUps.delete(key);
-      else if (!buildingUp(world, b.ev)) this.stopBuildUp(key);
+      else if (!ship?.alive || !buildingUp(ship, b.ev)) this.stopBuildUp(key);
     }
   }
 
@@ -901,7 +919,7 @@ export class Sound {
     const b = this.buildUps.get(key);
     if (!b || !this.ctx) return;
     this.buildUps.delete(key);
-    b.gain.gain.setTargetAtTime(0, this.ctx.currentTime, BUILD_UP_FADE / 3);
+    fadeOut(b.gain, this.ctx.currentTime);
   }
 
   // ---------------------------------------------------------------- playing
@@ -1001,6 +1019,9 @@ export class Sound {
     return ctx.startRendering();
   }
 }
+
+/** Cut a build-up short. */
+function fadeOut(gain: GainNode, now: number): void { gain.gain.setTargetAtTime(0, now, BUILD_UP_FADE / 3); }
 
 /** Seconds a one-shot recipe lasts, before its reverb tail. */
 function recipeLength(r: Recipe, time = 0.5): number {

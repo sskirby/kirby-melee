@@ -342,9 +342,8 @@ export type SimEvent =
   /** A power-up starts to arrive, a ship (`id`) has taken it, or nobody did in time. */
   | ({ type: 'powerUp'; phase: 'arriving' | 'gone' } & At)
   | ({ type: 'powerUp'; phase: 'taken' } & ShipAt)
-  /** A gate starts to open for a player's next ship, which comes in `time` seconds, or that ship shoots out of it. */
-  | ({ type: 'gate'; phase: 'opening'; player: number; time: number } & Point)
-  | ({ type: 'gate'; phase: 'arrived'; player: number } & Point)
+  /** A player's next ship shoots out of its gate. */
+  | ({ type: 'gate'; player: number } & Point)
   | ({ type: 'dock'; crew: number } & ShipAt)
   | ({ type: 'transform'; mode: number } & ShipAt)
   | ({ type: 'spool'; time: number } & ShipAt)

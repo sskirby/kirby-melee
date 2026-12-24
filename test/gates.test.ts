@@ -47,15 +47,15 @@ test('a player who loses a ship has the next one shoot out of a gate at the near
   assert.equal(w.gates.length, 0);
 });
 
-test('everyone is told when a gate starts to open, how long that takes, and when the ship is there', () => {
-  const w = four(), told: (SimEvent & { type: 'gate' })[] = [];
+test('everyone is told when a ship shoots out of its gate', () => {
+  const w = four(), told: SimEvent[] = [];
   w.onEvent = (ev) => { if (ev.type === 'gate') told.push(ev); };
   lose(w, 1);
-  run(w, waitSeconds + CLOSING_SECONDS + 1);
-  const [opening, arrived] = told;
-  assert.deepEqual(told.map((ev) => [ev.phase, ev.player]), [['opening', 1], ['arrived', 1]]);
-  assert.ok(opening.phase === 'opening' && Math.abs(opening.time - openSeconds) < 0.03);
-  assert.deepEqual([opening.x, opening.y], [arrived.x, arrived.y]);
+  run(w, waitSeconds - 0.1);
+  assert.equal(told.length, 0);
+  const [{ x, y }] = w.gates;
+  run(w, 1);
+  assert.deepEqual(told, [{ type: 'gate', player: 1, x, y }]);
 });
 
 test('its keys fly the new ship, and nothing the lost one had is left on it', () => {

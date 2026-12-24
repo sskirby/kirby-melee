@@ -67,10 +67,7 @@ test('each kind of event plays its sound', () => {
       [{ type: 'powerUp', phase: 'arriving', ...at }, ['powerUpArrive']], [{ type: 'powerUp', phase: 'gone', ...at }, ['fizzle']],
       [{ type: 'powerUp', phase: 'taken', ...ship }, ['powerUpTake']],
     ],
-    gate: [
-      [{ type: 'gate', phase: 'opening', player: 0, time: 1.5, x: 0, y: 0 }, ['gateOpen']],
-      [{ type: 'gate', phase: 'arrived', player: 0, x: 0, y: 0 }, ['gateArrive']],
-    ],
+    gate: [[{ type: 'gate', player: 0, x: 0, y: 0 }, ['gateArrive']]],
     dock: [[{ type: 'dock', crew: 1, ...ship }, ['heal']]],
     transform: [[{ type: 'transform', mode: 1, ...ship }, []]], // heard through the ability that did it
     spool: [[{ type: 'spool', time: 1, ...ship }, ['spool']]],
@@ -156,13 +153,17 @@ test('the end of a fight, a guest joining and sound coming on each have their so
   assert.deepEqual(names, ['victory', 'defeat', 'stalemate', 'duelOver', 'duelOver', 'blip']);
 });
 
-test('engines, held abilities, a looping weapon, a shield running out and low crew are heard', () => {
+test('engines, opening gates, held abilities, a looping weapon, a shield running out and low crew are heard', () => {
   const { w, s, t, sound, names, loopSound } = listening();
   const heardNow = () => { sound.update(w); return names.splice(0).sort(); };
   s.shield = 1;
   assert.deepEqual(heardNow(), []);
   s.shield = 0; s.crew = 1;
   assert.deepEqual(heardNow(), ['lowCrewAlarm', 'shieldDown']);
+
+  w.gates = [{ id: 99, kind: 'gate', player: 0, x: 0, y: 0, r: 50, t: 1 }];
+  assert.deepEqual(heardNow(), ['gateOpen']);
+  w.gates = [];
 
   s.thrusting = t.thrusting = true;
   assert.deepEqual(heardNow(), ['engine', 'engine']);
