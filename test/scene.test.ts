@@ -836,5 +836,7 @@ test('a klaw goes out on its chain with its jaws open, shuts them on what it cat
   assert.ok(chain.mesh.count > links, 'a longer chain');
   assert.ok(view.open < gape - 0.2, 'shut on the rock');
   play(k, 120);
+  assert.deepEqual([!!claw.whirl, chain.mesh.visible, onCrane()], [true, true, 1], 'whirling its catch round the ship');
+  play(k, 240);
   assert.deepEqual([claw.alive, chain.mesh.visible, onCrane()], [false, false, 0]);
 });
