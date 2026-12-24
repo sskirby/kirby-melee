@@ -295,7 +295,7 @@ const wave3Projectiles: Record<string, ProjectileBuilder> = {
   // of satin steel: any brighter or glossier and it glows as it turns, which hides its shape.
   knife(color, _hullColor, owner) {
     const g = new THREE.Group();
-    mesh(slab(mirrored([[1.4, 0], [0.6, 0.28], [-0.8, 0.2], [-1.2, 0]]), 0.12, 0.04), plain('#b0b8c2', { roughness: 0.6, metalness: 0.6 }), [0, 0, 0], g);
+    mesh(slab(mirrored([[1.4, 0], [0.6, 0.28], [-0.8, 0.2], [-1.2, 0]]), 0.12, 0.04), plain('#808a96', { roughness: 0.5, metalness: 0.8 }), [0, 0, 0], g);
     mesh(slab(mirrored([[1.45, 0], [0.6, 0.32], [0.5, 0.3], [1.3, 0]]), 0.06, 0.02), glow(color, 2.4), [0, 0, 0], g);
     mesh(new THREE.SphereGeometry(0.16, 8, 6), glow(color, 2.6), [-1.2, 0, 0], g);
     if (owner) addFlame(g, [-1.2, 0, 0], 0.16, 1.2, ownerLight(owner));

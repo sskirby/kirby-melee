@@ -6,10 +6,10 @@ import type { Mesh, MeshStandardMaterial } from 'three';
 // (Small, as software GL pays per pixel, and wide, as the light meets a blade at another angle in each part of the screen.)
 test.use({ viewport: { width: 440, height: 200 } });
 
-test('a knife missile never shines so brightly that it glows, wherever it is and whichever way it points', async ({ page }) => {
+test('a knife missile is of grey steel that never shines so brightly that it glows, wherever it is and whichever way it points', async ({ page }) => {
   await plainPictures(page);
   await openGame(page, { query: '?quality=low' });
-  const { lit, brightest, threshold } = await page.evaluate(() => {
+  const { lit, middling, brightest, threshold } = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, { scene, camera, gl, view } = r;
     k.startMatch({ ships: ['polite_disagreement', 'bastion_carrier'], humans: [true, true], seed: 5 });
     const w = k.world!, [ship] = w.ships;
@@ -40,15 +40,16 @@ test('a knife missile never shines so brightly that it glows, wherever it is and
     const c = gl.getContext(), px = new Uint8Array(c.drawingBufferWidth * c.drawingBufferHeight * 4);
     c.readPixels(0, 0, c.drawingBufferWidth, c.drawingBufferHeight, c.RGBA, c.UNSIGNED_BYTE, px);
     const linear = (byte: number) => ((byte / 255 + 0.055) / 1.055) ** 2.4;
-    let lit = 0, brightest = 0;
+    const lights: number[] = [];
     for (let i = 0; i < px.length; i += 4) {
       const light = 0.2126 * linear(px[i]) + 0.7152 * linear(px[i + 1]) + 0.0722 * linear(px[i + 2]);
-      if (light > 0.02) lit++;
-      brightest = Math.max(brightest, light);
+      if (light > 0.02) lights.push(light);
     }
-    return { lit, brightest, threshold: k.config.game.render.bloom.threshold };
+    lights.sort((a, b) => a - b);
+    return { lit: lights.length, middling: lights[lights.length >> 1], brightest: lights.at(-1)!, threshold: k.config.game.render.bloom.threshold };
   });
   expect(lit, 'the blades are there').toBeGreaterThan(5000);
+  expect(middling, 'grey where it does not catch the sun').toBeLessThan(0.25);
   expect(brightest, 'still catches the light').toBeGreaterThan(0.4);
   expect(brightest).toBeLessThan(threshold);
 });
