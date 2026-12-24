@@ -15,8 +15,10 @@ import { fileURLToPath } from 'node:url';
 
 const PR = fileURLToPath(new URL('../../tools/pr.ts', import.meta.url));
 
-/** Sends the server how many arguments it got, and each of them. The answer's first line says if it is an error, which goes to stderr. */
+/** Sends the server how many arguments it got, and each of them. The answer's first line says if it is an error, which goes to stderr. (The real one
+ * finds out which repository is meant from the folder it runs in, which so has to be the tool's own, not wherever that was started.) */
 const gh = (port: number) => `#!/bin/bash
+[ "$PWD" -ef '${path.dirname(PR)}' ] || { echo "gh was run in $PWD" >&2; exit 1; }
 exec 3<>/dev/tcp/127.0.0.1/${port} || exit 1
 printf '%s\\0' "$#" "$@" >&3
 read -r status <&3

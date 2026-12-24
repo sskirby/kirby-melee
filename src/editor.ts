@@ -374,7 +374,7 @@ export class ConfigEditor implements EditsView {
     if (text === null) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    a.download = 'kirby-melee-tweaks.json';
+    a.download = 'star-melee-tweaks.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }

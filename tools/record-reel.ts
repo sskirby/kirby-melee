@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url);
 const { chromium }: typeof import('@playwright/test') = require('playwright');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.resolve(process.argv[2] ?? 'kirby-melee-reel.mp4');
+const out = path.resolve(process.argv[2] ?? 'star-melee-reel.mp4');
 const FPS = 30;
 const SIZE = { width: 1280, height: 720 };
 const MAX_MATCH_SECONDS = 30;
