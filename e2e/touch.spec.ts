@@ -830,7 +830,7 @@ test('opened from its home screen icon, the game has no full-screen button and a
 });
 
 test.describe('on an iPhone', () => {
-  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
   test.use({ userAgent: SAFARI });
 
   test('Safari says how to get the game full screen, until told not to', async ({ page }) => {
@@ -841,6 +841,11 @@ test.describe('on an iPhone', () => {
     await expect(page.locator('.btn-fullscreen')).toHaveCount(0);
     await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
     await expect(page.locator('#pause .home-hint')).toBeVisible();
+    for (const width of [568, 605, 660]) {
+      await page.setViewportSize({ width, height: 232 });
+      const close = (await hint.getByRole('button').boundingBox())!, sound = (await page.locator('#sound-toggle').boundingBox())!;
+      expect(close.x + close.width, `its ✕ is clear of the sound button, ${width} px wide`).toBeLessThan(sound.x - 5);
+    }
     await page.evaluate(() => window.kirbyMelee.quitMatch());
     await hint.getByRole('button').tap();
     await expect(hint).toHaveCount(0);

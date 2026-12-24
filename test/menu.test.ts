@@ -190,3 +190,28 @@ test('a save that fails after the config editor has closed is told on the menu, 
   p.game.saveFailed('No room.');
   assert.match(p.text('toast'), /Your tweaks were not applied\. No room\./);
 });
+
+test('on an iPhone, every browser that can add the game to the home screen says how', async () => {
+  const iPhone = (browser: string) => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${browser}`;
+  const plain = 'For full screen: Share → Add to Home Screen', dots = 'For full screen: ••• → Share → Add to Home Screen';
+  const cases: [string, string | null][] = [
+    [iPhone('CriOS/143.0.7499.92 Mobile/15E148 Safari/604.1'), plain], // Chrome
+    [iPhone('FxiOS/146.0 Mobile/15E148 Safari/605.1.15'), plain],
+    [iPhone('Version/18.0 EdgiOS/143.0.3650.75 Mobile/15E148 Safari/604.1'), plain],
+    [iPhone('Version/26.0 EdgiOS/143.0.3650.75 Mobile/15E148 Safari/604.1'), plain],
+    [iPhone('EdgiOS/143.0.3650.75 Version/26.0 Mobile/15E148 Safari/604.1'), plain],
+    [iPhone('Version/18.5 Mobile/15E148 Safari/604.1'), plain],
+    [iPhone('Version/26.0 Mobile/15E148 Safari/604.1'), dots],
+    [iPhone('Mobile/15E148 Instagram 400.0.0'), null], // inside an app, which can't
+    ['Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36', null],
+  ];
+  for (const [userAgent, tip] of cases) {
+    const p = await openGame({ userAgent });
+    const shown = () => p.all('class="home-hint').map((html) => words(html).replace(/ ?✕$/, ''));
+    assert.deepEqual(shown(), tip ? [tip] : [], `menu: ${userAgent}`);
+    p.game.startMatch({ seed: 1 });
+    p.tick();
+    p.game.togglePause();
+    assert.deepEqual(shown(), tip ? [tip] : [], `paused: ${userAgent}`);
+  }
+});

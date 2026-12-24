@@ -135,8 +135,8 @@ so one phone is one player.
 
 Play with the phone held sideways. The first tap asks for full screen where
 the browser allows it (Android, iPads), and a button on the menu and the pause screen asks
-again after you leave it; on an iPhone, Share → Add to Home Screen opens
-it full screen. On a phone the menu leaves out the config editor, which needs a bigger screen, and on most phones the ship lists' sort and filter box too.
+again after you leave it; on an iPhone, Share → Add to Home Screen
+(in Safari 26 and later, Share is usually behind the ••• button) opens it full screen. On a phone the menu leaves out the config editor, which needs a bigger screen, and on most phones the ship lists' sort and filter box too.
 The controls show after a touch and hide again when a key is
 pressed, so a laptop with a touch screen keeps the keyboard.
 

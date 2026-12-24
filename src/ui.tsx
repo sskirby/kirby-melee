@@ -24,7 +24,7 @@ import { gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
-import { canGoFullScreen, goFullScreen } from './screen.ts';
+import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
 import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
@@ -356,8 +356,8 @@ const FullScreenButton = ({ g, className, children }: GameProps & { className?: 
 /** An iPhone has no full-screen button, so say how to get it, until the player closes this. */
 const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
   ? (
-    <p className="home-hint m-0 flex items-center gap-1.5 text-gold">
-      <span>For full screen: Share → Add to Home Screen</span>
+    <p className="home-hint m-0 flex items-center gap-1.5 text-gold phone:max-[680px]:max-w-64" /* clear of the sound button */>
+      <span>For full screen: {homeScreenSteps()}</span>
       <Button aria-label="Close this hint" className="shrink-0 border-transparent bg-transparent px-2.5" onClick={() => g.closeHomeHint()}>✕</Button>
     </p>)
   : null);
