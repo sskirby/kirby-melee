@@ -8,6 +8,8 @@ import { words, openGame, type BareGame } from './bare-game.ts';
 import { browser, meet, Room, wait, type RoomLink } from './room.ts';
 import { readJson } from './helpers.ts';
 import { SPECTATOR, type Channel, type NetLink } from '../src/net.ts';
+import { saveWorld } from '../src/netstate.ts';
+import { World } from '../src/sim.ts';
 import type { HazardLevel } from '../src/hazard-level.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { Game } from '../src/main.ts';
@@ -742,7 +744,7 @@ test('an ending that cannot be shown leaves the page usable', async (t) => {
   t.mock.method(console, 'error', () => {});
   const { p } = await dueling(joined), { game } = p, o = game.online!;
   game.showResult = () => { throw new Error('no such ship'); };
-  o.final = { n: o.lock!.tick, s: hollow(p) };
+  o.final = { n: o.lock!.tick, s: saveWorld(game.world!) };
   game.tick(0.001); // reached from a step, not from a message
   leftUsable(p);
 });
@@ -902,6 +904,7 @@ test('after a resync the guest draws the host\'s things as what they are, whatev
   const w = k.world!, s = w.ships[1];
   k.setRendering(true);
   const rocks = [0, 1, 2].map((i) => w.spawnAsteroid({ x: s.x + 300 + i * 100, y: s.y, vx: 0, vy: 0, r: 40 }).id);
+  w.loads++; // (so that what it shows of the match, src/foresight.ts, has them too)
   k.tick(1 / 60);
   const before = new Map(views);
   assert.ok(rocks.every((id) => before.has(id)));
@@ -912,7 +915,7 @@ test('after a resync the guest draws the host\'s things as what they are, whatev
   them.held = held;
   k.setRendering(true);
   k.tick(1 / 60);
-  const shots = k.world!.projectiles.filter((shot) => rocks.includes(shot.id));
+  const shots = k.shown!.projectiles.filter((shot) => rocks.includes(shot.id));
   assert.ok(shots.length > 0);
   for (const shot of shots) assert.notEqual(views.get(shot.id), before.get(shot.id), 'not drawn as a rock');
   for (const ship of k.world!.ships) assert.equal(views.get(ship.id), before.get(ship.id), 'a ship keeps its look');
@@ -955,4 +958,30 @@ test('a guest whose page stood still for a moment plays what it missed at once',
     for (const ms of [500, 1000 / 60, 1000 / 60]) game.frame(game.last + ms);
     assert.ok(lock.tick - tick >= 55, `${lock.tick - tick} ticks in three frames`);
   } finally { Reflect.deleteProperty(loop, 'requestAnimationFrame'); }
+});
+
+test('the guest\'s ship is drawn where its own keys have it, not where the host last said, and gliding there after a wrong guess', async () => {
+  const { p, r, them } = await dueling(joined), k = p.game, { ahead, lock } = k.online!;
+  k.setRendering(true);
+  let glided = 0;
+  them.held = { ...them.held, thrust: true };
+  r.play(0.5, 60, 0.05, () => {
+    k.renderer.sync(ahead!.world, 0); // (as at a whole step)
+    const drawn: { x: number; y: number }[] = [], { sync } = k.renderer;
+    k.renderer.sync = function (this: typeof k.renderer, w, dt) { drawn.push(...w.ships.map((s) => ({ x: s.x, y: s.y }))); sync.call(this, w, dt); };
+    k.renderer.render(k.shown, 0, 0, 1, ahead!.drift);
+    k.renderer.sync = sync;
+    ahead!.world.ships.forEach((s, i) => {
+      const d = ahead!.drift.get(s.id) ?? { x: 0, y: 0 };
+      assert.ok(Math.hypot(drawn[i].x - s.x - d.x, drawn[i].y - s.y - d.y) < 1e-9);
+      if (d.x || d.y) glided++;
+    });
+    assert.ok(ahead!.world.time > lock!.world.time);
+  });
+  assert.ok(glided > 0);
+  // But its replay is shown as it is.
+  assert.equal(k.shown, ahead!.world);
+  const { game, ships, options } = k.setup!, another = new World(game, ships, options);
+  k.switchWorld(another);
+  assert.equal(k.shown, another);
 });

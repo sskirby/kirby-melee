@@ -360,7 +360,7 @@ export class Game extends MatchFlow {
    * far one tick turns it. Null while the stick points nowhere.
    */
   touchAim(i: number, ship = i, turnsQueued = 0): { off: number; step: number } | null {
-    const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
+    const aim = this.keys.touch[i]?.aim, world = this.shown, s = world?.ships[ship];
     if (aim == null || !world || !s) return null;
     const step = turnIn(times(s.cfg.turnRate, statMultiplier(s, 'turnMultiplier')), world.dt);
     return { off: headingOff(aim, s.angle, step, turnsQueued), step };
@@ -563,8 +563,9 @@ export class Game extends MatchFlow {
       const part = (sel: string) => p.querySelector<HTMLElement>(sel)!; // drawn by ui.tsx's HUD frame
       part('.crew .fill').style.width = `${(100 * s.crew) / s.cfg.crew}%`;
       part('.crew .label').textContent = `Crew ${s.crew}`;
-      part('.energy .fill').style.width = `${(100 * s.energy) / s.cfg.energy.max}%`;
-      part('.energy .label').textContent = `Energy ${Math.floor(s.energy)}`;
+      const { energy } = this.shown!.ships[i]; // (crew are lost once the host says so, but what we use is gone at once)
+      part('.energy .fill').style.width = `${(100 * energy) / s.cfg.energy.max}%`;
+      part('.energy .label').textContent = `Energy ${Math.floor(energy)}`;
       const boost = part('.boost');
       boost.hidden = !s.alive || !s.boost;
       if (s.boost) { boost.textContent = `${s.boost.what.name} ${Math.ceil(s.boost.t)}`; boost.style.color = s.boost.what.color; }
@@ -583,7 +584,7 @@ export class Game extends MatchFlow {
 
   /** Show which way a power-up is that is out of view (PowerUpPointer in ui.tsx). */
   updatePowerUpPointer() {
-    const el = document.getElementById('power-up-pointer'), p = this.world?.powerUps[0];
+    const el = document.getElementById('power-up-pointer'), p = this.shown?.powerUps[0];
     if (!el) return;
     const spot = p ? this.renderer.powerUpPointer(p) : null;
     el.hidden = !spot;
@@ -596,7 +597,7 @@ export class Game extends MatchFlow {
 
   /** Dim the HUD's label of each ability there isn't the energy for (AbilityLabel in ui.tsx). */
   updateAbilityLabels() {
-    const world = this.world;
+    const world = this.shown;
     if (!world) return;
     for (const label of document.querySelectorAll<HTMLElement>('#hud .ability')) {
       const s = world.ships[Number(label.dataset.player)];
@@ -606,7 +607,7 @@ export class Game extends MatchFlow {
 
   /** Dim each on-screen ability button there isn't the energy for, and hide the resting stick from over a ship (see touch-ui.tsx). */
   updateTouchControls() {
-    const world = this.world, s = world?.ships[this.playersHere()[0]];
+    const world = this.shown, s = world?.ships[this.playersHere()[0]];
     if (!world || !s) return;
     const rest = document.getElementById('touch-rest');
     if (rest) {
@@ -832,15 +833,16 @@ export class Game extends MatchFlow {
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownShips : NO_SHIPS;
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
-    if (passed && this.world) this.stepShare = rampUp(this.acc, this.world.dt);
-    if (this.rendering) this.renderer.render(this.world, passed, dt, this.stepShare);
+    const world = this.shown, ahead = world !== this.world ? this.online!.ahead! : null;
+    if (passed && this.world) this.stepShare = ahead ? ahead.share : rampUp(this.acc, this.world.dt);
+    if (this.rendering) this.renderer.render(world, passed, dt, this.stepShare, ahead?.drift);
     this.sound.setAmbient(this.state === 'menu');
     this.holdSound();
     if (this.onlinePaused) { /* the sound is held */ }
     else if (standstill || this.choosing) this.sound.reset();
     else if (running) {
       const v = this.renderer.view;
-      this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
+      this.sound.update(world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }
     this.updateHud();
     // Redraw the UI when something that changes on its own does: what is held (Esc or a button), the countdown between duels, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.

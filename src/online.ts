@@ -50,8 +50,9 @@ import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type R
 import { otherRelease, type Release } from './release.ts';
 import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
+import { Foresight } from './foresight.ts';
 import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
-import { WorldFullError } from './sim.ts';
+import { World, WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { cleanName } from './player-name.ts';
@@ -597,6 +598,8 @@ export class OnlineSession {
   sinceHeldUp = Infinity;
   /** ...and whether it was the first time in a while, and is still to be made up for (takeUpSlack). */
   heldUp = false;
+  /** Guest: what this screen shows of the match, ahead of what the host has told us. */
+  ahead: Foresight | null = null;
   /** How much faster than time (or slower: below 0) we play for the moment (dropOwed, takeUpSlack). */
   hurry = 0;
   /** Guest: the fewest ticks it had in hand in each of the last seconds. */
@@ -1775,7 +1778,11 @@ export class OnlineSession {
         if (m.type === 'hash') { this.flushFeed(); this.broadcast(m); } // spectators check their copy too
       },
     });
-    if (this.me === 1) this.lock.timing = this.timing;
+    if (this.me === 1) {
+      this.lock.timing = this.timing;
+      const { game, ships, options } = g.setup!;
+      this.ahead = new Foresight(this.lock, new World(game, ships, { ...options, seed: world.seed }), (ev, w) => g.happened(ev, w));
+    }
     this.wentAway = [...this.away];
     const { lock } = this, { recording } = g;
     lock.onPause = () => {
@@ -1809,7 +1816,7 @@ export class OnlineSession {
     const both = { thrust: a.thrust || b.thrust, left: a.left || b.left, right: a.right || b.right, primary: a.primary || b.primary, secondary: a.secondary || b.secondary };
     // The touch stick drives player 0's slot (Game.touchPlayer) but steers our own ship.
     if (this.watching) return both; // a spectator's input goes nowhere
-    return this.game.humanInput(0, both, this.me, this.lock?.queuedTurns() ?? 0);
+    return this.game.humanInput(0, both, this.me, this.lock?.queuedTurns(this.ahead?.tick) ?? 0);
   }
 
   /**
@@ -1893,6 +1900,7 @@ export class OnlineSession {
     const behind = () => lock.backlog > 2 * lock.delayTicks;
     const from = lock.tick;
     const played = this.playable(() => this.work.run(() => {
+      this.ahead?.check(); // (what we know of the ticks to come may tell already)
       while ((g.acc >= world.dt || this.missed >= world.dt || behind()) && steps < 30) {
         this.timing.catchingUp = this.hiccup && this.missed >= world.dt;
         if (!lock.advance(this.localInput())) { waiting = true; break; }
@@ -1901,10 +1909,12 @@ export class OnlineSession {
         steps++;
         this.work.check();
       }
+      // The guest's own clock goes on while the host's word is late, and its keys with it, or the host would hear of none pressed meanwhile.
+      if (waiting && this.me === 1) for (let i = 1; i * world.dt <= g.acc; i++) lock.scheduleNext(this.localInput(), lock.tick + i);
+      this.ahead?.step(dt + missed, () => this.work.check());
+      if (this.ahead) world.drainEvents(); // (shown already, in the world that we draw)
     }));
     if (!played) return;
-    // The guest's own clock goes on while the host's word is late, and its keys with it, or the host would hear of none pressed meanwhile.
-    if (waiting && this.me === 1) for (let i = 1; i * world.dt <= g.acc; i++) lock.scheduleNext(this.localInput(), lock.tick + i);
     // Our clock is the tick we are at and what we still owe. Where it did not go on by the time that went by, our keys go out later or sooner.
     this.timing.behind += (dt + missed + owed - g.acc - this.missed) / world.dt - (lock.tick - from);
     this.timing.owing = g.acc / world.dt;
@@ -1916,13 +1926,13 @@ export class OnlineSession {
     if (waiting) this.owed.waits.push(g.acc);
     lock.flush();
     this.flushFeed();
-    this.played = steps * world.dt;
+    this.played = this.ahead ? this.ahead.played : steps * world.dt;
     this.stalled = waiting && !steps ? this.stalled + dt : 0;
     const notice = g.config.net.waitingNoticeSeconds;
     if (this.stalled > notice) this.waitShown = Math.max(notice, dt);
     else if (!this.stalled) this.waitShown = Math.max(0, this.waitShown - dt);
     // Paused time is left out of the match stats (Game.frame).
-    if (!lock.paused) g.matchStats?.net?.frame(dt * 1000, steps * world.dt * 1000, waiting, lock.delayTicks * world.dt * 1000, lock);
+    if (!lock.paused) g.matchStats?.net?.frame(dt * 1000, this.played * 1000, waiting, lock.delayTicks * world.dt * 1000, lock);
     if (!g.teamMatch) {
       // Duel: the host says how it ended. The others' worlds could be a hair off (a drift in the
       // last second, too late for a resync), and would show another winner or never end at all.
@@ -1980,6 +1990,7 @@ export class OnlineSession {
     try {
       g.recording?.hostEnding(f.s as Parameters<typeof loadWorld>[1]);
       loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);
+      this.ahead?.end();
     } catch (err) {
       console.error(err);
       this.reportBadWorld(err, 'load-ending');
