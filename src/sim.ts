@@ -22,6 +22,7 @@ import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { shipsToCome, updateGates } from './sim/gates.ts';
+import { placesInTeam, TEAMS } from './sides.ts';
 import { powerUpWait, updatePowerUps } from './sim/power-ups.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { takeTurns, updateTether } from './sim/ships.ts';
@@ -47,6 +48,11 @@ export interface WorldOptions {
   sides?: readonly number[];
   /** The ships each player has after the first, which come through a gate one by one as they lose them (default: none). */
   reserves?: readonly (readonly ShipConfig[])[];
+  /**
+   * Teams that share their ships: a list for each of two sides (`sides` are 0 and 1: src/sides.ts), of which its players start with the first, in their order.
+   * Whoever loses a ship flies the next that nobody of theirs has flown. Replaces `reserves`.
+   */
+  teamFleets?: readonly (readonly ShipConfig[])[];
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
   endless?: boolean;
   /** The most things there may be in it: creating more throws (default: no limit). */
@@ -92,8 +98,14 @@ export class World {
   events: SimEvent[] = [];
   /** Each player's ship: the one that is flying, or the wreck of the last. */
   ships: Ship[] = [];
-  /** All the ships each player brought, in the order they fly. */
+  /** All the ships each player brought, in the order they fly. Partners who share theirs (`teamed`) have the same list. */
   readonly fleets: (readonly ShipConfig[])[];
+  /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
+  readonly teamed: boolean;
+  /** Which side each player fights for. */
+  readonly sides: readonly number[];
+  /** Which of their side's players each is: 0 for the first. */
+  readonly placesInTeam: readonly number[];
   /** Whether the last of them comes again and again. */
   readonly endless: boolean;
   projectiles: Projectile[] = [];
@@ -117,7 +129,7 @@ export class World {
   /** Where the players' cameras are looking, followed here so shower rocks leave only out of sight (src/framing.ts). */
   sight: Sight;
   over = false;
-  /** The side that won (its player's index, when everyone fights for themselves), or -1 for a draw. */
+  /** The side that won (its player's index, when everyone fights for themselves), or -1 for a draw. Whoever wants players asks `winners`. */
   winner: number | null = null;
   endTimer: number | null = null;
   centralBody: CentralBody;
@@ -127,7 +139,7 @@ export class World {
   energyUsed: number[] = [];
   /** How many saved worlds have replaced this one (loadWorld): after each, an id may belong to something else. */
   loads = 0;
-  /** What waits until every ship has done the same part of its turn, while they take them (takeTurns), and then until every shot has moved, every drone has, and every shot has hit (together). Null at any other time, when it happens at once. */
+  /** What waits until every ship has done the same part of its turn, while they take them (takeTurns), and then until every field has burnt, every shot has moved, every drone has, and every shot has hit (together). Null at any other time, when it happens at once. */
   turns: Turns | null = null;
   /** This world is only a guess at what comes next (src/foresight.ts): a ship without crew left flies on, until the host says it is lost. */
   spares = false;
@@ -165,11 +177,16 @@ export class World {
     if (hazard) this.add(this.hazards, hazard);
 
     this.endless = opts.endless ?? false;
-    this.fleets = ships.map((cfg, i) => [cfg, ...(opts.reserves?.[i] ?? [])]);
+    const { teamFleets } = opts, sides = opts.sides ?? ships.map((_, i) => i);
+    this.teamed = !!teamFleets;
+    this.sides = sides;
+    this.placesInTeam = placesInTeam(sides);
+    this.fleets = ships.map((cfg, i) => teamFleets?.[sides[i]] ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
     // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
     const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
     ships.forEach((cfg, i) => {
-      const s = this.makeShip(cfg, i, biggestHull, opts.sides?.[i]);
+      const s = this.makeShip(cfg, i, biggestHull, sides[i]);
+      if (this.teamed) s.nth = this.placesInTeam[i];
       const crew = opts.crew?.[i], energy = opts.energy?.[i];
       if (crew != null) s.crew = Math.max(1, Math.min(s.crewMax, crew));
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
@@ -200,7 +217,9 @@ export class World {
   }
 
   makeShip(cfg: FittedShip, player: number, biggestHull = cfg.radius, side = player): Ship {
-    const start = this.game.match.startPositions[player % this.game.match.startPositions.length];
+    const { startPositions, teamStartPositions } = this.game.match;
+    const [starts, place] = this.teamed ? [teamStartPositions[TEAMS[side]], this.placesInTeam[player]] : [startPositions, player];
+    const start = starts[place % starts.length];
     // Moved just inside or outside the belt if it would start in it.
     const at = startClearOfBelt(this, start, biggestHull);
     const ship: Ship = {
@@ -375,7 +394,7 @@ export class World {
       if (w.t <= 0) { w.alive = false; this.emit({ type: 'collapse', x: w.x, y: w.y, color: w.color }); }
     }
     this.wells = this.wells.filter((w) => w.alive);
-    updateZones(this);
+    together(this, () => updateZones(this));
     updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
@@ -398,6 +417,9 @@ export class World {
     updateGates(this);
     this.checkEnd();
   }
+
+  /** The players who won: everyone of the side that did. None in a draw, or while the fight goes on. */
+  winners(): number[] { return this.winner === null ? [] : this.ships.filter((s) => s.side === this.winner).map((s) => s.player); }
 
   /** The sides that still have a ship, or one to come. */
   sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive || shipsToCome(this, s) > 0).map((s) => s.side))]; }

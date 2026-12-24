@@ -198,6 +198,25 @@ test('a melee at one keyboard: its seats are filled and emptied, and the fight s
   await expect(page.locator('.player')).toHaveText([/^Player 1/, /^Player 2/, /^Computer 3/, /^Computer 4/]);
   await page.getByRole('button', { name: 'Remove computer 4' }).click();
   await expect(page.locator('.player')).toHaveCount(3);
+  // As two teams, and back.
+  await page.getByRole('button', { name: 'Two teams' }).click();
+  await expect(page.locator('.team-side .name')).toContainText(['Player 1', 'Player 2']);
+  // The list goes along with the row of whoever of the two moves.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.evaluate(() => { for (let i = 0; i < 20; i++) window.kirbyMelee.stepSideBudget(0, 1); });
+  for (let i = 0; i < 9; i++) { await page.keyboard.press('ArrowDown'); await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); }
+  const inList = (row: number) => page.locator('.team-side').first().locator('.team-list').evaluate((list, row) => {
+    const l = list.getBoundingClientRect(), r = list.children[row].getBoundingClientRect();
+    return r.top >= l.top - 1 && r.bottom <= l.bottom + 1;
+  }, row);
+  expect(await page.locator('.team-side .on').count()).toBe(2);
+  expect(await inList(9)).toBe(true);
+  await page.keyboard.press('s');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  expect(await inList(1)).toBe(true);
+  await page.getByRole('button', { name: 'Move Player 2 to the orange team' }).click();
+  await expect(page.locator('.team-side').nth(1).locator('.pilot')).toHaveText([/^Player 2/, /^Computer 3/]);
+  await page.getByRole('button', { name: 'Free for all' }).click();
   await page.getByRole('button', { name: 'Fight!' }).click();
   await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
   // Both people's boxes are across from each other, and the computer's under the second.
@@ -221,25 +240,28 @@ test('the columns of a melee hold all their buttons, on a small phone and in win
       // Keys with long names, of a number pad, take more room.
       else await page.evaluate(() => Object.assign(window.kirbyMelee.config.controls.players[1], { thrust: 'Numpad8', down: 'Numpad5', left: 'Numpad4', right: 'Numpad6', primary: 'NumpadAdd' }));
       await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('melee'); k.addSeat('player 2'); for (let i = 0; i < 3; i++) k.addSeat('computer'); });
-      await expect(page.locator('.player')).toHaveCount(4);
-      for (const [width, height] of phone ? [[568, 320], [667, 375], [932, 430]] : [[700, 600], [960, 640], [1280, 720], [1920, 1080]]) {
-        await page.setViewportSize({ width, height });
-        const out = await page.evaluate(() => [...document.querySelectorAll('.player')].flatMap((column) => {
-          const c = column.getBoundingClientRect();
-          return [...column.querySelectorAll('button, input')].filter((b) => {
-            const r = b.getBoundingClientRect();
-            return r.width > 0 && (r.left < c.left || r.right > c.right || (b.scrollWidth > b.clientWidth + 1 && !b.matches('.keep') /* reaches further than it looks */));
-          }).map((b) => b.textContent);
-        }));
-        expect(out, `${width}x${height}`).toEqual([]);
-        // Nothing is cut off in the middle of a letter, or lies over what is under it.
-        const spoiled = await page.evaluate(() => [...document.querySelectorAll('.player')].flatMap((column) => {
-          const cut = [...column.querySelectorAll('.room-line')].filter((l) => [...l.querySelectorAll('.word')].some((w) => w.getBoundingClientRect().top < l.getBoundingClientRect().bottom - 1 && w.getBoundingClientRect().right > l.getBoundingClientRect().right + 1)).map((l) => l.textContent);
-          const keys = column.querySelector('.keys')?.getBoundingClientRect(), budget = column.querySelector('.budget')!.getBoundingClientRect();
-          return [...cut, keys && keys.height > 0 && (keys.bottom > budget.top + 1 || keys.top < column.getBoundingClientRect().top) && 'keys'].filter(Boolean);
-        }));
-        expect(spoiled, `${width}x${height}`).toEqual([]);
-        if (width >= 900) expect(await page.locator('#players').evaluate((el) => el.scrollWidth - el.clientWidth), `${width} wide`).toBeLessThanOrEqual(0);
+      for (const teams of [false, true]) {
+        await page.evaluate((on) => window.kirbyMelee.setTwoTeams(on), teams);
+        await expect(page.locator('.player, .team-side')).toHaveCount(teams ? 2 : 4);
+        for (const [width, height] of phone ? [[568, 320], [667, 375], [932, 430]] : [[700, 600], [960, 640], [1280, 720], [1920, 1080]]) {
+          await page.setViewportSize({ width, height });
+          const out = await page.evaluate(() => [...document.querySelectorAll('.player, .team-side')].flatMap((column) => {
+            const c = column.getBoundingClientRect();
+            return [...column.querySelectorAll('button, input')].filter((b) => {
+              const r = b.getBoundingClientRect();
+              return r.width > 0 && (r.left < c.left || r.right > c.right || (b.scrollWidth > b.clientWidth + 1 && !b.matches('.keep') /* reaches further than it looks */));
+            }).map((b) => b.textContent);
+          }));
+          expect(out, `${width}x${height}`).toEqual([]);
+          // Nothing is cut off in the middle of a letter, or lies over what is under it.
+          const spoiled = await page.evaluate(() => [...document.querySelectorAll('.player, .team-side')].flatMap((column) => {
+            const cut = [...column.querySelectorAll('.room-line')].filter((l) => [...l.querySelectorAll('.word')].some((w) => w.getBoundingClientRect().top < l.getBoundingClientRect().bottom - 1 && w.getBoundingClientRect().right > l.getBoundingClientRect().right + 1)).map((l) => l.textContent);
+            const keys = column.querySelector('.keys')?.getBoundingClientRect(), budget = column.querySelector('.budget')!.getBoundingClientRect();
+            return [...cut, keys && keys.height > 0 && (keys.bottom > budget.top + 1 || keys.top < column.getBoundingClientRect().top) && 'keys'].filter(Boolean);
+          }));
+          expect(spoiled, `${width}x${height}`).toEqual([]);
+          if (width >= 900) expect(await page.locator('#players').evaluate((el) => el.scrollWidth - el.clientWidth), `${width} wide`).toBeLessThanOrEqual(0);
+        }
       }
     }
     await page.context().close();

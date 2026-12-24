@@ -92,7 +92,7 @@ sticks to syntax that can simply be erased (no `enum` or `namespace`).
 | Player 2 | ← / → | ↑ | . | / |
 
 In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
-the list, down (S / ↓) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target), but in a melee, whose seats have buttons. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
+the list, down (S / ↓) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target). In a melee, whose seats have buttons, it switches sides if there are two teams. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
@@ -331,6 +331,14 @@ The host can give an open seat to a computer pilot with **Add computer**, which 
 Everyone gets a random team that fits a budget (`meleeBudget` in `config/teams.json`, 60 to start with), and keeps or
 redraws ships as in a team battle. Any player can change the mode, and online only the host the budgets and the hazards. An online match starts once everyone is ready.
 When a ship is lost, its player's next one comes in through a gate, and the last player with ships left wins.
+
+**Sides** at the top of the menu makes it a fight of **Two teams**, in any split, instead of a **Free for all**. Each team has one
+list of ships and one budget, the same for both whatever their sizes: `meleeBudget` for each player of the larger team, or what you set by hand.
+Each player starts in one of the first ships, and whoever loses theirs flies the next one that nobody has flown. The last team with ships left wins.
+Shots go through partners, but a hard bump still hurts. The blue team starts on the left and its ships have round rings, the orange team starts on the right and has diamonds
+(`render.teamColors`, `match.teamStartPositions`). The special key, or ⇄, takes a player over to the other team. Online everyone changes their own side and may draw or keep
+their team's ships, and the host moves the computers.
+
 In a melee of three or four, your camera shows everyone up to a limit (`render.camera.maxViewHeight`). Past that it stays with your own ship, and arrows at the edge
 point to the others. Two people at one screen, and whoever is out of ships, or watches, see everyone.
 

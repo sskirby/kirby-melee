@@ -357,6 +357,16 @@ test('the Krusha cannot shoot the drone on its own claw, by gun or by beam, and 
   assert.equal(drone.attached, null);
 });
 
+test('a partner\'s effector leaves alone the drone on a claw, which would then crush one of its own', () => {
+  const w = new World(weightless, ['scrap_krusha', 'bastion_carrier', 'polite_disagreement'].map(byId), { seed: 2, sides: [0, 1, 0] }), [s, t, partner] = w.ships;
+  Object.assign(s, { x: 0, y: 900, vx: 0, vy: 0 }); Object.assign(t, { x: -900, y: -900 }); Object.assign(partner, { x: 0, y: 1000 });
+  assert.ok(w.useAbility(s, 'secondary'));
+  const drone = caughtDrone({ w, s, t, claw: w.projectiles[0] }, 'bastion_carrier');
+  Object.assign(partner, { x: drone.x, y: drone.y + 60, energy: 99 });
+  assert.ok(w.useAbility(partner, 'secondary'));
+  assert.equal(drone.owner, t);
+});
+
 test('light walls leave alone what hangs on a claw, and the claw that holds a ship', () => {
   const scene = thrown('zealot_lantern'), { w, s, t, claw } = scene;
   const drone = caughtDrone(scene, 'bastion_carrier'), missile = missileAt(w, t, claw.x, claw.y);

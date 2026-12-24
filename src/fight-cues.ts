@@ -42,12 +42,12 @@ export class ShipWatch {
 export type ResultCue = 'over' | 'over.draw' | 'over.loss' | 'over.duel';
 
 /**
- * What the end sounds like. `winner`: the player who won (World.winner, as every player is a side of their own), -1 for a draw.
+ * What the end sounds like. `winners`: the players who won (World.winners), none for a draw.
  * `here`: the players flying from this screen (none for a spectator, or when
  * the computer flies both). `moreToCome`: a duel of a team battle that goes on.
  */
-export function resultCue(winner: number | null, here: readonly number[], moreToCome = false): ResultCue {
+export function resultCue(winners: readonly number[], here: readonly number[], moreToCome = false): ResultCue {
   if (moreToCome) return 'over.duel';
-  if (winner === null || winner < 0) return 'over.draw';
-  return here.length && !here.includes(winner) ? 'over.loss' : 'over';
+  if (!winners.length) return 'over.draw';
+  return here.length && !here.some((p) => winners.includes(p)) ? 'over.loss' : 'over';
 }

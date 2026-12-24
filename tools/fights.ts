@@ -69,7 +69,7 @@ export function fly(game: GameConfig, a: ShipConfig, b: ShipConfig, seed: number
   }
   const side = (n: number): Side => {
     const s = world.ships[n];
-    return { ship: s.cfg.id, won: world.over && world.winner === n, killer: s.alive ? null : s.crashedInto?.what ?? 'combat', usedSpecial: usedSpecial[n] };
+    return { ship: s.cfg.id, won: world.winners().includes(n), killer: s.alive ? null : s.crashedInto?.what ?? 'combat', usedSpecial: usedSpecial[n] };
   };
   return { sides: [side(0), side(1)], body: world.theme.centralBody.kind, seconds: world.time };
 }

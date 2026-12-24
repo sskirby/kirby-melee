@@ -39,6 +39,7 @@ import { Arena } from './arena.ts';
 import { abilityOfType } from './abilities/index.ts';
 import { apart, crowdRoom, edgeSpot, follow, followWorld, heldBy, isCrowd, maxViewHeight, OwnView, screenSpots, type Spot, type View } from './framing.ts';
 import { FULL_TURN, fromDegrees, type Radians } from './angles.ts';
+import { fightColors } from './sides.ts';
 import type { PowerUp, Ship, SimEvent, World } from './sim.ts';
 import type { Point } from './entities.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
@@ -123,6 +124,10 @@ export class Renderer {
   revealCloaked: ReadonlySet<number> = new Set();
   /** The players flying from this screen: an ability refused for want of energy shows on their ships. */
   ownSeats: ReadonlySet<number> = new Set();
+  /** The fight being drawn, and each player's colour in it. */
+  private fight?: World;
+  colors: readonly Color[] = [];
+  get teamed(): boolean { return !!this.fight?.teamed; }
   /** Those of them being steered (see ViewHost). */
   steered: ReadonlySet<number> = new Set();
   /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
@@ -338,7 +343,7 @@ export class Renderer {
   powerUpPointer(p: PowerUp, world: World): ReturnType<typeof edgeSpot> { return this.pointer(world, p, 'power-up'); }
 
   private pointer(world: World, p: Point & { r: number }, to: 'ship' | 'power-up'): ReturnType<typeof edgeSpot> {
-    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, isCrowd(world) ? crowdRoom(smallTouchScreen(), to, this.ownSeats.size) : undefined);
+    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, isCrowd(world) ? crowdRoom(smallTouchScreen(), to, this.ownSeats.size, world.teamed) : undefined);
   }
 
   /** Where to point from the edge of the screen to each ship of a crowd that is out of view (unless it is cloaked, or lost), clear of one another and of the `taken` spot. */
@@ -621,6 +626,13 @@ export class Renderer {
     }
   }
 
+  /** Views are about to be made for this world. */
+  private meet(world: World): void {
+    if (world === this.fight) return;
+    this.fight = world;
+    this.colors = fightColors(world);
+  }
+
   /** The view that draws an entity, made now if this is the first time it is asked for. */
   viewOf(e: Drawable): EntityView<Drawable> {
     let view = this.views.get(e.id);
@@ -672,6 +684,7 @@ export class Renderer {
    * for this frame, and the views of things that are gone taken away.
    */
   sync(world: World, frameDt: number): void {
+    this.meet(world);
     if (world.loads !== this.loadsSeen) { this.loadsSeen = world.loads; this.refitViews(world); }
     const live = new Set<number>();
     for (const e of drawables(world)) {
@@ -775,6 +788,7 @@ export class Renderer {
 
   /** Bring the scene `dt` seconds on, up to where the world is now, without drawing it. */
   runOn(world: World, dt: number): void {
+    this.meet(world);
     this.handleEvents(world.drainEvents(), world);
     this.sync(world, dt);
     this.updateParticles(dt);
@@ -810,6 +824,7 @@ export class Renderer {
     this.buildTheme();
     this.rocks ??= prepareRocks(this.gl); // (after the sky and central body, which show first)
     if (world) {
+      this.meet(world);
       this.handleEvents(world.drainEvents(), world);
       if (this.betweenSteps?.world !== world) this.betweenSteps = new BetweenSteps(world);
       this.betweenSteps.draw(share, () => this.moveOn(world, frameDt, realDt), drift);

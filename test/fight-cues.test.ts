@@ -129,12 +129,14 @@ test('a ship that starts a duel low on crew, or blows up, sets off nothing; nor 
 });
 
 test('the end of a duel sounds like what it means to the players at this screen', () => {
-  assert.equal(resultCue(0, [0]), 'over');
-  assert.equal(resultCue(1, [0]), 'over.loss');
-  assert.equal(resultCue(1, [0, 1]), 'over', 'two players at one keyboard: one of them won');
-  assert.equal(resultCue(1, []), 'over', 'nobody here was flying');
-  assert.equal(resultCue(-1, [0]), 'over.draw');
-  assert.equal(resultCue(null, [], true), 'over.duel');
+  assert.equal(resultCue([0], [0]), 'over');
+  assert.equal(resultCue([1], [0]), 'over.loss');
+  assert.equal(resultCue([1], [0, 1]), 'over', 'two players at one keyboard: one of them won');
+  assert.equal(resultCue([1], []), 'over', 'nobody here was flying');
+  assert.equal(resultCue([0, 2], [2]), 'over', 'with a partner');
+  assert.equal(resultCue([0, 2], [1]), 'over.loss');
+  assert.equal(resultCue([], [0]), 'over.draw');
+  assert.equal(resultCue([], [], true), 'over.duel');
 });
 
 const TICK = 1 / 60;

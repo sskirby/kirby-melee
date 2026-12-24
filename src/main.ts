@@ -14,6 +14,7 @@ import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { circleMeetsBox } from './ui-layout.ts';
+import { fightColors, starters, teamColors } from './sides.ts';
 import { shipAfter, shipsToCome } from './sim/gates.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { isPowered } from './sim/abilities.ts';
@@ -62,7 +63,12 @@ const savingReadJson = readJsonWithin(20);
 
 /** The match flow (match-flow.ts) with a page: what draws and sounds it, the keys, and the loop that plays it. */
 export class Game extends MatchFlow {
-  colors: Color[];
+  /** Each player's colour: of the fight on screen or its result if it is a melee, else of the menu. */
+  get colors(): readonly Color[] {
+    const { render } = this.config.game;
+    if (this.fightCrowd && this.world) return fightColors(this.world);
+    return this.inTeams && this.fleets.length ? teamColors(render, this.crowd.map((p) => p.side!)) : render.playerColors;
+  }
   renderer: Renderer;
   keys: Keyboard;
   sound: Sound;
@@ -112,7 +118,6 @@ export class Game extends MatchFlow {
   /** `standIns`: for the unit tests, which have neither a GPU nor a page to draw on (test/bare-game.ts). */
   constructor(config: Config, tweaks: TweakInfo = {}, standIns?: { gpu: Gpu; ui: Ui; editor: (options: ConfigEditorOptions) => ConfigEditor }) {
     super(config, tweaks);
-    this.colors = config.game.render.playerColors;
     this.renderer = new Renderer($('#view'), config.game, standIns?.gpu);
     this.keys = new Keyboard(config.controls, () => this.fighting);
     this.touchUi = watchTouch((on) => {
@@ -135,7 +140,7 @@ export class Game extends MatchFlow {
       this.pageClosing(e.persisted);
     });
     window.addEventListener('pageshow', (e) => { if (e.persisted) takeRoomToReopen(); }); // Back to this page: that was no reload
-    // Engines and beams start again by themselves on return (a charge or spool-up under way in the menu's demo or online stays silent: only its start sounds).
+    // Engines, beams and what is building up (a charge, a flare's warning) start again by themselves on return.
     document.addEventListener('visibilitychange', () => { if (this.hidden) this.sound.pageHidden(); else this.seen(); this.online?.sightChanged(); });
     window.addEventListener('online', () => this.leaderboard.resume());
     window.addEventListener('storage', () => this.leaderboard.otherTab());
@@ -173,6 +178,7 @@ export class Game extends MatchFlow {
     if (this.mode === 'gauntlet') return [this.ship(this.upcoming(0))]; // (who comes is drawn as the run starts)
     // (On the way back to the menu, the battle is gone before the state changes.)
     if (this.state === 'between' && this.teamMatch) return this.teamMatch.nextDuel().ids.map((id) => this.ship(id));
+    if (this.inTeams && this.fleets.length) return starters(this.fleets.map((f) => f.team), this.crowd.map((p) => p.side!)).flatMap((id) => (id ? [this.ship(id)] : [])); // (a guest may be waiting for the host's)
     if (this.withTeams) return this.picks.flatMap((p) => p.team.slice(0, 1).map((id) => this.ship(id)));
     // Online the host draws for Random, so nobody else knows what it will be.
     const known = this.picks.map((p, i) => (p.ship !== RANDOM_SHIP || !this.online || this.online.me === 0 ? this.upcoming(i) : null));
@@ -292,7 +298,6 @@ export class Game extends MatchFlow {
   /** The renderer is rebuilt because arena, central body and backdrop come from the game config; it keeps the GPU context. */
   rulesChanged(): void {
     const { game } = this.config;
-    this.colors = game.render.playerColors;
     this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
   }
 
@@ -319,7 +324,7 @@ export class Game extends MatchFlow {
     const humans = this.mode === 'gauntlet' ? 1 : this.picks.filter((p) => p.human).length;
     const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
-    countEvent(`match/${this.mode}/${who}`);
+    countEvent(`match/${this.mode}${this.inTeams ? '-teams' : ''}/${who}`);
     this.matchStats = new MatchStats({
       mode: this.mode,
       players: who,
@@ -337,7 +342,7 @@ export class Game extends MatchFlow {
       ships: world.ships.map((s) => reportedShip(s.cfg.id)),
       crewStart,
       crewEnd: world.ships.map((s, i) => percent(crew[i], s.cfg.crew)),
-      winner: world.winner ?? -1,
+      winner: world.winners()[0] ?? -1,
       seconds: world.time,
       // Who flew each ship: wins by a person against the computer say little about balance on their own.
       pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? (c.ai.skill === 'normal' ? 'ai' : `ai-${c.ai.skill}`) : 'human')),
@@ -904,7 +909,7 @@ export class Game extends MatchFlow {
     else if (standstill || this.choosing) this.sound.reset();
     else if (running) {
       const v = this.renderer.view;
-      this.sound.update(world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) }, this.world?.ships);
+      this.sound.update(world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) }, this.world?.ships, this.replay?.slow ? SLOW_MOTION : 1);
     }
     this.updateHud();
     // Redraw the UI when something that changes on its own does: which ship each player has, what is held (Esc or a button), the countdown between duels, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.

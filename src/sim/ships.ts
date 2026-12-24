@@ -25,7 +25,7 @@ type Keys = Readonly<Partial<Input>>;
  * What would spoil the ship's own shot (a jump, a cloak...) comes after it, if both keys are down.
  */
 export function takeTurns(world: World, inputs: readonly (Keys | undefined)[]): void {
-  const turns: Turns = { after: [], strikes: [], dying: new Set(), firstNew: world.nextId, rocks: world.solidAsteroids() };
+  const turns: Turns = { after: [], strikes: [], dying: new Set(), firstNew: world.nextId, wrecks: new Set(), chains: [] };
   world.turns = turns;
   const all = (part: (world: World, s: Ship, keys: Keys) => void) => {
     world.ships.forEach((s, i) => { if (s.alive) part(world, s, inputs[i] ?? EMPTY_INPUT); });

@@ -51,6 +51,10 @@ export interface ViewHost {
   material(color: Color, kind: 'glow' | 'solid'): THREE.Material;
   /** Ships drawn in full although cloaked: a player's own, while a local match is paused, so they can find it. */
   revealCloaked: ReadonlySet<number>;
+  /** Each player's colour in this fight. One it has none for is drawn white. */
+  colors: readonly Color[];
+  /** Whether two teams fight in it, whose rings differ in shape. */
+  teamed: boolean;
   /** The players flying from this screen. */
   ownSeats: ReadonlySet<number>;
   /** Those of them who can steer now: none in a replay or once the duel is over. */

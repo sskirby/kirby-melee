@@ -192,5 +192,6 @@ export function dock(world: World, d: Drone): void {
 
 export function killDrone(world: World, d: Drone, violent: boolean): void {
   d.alive = false;
+  if (violent) world.turns?.wrecks.add(d);
   world.emit({ type: violent ? 'explosion' : 'fizzle', x: d.x, y: d.y, size: 20, color: d.color, debris: true, what: 'drone' });
 }

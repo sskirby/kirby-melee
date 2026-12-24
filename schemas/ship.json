@@ -790,6 +790,9 @@
       },
       "range": {
        "$ref": "#/definitions/NonNegative"
+      },
+      "rangeFactor": {
+       "$ref": "#/definitions/NonNegative"
       }
      },
      "required": [

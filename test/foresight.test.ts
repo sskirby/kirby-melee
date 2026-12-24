@@ -2,7 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, type Room } from './room.ts';
+import { fakeSound } from './fakes/synth.ts';
 import { byId, duel } from './arena.ts';
+import { ability } from './helpers.ts';
+import { radians } from '../src/angles.ts';
+import { spawnProjectile } from '../src/sim/projectiles.ts';
 import type { Input } from '../src/types.ts';
 import type { World } from '../src/sim.ts';
 import type { SimEvent } from '../src/entities.ts';
@@ -174,6 +178,23 @@ test('a ship that a guess leaves without crew flies on, and says so', () => {
   assert.deepEqual([s.alive, s.crew, w.spared], [true, 0, true]);
 });
 
+test('a guess has the same blasts as the truth when a molecular disruptor destroys a ship, or one beside it would be shown twice', () => {
+  const [truth, guess] = [false, true].map((spares) => {
+    const { w, s, t } = duel('formic_breaker', 'talon_interceptor');
+    w.spares = spares;
+    const at = (owner: typeof s, x: number, y: number) => spawnProjectile(w, owner, { x, y, angle: radians(0), speed: 0, ab: ability(owner.cfg, 'secondary', 'projectile') });
+    const bomb = at(s, 0, 900);
+    bomb.age = bomb.lifetime - w.dt / 2;
+    at(t, 0, 960);
+    Object.assign(t, { x: 60, y: 900, crew: 3 });
+    w.step([]);
+    assert.equal(t.alive, spares);
+    return w.events.flatMap((e) => (e.type === 'explosion' && e.what === 'blast' ? [[e.x, e.y]] : []));
+  });
+  assert.equal(truth.length, 3);
+  assert.deepEqual(guess, truth);
+});
+
 test('the guest\'s own pause stops what it sees at once, and going on starts it again', async () => {
   const { r, ahead, play } = await flying();
   r.guest.togglePause();
@@ -184,6 +205,32 @@ test('the guest\'s own pause stops what it sees at once, and going on starts it 
   play(1);
   assert.ok(ahead.world.time > time + 0.5);
   play(0.5, compare(r, (guess, truth) => assert.deepEqual(guess, truth)));
+});
+
+test('a charge that the host\'s pause took back is heard when the guest starts it again', async () => {
+  const r = await room();
+  r.guest.pick({ ship: 'red_marlin' });
+  r.settle();
+  r.ready();
+  r.play(5, 60, WAY);
+  const { ahead } = r.guest.online!, { sound, synth, clock } = fakeSound({ events: { charge: 'whine' }, sounds: { whine: {} } });
+  r.guest.happened = (ev, world) => sound.onEvent(ev, world);
+  // (As Game.show does: held in a pause, its clock and all.)
+  const play = (s: number) => r.play(s, 60, WAY, () => { if (!ahead!.paused) { clock.currentTime += 1 / 60; sound.update(ahead!.world); } });
+  const charging = () => !!ahead!.world.ships[1].holdCharge;
+  r.host.togglePause();
+  r.guest.held = keys({ primary: true });
+  play(0.05);
+  assert.deepEqual([charging(), synth.sounding().length], [true, 1]);
+  r.guest.held = keys();
+  play(1);
+  assert.deepEqual([ahead!.paused, charging()], [true, false], 'the pause came first');
+  r.host.togglePause();
+  play(0.2); // (sooner than the guess tells one charge from another)
+  assert.deepEqual([ahead!.paused, synth.sounding().length], [false, 0]);
+  r.guest.held = keys({ primary: true });
+  play(0.1);
+  assert.deepEqual([charging(), synth.sounding().length], [true, 1]);
 });
 
 test('while no word comes the fight goes on for a moment, and then waits', async () => {

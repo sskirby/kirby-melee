@@ -82,7 +82,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot's `radius` (1 if left out); what it hits doesn't change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
 | `corrode` |  | Keeps eating the hull after a hit: { damage, ticks, interval (s) }. |
-| `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every asteroid in the blast blows up too. |
+| `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock's being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it. |
 | `spawnAt` |  | "enemy" beams the shot in right beside the enemy (if it is within `range`), drifting with it. |
 | `zone` |  | Leaves a damaging field where it stops (or on release, with burstOnRelease): { radius, damagePerSecond, duration (s) }. |
 | `orbit` |  | Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is. |
@@ -127,7 +127,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 | `energyDrain` | `0` | Energy the target ship loses on a hit, unless a shield or invulnerability stops it. |
 | `autoAim` |  | Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces. |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
-| `chain` |  | Arcs on from what it hits to more targets: { jumps, range }. |
+| `chain` |  | Arcs on from the first thing it hits, whatever that is, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far). |
 | `duration` | `0.1` | Seconds the beam stays on screen (it hits only once). |
 | `width` | `3` | How thick the beam is drawn. Most beams hit only along their centre line; a "tendril" look hits anything its whole writhing band touches, which is much wider. |
 | `sweepTime` | `0.5` | With sweepArc: seconds the sweep takes. |
@@ -464,6 +464,15 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `match.startPositions[].x` | Start position, across. |
 | `match.startPositions[].y` | Start position, up. |
 | `match.startPositions[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
+| `match.teamStartPositions` | Where the players start in a melee of two teams: each team has a side of the central body. |
+| `match.teamStartPositions.blue` | The blue team's places, one per player, as in startPositions. |
+| `match.teamStartPositions.blue[].x` | Start position, across. |
+| `match.teamStartPositions.blue[].y` | Start position, up. |
+| `match.teamStartPositions.blue[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
+| `match.teamStartPositions.orange` | The orange team's places, one per player, as in startPositions. |
+| `match.teamStartPositions.orange[].x` | Start position, across. |
+| `match.teamStartPositions.orange[].y` | Start position, up. |
+| `match.teamStartPositions.orange[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
 | `match.startOrbiting` | Ships start on a circular orbit round the central body (counter-clockwise), so nobody falls straight in. |
 | `match.endDelay` | Seconds the match keeps running after the loss that decides it, before the result shows. |
 | `match.replaySeconds` | How long before that loss "Watch replay" on the result screen starts, in seconds. Its timeline goes back to the rest of the fight. |
@@ -498,6 +507,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.starCount` | Background stars. |
 | `render.showGravityRings` | Faint rings round the central body hinting at its pull. |
 | `render.playerColors` | Each player's colour (#hex): their ring, their panel, their name, the lights of their drones, the exhaust of homing shots that have one, and the ring round shots with the look `mine`. |
+| `render.teamColors` | The colours of the players in a melee of two teams, used wherever playerColors are in other fights. The orange team's rings are diamonds, too. |
+| `render.teamColors.blue` | The blue team's colours, one per player. |
+| `render.teamColors.orange` | The orange team's colours, one per player. |
 | `render.showPlayerRings` | The coloured ring under each ship that shows whose it is. |
 | `render.showShipGauges` | Crew (green, left) and energy (blue, right) as thin arcs just outside each ship's ring, so players needn't look at the corner panels. |
 | `render.showWayOut` | An arrow by a player's ship that is too deep in the central body's pull to climb out, pointing the way to burn. It turns green once the ship points near enough that way. |
