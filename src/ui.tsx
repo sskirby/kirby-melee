@@ -14,7 +14,7 @@ import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } fr
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { keyLabel } from './input.ts';
+import { isTextBox, keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, unsentNews } from './gauntlet-ui.tsx';
@@ -65,6 +65,14 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
   container.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat && onButton(e)) e.preventDefault(); });
   // The mouse never gives a button the focus (and takes it from where it was), or Enter and Space would press that button again.
   container.addEventListener('mousedown', (e) => { if (onButton(e)) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); } });
+  // Screens give a button the focus for the keyboard, and browsers ring it even after a tap or a click. styles.css leaves
+  // the ring out while a pointer was used last. A touch screen starts that way: no key has been pressed yet.
+  const page = document.documentElement;
+  if (window.matchMedia('(pointer: coarse)').matches) page.dataset.pointer = 'touch';
+  window.addEventListener('pointerdown', (e) => { page.dataset.pointer = e.pointerType; }, true);
+  // A phone's keyboard on the screen sends keys too, to a text box. Only Tab from one says there is a real keyboard.
+  const onScreen = (e: KeyboardEvent) => e.key !== 'Tab' && isTextBox(e.target) && ['touch', 'pen'].includes(page.dataset.pointer ?? '');
+  window.addEventListener('keydown', (e) => { if (!onScreen(e)) delete page.dataset.pointer; }, true);
   // Once the "could not start" screen has taken over, whatever the game still does draws nothing.
   return { render: () => { if (mounted === root) draw(); } };
 }
