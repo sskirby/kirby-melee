@@ -531,12 +531,12 @@ test('the tab of a host who looks elsewhere says that someone joined, until the 
   assert.equal(document.title, title);
 });
 
-test('a host who watches a replay of the match still sends the guest its last keys, so that it can play to the end', async () => {
-  const { p, r, them } = await dueling(hosting), { game } = p, lock = game.online!.lock!;
-  // The host's last keys are lost on the way: it has the ending, and the guest is held up short of it.
-  r.hostLink.loses = (m) => m.type === 'in';
+test('a host who watches a replay of the match still sends the guest its last ticks, so that it can play to the end', async () => {
+  const { p, r, them } = await dueling(hosting), { game } = p;
+  // The host's word on the last ticks is lost on the way: it has the ending, and the guest is held up short of it.
+  r.hostLink.loses = (m) => m.type === 'ticks';
   game.world!.ships[1].alive = false;
-  game.world!.endTimer = (lock.scheduledTo + 1.5 - lock.tick) * game.world!.dt;
+  game.world!.endTimer = 5.5 * game.world!.dt;
   r.runUntil(() => game.state === 'over', 'the host\'s match is over');
   r.run(5);
   assert.equal(them.state, 'playing');
@@ -919,18 +919,16 @@ test('after a resync the guest draws the host\'s things as what they are, whatev
 });
 
 test('an online pause that lands in the middle of a frame leaves the ships clear and still', async () => {
-  // A fixed delay: the two long frames below are as long as it makes them.
-  const { p } = await dueling(() => hosting({ host: { 'config/net.json': { adaptiveDelay: false } } })), k = p.game, lock = k.online!.lock!, w = k.world!;
+  const { p } = await dueling(hosting), k = p.game, lock = k.online!.lock!, w = k.world!;
   k.setRendering(true);
   Object.assign(w.ships[0], { x: -600, y: 900, vx: 800, vy: 0 });
   Object.assign(w.ships[1], { x: 600, y: 900, vx: -800, vy: 0 });
   // The ships have jumped, and the one frame before the pause isn't enough for the camera to follow.
   k.renderer.updateCamera(w, 0, true);
-  // The guest's keys are all here, so that the host can play long frames.
-  for (let t = 0; t < 200; t++) if (!lock.inputs[1].has(lock.tick + t)) lock.inputs[1].set(lock.tick + t, 0);
   k.acc = 0;
   lock.request = 'pause';
-  const at = () => w.ships.map((s) => k.renderer.shipView(s.id)!.obj.position.x), frame = (lock.delayTicks - 2) * w.dt; // the pause takes effect two steps into the second one
+  lock.pauseFrom = lock.tick + 12;
+  const at = () => w.ships.map((s) => k.renderer.shipView(s.id)!.obj.position.x), frame = 10 * w.dt; // the pause takes effect two steps into the second one
   k.tick(frame);
   assert.equal(lock.paused, false);
   k.tick(frame);
@@ -939,4 +937,22 @@ test('an online pause that lands in the middle of a frame leaves the ships clear
   assert.equal(spots.length, 2);
   for (const s of spots) assert.ok(p.html('id="pause"').includes(`at ${Math.round(s.x)}px ${Math.round(s.y)}px`), 'the dimming has a hole at the ship');
   for (let i = 0; i < 10; i++) { k.tick(1 / 90); assert.deepEqual(at(), first, 'the ships hold still'); }
+});
+
+test('a guest whose page stood still for a moment plays what it missed at once', async () => {
+  const { p: { game }, r } = await dueling(joined);
+  r.run(30);
+  const lock = game.online!.lock!;
+  const loop = Object.assign(globalThis, { requestAnimationFrame: () => 0 });
+  try {
+    game.manual = false;
+    game.frame(game.last + 1000 / 60);
+    // (The host plays on, and its word waits for our page.)
+    for (let i = 0; i < 30; i++) r.host.tick(1 / 60);
+    r.settle();
+    const { tick, backlog } = lock;
+    assert.ok(backlog >= 55, `${backlog}`);
+    for (const ms of [500, 1000 / 60, 1000 / 60]) game.frame(game.last + ms);
+    assert.ok(lock.tick - tick >= 55, `${lock.tick - tick} ticks in three frames`);
+  } finally { Reflect.deleteProperty(loop, 'requestAnimationFrame'); }
 });

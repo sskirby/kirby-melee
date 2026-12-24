@@ -721,8 +721,8 @@ export abstract class MatchFlow {
   /** `dt` seconds go by: play the match on, or whatever else is on screen. */
   advance(dt: number): void {
     const lock = this.online?.lock;
-    // The match is over here, but the other side may have lost our last keys and still be
-    // playing towards the end: keep sending them until it says it has them.
+    // The match is over here, but the guest may have lost our word on the last ticks and still be
+    // playing towards the end: keep sending it until it says it has it.
     if (lock && this.state === 'over') lock.flush();
     if (lock && this.state === 'playing') this.online!.step(lock, dt);
     else this.playWorld(dt);

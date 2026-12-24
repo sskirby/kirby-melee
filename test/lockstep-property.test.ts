@@ -20,14 +20,14 @@ interface Frame {
   ticks: number;
   /** Held keys, packed. */
   keys: number;
-  /** Its keys message is lost. */
+  /** Its keys message (the guest's keys, or the host's word on what was played) is lost. */
   lose: boolean;
   /** Frames its keys message takes beyond the usual, so that later ones can overtake it. */
   late: number;
   /** What this side sends on the ordered channel (fingerprints, resyncs, snapshots) is held up from now on, or let through again. */
   hold?: boolean;
   ask?: 'pause' | 'resume';
-  /** A new input delay to aim for. */
+  /** A new input delay to aim for (the guest's, in the game). */
   retune?: number;
   /** The guest's world drifts by a hair. (Nothing if this is the host's frame.) */
   drift?: boolean;
@@ -71,7 +71,7 @@ function play({ delay, hashEvery, frames }: Match): void {
 
   const sides = ([0, 1] as const).map((me) => {
     const lock = new Lockstep({ world: new World(calm, [ships[2], ships[5]], { seed: 7 }), me, delayTicks: delay, hashEvery, send: (m) => {
-      if (m.type !== 'in') ordered[1 - me].push(wire(m));
+      if (m.type !== 'in' && m.type !== 'ticks') ordered[1 - me].push(wire(m));
       else if (!current.lose) keys[1 - me].push({ at: now + LATENCY + current.late, m: wire(m) });
     } });
     lock.onTick = (t, p1, p2) => { assert.equal(t, played[me].length, 'a tick played twice, or passed over'); played[me].push([p1, p2]); };
@@ -94,14 +94,15 @@ function play({ delay, hashEvery, frames }: Match): void {
     side.flush();
 
     for (; compared < Math.min(host.tick, guest.tick); compared++) assert.deepEqual(played[1][compared], played[0][compared], `other keys at tick ${compared}`);
-    assert.ok(host.tick <= guest.scheduledTo && guest.tick <= host.scheduledTo, 'played a tick the other had not sent keys for');
+    assert.ok(guest.tick <= host.tick, 'the guest played a tick before the host');
+    assert.ok(host.tick <= guest.tick + 121 + guest.delayTicks + 30, 'the host left the guest behind');
   };
   frames.forEach(step);
 
   // The network recovers. Both play on to the same tick, far enough to compare fingerprints and to
   // get over a drift, then send what is left.
   held.fill(false);
-  const end = Math.max(host.tick, guest.tick) + 2 * hashEvery + 60;
+  const end = host.tick + 2 * hashEvery + 60;
   const good = (who: 0 | 1, ticks: number) => step({ who, ticks, keys: 0, lose: false, late: 0 });
   for (let i = 0; i < 400 && (host.tick < end || guest.tick < end); i++) for (const who of [0, 1] as const) good(who, Math.max(0, Math.min(4, end - sides[who].tick)));
   for (let i = 0; i < 12; i++) for (const who of [0, 1] as const) good(who, 0);
@@ -113,7 +114,8 @@ function play({ delay, hashEvery, frames }: Match): void {
   // (The fingerprint leaves some of the world out.)
   assert.deepEqual(wire(saveWorld(guest.world)), wire(saveWorld(host.world)));
   assert.ok(guest.resyncs <= drifts, `${guest.resyncs} resyncs for ${drifts} drifts`);
-  assert.deepEqual([host.acked, guest.acked], [host.scheduledTo, guest.scheduledTo], 'keys the other side never said it has');
+  assert.deepEqual([host.acked, guest.acked], [host.tick, guest.scheduledTo], 'ticks or keys the other side never said it has');
+  assert.equal(host.theirsTo, guest.scheduledTo);
   assert.ok(!host.owesAck && !guest.owesAck, 'would go on sending for ever');
 }
 

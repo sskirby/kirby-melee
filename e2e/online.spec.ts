@@ -344,12 +344,13 @@ test('the online status bar covers nothing in the picker or the match\'s screens
 });
 
 test('while the other player\'s game has gone quiet, the ships standing still make no sound or exhaust', async ({ browser }) => {
-  // A fixed input delay: how far a once-a-second opponent gets depends on it, and a ping (sent by the real clock) would cut it mid-test.
-  const host = await player(browser, undefined, { adaptiveDelay: false });
+  const host = await player(browser);
   const guest = await player(browser);
   await connect(host, guest);
   await host.page.keyboard.press('Shift'); // browsers only start audio after a key press or click
   await host.page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  // (Always the same arena: the host flies blind for some seconds, and in some it would crash.)
+  await host.page.evaluate(() => { crypto.getRandomValues = (into) => { (into as unknown as Uint32Array).fill(1); return into; }; });
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await host.page.keyboard.down('KeyW');
@@ -377,18 +378,22 @@ test('while the other player\'s game has gone quiet, the ships standing still ma
   });
   expect(quiet).toEqual({ waiting: true, hiccup: 1, after: 0, puffs: 0 });
 
-  // Its page runs again, but only once a second: the picture, and so the camera, keeps up with the match.
+  // Its page runs for a moment now and then. The match goes on, and until it is sure to, the notice stays: the picture, and so the camera, keeps up with the match.
   const at = () => host.page.evaluate(() => { const k = window.kirbyMelee; return { waiting: k.netWaiting(), drawn: k.renderer.time, played: k.online!.lock!.tick * k.world!.dt }; });
   await host.page.evaluate(() => window.kirbyMelee.setRendering(true));
-  const before = await at();
+  let played = 0;
   for (let s = 0; s < 3; s++) {
+    await host.page.evaluate(() => { const k = window.kirbyMelee; for (let i = 0; i < 200 && !(k.online!.stalled > k.config.net.waitingNoticeSeconds); i++) k.tick(1 / 60); });
+    const before = await at();
+    expect(before.waiting).toBe(true);
     await guest.page.evaluate(() => { for (let i = 0; i < 15; i++) window.kirbyMelee.tick(1 / 60); });
-    await host.page.evaluate(() => { for (let i = 0; i < 60; i++) window.kirbyMelee.tick(1 / 60); });
+    await host.page.evaluate(() => { for (let i = 0; i < 15; i++) window.kirbyMelee.tick(1 / 60); });
+    const after = await at();
+    expect(after.waiting).toBe(true);
+    expect(after.drawn - before.drawn).toBeCloseTo(after.played - before.played, 5);
+    played += after.played - before.played;
   }
-  const after = await at();
-  expect(after.waiting).toBe(true);
-  expect(after.played - before.played).toBeGreaterThan(0.4);
-  expect(after.drawn - before.drawn).toBeCloseTo(after.played - before.played, 5);
+  expect(played).toBeGreaterThan(0.4);
   await host.page.evaluate(() => window.kirbyMelee.setRendering(false));
 
   // It comes back, and so does the engine, once play has run on for half a second.
