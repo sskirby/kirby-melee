@@ -1059,3 +1059,22 @@ test('on the pause screen a tap on the speaker opens the volume slider, the only
   await expect(slider).toBeVisible();
   expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(false);
 });
+
+test('a tap leaves no focus ring behind, and a key brings it back', async ({ page }) => {
+  await openGame(page);
+  const ring = (sel: string) => page.locator(sel).evaluate((el) => getComputedStyle(el).outlineStyle);
+  await page.locator('#btn-how').tap();
+  await expect(page.locator('#btn-how-close')).toBeFocused(); // (still there for a keyboard or a screen reader)
+  expect(await ring('#btn-how-close')).toBe('none');
+  await page.keyboard.press('Shift');
+  expect(await ring('#btn-how-close')).toBe('solid');
+  await page.locator('#btn-how-close').tap();
+
+  // The pause's own highlight, on the button Enter would press, goes the same way.
+  await page.evaluate(() => window.kirbyMelee.startMatch());
+  await tick(page);
+  await page.locator('#touch-pause').tap();
+  expect(await ring('#btn-resume')).toBe('none');
+  await page.keyboard.press('Shift');
+  expect(await ring('#btn-resume')).toBe('solid');
+});

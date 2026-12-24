@@ -65,6 +65,12 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
   container.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat && onButton(e)) e.preventDefault(); });
   // The mouse never gives a button the focus (and takes it from where it was), or Enter and Space would press that button again.
   container.addEventListener('mousedown', (e) => { if (onButton(e)) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); } });
+  // Screens give a button the focus for the keyboard, and browsers ring it even after a tap or a click. styles.css leaves
+  // the ring out while a pointer was used last. A touch screen starts that way: no key has been pressed yet.
+  const page = document.documentElement;
+  if (window.matchMedia('(pointer: coarse)').matches) page.dataset.pointer = 'touch';
+  window.addEventListener('pointerdown', (e) => { page.dataset.pointer = e.pointerType; }, true);
+  window.addEventListener('keydown', () => { delete page.dataset.pointer; }, true);
   // Once the "could not start" screen has taken over, whatever the game still does draws nothing.
   return { render: () => { if (mounted === root) draw(); } };
 }
