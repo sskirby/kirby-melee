@@ -584,14 +584,19 @@ test('a ship with a battering ram shows what it covers, on its nose and nowhere 
   k.tick(1 / 60);
   const [s, t] = k.world!.ships, { ram } = k.renderer.shipView(s.id)!;
   assert.equal(k.renderer.shipView(t.id)!.ram, undefined);
-  const { thetaStart, thetaLength } = (ram!.geometry as RingGeometry).parameters, arc = toRadians(upgrade.fit!.ram!.arc);
-  near(thetaLength, arc, 1e-9);
-  near(thetaStart, -arc / 2, 1e-9);
-  const shown = () => ram!.visible ? ram!.material.opacity : 0, plain = shown();
-  assert.ok(plain > 0.5);
+  const half = toRadians(upgrade.fit!.ram!.arc) / 2, { uHalf, uK, uAlpha } = ram!.mesh.material.uniforms;
+  near(uHalf.value, half, 1e-9);
+  const heat = () => { k.tick(1 / 60); return uK.value; };
+  s.vx = s.vy = 0;
+  assert.equal(heat(), 0);
+  s.vx = 200;
+  const warm = heat();
+  s.vx = 400;
+  assert.ok(warm > 0 && heat() > warm, 'longer flames the faster it goes');
+  assert.equal(uAlpha.value, 1);
   s.cloak = t.cloak = 9;
   play(k, 60);
-  assert.ok(shown() < plain / 2, 'it gives a cloaked ship away');
+  assert.ok(uK.value === 0 && uAlpha.value < 0.5, 'it gives a cloaked ship away');
 });
 
 test('a hot exhaust is drawn as fire, which goes out', async () => {
