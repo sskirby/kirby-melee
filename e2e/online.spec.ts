@@ -60,7 +60,7 @@ async function spectate(host: Player, spectator: Player) {
   await fakeLink(host.page, spec, relay);
   await fakeLink(spectator.page, '__link', '__relay');
   expect(await host.page.evaluate((spec) => window.__link.onSpectator!((window as unknown as Record<string, FakeLink>)[spec]), spec)).toBe(true);
-  await spectator.page.evaluate(() => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 2, 'TEST'));
+  await spectator.page.evaluate(() => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, -1, 'TEST')); // (SPECTATOR in src/net.ts)
 }
 
 /** Step the games in turn, as the real-time loop would. */
