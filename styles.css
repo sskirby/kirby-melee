@@ -89,6 +89,10 @@
   ::-webkit-scrollbar-thumb:hover { background-color: #43547d; }
 }
 
+/* A page that is zoomed in all the same (stopZoom in src/screen.ts) can be pinched back, even in a fight, which takes every other touch. */
+.zoomed, .zoomed * { touch-action: manipulation; }
+.zoomed .touch-none { touch-action: pinch-zoom; }
+
 /* The pause menu's highlight gives way to the focus on another button, as Enter presses that one. (Outside the layers, or the utility class that draws it would win.) */
 body:has(button:focus-visible:not(.sel)) button.sel { outline: none; }
 /* A finger has no use either for the ring on what Enter would press (`selected`: the pause's buttons, the gauntlet's
