@@ -172,6 +172,8 @@ function buildingUp(s: Ship, ev: BuildUpEvent): boolean {
 /** Seconds a build-up takes to fade when it is cut short, and how near its end it counts as finished. */
 const BUILD_UP_FADE = 0.05;
 const BUILD_UP_MARGIN = 0.1;
+/** A gate that opens in fewer seconds than this is not heard doing so. */
+const GATE_LEAST = 0.2;
 /** Seconds for everything to fade out as the fight is paused. */
 const PAUSE_FADE = 0.02;
 
@@ -554,6 +556,8 @@ export class Sound {
   held = new Map<string, { name: string; ship: number; until: number }>();
   /** Charge and spool-up sounds under way: `${event}:${shipId}`, and the slot of a charge. They stop short when the ship does (updateBuildUps). */
   buildUps = new Map<string, BuildUp>();
+  /** The gates heard opening, by their player, and when each sound will have run its course. */
+  private gates = new Map<number, { gain: GainNode; done: number }>();
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
   /** The players flying from this screen: only they hear that their ship is low on crew or energy. */
   ownSeats: ReadonlySet<number> = new Set();
@@ -745,6 +749,7 @@ export class Sound {
   reset(): void {
     this.held.clear();
     for (const key of [...this.buildUps.keys()]) this.stopBuildUp(key);
+    for (const player of [...this.gates.keys()]) this.stopGate(player);
     for (const key of [...this.loops.keys()]) this.stopLoop(key, true);
   }
 
@@ -801,6 +806,7 @@ export class Sound {
         this.play(ev2sound[`hazard.${ev.hazard}.${ev.phase}`], ev.x, { time: ev.time });
         return;
       }
+      case 'gate': this.play(ev2sound['gate.arrived'], ev.x); return;
       case 'powerUp': this.play(ev2sound[`powerUp.${ev.phase}`], ev.x); return;
       case 'hit': case 'impact': case 'deflect': {
         // By weapon: "hit.<look>", then "hit.kinetic" / "hit.energy", then plain "hit".
@@ -868,6 +874,27 @@ export class Sound {
     }
     for (const key of [...this.loops.keys()]) if (!want.has(key)) this.stopLoop(key);
     this.updateBuildUps(world);
+    this.updateGates(world);
+  }
+
+  /**
+   * Gates that are opening. They are watched, rather than told of by an event, so that one that was cut short, by a stall
+   * online say, is heard again for the time it has left. Once the fight is decided they go back to closed, in silence.
+   */
+  private updateGates(world: World): void {
+    const opening = world.endTimer === null ? world.gates.filter((g) => g.t > 0) : [];
+    for (const player of [...this.gates.keys()]) if (!opening.some((g) => g.player === player)) this.stopGate(player);
+    for (const g of opening) {
+      if (this.gates.has(g.player) || g.t < GATE_LEAST) continue;
+      const played = this.play(this.cfg.events['gate.opening'], g.x, { time: g.t });
+      if (played) this.gates.set(g.player, { gain: played.gain, done: this.ctx!.currentTime + g.t - BUILD_UP_MARGIN });
+    }
+  }
+
+  private stopGate(player: number): void {
+    const { gain, done } = this.gates.get(player)!;
+    this.gates.delete(player);
+    if (this.ctx && this.ctx.currentTime < done) fadeOut(gain, this.ctx.currentTime);
   }
 
   /** A ship starts charging a shot or spooling up a jump: one such sound a weapon, so a quick second press takes over from the first. */
@@ -892,7 +919,7 @@ export class Sound {
     const b = this.buildUps.get(key);
     if (!b || !this.ctx) return;
     this.buildUps.delete(key);
-    b.gain.gain.setTargetAtTime(0, this.ctx.currentTime, BUILD_UP_FADE / 3);
+    fadeOut(b.gain, this.ctx.currentTime);
   }
 
   // ---------------------------------------------------------------- playing
@@ -992,6 +1019,9 @@ export class Sound {
     return ctx.startRendering();
   }
 }
+
+/** Cut a build-up short. */
+function fadeOut(gain: GainNode, now: number): void { gain.gain.setTargetAtTime(0, now, BUILD_UP_FADE / 3); }
 
 /** Seconds a one-shot recipe lasts, before its reverb tail. */
 function recipeLength(r: Recipe, time = 0.5): number {

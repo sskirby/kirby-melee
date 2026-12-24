@@ -621,19 +621,32 @@ test('a ship with a gun that points backwards aims its storm, which does not, ah
   assert.equal(think(at).left, true);
 });
 
-test('the computer Basilica Dreadnought stays side-on to a distant enemy', () => {
-  const keys = steering(both(enemyAt(900, 90), energy(5)), 'basilica_dreadnought');
-  assert.deepEqual([keys.left, keys.right], [false, false]);
+test('the computer Basilica Dreadnought leans in at an enemy beyond the reach of its broadside, and is side-on to one within it', () => {
+  // Which way it turns with an enemy at rest this far off, `side` degrees to its left.
+  const turns = (distance: number, side: number) => { const { left, right, thrust } = steering(both(enemyAt(distance, side), energy(5)), 'basilica_dreadnought'); return `${left ? 'left' : right ? 'right' : 'neither'}${thrust ? ', burning' : ''}`; };
+  assert.equal(turns(900, 90), 'left, burning', 'side-on to it');
+  assert.equal(turns(900, 60), 'neither, burning', 'leaning in');
+  assert.equal(turns(900, 45), 'right, burning', 'leaning in too far');
+  assert.equal(turns(900, -90), 'right, burning', 'with the other deck');
+  assert.equal(turns(900, -60), 'neither, burning');
+  assert.equal(turns(600, 90), 'neither, burning', 'within reach');
+  assert.equal(turns(600, 60), 'right, burning');
+  assert.equal(turns(630, 90), 'neither, burning', 'just past where it fires, ready to');
 });
 
-test('the computer Ravager Hulk closes in on an enemy that waits for it', () => {
-  const { w, s, t } = scene(byId('ravager_hulk'));
+test('a computer ship whose guns point backwards or sideways closes in on an enemy that waits for it', () => {
   const none: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
-  enemyAt(700, 180)({ w, s, t });
-  const pilot = new AIPilot(w, s);
-  let nearest = Infinity;
-  for (let i = 0; i < 10 / w.dt; i++) { w.step([pilot.update(), none]); nearest = Math.min(nearest, w.arena.distance(s, t)); }
-  assert.ok(nearest < 220, `came no nearer than ${nearest.toFixed(0)}`);
+  // The Basilica starts side-on, its guns lined up but out of reach, and is there to fire them: it can't stop, so it only has to stay near.
+  for (const [ship, side, near, end] of [['ravager_hulk', 180, 220, Infinity], ['basilica_dreadnought', 90, 650, 800], ['basilica_dreadnought', -90, 650, 800]] as const) {
+    const { w, s, t } = scene(byId(ship));
+    enemyAt(700, side)({ w, s, t });
+    const pilot = new AIPilot(w, s);
+    let nearest = Infinity;
+    for (let i = 0; i < 10 / w.dt; i++) { w.step([pilot.update(), none]); nearest = Math.min(nearest, w.arena.distance(s, t)); }
+    const last = w.arena.distance(s, t);
+    assert.ok(nearest < near, `${ship} at ${side} came no nearer than ${nearest.toFixed(0)}`);
+    assert.ok(last < end, `${ship} at ${side} ended ${last.toFixed(0)} away`);
+  }
 });
 
 test('the computer Psion Arbiter aims its storm ahead of an enemy beyond the reach of its beam', () => {
