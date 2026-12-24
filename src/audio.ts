@@ -845,10 +845,10 @@ export class Sound {
     return byLook ?? map[`ability.${ab.type}`] ?? null;
   }
 
-  /** Per-frame: continuous sounds (engines, tractor beams), shields that ran out, low crew, and the stereo listener. */
-  update(world: World | null | undefined, view?: { x: number; width?: number }): void {
+  /** Per-frame: continuous sounds (engines, tractor beams), shields that ran out, low crew, and the stereo listener. `told`: see ShipWatch.look. */
+  update(world: World | null | undefined, view?: { x: number; width?: number }, told?: readonly Ship[]): void {
     if (!world) return;
-    const cues = this.watch.look(world.ships); // even while nothing can be heard, or old news would sound once it can
+    const cues = this.watch.look(world.ships, told); // even while nothing can be heard, or old news would sound once it can
     if (!this.ready) return;
     this.letGo();
     if (view) this.listener = { x: view.x, halfWidth: Math.max(200, (view.width ?? world.arena.width) / 2), arena: world.arena };

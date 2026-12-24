@@ -152,6 +152,8 @@ export abstract class MatchFlow {
   recording: Recording | null = null;
   /** The result screen's replay, while it is watched or getting ready. The state stays 'over', so online play goes on as on that screen. */
   replay: Replay | null = null;
+  /** What made this world, to make another like it. */
+  setup: FightSetup | null = null;
   /** The world the result screen is about, while a replay's is shown. */
   resultWorld: World | null = null;
 
@@ -180,6 +182,11 @@ export abstract class MatchFlow {
   abstract render(): void;
   /** Other rules or ships are in use (`config`). */
   abstract rulesChanged(): void;
+  /** The world to draw and hear: online, a guest's screen is ahead of what the host has told it (src/foresight.ts). */
+  get shown(): World | null {
+    const ahead = this.online?.ahead;
+    return ahead && ahead.truth === this.world ? ahead.world : this.world;
+  }
   /** `world` is a new fight, about to be shown. */
   abstract fightReady(world: World): void;
   /** Something happened in the fight on screen. */
@@ -218,7 +225,7 @@ export abstract class MatchFlow {
   }
 
   /** An online match paused by either player. */
-  get onlinePaused(): boolean { return !!this.online?.lock?.paused && this.state === 'playing'; }
+  get onlinePaused(): boolean { return !!this.online?.paused && this.state === 'playing'; }
 
   /** A fight, or how it ended, is on screen: it stays there should the other player leave. */
   get showsMatch(): boolean { return this.state === 'playing' || this.state === 'between' || this.state === 'over' || this.state === 'stopped'; }
@@ -475,7 +482,7 @@ export abstract class MatchFlow {
     this.teamMatch = this.gauntlet = null;
     // Online, only this player goes back to the picker: the other may be ready already, and still is.
     this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
-    if (this.online) this.online.lock = null;
+    if (this.online) this.online.lock = this.online.ahead = null;
     this.setOverlay('menu');
     this.startDemo();
     this.online?.sendPick(); // last: it tells spectators which screen the host is on
@@ -525,13 +532,16 @@ export abstract class MatchFlow {
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
+    this.setup = setup;
     this.recording = new Recording(setup, world);
     this.replay = this.resultWorld = null;
     const crewStart = world.ships.map((s) => percent(s.crew, s.cfg.crew));
     world.onEvent = (ev, w) => {
       if (ev.type === 'over' && this.state !== 'playing') return; // the menu's demo counts for nothing
       if (ev.type === 'over') this.duelOver(w, crewStart);
-      this.happened(ev, w);
+      const ahead = this.online?.ahead;
+      if (ahead?.truth === w) ahead.confirmed(ev);
+      else this.happened(ev, w);
     };
     this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s, start.skills?.[i]) }));
     this.acc = 0;
@@ -746,6 +756,10 @@ export abstract class MatchFlow {
         if (world.over && this.state === 'playing') break;
         this.online?.work.check();
       }
+      if (this.online?.ahead) {
+        this.online.ahead.coast(dt, () => this.online?.work.check());
+        world.drainEvents(); // (what it shows is what happens now)
+      }
       if (steps >= 30) this.acc = 0;
     };
     if (this.online) this.online.playable(() => this.online!.work.run(play));
@@ -766,8 +780,8 @@ export abstract class MatchFlow {
       if (this.online.watching) return; // spectators can't pause
       // Both players stop on the same tick: the request goes out with this player's input (see Lockstep).
       const lock = this.online.lock;
-      if (this.online.absence || (lock?.paused && this.online.theirAway)) return; // not until they are back
-      if (lock && this.state === 'playing') lock.request = lock.paused ? 'resume' : 'pause';
+      if (this.online.absence || (this.onlinePaused && this.online.theirAway)) return; // not until they are back
+      if (lock && this.state === 'playing') lock.request = this.onlinePaused ? 'resume' : 'pause';
       return;
     }
     if (this.state === 'playing') {

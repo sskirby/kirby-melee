@@ -19,6 +19,7 @@ import { jobsInFlight } from './texture-jobs.ts';
 import { forgetKept, freeMaterial, freeTree, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions, preparePuffs } from './explosions.ts';
 import { BetweenSteps } from './between-steps.ts';
+import type { Drift } from './foresight.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
@@ -769,9 +770,10 @@ export class Renderer {
   /**
    * Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since
    * the last frame, for what goes on regardless: the sky's pictures fading in as they arrive. `share` is how far to
-   * draw the world from the step before its last (0) to its last (1): see src/between-steps.ts.
+   * draw the world from the step before its last (0) to its last (1): see src/between-steps.ts. `drift`: ships, by id, to be
+   * drawn this far from their places.
    */
-  render(world: World | null | undefined, frameDt: number, realDt = frameDt, share = 1): void {
+  render(world: World | null | undefined, frameDt: number, realDt = frameDt, share = 1, drift?: ReadonlyMap<number, Drift>): void {
     preparePuffs(this.gl); // first: they are quick, and an explosion has no fire without them
     this.prepare();
     this.buildTheme();
@@ -779,7 +781,7 @@ export class Renderer {
     if (world) {
       this.handleEvents(world.drainEvents(), world);
       if (this.betweenSteps?.world !== world) this.betweenSteps = new BetweenSteps(world);
-      this.betweenSteps.draw(share, () => this.moveOn(world, frameDt, realDt));
+      this.betweenSteps.draw(share, () => this.moveOn(world, frameDt, realDt), drift);
     } else this.moveOn(null, frameDt, realDt);
     this.shake *= Math.pow(0.02, frameDt);
     const sx = (this.rng() - 0.5) * this.shake, sy = (this.rng() - 0.5) * this.shake;
