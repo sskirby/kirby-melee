@@ -853,13 +853,13 @@ test('fingers can not zoom the page, on the menu, in a fight or on the pause scr
   expect(await zoomInSafari()).toEqual([]);
 
   // Safari also tells the page of a pinch, which is refused, but not once the page is zoomed in: that pinch may be the way out.
-  const pinchRefused = () => page.evaluate(() => ['gesturestart', 'gesturechange'].every((type) => !document.body.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))));
-  expect(await pinchRefused()).toBe(true);
+  const pinchRefused = () => page.evaluate(() => ['gesturestart', 'gesturechange'].map((type) => !document.body.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))));
+  expect(await pinchRefused()).toEqual([true, true]);
   await page.evaluate(() => window.kirbyMelee.pauseOrWait());
   await expect(page.locator('#pause')).toBeHidden();
   await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }); // however it got there
   await expect(page.locator('html')).toHaveClass(/zoomed/);
-  expect(await pinchRefused()).toBe(false);
+  expect(await pinchRefused()).toEqual([false, false]);
   const pannedTo = () => page.evaluate(() => [visualViewport!.pageLeft, visualViewport!.pageTop]), before = await pannedTo();
   await drag({ x: 211, y: 150 }, 1);
   expect(await pannedTo(), 'one finger still steers, and does not move the page').toEqual(before);
