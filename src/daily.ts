@@ -112,7 +112,7 @@ export class Daily {
       }
     } catch (e) { failed = true; this.report(e, answered); }
     if (!failed) this.failed.delete(mine.day);
-    if (this.underWay !== mine) return; // the player went on to another day
+    if (this.underWay !== mine) { this.changed(); return; } // the player went on to another day (but today's run may be known now)
     this.underWay = null;
     if (failed) {
       this.failed.add(mine.day);

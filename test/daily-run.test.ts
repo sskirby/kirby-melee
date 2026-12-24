@@ -284,6 +284,26 @@ test('an arrow pressed while the new day loads in the background is obeyed at on
   assert.match(p.text('gauntlet'), new RegExp(dayName(DAY - 2)));
 });
 
+test('today\'s run is seen when it comes, also after the day that was asked for later', async (t) => {
+  const p = await openToday(), { daily } = p.game, ended = daily.ends + 1, answers = new Map<string | null, () => void>();
+  t.mock.method(Date, 'now', () => ended);
+  globalThis.fetch = async (at) => {
+    const day = new URL(String(at)).searchParams.get('day');
+    await new Promise<void>((resolve) => { answers.set(day, resolve); });
+    return new Response(JSON.stringify({ today: DAY + 1, left: HOUR, run: { ...RUN, day: Number(day ?? DAY + 1) }, runs: [] }));
+  };
+  p.tick();
+  await sleep(1);
+  daily.go(-1);
+  await sleep(1);
+  answers.get(`${DAY - 1}`)!();
+  await loaded(p);
+  answers.get(null)!();
+  await sleep(5);
+  assert.match(p.text('players'), /Nova Ascendant.*Everyone flies this ship today/);
+  assert.match(p.text('gauntlet'), new RegExp(dayName(DAY - 1)));
+});
+
 test('deleted runs leave the day\'s list at once, and it is loaded again', async () => {
   const p = await openToday(), { game } = p;
   assert.match(p.text('gauntlet'), /Ann/);
