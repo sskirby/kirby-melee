@@ -614,7 +614,7 @@ export class Game extends MatchFlow {
 
   /** Show which way a power-up is that is out of view, and each ship of a crowd (EdgePointers in ui.tsx). */
   updateEdgePointers() {
-    const p = this.shown?.powerUps[0], spot = p ? this.renderer.powerUpPointer(p) : null;
+    const p = this.shown?.powerUps[0], spot = p ? this.renderer.powerUpPointer(p, this.shown!) : null;
     this.putPointer(document.getElementById('power-up-pointer'), spot, p?.what.color, p?.what.name);
     const ships = this.shown ? this.renderer.shipPointers(this.shown, spot) : [];
     this.world?.ships.forEach((s, i) => {

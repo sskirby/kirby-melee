@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { Arena } from '../src/arena.ts';
-import { apart, edgeSpot, follow, followSight, followWorld, heldBy, newSight, outOfSight, OwnView, screenSpots, WIDEST, type View } from '../src/framing.ts';
+import { apart, crowdRoom, edgeSpot, follow, followSight, followWorld, heldBy, newSight, outOfSight, OwnView, screenSpots, WIDEST, type View } from '../src/framing.ts';
 import { config, ships, weightless } from './arena.ts';
 import type { Point } from '../src/entities.ts';
 import type { CameraConfig } from '../src/types.ts';
@@ -43,6 +43,22 @@ test('a pointer to what is out of view sits at the edge of the window, on the li
   // A phone's panels are smaller, and leave it less room.
   const phone = edgeSpot(arena, view, 800, 300, { x: 2000, y: 900, r: 20 })!;
   assert.ok(phone.y >= 85 && phone.y <= 95, `${phone.y}`);
+});
+
+test('in a crowd the pointers keep clear of the boxes in the upper corners and of the sides, on big and small windows', () => {
+  const arena = new Arena(4800, 2700), view = { x: 0, y: 0, h: 800 };
+  for (const [width, height, phone, corner, side] of [[1400, 900, false, [355, 225], 100], [1280, 720, false, [355, 225], 100], [667, 375, true, [175, 170], 20], [568, 320, true, [175, 145], 20]] as const) {
+    for (let turn = 0; turn < 360; turn += 3) {
+      const a = turn / 180 * Math.PI, p = { x: 2300 * Math.cos(a), y: 1300 * Math.sin(a), r: 1 };
+      const s = edgeSpot(arena, view, width, height, p, crowdRoom(phone));
+      if (!s) continue;
+      const when = `${turn} degrees at ${width} x ${height}: ${s.x}, ${s.y}`, fromSide = Math.min(s.x, width - s.x);
+      assert.ok(fromSide >= side && s.y >= 30 && s.y <= height - 60, when);
+      assert.ok(fromSide >= corner[0] || s.y >= corner[1], when);
+      // Still on the line to it.
+      assert.ok(Math.abs((s.x - width / 2) * -p.y - (s.y - height / 2) * p.x) < 1e-3 * 2300, when);
+    }
+  }
 });
 
 /** One ship just destroyed at `wreck`, the other at `from` flying off at `vx`, `vy`, and the players' cameras on them. */
@@ -213,7 +229,11 @@ test('with a wreck in view the way to each ship stays the one it was, whoever co
   assert.deepEqual(look(at(1, 0), at(2, 500), at(3, 2300)), [0, 500, 2300]);
   // Ship 3 flies on past half the arena's width, with 2 a wreck. And then a gate takes the wreck's place.
   assert.deepEqual(look(at(1, 0), at(2, 500, false), at(3, -2400)), [0, 500, 2400]);
-  assert.deepEqual(look(at(1, 0), at(3, -2300), at(4, -2200), at(5, 0, false)), [0, 2500, -2200, 0]);
+  assert.deepEqual(look(at(1, 0), at(3, -2300), at(4, -2200), at(5, 0, false)), [0, 2500, 2600, 0]);
+  // A gate that comes while there is a wreck is put beside the others, though it is nearer the first ship the other way.
+  view.ways = undefined;
+  assert.deepEqual(look(at(1, 0), at(2, 1900), at(3, -2300), at(4, 2300)), [0, 1900, 2500, 2300]);
+  assert.deepEqual(look(at(1, 0), at(2, 1900), at(3, -2300), at(4, 2300, false), at(5, -1800)), [0, 1900, 2500, 2300, 3000]);
   // From another first ship they are other ways altogether.
   assert.deepEqual(look(at(4, -2200), at(3, -2300), at(5, 0, false)), [0, -100, 2200]);
 });
@@ -274,6 +294,9 @@ test('with everyone near, a player in a crowd sees them all; with them far apart
     assert.ok(out(w.ships[i]) <= -margin, `ship ${i}`);
     assert.ok(out(w.ships[3 - i]) > 0, 'the one furthest off is not in view');
   }
+  const before = { x: own.x, y: own.y, h: own.h };
+  own.update(far.all, w.arena, w.ships[0], w.camera, NaN, w.dt); // a window of no size
+  assert.deepEqual({ x: own.x, y: own.y, h: own.h }, before);
   watch(-1); // someone who only watches, or whose ships are all lost
   look(0, true);
   assert.equal(own.h, far.all.h);
@@ -300,6 +323,8 @@ test('a player in a crowd whose own ship is lost keeps its wreck in view, then s
   w.gates.push(gate);
   watch(2);
   assert.ok(out(gate) < 0);
+  assert.equal(heldBy(w, 0)?.id, 99, 'the view stays with the gate');
+  assert.equal(heldBy(w, 1)?.id, w.ships[1].id);
   assert.ok(most < 60, `at most ${most} in a step`);
 });
 
@@ -321,10 +346,31 @@ test('a player\'s view in a crowd goes smoothly after a ship that jumps, or that
   assert.ok(most < 90, `${most} in a step on its way round`);
 });
 
-test('pointers at the edge that would lie over each other are moved apart, toward the middle of the window', () => {
+test('a player\'s view keeps up with a fast ship on a screen that draws five frames a second', () => {
+  const { w, look, out } = crowd([{ x: 0, y: -900 }, { x: -700, y: 900 }, { x: 0, y: 500 }, { x: 700, y: 900 }]), [s] = w.ships;
+  for (let i = 0; i < 40; i++) {
+    w.arena.shift(s, 800 * 0.2, 0);
+    look(0.2);
+    assert.ok(out(s) < 0, `in view, after ${(i * 0.2).toFixed(1)} s`);
+  }
+});
+
+test('in a crowd nothing near a ship that the view of everyone has not caught up with counts as out of sight, nor on the way there', () => {
+  const arena = new Arena(4800, 2700), sight = { wide: { x: 0, y: 0, h: 300 }, square: { x: 0, y: 0, h: 600 } }, ship = { id: 1, x: 2300, y: 1200, r: 30, alive: true };
+  const hidden = (x: number, y: number, crowd = [ship]) => outOfSight(arena, sight, { x, y, r: 20 }, crowd, 200);
+  assert.ok(hidden(2300, 1200, []));
+  for (const [x, y] of [[2300, 1200], [-2300, 1200], [2300, -1300], [1500, 700]]) assert.ok(!hidden(x, y), `${x}, ${y}`);
+  assert.ok(hidden(-1500, 0) && hidden(0, -800), 'beyond');
+});
+
+test('pointers at the edge that would lie over each other are moved apart: down, or up at the foot of the window', () => {
   const at = (...ys: number[]) => ys.map((y) => ({ x: 80, y }));
-  assert.deepEqual(apart(at(300, 310, 300), 800).map((p) => p.y), [300, 324, 348]);
-  assert.deepEqual(apart(at(700, 700), 800).map((p) => p.y), [700, 676]);
-  assert.deepEqual(apart(at(300), 800, { x: 90, y: 295 }).map((p) => p.y), [319], 'and off the one that is there already');
-  assert.deepEqual(apart([{ x: 80, y: 300 }, { x: 1400, y: 300 }], 800).map((p) => p.y), [300, 300]);
+  assert.deepEqual(apart(at(300, 310, 300), 800, false).map((p) => p.y), [300, 324, 348]);
+  assert.deepEqual(apart(at(770, 770), 800, false).map((p) => p.y), [770, 746]);
+  for (const y of [399, 400, 401]) assert.deepEqual(apart(at(y, y), 800, false).map((p) => p.y), [y, y + 24], 'the same way on both sides of the middle');
+  assert.deepEqual(apart(at(300), 800, false, { x: 90, y: 295 }).map((p) => p.y), [319], 'and off the one that is there already');
+  assert.deepEqual(apart([{ x: 80, y: 300 }, { x: 1400, y: 300 }], 800, false).map((p) => p.y), [300, 300]);
+  const near = [{ x: 80, y: 300 }, { x: 130, y: 300 }];
+  assert.deepEqual(apart(near, 800, false).map((p) => p.y), [300, 324]);
+  assert.deepEqual(apart(near, 800, true).map((p) => p.y), [300, 300], 'only arrows, on a phone');
 });

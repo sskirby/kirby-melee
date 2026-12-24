@@ -739,7 +739,7 @@ test('in a fight with more ships to come, the next ones are built ahead, with th
 });
 
 test('in a fight of more than two, the ships out of the player\'s view are pointed to, but not one that is cloaked or lost', async () => {
-  const { game: k } = await openGame(), { ships } = k.config;
+  const { game: k } = await openGame(), { ships } = k.config, { maxViewHeight } = k.config.game.render.camera;
   const start = (n: number) => {
     k.newWorld(ships.slice(0, n), Array(n).fill(true), 2);
     const w = k.world!, r = k.renderer;
@@ -750,11 +750,33 @@ test('in a fight of more than two, the ships out of the player\'s view are point
   };
   k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
   const { w, r, pointed } = start(4);
-  assert.equal(r.view.h, k.config.game.render.camera.maxViewHeight);
+  assert.equal(r.view.h, maxViewHeight);
   assert.deepEqual(pointed(), [1, 3]);
   w.ships[1].cloak = 1;
   assert.deepEqual(pointed(), [3]);
+  r.revealCloaked = new Set([w.ships[1].id]);
+  assert.deepEqual(pointed(), [1, 3], 'one drawn in full is pointed to as well');
+  r.revealCloaked = new Set();
+  const [spot] = r.shipPointers(w, null), [moved] = r.shipPointers(w, spot);
+  assert.equal(moved.x, spot.x);
+  assert.equal(Math.abs(moved.y - spot.y), 24, 'clear of the pointer to a power-up');
   w.ships[3].alive = false;
   assert.deepEqual(pointed(), []);
-  assert.deepEqual(start(2).pointed(), [], 'a duel shows both as ever');
+  // Two people at one screen see everyone, and so do the players of a duel.
+  const four = start(4);
+  four.r.ownSeats = new Set([0, 1]);
+  four.r.updateCamera(four.w, 0, true);
+  assert.ok(four.r.view.h > maxViewHeight);
+  k.config.game.render.camera.maxViewHeight = 900;
+  const two = start(2);
+  assert.ok(two.r.view.h > 1200, `${two.r.view.h}`);
+  two.r.view.h = 300;
+  assert.deepEqual(two.pointed(), [], 'nor is anyone pointed to in a duel');
+});
+
+test('a ship out of view is called by its player\'s name, or You, or its number', async () => {
+  const { game: k } = await openGame(), { ships } = k.config;
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, false], seed: 2 });
+  k.fightNames = ['Ann', 'Bo'];
+  assert.deepEqual([0, 1, 2].map((i) => k.pointerName(i)), ['You', 'Bo', 'P3']);
 });
