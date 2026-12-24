@@ -8,6 +8,7 @@ import { ConfigEditor, type ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
 import { Renderer, type Gpu } from './render.ts';
+import { Miniature, type MiniatureHazard } from './miniature.ts';
 import { HOLD_SECONDS, Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
@@ -92,6 +93,8 @@ export class Game extends MatchFlow {
   stoppedBehindEditor?: () => void;
   manual = false;
   rendering = true;
+  /** The little fights on the page now (How to play). */
+  readonly miniatures = new Set<Miniature>();
   live?: string;
   toastText: string | null = null;
   /** A button on the toast, if it offers one. */
@@ -718,6 +721,18 @@ export class Game extends MatchFlow {
    */
   setManual(on = true) { this.manual = on; this.isUp(); }
 
+  /** Have a little fight with this hazard play on `picture`. Returns how to end it. */
+  addMiniature(picture: HTMLCanvasElement, hazard: MiniatureHazard): () => void {
+    try {
+      const m = new Miniature(picture, this.config, hazard, () => this.renderer);
+      this.miniatures.add(m);
+      return () => { this.miniatures.delete(m); m.handOver(); };
+    } catch (err) { // the page does without it
+      globalThis.reportError(err);
+      return () => {};
+    }
+  }
+
   /** Skip drawing (tests that only check game state run much faster without it). */
   setRendering(on = true) { this.rendering = on; }
 
@@ -867,7 +882,12 @@ export class Game extends MatchFlow {
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
     const world = this.shown, ahead = world !== this.world ? this.online!.ahead! : null;
     if (passed && this.world) this.stepShare = ahead ? ahead.share : rampUp(this.acc, this.world.dt);
-    if (this.rendering) this.renderer.render(world, passed, dt, this.stepShare, ahead?.drift);
+    if (this.rendering) {
+      for (const m of this.miniatures) { // (first: they draw where the frame then goes)
+        try { m.show(dt); } catch (err) { this.miniatures.delete(m); globalThis.reportError(err); } // the game does without it
+      }
+      this.renderer.render(world, passed, dt, this.stepShare, ahead?.drift);
+    }
     this.sound.setAmbient(this.state === 'menu');
     this.holdSound();
     if (this.onlinePaused) { /* the sound is held */ }
