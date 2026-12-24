@@ -15,7 +15,7 @@ import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isOwn } from './sim/common.ts';
-import { arcsOnTo } from './sim/beams.ts';
+import { arcGap, arcsOnTo } from './sim/beams.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
 import { inHazardPath } from './sim/hazards.ts';
@@ -1044,7 +1044,9 @@ export class AIPilot {
     if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * this.cfg.superweaponCharge) return false;
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
     const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
-    return distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance);
+    if (distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance)) return true;
+    // Lightning gets to it as well from a rock, a drone, a shot or the central body, which is no use while it is shielded.
+    return guardLeft(enemy) <= 0 && arcsOnTo(w, s, ab, s.angle, ab.width, enemy);
   }
 
   /** Is there the energy to start holding this ability, or are we holding it already? */
@@ -1078,7 +1080,7 @@ export class AIPilot {
   /** Does this enemy have a drone, or a shot that can be shot down, near enough for lightning to arc on to from it? */
   arcsOnFrom(enemy: Ship, range: number): boolean {
     const w = this.world, s = this.ship;
-    return [...w.drones, ...w.projectiles.filter((p) => p.shootable)].some((e) => e.owner.side !== s.side && w.arena.distance(enemy, e) < range);
+    return [...w.drones, ...w.projectiles.filter((p) => p.shootable)].some((e) => e.owner.side !== s.side && arcGap(w, enemy, e) < range);
   }
 
   /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
@@ -1108,7 +1110,7 @@ export class AIPilot {
       const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
       const touches = distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance) && ((isBeam(beam) && beam.pierces) || !this.behindAShip(enemy, distance)); // it starts at the enemy's nose
-      // (Lightning can also get to us from an asteroid or a drone that it hits first.)
+      // (Lightning can also get to us from whatever it hits first.)
       if (!touches && !(isBeam(beam) && this.lightningFinds(enemy, beam))) return false;
       if (enemy.charging?.ab === beam) return true;
       if (enemy.sweep?.ab === beam && !enemy.sweep.hit.has(s.id)) return true; // it hits each ship once, but the next sweep may follow at once

@@ -126,7 +126,7 @@ export class World {
   energyUsed: number[] = [];
   /** How many saved worlds have replaced this one (loadWorld): after each, an id may belong to something else. */
   loads = 0;
-  /** What waits until every ship has done the same part of its turn, while they take them (takeTurns), and then until every shot has moved, every drone has, and every shot has hit (together). Null at any other time, when it happens at once. */
+  /** What waits until every ship has done the same part of its turn, while they take them (takeTurns), and then until every field has burnt, every shot has moved, every drone has, and every shot has hit (together). Null at any other time, when it happens at once. */
   turns: Turns | null = null;
   /** This world is only a guess at what comes next (src/foresight.ts): a ship without crew left flies on, until the host says it is lost. */
   spares = false;
@@ -374,7 +374,7 @@ export class World {
       if (w.t <= 0) { w.alive = false; this.emit({ type: 'collapse', x: w.x, y: w.y, color: w.color }); }
     }
     this.wells = this.wells.filter((w) => w.alive);
-    updateZones(this);
+    together(this, () => updateZones(this));
     updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 

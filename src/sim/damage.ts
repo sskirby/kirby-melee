@@ -1,6 +1,7 @@
 // Hurting things: crew loss, shields and evasion, asteroids breaking up (where new ones come from is in asteroids.ts).
 
 import { FULL_TURN, radians } from '../angles.ts';
+import { spreadChains } from './projectiles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import { cos, sin } from '../trig.ts';
@@ -46,6 +47,7 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });
   if (s.cloak > 0) decloak(world, s);
   if (s.crew > 0) return;
+  world.turns?.wrecks.add(s);
   if (world.spares) { world.spared = true; return; }
   if (world.turns) world.turns.dying.add(s);
   else destroyShip(world, s, crash);
@@ -60,17 +62,18 @@ export function settle(world: World, turns: Turns): void {
     const now = turns.after;
     turns.after = [];
     for (const act of now) act();
+    spreadChains(world, turns); // last, so that all else in this round that breaks a rock or shoots a missile down has
     for (const s of turns.dying) destroyShip(world, s, null);
     turns.dying.clear();
   } while (turns.after.length);
 }
 
 /**
- * Do this for everything of a kind (all shots move, all drones move, all shots hit), so that nothing hangs on which comes first: a ship
+ * Do this for everything of a kind (all lingering fields burn, all shots move, all drones move, all shots hit), so that nothing hangs on which comes first: a ship
  * they destroy still counts as there until all have had their go, as in the ships' own turns.
  */
 export function together(world: World, act: () => void): void {
-  const turns: Turns = { after: [], strikes: null, dying: new Set(), firstNew: world.nextId, rocks: world.solidAsteroids() };
+  const turns: Turns = { after: [], strikes: null, dying: new Set(), firstNew: world.nextId, wrecks: new Set(), chains: [] };
   world.turns = turns;
   act();
   settle(world, turns);
@@ -93,6 +96,7 @@ export function damageAsteroid(world: World, a: Asteroid, amount: number): void 
 
 export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): void {
   a.alive = false;
+  world.turns?.wrecks.add(a);
   const pieces: number[] = [];
   world.emit({ type: 'explosion', x: a.x, y: a.y, size: a.r * 1.5, color: '#c8b8a0', id: a.id, debris: true, what: 'asteroid', pieces });
   const cfg = world.game.asteroids;
