@@ -240,6 +240,23 @@ export function fillIn(kind: ConfigFileKind, value: unknown, shipped: unknown): 
   return fill(value, shipped, root);
 }
 
+/** `value` with the transparency taken off its colours (#rgba, #rrggbbaa): what is drawn from them is solid, and three.js draws such a colour white. */
+export function solidColors<T>(kind: ConfigFileKind, value: T): T {
+  const root = SCHEMAS[kind];
+  const solid = (v: unknown, from: Schema): unknown => {
+    const { schema: s, name } = resolve(from, root);
+    if (s.anyOf) { const choice = pick(v, s.anyOf, root); return choice ? solid(v, choice) : v; }
+    if (name === 'Color' && typeof v === 'string') return v.length === 5 ? v.slice(0, 4) : v.slice(0, 7);
+    if (Array.isArray(v)) return s.items ? v.map((x) => solid(x, s.items!)) : v;
+    if (!isObj(v)) return v;
+    return Object.fromEntries(Object.entries(v).map(([key, x]) => {
+      const inside = s.properties && Object.hasOwn(s.properties, key) ? s.properties[key] : undefined;
+      return [key, inside ? solid(x, inside) : x];
+    }));
+  };
+  return solid(value, root) as T;
+}
+
 /** Follow a $ref to what it stands for, within any narrower limits set beside it, and the name of its type. */
 function resolve(schema: Schema, root: Schema): { schema: Schema; name?: string } {
   let name: string | undefined;

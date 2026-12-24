@@ -355,6 +355,17 @@ test('a list of more ships than the picker has room for is refused before any is
   await assert.rejects(load({ 'config/ships/index.json': { ships } }), /ships needs at most 300 in its list, not 5000/);
 });
 
+test('colors lose their transparency, which the 3D scene cannot draw, wherever they are', async () => {
+  const { game, ships } = await load({
+    [GAME]: { render: { playerColors: ['#4fd1ff80', '#f75c'] }, powerUps: { kinds: [{ name: '#beef', weight: 1, color: '#ff0000ff', shieldSeconds: 3 }] } },
+    [TALON]: { model: { color: '#12345678' }, primary: { color: '#abcd' } },
+  });
+  assert.deepEqual(game.render.playerColors, ['#4fd1ff', '#f75']);
+  assert.deepEqual(game.powerUps.kinds.map(({ name, color }) => [name, color]), [['#beef', '#ff0000']], 'only colors');
+  const talon = ships.find((s) => s.id === 'talon_interceptor')!;
+  assert.deepEqual([talon.model.color, talon.primary!.color], ['#123456', '#abc']);
+});
+
 test('colors must be #hex', async () => {
   await assert.rejects(load({ 'config/game.json': { render: { playerColors: ['red;background:url(x)', '#fff'] } } }), /playerColors\[0\] must be a color/);
   await assert.rejects(load({ [TALON]: { model: { color: '"><script>' } } }), /model\.color must be a color/);
