@@ -1033,5 +1033,5 @@ test('in a melee the computer pilot does not throw a nova that another enemy wou
   assert.equal(throws('umbral_weaver', behindTheOther), true, 'one that does not reach');
   // The one it throws at may fly on toward the nova, so its gun counts even from a little out of reach.
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other) => { other.angle = LEFT; }).secondary, false);
-  assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other, near) => { other.angle = near.angle = LEFT; }).secondary, true);
+  assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other, near) => { other.angle = LEFT; near.angle = radians(Math.PI / 2); }).secondary, true);
 });
