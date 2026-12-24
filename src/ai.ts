@@ -1108,13 +1108,13 @@ export class AIPilot {
     });
   }
 
-  /** Is another ship, which its beams don't pass through, between this enemy and the middle of ours? */
+  /** Does another ship, which its beams don't pass through, cover the whole of ours, as this enemy sees us? */
   behindAShip(enemy: Ship, distance: number): boolean {
-    const { arena, ships } = this.world, toUs = arena.bearing(enemy, this.ship);
+    const { arena, ships } = this.world, toUs = arena.bearing(enemy, this.ship), ours = angularRadius(this.ship.r, distance);
     return ships.some((o) => {
       if (o === this.ship || !o.alive || o.side === enemy.side) return false;
       const d = arena.distance(enemy, o);
-      return d < distance && within(normAngle(arena.bearing(enemy, o) - toUs), angularRadius(o.r, d));
+      return d < distance && within(normAngle(arena.bearing(enemy, o) - toUs), angularRadius(o.r, d) - ours);
     });
   }
 

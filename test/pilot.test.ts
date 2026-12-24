@@ -1015,6 +1015,7 @@ test('in a melee the computer pilot does not shield against a beam that another 
   assert.equal(shields((_, near) => { near.y += 200; }), true, 'out of its way');
   assert.equal(shields((other, near) => { near.side = other.side; }), true, 'its own ally, which it passes');
   assert.equal(shields((other) => { other.cfg = withAbility('ragnarok_ark', 'primary', { pierces: true }); }), true, 'one that goes through');
+  assert.equal(shields((_, near) => { near.cfg = byId('iron_swarm'); near.r = near.cfg.radius; }), true, 'a ship so small that the beam can hit ours past it');
 });
 
 test('in a melee the computer pilot uses its evasive field against the beam of any enemy, too', () => {
