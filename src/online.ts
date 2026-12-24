@@ -1885,7 +1885,7 @@ export class OnlineSession {
   askMode(mode: Mode, teams?: boolean): void { if (mode !== 'gauntlet') this.link.send({ type: 'ask-mode', mode, ...(teams !== undefined && { teams }) }); }
 
   /** ...nor of our team's ships, or of who is in it. */
-  askFleet(what: 'draw' | 'keep' | 'switch', at?: number): void { this.link.send({ type: 'ask-fleet', what, team: this.game.fleetOf(this.me).team, ...(at !== undefined && { at }) }); }
+  askFleet(what: 'draw' | 'keep' | 'switch', at?: number, on?: boolean): void { this.link.send({ type: 'ask-fleet', what, team: this.game.fleetOf(this.me).team, ...(at !== undefined && { at, on }) }); }
 
   sendSetting(what: 'mode' | 'hazards'): void {
     const g = this.game, n = this.guestChanges[what];
@@ -1911,7 +1911,7 @@ export class OnlineSession {
     if (this.melee || !p) { this.syncView(); return; } // (no pick yet: a melee that has yet to seat us)
     if (this.inMelee) this.picksSaid++;
     const { inTeams } = this.game, { budget, team } = this.game.fleetOf(this.me);
-    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget, team, ...(inTeams && { side: p.side }), round: this.matches, mode: matchMode(this.game), hazards: this.game.hazardLevel, menu: this.game.state === 'menu', ...(this.inMelee && { n: this.picksSaid }) });
+    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget, team, ...(inTeams && { terms: this.game.teamTerms(p.side!) }), round: this.matches, mode: matchMode(this.game), hazards: this.game.hazardLevel, menu: this.game.state === 'menu', ...(this.inMelee && { n: this.picksSaid }) });
     this.syncView();
   }
 

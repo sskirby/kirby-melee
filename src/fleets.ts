@@ -22,10 +22,10 @@ interface Seated { human: boolean; side?: number }
 /** The places in this team of the ships that stay when it is drawn again, lowest first. */
 export const keptOf = ({ keep, team }: Fleet): number[] => (keep?.of === String(team) ? keep.places : []);
 
-/** Keep the ship at this place, or let go of it again. */
-export function toggleKept(fleet: Fleet, at: number): void {
-  const kept = keptOf(fleet);
-  fleet.keep = { of: String(fleet.team), places: kept.includes(at) ? kept.filter((k) => k !== at) : [...kept, at].sort((a, b) => a - b) };
+/** Keep the ship at this place, or let go of it again: whichever it isn't, unless it is said. */
+export function toggleKept(fleet: Fleet, at: number, keep = !keptOf(fleet).includes(at)): void {
+  const others = keptOf(fleet).filter((k) => k !== at);
+  fleet.keep = { of: String(fleet.team), places: keep ? [...others, at].sort((a, b) => a - b) : others };
 }
 
 /** Draw a new random team that fits the budget, around the ships that are kept, with at least one ship for each of `players`. */
@@ -57,8 +57,8 @@ export function takeSides(crowd: Seated[], together: boolean): void {
   if (mover) mover.side = 1 - larger;
 }
 
-/** What both sides may spend: as much as the players of the larger one would in a melee without teams. */
-export const usualBudget = (crowd: readonly Seated[], { meleeBudget }: TeamsConfig): number => meleeBudget * Math.max(...sideSizes(crowd));
+/** What both sides may spend: as much as the players of the larger one would in a melee without teams, if that is allowed. */
+export const usualBudget = (crowd: readonly Seated[], { meleeBudget, maxBudget }: TeamsConfig): number => Math.min(maxBudget, meleeBudget * Math.max(...sideSizes(crowd)));
 
 /** ...and one of them with this much extra, within the limits: at least what a player alone has to for each of its players. */
 export const sideBudget = (crowd: readonly Seated[], side: number, extra: number, rules: TeamsConfig): number =>

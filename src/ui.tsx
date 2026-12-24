@@ -639,15 +639,15 @@ interface TeamPickProps {
 /** A budget, and the random ships drawn for it. */
 function TeamPick({ g, fleet, rows, narrow: melee, brief, budgets, draws, keeps: mine, onStep, onDraw, onKeep, label }: GameProps & TeamPickProps) {
   const n = fleet.team.length, kept = mine ? g.keptOf(fleet) : [];
-  const row = rows[0] ?? -1; // (the list scrolls to the first)
-  const ships = useRef<HTMLUListElement>(null), at = useRef<HTMLLIElement>(null);
+  const ships = useRef<HTMLUListElement>(null);
   // As in ShipList: the list scrolls to the row, and once the keys move the menu does too, if it has to.
-  const budget = useRef<HTMLDivElement>(null), drawn = useRef(row);
+  const budget = useRef<HTMLDivElement>(null), drawn = useRef(rows);
   useLayoutEffect(() => {
-    if (at.current && ships.current) ships.current.scrollTop += scrollToShow(at.current.getBoundingClientRect(), ships.current.getBoundingClientRect());
-    if (drawn.current !== row) (at.current ?? budget.current)?.scrollIntoView({ block: 'nearest' });
-    drawn.current = row;
-  }, [row]);
+    const moved = rows.find((row, k) => row !== drawn.current[k]), at = ships.current?.children[(moved ?? rows[0]) - 1]; // (of two partners' rows, the one that moved)
+    if (at) ships.current!.scrollTop += scrollToShow(at.getBoundingClientRect(), ships.current!.getBoundingClientRect());
+    if (moved !== undefined) (at ?? budget.current)?.scrollIntoView({ block: 'nearest' });
+    drawn.current = rows;
+  }, [String(rows)]);
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
       <div ref={budget} className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', rows.includes(0) && 'on outline-2 outline-focus', melee ? 'phone:gap-1' : 'max-[700px]:gap-1.5 min-[960px]:max-[1110px]:gap-1.5')}>
@@ -663,7 +663,7 @@ function TeamPick({ g, fleet, rows, narrow: melee, brief, budgets, draws, keeps:
       <CardList ref={ships} className="team-list min-h-0 flex-1">
         {fleet.team.map((id, j) => (
           // (A finger's tap on the card opens its sheet, and a pen's, so only the button keeps the ship.)
-          <Card key={j} ref={row === j + 1 ? at : null} data-tip-ship={id} selected={kept.includes(j)} aria-current={rows.includes(j + 1) || undefined}
+          <Card key={j} data-tip-ship={id} selected={kept.includes(j)} aria-current={rows.includes(j + 1) || undefined}
                 onClick={g.touchUi || !mine ? undefined : (e) => { if ((e.nativeEvent as PointerEvent).pointerType !== 'pen') onKeep(j); }}
                 className={cx('relative', mine && !g.touchUi && 'cursor-pointer', rows.includes(j + 1) && 'on -outline-offset-2 outline-2 outline-focus')}>
             <ShipCard s={g.ship(id)} brief={brief} label={label?.(j)}>{mine && <KeepButton inline={brief} kept={kept.includes(j)} name={g.ship(id).name} onClick={() => onKeep(j)} />}</ShipCard>

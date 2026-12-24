@@ -406,6 +406,7 @@ export abstract class MatchFlow {
     if (mode !== this.mode) {
       this.mode = mode;
       if (mode === 'melee' && !this.online && !this.crowd.length) this.sitDown();
+      if (mode === 'melee') this.settleTeams();
       for (const p of this.picks) p.ready = false;
       if (!fromNet) this.online?.settingChanged('mode');
       this.rememberChoices();
@@ -593,7 +594,7 @@ export abstract class MatchFlow {
   /** Keep the ship at this place of a team's list, or let go of it again. */
   toggleKeepIn(side: number, at: number): void {
     if (!this.inTeams || !this.mayKeepIn(side) || !(at in this.fleets[side].team)) return;
-    if (this.online && this.online.me !== 0) { this.online.askFleet('keep', at); return; }
+    if (this.online && this.online.me !== 0) { this.online.askFleet('keep', at, !this.keptOf(this.fleets[side]).includes(at)); return; }
     this.keepInSide(side, at);
   }
 
@@ -610,8 +611,8 @@ export abstract class MatchFlow {
     this.unready(side);
     this.fleetsChanged();
   }
-  keepInSide(side: number, at: number): void {
-    toggleKept(this.fleets[side], at);
+  keepInSide(side: number, at: number, keep?: boolean): void {
+    toggleKept(this.fleets[side], at, keep);
     this.fleetsChanged();
   }
   changeSide(i: number): void {
@@ -629,14 +630,25 @@ export abstract class MatchFlow {
   /** Everyone in a melee of two teams has a side, and each side ships that fit. The host's to say, and nobody's to change in a match. */
   settleTeams(): void {
     if (!this.twoTeams || !this.crowd.length || (this.online && this.online.me !== 0)) return;
-    const { crowd, fleets } = this, terms = () => String([...crowd.map((p) => p.side), ...this.fleets.map((f) => f.team)]), before = terms();
+    const { crowd, fleets } = this;
     takeSides(crowd, !this.online);
     this.fleets = fitFleets(fleets.length ? fleets : (this.online ? [] : this.localChoices.extras ?? []).map((extra) => ({ extra, budget: NaN, team: [] })), crowd, this.config.ships, this.config.teams);
-    if (terms() !== before) this.unready();
+    // (A team that only has computers left lets go of what was kept, as nothing shows it any more.)
+    this.fleets.forEach((f, side) => { if (!this.hasPeople(side)) f.keep = undefined; });
+    // (Compared with what they were told, not with a moment ago: whoever has left is gone by now.)
+    if (this.terms() !== this.settledFor) this.unready();
+    this.settledFor = this.terms();
   }
+  private settledFor = '';
+  /** Who fights whom, and in what. */
+  private terms(): string { return JSON.stringify([this.teamTerms(0), this.fleets[1]?.team]); }
+
+  /** What a player of this side says yes to with a ready: who is on which side, what both may spend, and their own team's ships. */
+  teamTerms(side: number): string { return JSON.stringify([this.crowd.map((p) => p.side), this.fleets.map((f) => Math.round(f.budget)), this.fleets[side]?.team]); }
 
   /** The teams or their ships were changed: show it, everyone online too, and remember it. */
   private fleetsChanged(): void {
+    this.settledFor = this.terms();
     this.online?.syncView();
     this.rememberChoices();
     this.render();

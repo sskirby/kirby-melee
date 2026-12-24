@@ -5,9 +5,13 @@ import assert from 'node:assert/strict';
 import { openGame, words, type BareGame } from './bare-game.ts';
 import { browser, meet, room, type Room } from './room.ts';
 import { SPECTATOR } from '../src/net.ts';
+import { parseLocalChoices } from '../src/choices.ts';
 import { hashWorld } from '../src/netstate.ts';
+import type { Mesh, MeshBasicMaterial, ShaderMaterial } from 'three';
+import { Color } from 'three';
+import type { PowerUp } from '../src/entities.ts';
 import type { FakeGame } from './fakes/game.ts';
-import type { NetMessage } from '../src/protocol.ts';
+import type { NetMessage, Received } from '../src/protocol.ts';
 
 /** The menu on a melee of two teams. */
 async function teams(options?: Parameters<typeof openGame>[0]) {
@@ -83,6 +87,74 @@ test('two teams, their sides and a handicap are remembered', async () => {
   assert.deepEqual(again.fleets.map((f) => f.budget), game.fleets.map((f) => f.budget));
 });
 
+test('two teams remembered from a visit that ended in another mode are there as soon as the melee is', async () => {
+  const { p, game } = await teams();
+  game.setMode('duel');
+  const { game: again } = await openGame({ saved: p.page.localStorage.all() });
+  assert.equal(again.mode, 'duel');
+  again.setMode('melee');
+  assert.equal(again.fleets.length, 2);
+  again.startMatch();
+  assert.deepEqual([again.state, again.world!.teamed], ['playing', true]);
+});
+
+test('sides and handicaps saved as they can\'t be are left out', () => {
+  const read = parseLocalChoices('{"twoTeams":true,"extras":[5,"x"],"players":[],"crowd":[{"side":1},{"side":2},{"side":"0"}]}');
+  assert.deepEqual(read.crowd, [{ side: 1 }, {}, {}]);
+  assert.ok(!read.extras || read.extras.every(Number.isFinite), `${read.extras}`);
+});
+
+test('what is kept in a team is let go once only computers are left in it', async () => {
+  const { game } = await teams();
+  game.toggleKeepIn(0, 0);
+  assert.deepEqual(game.keptOf(game.fleets[0]), [0]);
+  game.switchSide(0);
+  assert.deepEqual(game.keptOf(game.fleets[0]), []);
+  game.toggleKeepIn(0, 0);
+  assert.deepEqual(game.keptOf(game.fleets[0]), [], 'and can\'t be kept from here');
+  const before = shipsOf(game);
+  for (let i = 0; i < 5; i++) game.redrawSide(0);
+  assert.notEqual(shipsOf(game)[0], before[0], 'but it can be drawn again');
+});
+
+test('a step of the budget is a step, also from one that is as high as it may be', async () => {
+  const { game } = await teams({ tweaks: { 'config/teams.json': { meleeBudget: 120 } } }), { maxBudget, budgetStep } = game.config.teams;
+  game.addSeat('computer');
+  game.switchSide(1);
+  assert.deepEqual(game.fleets.map((f) => f.budget), [maxBudget, maxBudget]);
+  game.stepSideBudget(0, -1);
+  game.switchSide(1);
+  assert.deepEqual(game.fleets.map((f) => f.budget), [240 - budgetStep, 240]);
+});
+
+test('new tweaks leave both teams with ships that are there, within the new budget', async () => {
+  const { game } = await teams(), { config } = game, few = config.ships.slice(0, 6);
+  game.useGameConfig({ ...config, ships: few, teams: { ...config.teams, meleeBudget: 80 } });
+  assert.deepEqual(game.fleets.map((f) => f.budget), [160, 160]);
+  for (const f of game.fleets) assert.ok(f.team.every((id) => few.some((s) => s.id === id)));
+});
+
+test('the ships that both teams start in are the ones built ahead', async () => {
+  const { game } = await teams(), ahead = game.nextShips().map((s) => s.id);
+  game.startMatch();
+  assert.deepEqual(ahead, game.world!.ships.map((s) => s.cfg.id));
+});
+
+test('How to play shows player 2\'s keys in a colour of their own, though a computer has their seat', async () => {
+  const { p, game } = await teams(), { playerColors, teamColors } = game.config.game.render;
+  game.switchSide(1); // (the computer, over to blue: not while orange has nobody else)
+  game.addSeat('computer');
+  game.switchSide(1);
+  game.showHowToPlay(true);
+  assert.ok(p.html('id="how-to-play"').includes(playerColors[1]));
+  game.showHowToPlay(false);
+  game.addSeat('player 2');
+  game.removeSeat(3);
+  game.addSeat('player 2');
+  game.showHowToPlay(true);
+  assert.ok(p.html('id="how-to-play"').includes(teamColors.blue[1]), 'their team\'s, once they are there');
+});
+
 test('in the fight partners are under one another, with the ships that are left once for each team', async () => {
   const { p, game } = await teams();
   game.addSeat('player 2');
@@ -118,6 +190,11 @@ test('the result names the team, and strikes out the ships that were lost, in th
   lose(3);
   p.tickUntil(() => game.state === 'over', 60 * 20);
   assert.match(p.text('over'), /Your team wins!/);
+  // (In the colours of the fight, whatever the menu has by now.)
+  const { blue, orange } = game.config.game.render.teamColors;
+  game.crowd[0].side = 1;
+  assert.deepEqual(game.colors, [blue[0], orange[0], blue[1], orange[1]]);
+  game.crowd[0].side = 0;
   assert.match(p.text('over'), new RegExp(`${names(0).length - 1} ships? left`));
   const struck = [...p.html('id="over"').matchAll(/<li[^>]*class="([^"]*)"/gs)].map(([, c]) => c.split(' ').includes('lost'));
   assert.deepEqual(struck, [...names(0).map((_, k) => k === 1), true, true]);
@@ -125,25 +202,34 @@ test('the result names the team, and strikes out the ships that were lost, in th
   assert.deepEqual([game.state, game.world!.teamed, game.world!.winner], ['playing', true, null]);
 });
 
+/** Whether a ring is a diamond on its corner, rather than round: how far it reaches to the upper right, next to the right. */
+function isDiamond(ring: Mesh): boolean {
+  ring.updateWorldMatrix(true, false);
+  const at = ring.geometry.getAttribute('position'), v = ring.position.clone(), o = ring.getWorldPosition(ring.position.clone()), far = { side: 0, corner: 0 };
+  for (let i = 0; i < at.count; i++) {
+    v.fromBufferAttribute(at, i).applyMatrix4(ring.matrixWorld).sub(o);
+    far.side = Math.max(far.side, v.x);
+    far.corner = Math.max(far.corner, (v.x + v.y) * Math.SQRT1_2);
+  }
+  return far.corner / far.side < 0.8;
+}
+
 test('the orange team\'s ships have diamonds that stay upright, and the others round rings, as everyone does without teams', async () => {
   const { p, game } = await teams();
-  /** How far each ship's ring reaches to the right and to the upper right, in its widest direction being 1, whichever way the ship faces. */
+  /** Of each ship, its ring, its gauges, a power-up's ring and the one that closes in at the start. */
   const diamonds = () => game.world!.ships.map((s) => {
-    const ring = game.renderer.shipView(s.id)!.model.ring!;
-    ring.geometry.computeBoundingBox();
-    ring.updateWorldMatrix(true, false);
-    const at = ring.geometry.getAttribute('position'), far = { side: 0, corner: 0 }, v = ring.position.clone(), o = ring.getWorldPosition(ring.position.clone());
-    for (let i = 0; i < at.count; i++) {
-      v.fromBufferAttribute(at, i).applyMatrix4(ring.matrixWorld).sub(o);
-      far.side = Math.max(far.side, v.x);
-      far.corner = Math.max(far.corner, (v.x + v.y) * Math.SQRT1_2);
-    }
-    return far.corner / far.side < 0.8;
+    const view = game.renderer.shipView(s.id)!, start = view.highlight!.mesh;
+    start.updateWorldMatrix(true, false);
+    const turned = Math.atan2(start.matrixWorld.elements[1], start.matrixWorld.elements[0]);
+    assert.ok(Math.abs(turned) < 1e-6, `the start ring is turned by ${turned}`);
+    const all = [isDiamond(view.model.ring!), isDiamond(view.model.gauges!.mesh), isDiamond(view.boost.mesh), !!start.material.uniforms.uDiamond.value];
+    assert.equal(new Set(all).size, 1, `${s.player}: ${all}`);
+    return all[0];
   });
   game.startMatch();
   game.setRendering(true);
   for (const angle of [0, 1, 2.5]) {
-    for (const s of game.world!.ships) (s as { angle: number }).angle = angle;
+    for (const s of game.world!.ships) { (s as { angle: number }).angle = angle; s.boost = { what: game.config.game.powerUps.kinds[0], t: 5, duration: 5 }; }
     p.tick();
     assert.deepEqual(diamonds(), [false, true, false], `facing ${angle}`);
   }
@@ -152,8 +238,46 @@ test('the orange team\'s ships have diamonds that stay upright, and the others r
   game.setTwoTeams(false);
   game.startMatch();
   game.setRendering(true);
+  for (const s of game.world!.ships) s.boost = { what: game.config.game.powerUps.kinds[0], t: 5, duration: 5 };
   p.tick();
   assert.deepEqual(diamonds(), [false, false, false]);
+});
+
+test('ships, drones and gates are in their team\'s colours', async () => {
+  const { game } = await teams(), { teamColors: { blue, orange } } = game.config.game.render;
+  const carrier = game.config.ships.find((s) => s.id === 'bastion_carrier')!;
+  game.newWorld([carrier, carrier, carrier], [true, true, true], 5, { sides: [0, 1, 0], teamFleets: [[carrier, carrier, carrier], [carrier, carrier]] });
+  game.state = 'playing';
+  game.setRendering(true);
+  const w = game.world!, r = game.renderer, hue = (c: string) => new Color(c).getHSL({ h: 0, s: 0, l: 0 }).h.toFixed(3), theirs = [blue[0], orange[0], blue[1]];
+  for (const s of w.ships) { s.energy = s.cfg.energy.max; w.useAbility(s, 'secondary'); }
+  r.sync(w, 0);
+  w.ships.forEach((s, i) => {
+    assert.equal(`#${r.shipView(s.id)!.model.ring!.material.color.getHexString()}`, theirs[i]);
+    const hues = new Set<string>();
+    r.views.get(w.drones.find((d) => d.owner === s)!.id)!.obj.traverse((o) => { const c = (o as Mesh<never, MeshBasicMaterial>).material?.color; if (c) hues.add(c.getHSL({ h: 0, s: 0, l: 0 }).h.toFixed(3)); });
+    assert.ok(hues.has(hue(theirs[i])), `${i}: ${[...hues]}`);
+  });
+  const lost = w.ships[2];
+  lost.shield = lost.invuln = 0;
+  w.damageShip(lost, 1000);
+  while (!w.gates.length) w.step([]);
+  r.sync(w, 0);
+  assert.equal(`#${(r.views.get(w.gates[0].id)!.obj as Mesh<never, ShaderMaterial>).material.uniforms.uColor.value.getHexString()}`, blue[1]);
+});
+
+test('the pointers at the edge keep clear of partners\' boxes, on the left too', async () => {
+  const { game } = await teams(), ships = game.config.ships.slice(0, 4), r = game.renderer;
+  Object.assign(window, { innerWidth: 1280, innerHeight: 800 });
+  const at = (teamed: boolean) => {
+    game.newWorld(ships, [true, false, false, false], 2, teamed ? { sides: [0, 0, 0, 1], teamFleets: [ships, ships] } : {});
+    Object.assign(r.view, { x: 0, y: 0, h: 800 });
+    r.ownSeats = new Set([0]);
+    return r.powerUpPointer({ x: -2000, y: 400, r: 10 } as PowerUp, game.world!)!;
+  };
+  const alone = at(false), partners = at(true);
+  assert.ok(alone.x < 375 && alone.y > 235 && alone.y < 355, `${alone.x}, ${alone.y}`);
+  assert.ok(partners.x >= 375 || partners.y >= 355, `${partners.x}, ${partners.y}`);
 });
 
 // ---------------------------------------------------------------- online
@@ -235,6 +359,106 @@ test('a ready, or a wish for other ships, that crosses new ones for the team cou
   alike(r);
 });
 
+/** What the host has of who is ready. */
+const said = (r: Room) => r.host.crowd.map((p) => !!p.ready);
+
+test('nor does a ready that crosses a change of the other team, of the hazards, or of the whole melee', async () => {
+  const r = await online(2);
+  r.host.online!.melee!.addComputer();
+  r.settle();
+  const cross = (change: () => void, what: string) => {
+    ready(r, [r.guest]);
+    assert.equal(said(r)[1], true, `ready before ${what}`);
+    r.guest.pick({ ready: false });
+    r.settle();
+    change();
+    r.guest.online!.setReady();
+    r.settle();
+    assert.equal(said(r)[1], false, what);
+    assert.equal(!!r.guest.crowd[1].ready, false, `${what}, as the guest sees it`);
+  };
+  cross(() => r.host.switchSide(2), 'the computer goes over');
+  cross(() => r.host.stepSideBudget(0, 1), 'more for the other team');
+  cross(() => r.host.setHazardLevel('high'), 'the hazards');
+  cross(() => r.host.setTwoTeams(false), 'no teams');
+  cross(() => r.host.setTwoTeams(true), 'teams');
+});
+
+test('a change of either budget, or of teams or none, takes back who was ready', async () => {
+  const r = await online(3);
+  for (const change of [() => r.host.stepSideBudget(0, 1), () => r.host.setTwoTeams(false), () => r.host.setTwoTeams(true)]) {
+    ready(r, [r.guest, r.watchers[0]]);
+    assert.deepEqual(said(r), [false, true, true]);
+    change();
+    r.settle();
+    assert.deepEqual(said(r), [false, false, false], `${change}`);
+  }
+});
+
+test('when a player leaves two teams the others are asked again, and nothing starts by itself', async () => {
+  const r = await online(4);
+  ready(r, [r.host, ...r.watchers]);
+  assert.deepEqual(said(r), [true, false, true, true]);
+  r.guest.leaveOnline();
+  r.settle();
+  assert.deepEqual([r.host.state, sides(r.host), said(r)], ['menu', [0, 0, 1], [false, false, false]]);
+  for (const g of r.watchers) assert.deepEqual(menu(g), menu(r.host));
+});
+
+test('two partners who keep the same ship at once keep it, and one who lets go of it lets go', async () => {
+  const r = await online(3), [third] = r.watchers;
+  r.host.toggleKeepIn(0, 0);
+  third.toggleKeepIn(0, 0);
+  r.settle();
+  for (const g of all(r)) assert.deepEqual(g.keptOf(g.fleets[0]), [0]);
+  third.toggleKeepIn(0, 0);
+  r.settle();
+  for (const g of all(r)) assert.deepEqual(g.keptOf(g.fleets[0]), []);
+});
+
+test('during a match nobody changes the teams, whatever they ask', async () => {
+  const r = await online(3), before = shipsOf(r.host);
+  ready(r);
+  r.run(10);
+  assert.equal(r.host.state, 'playing');
+  for (const what of ['draw', 'switch', 'keep'] as const) r.guestLink.send({ type: 'ask-fleet', what, team: r.host.fleets[1].team, at: 0, on: true });
+  r.guestLink.send({ type: 'ask-mode', mode: 'melee', teams: false });
+  r.settle();
+  assert.deepEqual([shipsOf(r.host), sides(r.host), r.host.twoTeams, r.host.keptOf(r.host.fleets[1])], [before, [0, 1, 0], true, []]);
+});
+
+test('a start for two teams that makes no sense is refused', async () => {
+  const r = await online(3);
+  let start: Extract<NetMessage, { type: 'match' }>['start'] | undefined;
+  r.hostLink.loses = (m) => { if (m.type === 'match') start ??= m.start; return false; };
+  ready(r);
+  const [blue, orange] = start!.teams!, checked = (change: object) => r.guest.online!.checkStart({ type: 'start', config: '', ...start!, ...change } as Extract<Received, { type: 'start' }>);
+  assert.deepEqual(checked({})!.ships, [blue[0], orange[0], blue[1]]);
+  for (const bad of [{ sides: [0, 1] }, { sides: [0, 1, 0, 1] }, { sides: [0, 0, 0] }, { sides: [0, 1, 2] }, { sides: null }, { teams: [blue.slice(0, 1), orange] }, { teams: [blue] }]) assert.equal(checked(bad), null, JSON.stringify(bad));
+});
+
+test('whoever watches has the teams of the match that starts, though the menu they saw had none', async () => {
+  const r = await online(5), late = r.watchers[2];
+  late.twoTeams = false;
+  late.fleets = [];
+  for (const l of r.links) l.loses = (m) => m.type === 'view';
+  ready(r, all(r).slice(0, 4));
+  r.run(10);
+  assert.deepEqual([late.state, late.twoTeams, shipsOf(late), late.world!.sides], ['playing', true, shipsOf(r.host), [0, 1, 0, 1]]);
+});
+
+test('back from online play the teams of this keyboard are as they were', async () => {
+  const { game } = await teams(), before = [sides(game), shipsOf(game)], guest = await browser(), r = await meet<BareGame['game'], FakeGame>(game, guest);
+  game.setMode('melee');
+  r.settle();
+  game.setTwoTeams(true);
+  game.redrawSide(0);
+  r.settle();
+  game.leaveOnline();
+  game.setMode('melee');
+  assert.deepEqual([sides(game), shipsOf(game)], before);
+});
+
 test('all four fly in the same fight, partners take turns with one fleet, and the whole team has won for everyone', async () => {
   const r = await online(5);
   ready(r, all(r).slice(0, 4));
@@ -246,6 +470,12 @@ test('all four fly in the same fight, partners take turns with one fleet, and th
   for (const g of all(r)) { assert.equal(g.state, 'over'); assert.deepEqual(g.world!.winners(), [0, 2]); }
   ready(r, all(r).slice(0, 4));
   assert.equal(r.host.state, 'playing', 'a rematch');
+  r.host.togglePause();
+  r.host.showMenu();
+  r.settle();
+  assert.equal(r.host.online!.sameAgain, true);
+  r.host.redrawSide(0);
+  assert.equal(r.host.online!.sameAgain, false, 'the teams have changed');
   assert.deepEqual(sides(r.host), [0, 1, 0, 1]);
 });
 

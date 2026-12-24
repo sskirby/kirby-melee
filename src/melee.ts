@@ -270,7 +270,7 @@ export class MeleeRoom {
     if (!team || String(msg.team) !== String(team)) return;
     if (msg.what === 'draw') g.drawSide(side);
     else if (msg.what === 'switch') g.changeSide(i);
-    else if (msg.what === 'keep' && isInt(msg.at) && msg.at in team) g.keepInSide(side, msg.at);
+    else if (msg.what === 'keep' && isInt(msg.at) && msg.at in team) g.keepInSide(side, msg.at, msg.on === true);
   }
 
   private picked(i: number, msg: Extract<Received, { type: 'pick' }>): void {
@@ -279,7 +279,7 @@ export class MeleeRoom {
     if (isInt(msg.n)) this.seats[i].heard = msg.n; // (even if it comes to nothing: then they are to see what stands)
     // One from before the last match began, or before they heard what their team may cost now, is followed by another.
     if (this.playing || msg.round !== session.matches) return;
-    if (g.inTeams || msg.side !== undefined) { this.saidReady(i, msg.ready === true && this.sawTeam(i, msg)); return; }
+    if (g.inTeams || msg.terms !== undefined) { this.saidReady(i, msg.ready === true && this.sawTeam(i, msg)); return; }
     if (msg.budget !== pick.budget) return;
     const { team } = session.checkPick(msg, pick);
     const fits = !!team && teamFits(team, pick.budget, g.config.ships, g.config.teams);
@@ -287,10 +287,10 @@ export class MeleeRoom {
     this.saidReady(i, msg.ready === true && fits && msg.hazards === g.hazardLevel);
   }
 
-  /** Whether a player of two teams has said so of the ships that theirs has now, and of nothing else. */
+  /** Whether a player of two teams has said so of the teams as they are now. */
   private sawTeam(i: number, msg: Extract<Received, { type: 'pick' }>): boolean {
     const { game: g } = this.session, { side } = this.crowd[i];
-    return g.inTeams && msg.side === side && msg.hazards === g.hazardLevel && String(msg.team) === String(g.fleetOf(i).team);
+    return g.inTeams && msg.hazards === g.hazardLevel && msg.terms === g.teamTerms(side!);
   }
 
   private saidReady(i: number, ready: boolean): void {

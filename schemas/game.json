@@ -406,14 +406,14 @@
        "items": {
         "$ref": "#/definitions/StartPosition"
        },
-       "minItems": 1
+       "minItems": 3
       },
       "orange": {
        "type": "array",
        "items": {
         "$ref": "#/definitions/StartPosition"
        },
-       "minItems": 1
+       "minItems": 3
       }
      },
      "required": [
@@ -593,14 +593,14 @@
        "items": {
         "$ref": "#/definitions/Color"
        },
-       "minItems": 1
+       "minItems": 3
       },
       "orange": {
        "type": "array",
        "items": {
         "$ref": "#/definitions/Color"
        },
-       "minItems": 1
+       "minItems": 3
       }
      },
      "required": [

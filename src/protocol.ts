@@ -59,7 +59,7 @@ export type SessionMessage =
   | { type: 'ping'; ts: number }
   | { type: 'pong'; ts: number }
   /** A player's choice in the picker; `round` is how many matches the sender had begun, so a pick sent before a start is not taken as readiness for the next match, and `mode` and `hazards` those its sender saw, so a "ready" that crossed a change of either is not taken either. `menu`: the sender is in the picker, not on the result screen. `n`: in a melee, a count of its sender's picks. `side`: in one between two teams, theirs, whose budget and ships it then has. */
-  | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number; mode: MatchMode; hazards: HazardLevel; menu: boolean; n?: number; side?: number }
+  | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number; mode: MatchMode; hazards: HazardLevel; menu: boolean; n?: number; terms?: string }
   /** Host: both are ready, start this match, under the config with this hash (the guest waits for it if its tweaks are still loading). */
   | ({ type: 'start'; config: string } & StartInfo)
   /**
@@ -73,8 +73,8 @@ export type SessionMessage =
    * answers with its 'view', and with 'mode' to whoever plays on with it for two. `teams`: in a melee, to have it between two teams, or not.
    */
   | { type: 'ask-mode'; mode: MatchMode; teams?: boolean }
-  /** A player in a melee between two teams asks the host for other ships for theirs, to keep the ship in place `at` or let go of it, or to change sides. `team` is what they saw: another one has been drawn since if it isn't that. */
-  | { type: 'ask-fleet'; what: 'draw' | 'keep' | 'switch'; team: string[]; at?: number }
+  /** A player in a melee between two teams asks the host for other ships for theirs, to keep the ship in place `at` (`on`) or let go of it, or to change sides. `team` is what they saw: another one has been drawn since if it isn't that. */
+  | { type: 'ask-fleet'; what: 'draw' | 'keep' | 'switch'; team: string[]; at?: number; on?: boolean }
   /** Either player: the menu's hazard level changed. `n` as for the mode, counted apart. */
   | { type: 'hazards'; level: HazardLevel; n: number }
   /** Host, team battles: how duel k ended. */

@@ -362,9 +362,9 @@ export interface GameConfig {
     /** @minItems 2 */
     startPositions: StartPosition[];
     teamStartPositions: {
-      /** @minItems 1 */
+      /** @minItems 3 */
       blue: StartPosition[];
-      /** @minItems 1 */
+      /** @minItems 3 */
       orange: StartPosition[];
     };
     startOrbiting: boolean;
@@ -405,9 +405,9 @@ export interface GameConfig {
     /** @minItems 2 */
     playerColors: Color[];
     teamColors: {
-      /** @minItems 1 */
+      /** @minItems 3 */
       blue: Color[];
-      /** @minItems 1 */
+      /** @minItems 3 */
       orange: Color[];
     };
     showPlayerRings: boolean;

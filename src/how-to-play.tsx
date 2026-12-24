@@ -121,13 +121,14 @@ function PowerUps({ g }: { g: Game }) {
 /** What each player's keys do in a fight. Online a player flies with either set. */
 function KeysHelp({ g }: { g: Game }) {
   const { players, pause } = g.config.controls;
+  const colors = g.inTeams && !g.crowd[1]?.human ? g.config.game.render.playerColors : g.colors; // (two teams' are for those who are there)
   return (
     <>
       <table className="mb-1.5 w-full text-left [&_td]:pr-2 [&_td]:wrap-anywhere [&_th]:pr-2 [&_th]:font-normal">
         <thead className="text-xs opacity-70"><tr><th></th><th>Turn</th><th>Thrust</th><th>Primary</th><th>Special</th></tr></thead>
         <tbody>
           {players.map((k, i) => (
-            <tr key={i} className="font-bold" style={playerColor(g.colors[i])}>
+            <tr key={i} className="font-bold" style={playerColor(colors[i])}>
               <th className="text-(--pc)">Player {i + 1}</th><td>{keyLabel(k.left)} / {keyLabel(k.right)}</td><td>{keyLabel(k.thrust)}</td><td>{keyLabel(k.primary)}</td><td>{keyLabel(k.secondary)}</td>
             </tr>))}
         </tbody>

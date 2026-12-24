@@ -201,6 +201,19 @@ test('a melee at one keyboard: its seats are filled and emptied, and the fight s
   // As two teams, and back.
   await page.getByRole('button', { name: 'Two teams' }).click();
   await expect(page.locator('.team-side .name')).toContainText(['Player 1', 'Player 2']);
+  // The list goes along with the row of whoever of the two moves.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.evaluate(() => { for (let i = 0; i < 20; i++) window.kirbyMelee.stepSideBudget(0, 1); });
+  for (let i = 0; i < 9; i++) { await page.keyboard.press('ArrowDown'); await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); }
+  const inList = (row: number) => page.locator('.team-side').first().locator('.team-list').evaluate((list, row) => {
+    const l = list.getBoundingClientRect(), r = list.children[row].getBoundingClientRect();
+    return r.top >= l.top - 1 && r.bottom <= l.bottom + 1;
+  }, row);
+  expect(await page.locator('.team-side .on').count()).toBe(2);
+  expect(await inList(9)).toBe(true);
+  await page.keyboard.press('s');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  expect(await inList(1)).toBe(true);
   await page.getByRole('button', { name: 'Move Player 2 to the orange team' }).click();
   await expect(page.locator('.team-side').nth(1).locator('.pilot')).toHaveText([/^Player 2/, /^Computer 3/]);
   await page.getByRole('button', { name: 'Free for all' }).click();
