@@ -841,9 +841,11 @@ test.describe('on an iPhone', () => {
     await expect(page.locator('.btn-fullscreen')).toHaveCount(0);
     await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
     await expect(page.locator('#pause .home-hint')).toBeVisible();
-    await page.setViewportSize({ width: 568, height: 232 });
-    const close = (await hint.getByRole('button').boundingBox())!, sound = (await page.locator('#sound-toggle').boundingBox())!;
-    expect(close.x + close.width, 'its ✕ is clear of the sound button on the smallest iPhone').toBeLessThanOrEqual(sound.x);
+    for (const width of [568, 605, 660]) {
+      await page.setViewportSize({ width, height: 232 });
+      const close = (await hint.getByRole('button').boundingBox())!, sound = (await page.locator('#sound-toggle').boundingBox())!;
+      expect(close.x + close.width, `its ✕ is clear of the sound button, ${width} px wide`).toBeLessThan(sound.x - 5);
+    }
     await page.evaluate(() => window.kirbyMelee.quitMatch());
     await hint.getByRole('button').tap();
     await expect(hint).toHaveCount(0);
