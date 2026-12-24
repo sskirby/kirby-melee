@@ -133,7 +133,9 @@ a time, like the computer pilot), so it can't turn a ship faster, and online
 play and replays are unchanged; what it adds is exact aim, to make up for a
 small screen and thumbs covering it. Holding an ability button repeats it like
 holding its key. The stick flies the first human player (online: your ship),
-so one phone is one player.
+so one phone is one player: choosing Human for one player makes the other a
+computer. Two people can share a tablet that has a keyboard: press any key on it, and both
+can be human.
 
 Play with the phone held sideways. The first tap asks for full screen where
 the browser allows it (Android, iPads), and a button on the menu and the pause screen asks
@@ -348,6 +350,7 @@ have left. The menu lists the best ten runs played in this browser; press one to
 
 **Leaderboard**, next to that list, has the best hundred runs of all players. When a run with at least one win ends, it is
 sent by itself under your name, which everyone sees. Without a name, the result screen asks for one first: type it and press **Send to the leaderboard**.
+A run you don't send is kept in the browser for a week, and goes under the name you give later, above the leaderboard or before your next run.
 Change or clear the name above the leaderboard (it is the one you have in online play too). GitHub plays the run again from its keys, and lists it if that comes to
 the same points, usually within a few minutes ([how it works](leaderboard/README.md)). Only runs on the live site can be sent, and one you leave halfway can't.
 Below the leaderboard it says how many runs were sent from that browser: hold **Delete my runs** for a second to erase them. Once the browser's data is cleared, or on another device, the button can't find them.

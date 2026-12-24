@@ -112,7 +112,13 @@ export class Game extends MatchFlow {
     this.colors = config.game.render.playerColors;
     this.renderer = new Renderer($('#view'), config.game, standIns?.gpu);
     this.keys = new Keyboard(config.controls, () => this.fighting);
-    this.touchUi = watchTouch((on) => { this.touchUi = on; this.render(); });
+    this.touchUi = watchTouch((on) => {
+      this.touchUi = on;
+      if (!on) this.touchOnly = false; // (a key was pressed; it changes nobody's pilot, so that it does what the menu says)
+      this.render();
+    });
+    this.touchOnly = this.touchUi;
+    this.oneHumanByTouch();
     watchFullScreen(() => this.render());
     watchLookAway(() => this.lookedAway());
     this.sound = new Sound(config.sound);
