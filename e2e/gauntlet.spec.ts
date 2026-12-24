@@ -83,9 +83,13 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   });
   await openGauntlet(page);
   await page.evaluate(() => { window.kirbyMelee.leaderboard.balance = 4; });
+  // A long list scrolls in its panel: switching to it moves nothing.
+  const places = () => Promise.all(['#run-lists', '#players .player', '#gauntlet', '#btn-fight'].map((at) => page.locator(at).boundingBox()));
+  const before = await places();
   await page.getByRole('button', { name: 'Leaderboard' }).click();
   const runs = page.locator('.shared-runs li');
   await expect(runs).toHaveCount(30);
+  expect(await places()).toEqual(before);
   // The name to send runs under can be changed there, and cleared. The player's own runs stay marked meanwhile.
   await page.getByRole('button', { name: 'Your best runs' }).click();
   await page.evaluate(({ id, name, ...own }) => { const g = window.kirbyMelee; g.setMyName(name); g.bestRuns = [own]; g.render(); }, shown[0]);
