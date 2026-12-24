@@ -603,6 +603,7 @@ export class AIPilot {
       linedUp = !this.gunFirst && within(sit.noseOff, CLOSE_IN_AIM);
     }
     // A broadside burns along its nose, across the line to them, which is a dodge in range but no way to get there: beyond the reach of its guns it leans in.
+    // (Not from where it stops firing, a hull's radius nearer: it wins fewer fights that way.)
     else if (gunAngle !== 0 && distance > abilityRange(weapon) + target.r) {
       const lean = normAngle(sit.noseOff - sit.aimOff); // how much nearer the enemy than broadside-on our nose could point
       steer.heading = turned(aim, radians(clamp(lean, -BROADSIDE_LEAN, BROADSIDE_LEAN)));

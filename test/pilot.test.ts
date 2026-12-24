@@ -607,6 +607,7 @@ test('the computer Basilica Dreadnought leans in at an enemy beyond the reach of
   assert.equal(turns(900, -60), 'neither, burning');
   assert.equal(turns(600, 90), 'neither, burning', 'within reach');
   assert.equal(turns(600, 60), 'right, burning');
+  assert.equal(turns(630, 90), 'neither, burning', 'just past where it fires, ready to');
 });
 
 test('a computer ship whose guns point backwards or sideways closes in on an enemy that waits for it', () => {
