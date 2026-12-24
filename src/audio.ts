@@ -5,7 +5,7 @@
 // add sounds by editing JSON.
 
 import type { World, Ship, SimEvent } from './sim.ts';
-import type { HitBy } from './entities.ts';
+import type { Hazard, HitBy } from './entities.ts';
 import type { Ability, NonNegative, Slot, WholeNumber, SoundConfig } from './types.ts';
 import type { Arena } from './arena.ts';
 import { FULL_TURN } from './angles.ts';
@@ -167,6 +167,7 @@ interface Coming { key: string; event: string; x: number; left: number }
 interface BuildUp { gain: GainNode; done: number }
 
 const chargeKey = (ship: number, slot: Slot) => `charge:${ship}:${slot}`, spoolKey = (ship: number) => `spool:${ship}`;
+const warningKey = (hazard: Hazard['type']) => `warning:${hazard}`;
 
 /** Shots that charge, jumps that spool up, flares and jets that give warning, and gates that open. */
 function* whatIsComing(world: World): Generator<Coming> {
@@ -176,14 +177,14 @@ function* whatIsComing(world: World): Generator<Coming> {
     if (holdCharge) yield { key: chargeKey(id, holdCharge.slot), event: 'charge', x, left: holdCharge.ab.holdCharge!.maxTime - holdCharge.t };
     if (spool) yield { key: spoolKey(id), event: 'spool', x, left: spool.t };
   }
-  for (const h of world.hazards) if (h.phase === 'warning') yield { key: `hazard:${h.id}`, event: `hazard.${h.type}.warning`, x: h.x, left: h.t };
+  for (const h of world.hazards) if (h.phase === 'warning') yield { key: warningKey(h.type), event: `hazard.${h.type}.warning`, x: h.x, left: h.t };
   // (Once the fight is decided they go back to closed, in silence.)
   if (world.endTimer === null) for (const g of world.gates) if (g.t > 0) yield { key: `gate:${g.player}`, event: 'gate.opening', x: g.x, left: g.t };
 }
 /** Seconds a build-up takes to fade when it is cut short, and how near its end it counts as finished. */
 const BUILD_UP_FADE = 0.05;
 const BUILD_UP_MARGIN = 0.1;
-/** What comes in fewer seconds than this is not heard coming. */
+/** What comes in fewer seconds than this is not heard coming, unless it has only just begun. */
 const BUILD_UP_LEAST = 0.2;
 /** Seconds for everything to fade out as the fight is paused. */
 const PAUSE_FADE = 0.02;
@@ -567,6 +568,8 @@ export class Sound {
   held = new Map<string, { name: string; ship: number; until: number }>();
   /** The build-ups that were started, for as long as what they announce is still to come (see `updateBuildUps`). */
   private buildUps = new Map<string, BuildUp>();
+  /** The keys of those that began since the last `update`. */
+  private begun = new Set<string>();
   /** How fast the fight is shown: less than 1 in a slow-motion replay. */
   private pace = 1;
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
@@ -759,6 +762,7 @@ export class Sound {
   /** Stop every running loop and build-up (new match, menu, hidden page, a stalled online match). */
   reset(): void {
     this.held.clear();
+    this.begun.clear();
     for (const key of [...this.buildUps.keys()]) this.stopBuildUp(key);
     for (const key of [...this.loops.keys()]) this.stopLoop(key, true);
   }
@@ -767,7 +771,11 @@ export class Sound {
 
   /** One simulation event (see World.emit). */
   onEvent(ev: SimEvent, world: World): void {
-    if (!this.ready || this.muted) return;
+    if (!this.ready) return;
+    if (ev.type === 'charge') this.begin(chargeKey(ev.id, ev.slot)); // (while muted as well: it may be heard before it ends)
+    if (ev.type === 'spool') this.begin(spoolKey(ev.id));
+    if (ev.type === 'hazard' && ev.phase === 'warning') this.begin(warningKey(ev.hazard));
+    if (this.muted) return;
     const ev2sound = this.cfg.events;
     switch (ev.type) {
       case 'ability': {
@@ -788,9 +796,7 @@ export class Sound {
       case 'refused':
         for (const s of world.ships) if (s.id === ev.id && this.ownSeats.has(s.player)) this.play(ev2sound.refused, s.x);
         return;
-      // A quick second press takes over from the first: its sound starts afresh, at the next `update`.
-      case 'charge': this.stopBuildUp(chargeKey(ev.id, ev.slot)); return;
-      case 'spool': this.stopBuildUp(spoolKey(ev.id)); return;
+      case 'charge': case 'spool': return; // build-ups: see `updateBuildUps`
       case 'explosion': {
         // By what blew up ("explosion.ship", "explosion.asteroid"...), else plain "explosion".
         const key = `explosion.${ev.what}`;
@@ -812,7 +818,7 @@ export class Sound {
         return;
       }
       case 'hazard': {
-        // "hazard.jets.firing"... (Its warning is a build-up: see `updateBuildUps`.)
+        // "hazard.jets.firing"... (Its warning is a build-up.)
         if (ev.phase !== 'warning') this.play(ev2sound[`hazard.${ev.hazard}.${ev.phase}`], ev.x, { time: ev.time });
         return;
       }
@@ -899,10 +905,17 @@ export class Sound {
     for (const key of [...this.buildUps.keys()]) if (!coming.some((c) => c.key === key)) this.stopBuildUp(key);
     for (const { key, event, x, left } of coming) {
       const time = left / pace;
-      if (this.buildUps.has(key) || time < BUILD_UP_LEAST) continue;
+      if (this.buildUps.has(key) || (time < BUILD_UP_LEAST && !this.begun.has(key))) continue;
       const played = this.play(this.cfg.events[event], x, { time });
       if (played) this.buildUps.set(key, { gain: played.gain, done: now + time - BUILD_UP_MARGIN });
     }
+    this.begun.clear();
+  }
+
+  /** A build-up begins: its sound starts at the next `update`, taking over from that of the one before (a quick second press). */
+  private begin(key: string): void {
+    this.stopBuildUp(key);
+    this.begun.add(key);
   }
 
   private stopBuildUp(key: string): void {

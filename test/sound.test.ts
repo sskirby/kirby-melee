@@ -6,7 +6,7 @@ import { Sound } from '../src/audio.ts';
 import { fakeSound, soundConfig } from './fakes/synth.ts';
 import { byId, calm, config, duel, oneBody, run, weightless } from './arena.ts';
 import { World } from '../src/sim.ts';
-import type { Input } from '../src/types.ts';
+import type { BeamAbility, Input, TeleportAbility } from '../src/types.ts';
 
 test('a weapon hit plays the most specific sound the events list has', () => {
   const s = new Sound(soundConfig({ enabled: false, events: { hit: 'thud', 'hit.kinetic': 'clang', 'hit.beam': 'sizzle', 'hit.claw': 'grab' } }));
@@ -197,6 +197,57 @@ test('a build-up that a stall online has silenced is heard again for the time it
     assert.equal(now.length, 1, what);
     near(now[0].end - h.clock.currentTime, h.left(), what);
   }
+});
+
+test('a jump key held through one jump after another has each heard spooling up', () => {
+  const { s, synth, play } = heard('chrome_raider', 'iron_swarm');
+  const spoolTime = (s.cfg.secondary as TeleportAbility).spoolTime!;
+  for (let i = 0; i < 5; i++) { s.energy = s.cfg.energy.max; play(spoolTime / 2, { secondary: true }); }
+  assert.equal(synth.played.length, 3);
+  assert.deepEqual(synth.played.slice(0, 2).map((p) => p.fadedAt), [null, null], 'each plays out');
+});
+
+test('ships that charge or spool up at once are each heard, from where they are', () => {
+  for (const [id, keys] of [['red_marlin', { primary: true }], ['chrome_raider', { secondary: true }]] as const) {
+    const { w, s, t, sound, synth, clock } = heard(id, id);
+    const from: (number | undefined)[] = [], play = sound.play.bind(sound);
+    sound.play = (name, x, ev) => { if (name) from.push(x); return play(name, x, ev); };
+    for (const ship of [s, t]) ship.energy = ship.cfg.energy.max;
+    run(w, w.dt, [keys, keys]);
+    clock.currentTime += w.dt;
+    sound.update(w);
+    assert.equal(synth.sounding().length, 2, id);
+    assert.deepEqual(from, [s.x, t.x], id);
+  }
+});
+
+test('a build-up of next to no time is heard as it begins, though not for what is left of a longer one', () => {
+  for (const spoolTime of [0.1, 1]) {
+    const cfg = byId('chrome_raider');
+    const { w, s, sound, synth, play } = heard('chrome_raider', 'iron_swarm', { ...cfg, secondary: { ...cfg.secondary, spoolTime } as TeleportAbility });
+    s.energy = s.cfg.energy.max;
+    play(0.01, { secondary: true });
+    assert.equal(synth.played.length, 1);
+    s.spool!.t = 0.15;
+    sound.reset();
+    play(0.01);
+    assert.equal(synth.played.length, 1);
+    sound.update(w, undefined, undefined, 0.5);
+    assert.equal(synth.played.length, 2, 'long enough in slow motion');
+  }
+});
+
+test('unmuted in the middle of the second of two charges in a row, a player hears the rest of it', () => {
+  const { s, sound, synth, clock, play } = heard('veiled_crescent', 'iron_swarm');
+  const hold = (seconds: number) => { s.energy = s.cfg.energy.max; play(seconds, { primary: true }); };
+  const { chargeTime } = s.cfg.primary as BeamAbility;
+  hold(0.3);
+  sound.muted = true;
+  while (s.charging!.t < chargeTime - 0.3 || clock.currentTime < chargeTime) hold(0.01);
+  sound.muted = false;
+  hold(0.02);
+  assert.equal(synth.played.length, 2);
+  near(synth.played[1].end - clock.currentTime, s.charging!.t, 'what is left');
 });
 
 test('a build-up that has run its course is not heard again, in slow motion or not, while its charge is held', () => {

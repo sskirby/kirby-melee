@@ -140,8 +140,8 @@ test('a build-up\'s sound lasts as long as what it announces', () => {
     const recipe = shipped.sounds![shipped.events![event] as string];
     assert.ok((recipe.layers ?? [recipe]).some((layer) => layer.duration === 'time'), event);
   }
-  // A gate's stays loud until its ship comes, also in a mod whose gates take longer to open.
-  for (const layer of shipped.sounds!.gateOpen.layers!) if (layer.duration === 'time') assert.ok(layer.hold! >= 10);
+  // Those with a swell stay loud until it comes, also in slow motion, or in a mod where it takes longer.
+  for (const name of ['gateOpen', 'flareBuild', 'jetBuild']) for (const layer of shipped.sounds![name].layers!) if (layer.duration === 'time') assert.ok(layer.hold! >= 10, name);
 });
 
 test('the end of a fight, a guest joining and sound coming on each have their sound', () => {

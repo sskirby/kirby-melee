@@ -135,7 +135,7 @@ export class Game extends MatchFlow {
       this.pageClosing(e.persisted);
     });
     window.addEventListener('pageshow', (e) => { if (e.persisted) takeRoomToReopen(); }); // Back to this page: that was no reload
-    // Engines and beams start again by themselves on return (a charge or spool-up under way in the menu's demo or online stays silent: only its start sounds).
+    // Engines, beams and what is building up (a charge, a flare's warning) start again by themselves on return.
     document.addEventListener('visibilitychange', () => { if (this.hidden) this.sound.pageHidden(); else this.seen(); this.online?.sightChanged(); });
     window.addEventListener('online', () => this.leaderboard.resume());
     window.addEventListener('storage', () => this.leaderboard.otherTab());
