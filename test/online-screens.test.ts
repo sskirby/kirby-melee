@@ -349,7 +349,9 @@ test('who reads How to play in a pause is told that the other has gone silent, a
   assert.equal(p.shows('how-to-play'), true);
   assert.match(p.text('net-wait'), /^Waiting for opponent/);
   assert.match(p.text('net-wait-left'), /^Ending in \d/);
-  assert.equal(p.shows('btn-stop-waiting'), true);
+  assert.equal(p.text('btn-stop-waiting'), 'Stop waiting', 'with the mouse: Esc goes back');
+  p.press('Escape');
+  assert.equal(p.text('btn-stop-waiting'), 'Stop waiting (hold Esc)');
 });
 
 test('a match whose guest has gone silent counts down on the host\'s screen, and the host can stop waiting and keep the room', async () => {
