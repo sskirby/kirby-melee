@@ -136,9 +136,16 @@ export class Leaderboard {
   /** Keep a run that there is no name to send under. */
   hold(run: SentRun): void { this.held.add(run); }
 
-  /** There is a name: what was held goes under it, with the other unsent runs. */
-  private sendHeld(name: string): void {
-    for (const run of this.held.take()) this.unsent.add(run, name);
+  /** What was held is now to be sent under this name, with the other unsent runs. Was there any? */
+  private unhold(name: string): boolean {
+    const held = this.held.take();
+    for (const { run, at } of held) this.unsent.add(run, name, at); // (at: from when it may be too old)
+    return held.length > 0;
+  }
+
+  /** The player has given a name, and is done typing it: send what waited for one. */
+  sendHeld(name: string): void {
+    if (name && this.unhold(name)) this.retryIn(RESUME_MS); // (with none, the waits between tries stay as they are)
   }
 
   /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. `byItself`: nobody pressed the button. */
@@ -147,10 +154,7 @@ export class Leaderboard {
     this.byItself = byItself;
     this.onScreen = run;
     this.sending = name ? 'sending' : 'nameless';
-    if (name) {
-      this.held.remove(run);
-      this.sendHeld(name); // (the others that waited for one)
-    }
+    if (name) this.unhold(name); // (those that waited for one go too)
     const unsent = name && this.unsent.add(run, name); // (first of all: the page may close at any time)
     this.changed();
     if (!unsent) return;
@@ -162,9 +166,8 @@ export class Leaderboard {
   /** Runs that trying alone doesn't get sent: the player gets a button for all of them. */
   get stuck(): boolean { return this.wereStuck || this.unsent.waiting.some((u) => u.badName || u.tries >= TRIES_ALONE); }
 
-  /** The page has opened, the connection is back, or the player has given a name: try what is unsent soon. */
-  resume(name = ''): void {
-    if (name) this.sendHeld(name);
+  /** The page has opened, or the connection is back: try what is unsent soon. */
+  resume(): void {
     this.unsent.read(); // (another tab may have left some)
     if (this.round) this.hurry = true;
     else this.retryIn(RESUME_MS);

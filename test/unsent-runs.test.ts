@@ -522,11 +522,14 @@ test('a run finished with no name is kept, and goes once one is given on the men
   assert.equal(asked.length, 1);
 });
 
-test('held runs go when the page opens with a name, or with the next run sent', async () => {
+test('held runs go as the next run starts, or with a run that is sent, and not just because the page opens', async () => {
   const { p, mine } = await nameless();
   answer = taken;
-  const next = await menu(p.page.localStorage.all());
-  next.game.leaderboard.resume(next.game.myName);
+  const next = await menu(p.page.localStorage.all()); // (the name may be half of one, the page closed as it was typed)
+  next.game.leaderboard.resume();
+  await pass(1000);
+  assert.equal(asked.length, 0);
+  next.game.startMatch({ seed: 3 });
   await pass(3);
   assert.deepEqual(asked, [[mine.seed, 'Ann']]);
 
@@ -535,6 +538,15 @@ test('held runs go when the page opens with a name, or with the next run sent', 
   await other.game.leaderboard.send(run(99), 'Ann');
   await pass(10);
   assert.deepEqual(asked.map(([seed]) => seed).sort((a, b) => a - b), [mine.seed, 99].sort((a, b) => a - b));
+});
+
+test('leaving the name box with nothing held does not hurry the runs that are unsent', async () => {
+  const p = await menu(), { game } = p;
+  await game.leaderboard.send(run(1), 'Ann');
+  for (let n = 0; n < 4; n++) { game.nameGiven(); await pass(2); }
+  assert.equal(asked.length, 1, 'the next try is after ten seconds');
+  await pass(2);
+  assert.equal(asked.length, 2);
 });
 
 test('sending the held run on screen sends it once', async () => {
@@ -550,9 +562,10 @@ test('sending the held run on screen sends it once', async () => {
 
 test('held runs are dropped after a week and by deleting, and only the newest are kept', async () => {
   const old = await menu(saved());
-  old.page.localStorage.setItem(HELD, JSON.stringify([{ run: run(1), at: AT - 8 * DAY }, { run: run(2), at: AT }]));
-  answer = taken;
+  old.page.localStorage.setItem(HELD, JSON.stringify([{ run: run(1), at: AT - 8 * DAY }, { run: run(2), at: AT - 6 * DAY }]));
   old.game.nameGiven();
+  assert.deepEqual(inBrowser(old).map((u) => [u.run.seed, u.at]), [[2, AT - 6 * DAY]], 'as old as it is');
+  answer = taken;
   await pass(3);
   assert.deepEqual(asked, [[2, 'Ann']]);
 

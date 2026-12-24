@@ -758,6 +758,7 @@ export abstract class MatchFlow {
     this.runKeys = new KeyLog();
     this.runToSend = null;
     this.leaderboard.nextRun();
+    this.nameGiven();
     this.runOf = todays && { day: run!.day, attempt: seed };
     if (todays) countEvent('gauntlet/daily');
     this.gauntlet = new GauntletRun(ship, this.config.ships, this.config.gauntlet, todays ? run!.seed : seed, todays?.opponents);
@@ -821,8 +822,11 @@ export abstract class MatchFlow {
     if (this.runToSend) void this.leaderboard.send(this.runToSend, this.myName, byItself);
   }
 
-  /** The box for the name on the gauntlet's menu was left: runs that waited for a name go. */
-  nameGiven(): void { this.leaderboard.resume(this.myName); }
+  /**
+   * Runs that waited for a name go, if there is one now. Only where nobody is half way through typing it (it is saved
+   * with every key): as the box on the gauntlet's menu is left, and as a run starts.
+   */
+  nameGiven(): void { this.leaderboard.sendHeld(this.myName); }
 
   /** Send every run that was sent before and hasn't arrived. */
   resendRuns(): void { void this.leaderboard.resend(this.myName); }

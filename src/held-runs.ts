@@ -30,11 +30,9 @@ export class HeldRuns extends SavedList<HeldRun> {
   add(run: SentRun): void { this.write([...this.read().filter((h) => !sameRun(h.run, run)), { run, at: Date.now() }].slice(-MAX_HELD)); }
 
   /** Those still worth sending, which are then no longer held. */
-  take(): SentRun[] {
+  take(): HeldRun[] {
     const held = this.read();
     if (held.length) this.write([]);
-    return held.filter((h) => Date.now() - h.at < HELD_MS).map((h) => h.run);
+    return held.filter((h) => Date.now() - h.at < HELD_MS);
   }
-
-  remove(run: SentRun): void { this.write(this.read().filter((h) => !sameRun(h.run, run))); }
 }
