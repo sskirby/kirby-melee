@@ -585,9 +585,10 @@ export class AIPilot {
     steer.heading = aim;
     let linedUp = sit.aimedWithin(CLOSE_IN_AIM);
     // Burning with a gun that points backwards aimed at them would take us away: fly there nose first, and turn round in time to arrive gun first.
-    if (!within(gunAngle, QUARTER_TURN)) {
+    if (Math.abs(gunAngle) > QUARTER_TURN) { // (not a broadside, at a quarter turn)
       const turnTime = Math.abs(gunAngle) / toRadians(times(c.turnRate, statMultiplier(s, 'turnMultiplier')));
-      const flyThere = distance > preferred + Math.max(0, closingSpeed) * turnTime;
+      const nearing = speedToward(s.vx - target.vx, s.vy - target.vy, dx, dy, Math.max(distance, 1));
+      const flyThere = distance > preferred + (nearing > 0 ? nearing * turnTime : 0);
       if (flyThere) steer.heading = this.leadFor(undefined, target);
       linedUp = flyThere && within(sit.noseOff, CLOSE_IN_AIM);
     }

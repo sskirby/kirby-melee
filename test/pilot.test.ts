@@ -538,6 +538,38 @@ test('the computer Ravager Hulk, whose gun points backwards, flies nose first at
   assert.deepEqual(keys(enemyAt(620), drifting(150)), { turns: false, thrust: true }, 'not there yet');
 });
 
+test('the computer Ravager Hulk keeps its tail to an enemy that charges at it', () => {
+  const charged = both(enemyAt(500, 180), enemyDrifting(200));
+  assert.deepEqual([steering(charged, 'ravager_hulk').left, steering(charged, 'ravager_hulk').right], [false, false]);
+  const waiting = steering(enemyAt(500, 180), 'ravager_hulk');
+  assert.ok(waiting.left || waiting.right, 'one that waits, it turns to');
+});
+
+test('with a gun that points backwards, the computer counts on its turn rate as it is now, and closes in even if it cannot turn', () => {
+  const hulk = byId('ravager_hulk'), arriving = both(enemyAt(500), drifting(150));
+  const quick: Setup = ({ s }) => { s.buff = { ab: { ...ability(byId('basilica_dreadnought'), 'secondary', 'buff'), ramDamage: 0, turnMultiplier: 3 }, t: 5 }; };
+  const thrusts = (cfg: ShipConfig, setup: Setup) => { const at = scene(cfg); setup(at); return think(at).thrust; };
+  assert.deepEqual([thrusts(hulk, arriving), thrusts(hulk, both(arriving, quick))], [false, true]);
+  assert.equal(thrusts({ ...hulk, turnRate: degrees(0) }, enemyAt(700)), true);
+});
+
+test('with a gun that points a little backwards, the computer stops burning when it is time to turn it to the enemy', () => {
+  const slanting = scene(withAbility('ravager_hulk', 'primary', { sides: [degrees(100)] }));
+  both(enemyAt(320, 35), ({ s, t }) => { s.vx = 100; t.vx = -100; })(slanting); // the nose is near enough to them to burn, and to where it is turning
+  assert.deepEqual([think(slanting).thrust, think(slanting).right], [false, true]);
+});
+
+test('a ship with a gun that points backwards aims its storm, which does not, ahead of an enemy beyond the reach of the gun', () => {
+  const at = scene({ ...byId('psion_arbiter'), primary: byId('ravager_hulk').primary });
+  both(enemyAt(600), enemyRising(200), facing(12))(at);
+  assert.equal(think(at).left, true);
+});
+
+test('the computer Basilica Dreadnought stays side-on to a distant enemy', () => {
+  const keys = steering(both(enemyAt(900, 90), energy(5)), 'basilica_dreadnought');
+  assert.deepEqual([keys.left, keys.right], [false, false]);
+});
+
 test('the computer Ravager Hulk closes in on an enemy that waits for it', () => {
   const { w, s, t } = scene(byId('ravager_hulk'));
   const none: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
