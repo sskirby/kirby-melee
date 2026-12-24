@@ -327,17 +327,17 @@ export class Renderer {
   }
 
   /** Where to point from the edge of the screen to a power-up that is out of view (edgeSpot in src/framing.ts). */
-  powerUpPointer(p: PowerUp, world: World): ReturnType<typeof edgeSpot> { return this.pointer(world, p); }
+  powerUpPointer(p: PowerUp, world: World): ReturnType<typeof edgeSpot> { return this.pointer(world, p, 'power-up'); }
 
-  private pointer(world: World, p: Point & { r: number }): ReturnType<typeof edgeSpot> {
-    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, isCrowd(world) ? crowdRoom(smallTouchScreen()) : undefined);
+  private pointer(world: World, p: Point & { r: number }, to: 'ship' | 'power-up'): ReturnType<typeof edgeSpot> {
+    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, isCrowd(world) ? crowdRoom(smallTouchScreen(), to) : undefined);
   }
 
   /** Where to point from the edge of the screen to each ship of a crowd that is out of view (unless it is cloaked, or lost), clear of one another and of the `taken` spot. */
   shipPointers(world: World, taken: Point | null): { player: number; x: number; y: number; angle: Radians }[] {
     if (!isCrowd(world)) return [];
     const spots = world.ships.flatMap((s) => {
-      const spot = s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id)) ? this.pointer(world, s) : null;
+      const spot = s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id)) ? this.pointer(world, s, 'ship') : null;
       return spot ? [{ player: s.player, ...spot }] : [];
     });
     return apart(spots, window.innerHeight, smallTouchScreen(), taken);

@@ -13,7 +13,7 @@ import type { Prop } from '../src/props.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
-import type { Ship } from '../src/entities.ts';
+import type { PowerUp, Ship } from '../src/entities.ts';
 import type { TweakFiles } from '../src/types.ts';
 
 const NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
@@ -779,4 +779,24 @@ test('a ship out of view is called by its player\'s name, or You, or its number'
   k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, false], seed: 2 });
   k.fightNames = ['Ann', 'Bo'];
   assert.deepEqual([0, 1, 2].map((i) => k.pointerName(i)), ['You', 'Bo', 'P3']);
+});
+
+test('on a phone, the pointers of a melee have the room of arrows, and the one to a power-up that of its name', async () => {
+  const { game: k } = await openGame({ touch: true }), { ships } = k.config, r = k.renderer;
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, false], seed: 2 });
+  k.newWorld(ships.slice(0, 4), [true, false, false, false], 2);
+  Object.assign(window, { innerWidth: 667, innerHeight: 375 });
+  const w = k.world!;
+  // Two ships off to the right, close together, and far enough up for the arrows to be side by side.
+  [[0, 0], [1500, 40], [1500, 60], [0, 100]].forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
+  Object.assign(r.view, { x: 0, y: 0, h: 800 });
+  const [one, two] = r.shipPointers(w, null);
+  assert.equal(667 - one.x, 40);
+  assert.ok(Math.abs(one.y - two.y) >= 24);
+  const box = r.powerUpPointer({ x: 1500, y: 40, r: 10 } as PowerUp, w)!;
+  assert.equal(667 - box.x, 80);
+  Object.assign(w.ships[2], { x: 0, y: 1200 });
+  Object.assign(w.ships[1], { x: 600, y: 1200 });
+  const above = r.shipPointers(w, null);
+  assert.deepEqual(above.map((p) => p.y), [75, 75], 'side by side, as arrows');
 });

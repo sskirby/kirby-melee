@@ -285,13 +285,15 @@ export function screenSpots(arena: Arena, view: View, width: number, height: num
 
 /** Room to keep between a pointer at the edge of the window and that edge, in CSS pixels: enough to clear the players' panels at the top, and the sound button at the bottom. */
 const EDGE_ROOM: EdgeRoom = { side: 80, top: 165, bottom: 75 };
-/** In a melee the others' boxes are under one another in a corner, and pointers have names of up to 16 letters. */
-const CROWD_ROOM: EdgeRoom = { side: 110, top: 45, bottom: 75, corner: { width: 375, height: 235 } };
-/** ...but on a phone they are only arrows, under the pause button. */
-const CROWD_ROOM_PHONE: EdgeRoom = { side: 40, top: 75, bottom: 75, corner: { width: 185, height: 210 } };
-/** `corner`: what to keep clear of in both upper corners, from there down only the rest applies. */
-interface EdgeRoom { side: number; top: number; bottom: number; corner?: { width: number; height: number } }
-export const crowdRoom = (phone: boolean): EdgeRoom => (phone ? CROWD_ROOM_PHONE : CROWD_ROOM);
+/** In a melee the pointers have names of up to 16 letters, and the others' boxes are under one another at the right (its foot: with a power-up at work on each). */
+const CROWD_ROOM: EdgeRoom = { side: 110, top: 45, bottom: 75, corners: { left: { width: 375, height: 235 }, right: { width: 375, height: 235 } } };
+/** ...but on a phone those to ships are only arrows, and there is the pause button at the top. (Its boxes grow past the middle with power-ups at work: it isn't kept clear of that.) */
+const CROWD_ROOM_PHONE: EdgeRoom = { side: 40, top: 75, bottom: 75, corners: { left: { width: 185, height: 65 }, right: { width: 185, height: 155 } } };
+/** ...while the one to a power-up has its name there too. */
+const POWER_UP_ROOM_PHONE: EdgeRoom = { side: 80, top: 75, bottom: 75, corners: { left: { width: 230, height: 65 }, right: { width: 230, height: 155 } } };
+/** `corners`: what to keep the middle of a pointer clear of in the upper corners, besides. */
+interface EdgeRoom { side: number; top: number; bottom: number; corners?: Record<'left' | 'right', { width: number; height: number }> }
+export const crowdRoom = (phone: boolean, of: 'ship' | 'power-up'): EdgeRoom => (!phone ? CROWD_ROOM : of === 'ship' ? CROWD_ROOM_PHONE : POWER_UP_ROOM_PHONE);
 /** In a low window (a phone's, whose panels are smaller) the room at the top and bottom is no more than this share of its height. */
 const EDGE_ROOM_SHARE = 0.3;
 
@@ -305,26 +307,27 @@ export function edgeSpot(arena: Arena, view: View, width: number, height: number
   const roomX = Math.max(1, width / 2 - room.side), roomY = height / 2 - Math.min(dy < 0 ? room.top : room.bottom, height * EDGE_ROOM_SHARE);
   let k = Math.min(roomX / Math.abs(dx), roomY / Math.abs(dy));
   // Where the line goes into a corner that is taken, by its side or from below.
-  if (room.corner && dy < 0) k = Math.min(k, Math.max(Math.max(0, width / 2 - room.corner.width) / Math.abs(dx), Math.max(0, height / 2 - room.corner.height) / Math.abs(dy)));
+  const corner = room.corners?.[dx < 0 ? 'left' : 'right'];
+  if (corner && dy < 0) k = Math.min(k, Math.max(Math.max(0, width / 2 - corner.width) / Math.abs(dx), Math.max(0, height / 2 - corner.height) / Math.abs(dy)));
   return { x: width / 2 + dx * k, y: height / 2 + dy * k, angle: angleOf(dx, dy) };
 }
 
-/** The most room a pointer takes, in CSS pixels: with a name, and on a phone without. */
-const POINTER_SIZE = { named: { width: 200, height: 24 }, brief: { width: 36, height: 24 } };
+/** The most room a pointer takes, in CSS pixels: to a ship by name, to one on a phone, where it is only an arrow, and to a power-up. */
+const POINTER_WIDTH = { named: 200, arrow: 36, powerUp: 130 }, POINTER_HEIGHT = 24;
 
 /**
- * Move each pointer that would lie over an earlier one, or over the one `taken`, down until it is clear of them all, or up where that
- * would take it off the foot of a window this high.
+ * Move each pointer to a ship that would lie over an earlier one, or over the power-up's (`taken`), down until it is clear of them
+ * all, or up where that would take it into the room at the foot of a window this high.
  */
 export function apart<T extends Point>(spots: readonly T[], height: number, phone: boolean, taken: Point | null = null): T[] {
-  const placed: T[] = [], there: Point[] = taken ? [taken] : [], size = POINTER_SIZE[phone ? 'brief' : 'named'];
+  const placed: T[] = [], width = phone ? POINTER_WIDTH.arrow : POINTER_WIDTH.named, foot = height - Math.min(CROWD_ROOM.bottom, height * EDGE_ROOM_SHARE);
   for (const s of spots) {
-    const over = (y: number) => there.some((p) => Math.abs(p.x - s.x) < size.width && Math.abs(p.y - y) < size.height);
+    const beside = (p: Point, y: number, apartBy: number) => Math.abs(p.x - s.x) < apartBy && Math.abs(p.y - y) < POINTER_HEIGHT;
+    const over = (y: number) => (taken && beside(taken, y, (width + POINTER_WIDTH.powerUp) / 2)) || placed.some((p) => beside(p, y, width));
     let y = s.y;
     while (over(y)) y++;
-    if (y > height - size.height) for (y = s.y; over(y);) y--;
+    if (y > foot) for (y = s.y; over(y);) y--;
     placed.push({ ...s, y });
-    there.push({ x: s.x, y });
   }
   return placed;
 }

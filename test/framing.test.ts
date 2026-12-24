@@ -46,17 +46,23 @@ test('a pointer to what is out of view sits at the edge of the window, on the li
 });
 
 test('in a crowd the pointers keep clear of the boxes in the upper corners and of the sides, on big and small windows', () => {
-  const arena = new Arena(4800, 2700), view = { x: 0, y: 0, h: 800 };
-  for (const [width, height, phone, corner, side] of [[1400, 900, false, [355, 225], 100], [1280, 720, false, [355, 225], 100], [667, 375, true, [175, 170], 20], [568, 320, true, [175, 145], 20]] as const) {
-    for (let turn = 0; turn < 360; turn += 3) {
-      const a = turn / 180 * Math.PI, p = { x: 2300 * Math.cos(a), y: 1300 * Math.sin(a), r: 1 };
-      const s = edgeSpot(arena, view, width, height, p, crowdRoom(phone));
-      if (!s) continue;
-      const when = `${turn} degrees at ${width} x ${height}: ${s.x}, ${s.y}`, fromSide = Math.min(s.x, width - s.x);
+  const view = { x: 0, y: 0, h: 800 };
+  // Each with what a pointer's middle keeps clear of: the boxes at the left and the right, and the sides. (On a phone, to a ship and to a power-up.)
+  for (const [width, height, phone, to, left, right, side] of [
+    [1400, 900, false, 'ship', [355, 225], [355, 225], 100], [1280, 720, false, 'power-up', [355, 225], [355, 225], 100],
+    [667, 375, true, 'ship', [180, 63], [180, 154], 20], [568, 320, true, 'ship', [180, 63], [180, 154], 20], [568, 320, true, 'power-up', [225, 63], [225, 154], 65],
+  ] as const) {
+    let last: Point | null = null;
+    for (let turn = 0; turn <= 360; turn += 0.25) {
+      const a = turn / 180 * Math.PI, p = { x: 2000 * Math.cos(a), y: 2000 * Math.sin(a), r: 1 };
+      const s = edgeSpot(new Arena(9600, 9600), view, width, height, p, crowdRoom(phone, to))!;
+      const when = `${turn} degrees at ${width} x ${height}: ${s.x}, ${s.y}`, fromSide = Math.min(s.x, width - s.x), [across, down] = s.x < width / 2 ? left : right;
       assert.ok(fromSide >= side && s.y >= 30 && s.y <= height - 60, when);
-      assert.ok(fromSide >= corner[0] || s.y >= corner[1], when);
-      // Still on the line to it.
-      assert.ok(Math.abs((s.x - width / 2) * -p.y - (s.y - height / 2) * p.x) < 1e-3 * 2300, when);
+      assert.ok(fromSide >= across || s.y >= down, when);
+      // On the line to it, and never far from where it just was.
+      assert.ok(Math.abs((s.x - width / 2) * -p.y - (s.y - height / 2) * p.x) < 1, when);
+      assert.ok(!last || Math.hypot(s.x - last.x, s.y - last.y) < 40, when);
+      last = s;
     }
   }
 });
@@ -366,11 +372,12 @@ test('in a crowd nothing near a ship that the view of everyone has not caught up
 test('pointers at the edge that would lie over each other are moved apart: down, or up at the foot of the window', () => {
   const at = (...ys: number[]) => ys.map((y) => ({ x: 80, y }));
   assert.deepEqual(apart(at(300, 310, 300), 800, false).map((p) => p.y), [300, 324, 348]);
-  assert.deepEqual(apart(at(770, 770), 800, false).map((p) => p.y), [770, 746]);
+  assert.deepEqual(apart(at(725, 725), 800, false).map((p) => p.y), [725, 701], 'clear of the sound button');
   for (const y of [399, 400, 401]) assert.deepEqual(apart(at(y, y), 800, false).map((p) => p.y), [y, y + 24], 'the same way on both sides of the middle');
   assert.deepEqual(apart(at(300), 800, false, { x: 90, y: 295 }).map((p) => p.y), [319], 'and off the one that is there already');
   assert.deepEqual(apart([{ x: 80, y: 300 }, { x: 1400, y: 300 }], 800, false).map((p) => p.y), [300, 300]);
   const near = [{ x: 80, y: 300 }, { x: 130, y: 300 }];
   assert.deepEqual(apart(near, 800, false).map((p) => p.y), [300, 324]);
   assert.deepEqual(apart(near, 800, true).map((p) => p.y), [300, 300], 'only arrows, on a phone');
+  assert.deepEqual(apart(near, 800, true, { x: 30, y: 300 }).map((p) => p.y), [324, 300], 'but the one to a power-up has its name');
 });
