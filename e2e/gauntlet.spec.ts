@@ -244,7 +244,13 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   });
   await page.locator('#run-lists').getByRole('button', { name: 'Leaderboard' }).click();
   await page.locator('#board-name').pressSequentially('Kim');
-  const sentBefore = sent.length;
+  const sentBefore = sent.length, held = () => page.evaluate(() => localStorage.getItem('kirbyMelee.heldRuns'));
+  // Neither a click on the words beside the box nor leaving the window leaves it: the name may be half typed.
+  await page.locator('#send-as').click({ position: { x: 5, y: 5 } });
+  await page.evaluate(() => { document.hasFocus = () => false; document.querySelector<HTMLInputElement>('#board-name')!.blur(); });
+  expect(await held()).not.toBeNull();
+  await page.evaluate(() => { delete (document as { hasFocus?: unknown }).hasFocus; });
+  await page.locator('#board-name').focus();
   await press(page, 'Enter');
   await expect.poll(() => sent.slice(sentBefore), { timeout: 15_000 }).toContain('Kim');
 });

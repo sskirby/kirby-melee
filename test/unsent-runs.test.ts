@@ -575,3 +575,19 @@ test('held runs are dropped after a week and by deleting, and only the newest ar
   await leaderboard.deleteSent();
   assert.deepEqual(leaderboard.held.all, []);
 });
+
+test('a held run released while others are being sent follows them shortly', async () => {
+  const p = await menu(), { game } = p;
+  let arrive!: (said: object) => void;
+  answer = () => new Promise((resolve) => { arrive = resolve; });
+  game.leaderboard.unsent.add(run(1), 'Ann');
+  game.leaderboard.resume();
+  await pass(3);
+  game.leaderboard.hold(run(2));
+  game.nameGiven();
+  answer = taken;
+  arrive({ taken: true });
+  await settle();
+  await pass(3);
+  assert.deepEqual(asked.map(([seed]) => seed), [1, 2]);
+});

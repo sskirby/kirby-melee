@@ -145,7 +145,13 @@ export class Leaderboard {
 
   /** The player has given a name, and is done typing it: send what waited for one. */
   sendHeld(name: string): void {
-    if (name && this.unhold(name)) this.retryIn(RESUME_MS); // (with none, the waits between tries stay as they are)
+    if (name && this.unhold(name)) this.soon(); // (with none, the waits between tries stay as they are)
+  }
+
+  /** Go through the unsent runs shortly, or again shortly after the round that is under way. */
+  private soon(): void {
+    if (this.round) this.hurry = true;
+    else this.retryIn(RESUME_MS);
   }
 
   /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. `byItself`: nobody pressed the button. */
@@ -169,8 +175,7 @@ export class Leaderboard {
   /** The page has opened, or the connection is back: try what is unsent soon. */
   resume(): void {
     this.unsent.read(); // (another tab may have left some)
-    if (this.round) this.hurry = true;
-    else this.retryIn(RESUME_MS);
+    this.soon();
   }
 
   /** Another tab may have sent runs, or deleted them. */
