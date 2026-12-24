@@ -264,6 +264,22 @@ test('a match that starts, or rules that change, during a replay end it', async 
   }
 });
 
+test('a replay\'s sounds are told when it goes into slow motion and back', async () => {
+  const p = await openGame(), { game } = p, paces = new Set<number | undefined>();
+  fight(p);
+  watch(p);
+  game.sound.update = (_world, _view, _told, pace) => { paces.add(pace); };
+  for (const pace of [1, 0.5, 1]) {
+    const { time } = game.world!;
+    p.tick(5);
+    assert.deepEqual([...paces], [pace]);
+    assert.ok(Math.abs(game.world!.time - time - 5 / 60 * pace) < 0.02, 'as fast as it is shown');
+    paces.clear();
+    p.press('KeyH');
+    paces.clear();
+  }
+});
+
 test('the replay keys do as its buttons say, whatever pauses a fight', async () => {
   const p = await openGame({ tweaks: { 'config/controls.json': { pause: 'Space' } } });
   fight(p);

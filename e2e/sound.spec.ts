@@ -129,7 +129,7 @@ test('a looped ability sound (the flamethrower) runs while the trigger keeps fir
     const s = window.kirbyMelee.sound;
     if (s.muted) s.toggleMute();
     const ship = { id: 1, alive: true, x: 0, cloak: 0, thrusting: false, channel: null, cfg: { radius: 30, primary: { type: 'projectile', look: 'flame' } } };
-    const world = { ships: [ship], W: 2000 } as unknown as Parameters<typeof s.update>[0];
+    const world = { ships: [ship], hazards: [], gates: [], endTimer: null } as unknown as Parameters<typeof s.update>[0];
     s.onEvent({ type: 'ability', id: 1, slot: 'primary', ability: 'projectile', look: 'flame' }, world!);
     s.update(world);
     const running = [...s.loops.keys()];
@@ -206,7 +206,8 @@ test.describe('a pause', () => {
         p.out.disconnect = () => { w.cut++; disconnect(); };
         return p;
       };
-      k.sound.onEvent({ type: 'hazard', hazard: 'flare', phase: 'warning', x: 0, y: 0, time: 0.6 } as unknown as Parameters<typeof k.sound.onEvent>[0], k.world!);
+      k.world!.hazards = [{ type: 'flare', phase: 'warning', x: 0, y: 0, t: 0.6 } as unknown as NonNullable<typeof k.world>['hazards'][number]];
+      k.tick(1 / 60);
     });
     await pause(page);
     await audio(page, 'suspended');

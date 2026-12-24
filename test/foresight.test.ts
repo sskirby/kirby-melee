@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, type Room } from './room.ts';
+import { fakeSound } from './fakes/synth.ts';
 import { byId, duel } from './arena.ts';
 import { ability } from './helpers.ts';
 import { radians } from '../src/angles.ts';
@@ -204,6 +205,32 @@ test('the guest\'s own pause stops what it sees at once, and going on starts it 
   play(1);
   assert.ok(ahead.world.time > time + 0.5);
   play(0.5, compare(r, (guess, truth) => assert.deepEqual(guess, truth)));
+});
+
+test('a charge that the host\'s pause took back is heard when the guest starts it again', async () => {
+  const r = await room();
+  r.guest.pick({ ship: 'red_marlin' });
+  r.settle();
+  r.ready();
+  r.play(5, 60, WAY);
+  const { ahead } = r.guest.online!, { sound, synth, clock } = fakeSound({ events: { charge: 'whine' }, sounds: { whine: {} } });
+  r.guest.happened = (ev, world) => sound.onEvent(ev, world);
+  // (As Game.show does: held in a pause, its clock and all.)
+  const play = (s: number) => r.play(s, 60, WAY, () => { if (!ahead!.paused) { clock.currentTime += 1 / 60; sound.update(ahead!.world); } });
+  const charging = () => !!ahead!.world.ships[1].holdCharge;
+  r.host.togglePause();
+  r.guest.held = keys({ primary: true });
+  play(0.05);
+  assert.deepEqual([charging(), synth.sounding().length], [true, 1]);
+  r.guest.held = keys();
+  play(1);
+  assert.deepEqual([ahead!.paused, charging()], [true, false], 'the pause came first');
+  r.host.togglePause();
+  play(0.2); // (sooner than the guess tells one charge from another)
+  assert.deepEqual([ahead!.paused, synth.sounding().length], [false, 0]);
+  r.guest.held = keys({ primary: true });
+  play(0.1);
+  assert.deepEqual([charging(), synth.sounding().length], [true, 1]);
 });
 
 test('while no word comes the fight goes on for a moment, and then waits', async () => {

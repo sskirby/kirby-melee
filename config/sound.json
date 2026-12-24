@@ -598,9 +598,9 @@
     },
     "flareBuild": {
       "layers": [
-        {"wave": "brown", "duration": "time", "attack": 2.4, "hold": 1.5, "volume": 0.05, "filter": {"type": "lowpass", "freq": [120, 900], "q": 2}},
-        {"wave": "sine", "freq": [38, 70], "duration": "time", "attack": 2, "hold": 1.5, "volume": 0.16},
-        {"wave": "pink", "duration": "time", "attack": 2.6, "hold": 1.5, "volume": 0.012, "filter": {"type": "bandpass", "freq": [400, 2200], "q": 4, "lfo": {"rate": 7, "depth": 300}}}
+        {"wave": "brown", "duration": "time", "attack": 2.4, "hold": 10, "volume": 0.05, "filter": {"type": "lowpass", "freq": [120, 900], "q": 2}},
+        {"wave": "sine", "freq": [38, 70], "duration": "time", "attack": 2, "hold": 10, "volume": 0.16},
+        {"wave": "pink", "duration": "time", "attack": 2.6, "hold": 10, "volume": 0.012, "filter": {"type": "bandpass", "freq": [400, 2200], "q": 4, "lfo": {"rate": 7, "depth": 300}}}
       ],
       "vary": false,
       "reverb": 0.4
@@ -615,7 +615,7 @@
     },
     "jetBuild": {
       "layers": [
-        {"wave": "sawtooth", "freq": [60, 240], "duration": "time", "attack": 2.2, "hold": 1.5, "volume": 0.03, "unison": 3, "spread": 20, "ring": {"freq": [6, 40], "mix": 0.8}, "filter": {"type": "lowpass", "freq": [300, 2400], "q": 5}},
+        {"wave": "sawtooth", "freq": [60, 240], "duration": "time", "attack": 2.2, "hold": 10, "volume": 0.03, "unison": 3, "spread": 20, "ring": {"freq": [6, 40], "mix": 0.8}, "filter": {"type": "lowpass", "freq": [300, 2400], "q": 5}},
         {"wave": "noise", "duration": 0.01, "volume": 0.012, "filter": {"type": "highpass", "freq": 5000}, "repeat": {"count": 24, "every": 0.12, "jitter": 0.7, "decay": 0.9, "detune": 800}}
       ],
       "vary": false,
