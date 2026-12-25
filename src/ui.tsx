@@ -1481,7 +1481,9 @@ function ShipCards({ g }: GameProps) {
     if (card.scrollHeight > card.clientHeight) card.dataset.brief = '';
     put(placeTipLeft(boxes()));
   }, [hover]);
-  const s = hover && g.shipById(hover.id);
+  // (Of the ark's own ships: as it builds them.)
+  const ark = hover?.el.dataset.tipOwn !== undefined ? g.campaign ?? g.keptCampaign : null;
+  const s = hover && (g.shipById(hover.id) && ark?.builtOf(hover.id) || g.shipById(hover.id));
   if (picking) return sheets.map(({ i, s }) => s && <PickedSheet key={i} g={g} i={i} s={s} hovered={i === hovered} />);
   if (!s) return null;
   return (
@@ -1491,6 +1493,7 @@ function ShipCards({ g }: GameProps) {
            // on a touch screen too: a card that took the pointer would close, open again and eat the click.
            !hover.tapped && 'pointer-events-none')}>
       {hover.tapped && <div className="-mt-1 mb-0.5 text-right text-2xs opacity-60">Tap to close ✕</div>}
+      {ark && ark.improvementsOf(s.id).length > 0 && <p className="m-0 mb-1 text-gold">{ark.improvementsOf(s.id).map((one) => one.name).join(', ')}</p>}
       <ShipSheet s={s} />
     </SheetBox>);
 }

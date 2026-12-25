@@ -315,6 +315,7 @@ export class MapPainter {
     if (here) g.globalAlpha = 0.55; // the ark is over it
     if (kind.look === 'planet') picture(g, portraits.planet(game, own, kind.planet), x, y, s * 1.35);
     else if (kind.look === 'mine') for (const [k, dx, dy, big] of [[0, -0.3, -0.05, 0.72], [1, 0.32, 0.14, 0.6], [2, 0.1, -0.42, 0.42]] as const) picture(g, portraits.rock(own + k), x + dx * s, y + dy * s, big * s, own + k);
+    else if (kind.look === 'station') station(g, x, y, s * 0.62);
     else if (kind.look === 'derelict') { g.globalAlpha *= 0.6; picture(g, ship(wreck), x, y, s * 1.2, own); }
     else if (kind.look === 'wrecks') for (const [k, dx, dy] of [[0, -0.32, -0.12], [1, 0.3, 0.2], [2, 0.12, -0.36]] as const) { g.globalAlpha = here ? 0.35 : 0.6; picture(g, ship(c.rules.dominion[(own + k) % Math.max(1, c.rules.dominion.length)]), x + dx * s, y + dy * s, s * 0.62, own + k * 2); }
     else guardsOf(c, place).slice(0, 2).forEach((id, k) => picture(g, ship(id), x + (k ? 0.34 : -0.26) * s, y + (k ? 0.18 : -0.12) * s, s * (k ? 0.75 : 0.95), -QUARTER_TURN));
@@ -323,6 +324,30 @@ export class MapPainter {
     if (fact) write(g, fact.text, x, y - s * 0.56, s * 0.28, TONES[fact.tone], true);
     write(g, place.name, x, spot.y + s * 0.82, s * 0.3, place.held ? OURS : INK, false, s * 1.75);
   }
+}
+
+/** A research station: a wheel seen from the side and above, on spokes around a hub, with its lights on. `r`: half its width. */
+function station(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const wheel = (dy: number, by: number, color: string, width: number, from = 0, to: number = FULL_TURN) => {
+    g.beginPath(); g.ellipse(0, dy, r * by, r * by * 0.42, 0, from, to); g.strokeStyle = color; g.lineWidth = width; g.stroke();
+  };
+  const line = (x0: number, y0: number, x1: number, y1: number, color: string, width: number) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.strokeStyle = color; g.lineWidth = width; g.stroke(); };
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.16);
+  // The mast below, the wheel's far half, the spokes, the hub, and the near half over them.
+  line(0, 0, 0, r * 0.75, '#5d6b82', r * 0.1);
+  wheel(0, 0.9, '#4b586e', r * 0.2, FULL_TURN / 2, FULL_TURN);
+  for (const [dx, dy] of [[-0.86, 0], [0.86, 0], [-0.42, -0.31], [0.42, -0.31], [-0.42, 0.31], [0.42, 0.31]]) line(0, 0, dx * r, dy * r, '#75839b', r * 0.07);
+  line(0, r * 0.12, 0, -r * 0.62, '#aeb9ca', r * 0.24);
+  line(0, -r * 0.62, 0, -r * 0.95, '#75839b', r * 0.05);
+  wheel(0, 0.9, '#8d9ab0', r * 0.22, 0, FULL_TURN / 2);
+  wheel(-r * 0.05, 0.9, '#d3dbe7', r * 0.06, 0, FULL_TURN / 2);
+  g.fillStyle = '#ffd98a';
+  for (let k = 1; k < 8; k++) { const a = (FULL_TURN * k) / 16; g.fillRect(Math.cos(a) * r * 0.9 - r * 0.03, Math.sin(a) * r * 0.38 + r * 0.03, r * 0.06, r * 0.05); }
+  g.fillStyle = '#ff7a6b';
+  g.fillRect(-r * 0.04, -r * 1, r * 0.08, r * 0.08);
+  g.restore();
 }
 
 /** Seconds from `last` to a frame. (A frame's own time is that of its start, which can be before `last`: time never runs back.) */

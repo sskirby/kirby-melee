@@ -6,6 +6,11 @@
   "alarm": { "max": 20, "eachTurn": 0.5 },
   "patrols": { "sight": 3, "huntFrom": 12 },
   "raids": { "from": 6, "every": 4, "by": "raiders" },
+  "blueprints": { "scans": 2, "room": 3, "choices": 3, "upgrades": ["reactor", "battery", "focus", "bunks", "engine", "gyros", "stripped", "armor", "swing", "bank", "mines", "exhaust", "ram"] },
+  "improvements": [
+    { "id": "automation", "name": "Automation", "icon": "M4 7h16v12H4zM6.500 10v3h3.500v-3zM14 10v3h3.500v-3zM8 15.500v1.500h8v-1.500zM11 2h2v4h-2zM1 11h2v5H1zM21 11h2v5h-2z", "description": "Takes a third less crew to build, and flies with as many", "build": { "metal": 1, "crew": 0.67 }, "room": 1 },
+    { "id": "mass", "name": "Mass production", "icon": "M2 3h9v8H2zM13 3h9v8h-9zM2 13h9v8H2zM16.500 13h2v3h3v2h-3v3h-2v-3h-3v-2h3z", "description": "A quarter less metal to build, but takes the room of two improvements", "build": { "metal": 0.75, "crew": 1 }, "room": 2 }
+  ],
   "dominion": ["iron_swarm", "chrome_raider", "dominion_wedge", "tomb_scythe", "zealot_lantern", "veiled_crescent", "talon_interceptor", "basilica_dreadnought"],
   "flagship": {
     "ship": "dominion_wedge",
@@ -59,17 +64,24 @@
       "alarm": 1
     },
     {
+      "id": "station", "look": "station", "names": ["Halden Station", "The Lyceum", "Far Meridian", "Station Nine"], "count": 3, "where": [0.15, 0.9],
+      "fromAfar": "A research station, with ships of the Dominion all around it. What are they after?",
+      "description": "The Dominion wants the scientists of this station. Get them out, and they will improve one of your blueprints.",
+      "options": [{ "name": "Save the scientists", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "low" }, "gives": { "improvements": 1 } }],
+      "alarm": 1
+    },
+    {
       "id": "patrol", "look": "patrol", "names": ["Patrol"], "count": 3, "where": [0.3, 1],
       "fromAfar": "Dominion ships on watch. What do they carry?",
-      "description": "Dominion ships on watch. Beat them for their metal, and the plans of one of their ships.",
-      "options": [{ "name": "Attack the patrol", "guards": { "ships": [2, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20, "blueprints": 1 } }],
+      "description": "Dominion ships on watch. Beat them for their metal, and for scans of their ships.",
+      "options": [{ "name": "Attack the patrol", "guards": { "ships": [2, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20 } }],
       "alarm": 0, "moves": 1
     },
     {
       "id": "raiders", "look": "patrol", "names": ["Raiders"], "count": 0, "where": [0, 1],
       "fromAfar": "Dominion ships on their way to take back a place you hold.",
-      "description": "Dominion ships on their way to take back a place you hold. Beat them for their metal, and the plans of one of their ships.",
-      "options": [{ "name": "Attack the raiders", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20, "blueprints": 1 } }],
+      "description": "Dominion ships on their way to take back a place you hold. Beat them for their metal, and for scans of their ships.",
+      "options": [{ "name": "Attack the raiders", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20 } }],
       "alarm": 0, "moves": 1
     }
   ]
