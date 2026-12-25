@@ -154,7 +154,9 @@ const STAGE_TEXT: Partial<Record<JoinStage, string>> = {
   connect: 'Connecting to the host...',
   answer: 'Connected. Waiting for the host to answer...',
 };
-const WAITING = 'Waiting for your opponent to join...';
+/** In a gauntlet they fly on the same side. */
+const otherIs = ({ mode }: MatchFlow): 'partner' | 'opponent' => (mode === 'gauntlet' ? 'partner' : 'opponent');
+const waiting = (game: MatchFlow): string => `Waiting for your ${otherIs(game)} to join...`;
 const SERVER_LOST = 'Lost touch with the matchmaking server, so nobody can join right now. Reconnecting...';
 /** Seconds of trying to reach the host before the dialog says it is still trying. */
 const SLOW_CONNECT_SECONDS = 6;
@@ -329,7 +331,7 @@ export class OnlineLobby {
       if (this.pending !== link) return;
       this.again = null;
       this.showCode(code);
-      this.setStatus(!again ? WAITING : code === again.code ? 'Your room is open again, with the same code. Waiting for your opponent to come back...'
+      this.setStatus(!again ? waiting(this.game) : code === again.code ? `Your room is open again, with the same code. Waiting for your ${otherIs(this.game)} to come back...`
         : 'Your old room code could not be had again, so send your friend this one.', !!again && code !== again.code);
       countEvent(again ? 'online/reopened' : 'online/hosting');
     } catch (err) {
@@ -470,11 +472,11 @@ export class OnlineLobby {
     if (state === 'gone' && online?.link === link) {
       if (online.melee) this.game.toast('Your room code has stopped working, so nobody else can join.');
       else online.codeDied();
-    }
+    } else if (state === 'back' && online?.link === link) online.codeBack();
     if (this.pending !== link || this.code === null) return;
     this.serverLost = state === 'lost';
     if (state === 'lost') this.setStatus(SERVER_LOST, true);
-    else if (state === 'back') this.setStatus(WAITING);
+    else if (state === 'back') this.setStatus(waiting(this.game));
     else this.failed(link, new JoinError('server', 'lost', 'Lost touch with the matchmaking server, so your room code stopped working. Check your internet connection, then host again.'));
   }
 
@@ -487,7 +489,7 @@ export class OnlineLobby {
     if (this.pending !== link) return;
     countEvent(`online/knock-failed/${err.kind}`);
     this.setStatus('Someone tried to join, but their connection never opened: they may have given up, or their network blocks direct connections '
-      + '(another network, such as a phone hotspot, can help). Still waiting for your opponent...', true);
+      + '(another network, such as a phone hotspot, can help). Still waiting for your ' + otherIs(this.game) + '...', true);
   }
 
   connected(link: NetLink, me: number, code: string): void {
@@ -633,6 +635,10 @@ export class OnlineSession {
   absence: 'gone' | 'back' | null = null;
   /** Host: ...and how, if that is for good. */
   goneFor = '';
+  /** Host, with the match held up: the guest's seat is kept for them... */
+  private seatKept = false;
+  /** ...but nobody can get in, them included. */
+  private shutOut = false;
   /** Gauntlets: the other player (to a spectator, the guest) is gone, and the computer flies in their place. */
   covered = false;
   /** Gauntlets: ...and this page plays the run by itself, as nobody is at the other end any more. */
@@ -712,8 +718,7 @@ export class OnlineSession {
   get theOpponent(): string { return this.names[this.across] || (this.inMelee && this.me ? 'the host' : `your ${this.otherIs}`); }
   /** ...and where it makes no difference what they are called. */
   private get theirSide(): string { return `your ${this.otherIs}`; }
-  /** In a gauntlet they fly on the same side. */
-  get otherIs(): 'partner' | 'opponent' { return this.game.mode === 'gauntlet' ? 'partner' : 'opponent'; }
+  get otherIs(): 'partner' | 'opponent' { return otherIs(this.game); }
 
   /** What to tell a host who looks elsewhere of someone who came to play. */
   get joinedNews(): string { return this.otherIs === 'partner' ? 'Your partner has joined!' : 'Opponent joined!'; }
@@ -738,6 +743,12 @@ export class OnlineSession {
 
   /** We play, or are about to play, a melee. */
   get inMelee(): boolean { return this.game.mode === 'melee'; }
+
+  /** Host: why it is no use, or not known to be any, to wait for the guest, if so. */
+  get noWayBack(): string {
+    const { goneFor } = this;
+    return !this.shutOut ? goneFor : goneFor ? `${goneFor} Nobody can join with your room code any more.` : `${this.opponent} lost the connection, and nobody can join with your room code any more.`;
+  }
 
   /** Whom the match waits for: a guest who is gone, unless the computer flies for them. */
   get awaited(): 'gone' | 'back' | null { return this.covered ? null : this.absence; }
@@ -1084,7 +1095,9 @@ export class OnlineSession {
     const kept = !!link.token && !!link.holdSeat && link.holdSeat() !== 'gone';
     if (!kept && !inRun) return false;
     if (!kept) link.closeSeat?.();
-    this.goneFor = goneFor || (kept ? '' : this.cutOff);
+    this.goneFor = goneFor;
+    this.seatKept = kept;
+    this.shutOut = !kept;
     countEvent('online/held');
     this.heldAt = performance.now();
     this.heldUntil = this.heldAt + seconds * 1000;
@@ -1101,12 +1114,17 @@ export class OnlineSession {
     return true;
   }
 
-  private get cutOff(): string { return `${this.opponent} lost the connection, and nobody can join with your room code any more.`; }
-
   /** Host: our room code has stopped working. A gauntlet waits for as long as the host likes, so it has to say that nobody will come. */
   codeDied(): void {
-    if (this.absence !== 'gone' || !this.inRun || this.goneFor) return;
-    this.goneFor = this.cutOff;
+    if (this.absence !== 'gone' || !this.inRun) return;
+    this.shutOut = true;
+    this.game.render();
+  }
+
+  /** ...and works again. (A seat that could not be kept stays closed.) */
+  codeBack(): void {
+    if (!this.shutOut || !this.seatKept) return;
+    this.shutOut = false;
     this.game.render();
   }
 

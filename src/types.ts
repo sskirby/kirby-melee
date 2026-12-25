@@ -465,6 +465,7 @@ export interface ControlsConfig {
   mode?: KeyCode;
   replay?: KeyCode;
   ark?: KeyCode;
+  settings?: KeyCode;
 }
 
 /** The net.json settings that decide the input delay: the host's apply to both players (StartInfo.tune). */
@@ -644,6 +645,8 @@ export interface CampaignGuards {
   hazards: HazardLevel;
   /** @maximum 6 */
   platforms?: Count;
+  holdOut?: { seconds: Positive; first: NonNegative; every: NonNegative; toTheEnd?: boolean };
+  setting?: { shower?: boolean; asteroids?: Positive };
 }
 
 /** Something to do at a place of the campaign. */

@@ -565,6 +565,7 @@ The keyboard keys a player has until they pick others on the Settings page's Key
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `replay` | On the result screen: watch the end of the fight again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `ark` | In a battle of the campaign: call the ark for help, and then 1, 2 or 3 for which. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `settings` | On every screen but a fight: open the Settings page, and close it again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
 ## `config/sound.json`
 
@@ -844,6 +845,14 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].steps[].fight.guards.score` | [min, max] balance score of each. |
 | `quests.list[].steps[].fight.guards.skill` | How well computers fly them: "easy", "normal" or "hard". |
 | `quests.list[].steps[].fight.guards.hazards` | How many hazards and rocks the battle has: "low", "normal" or "high". |
+| `quests.list[].steps[].fight.guards.holdOut` | The battle is won by lasting for a while: the guards come in one after another, and those who are left fly off when the time is up. Beating them all wins too. An ordinary battle, if left out. |
+| `quests.list[].steps[].fight.guards.holdOut.seconds` | How long to last. |
+| `quests.list[].steps[].fight.guards.holdOut.first` | After how many seconds the first of them comes. 0: it is there from the start. |
+| `quests.list[].steps[].fight.guards.holdOut.every` | How many seconds later each of the others of the wing comes. The rest take the places of those that are destroyed. |
+| `quests.list[].steps[].fight.guards.holdOut.toTheEnd` | It goes on until the time is up, even with none of them left. Otherwise beating them all wins it. |
+| `quests.list[].steps[].fight.guards.setting` | What is special about the arena. |
+| `quests.list[].steps[].fight.guards.setting.shower` | The rocks fly in from outside, all one way. |
+| `quests.list[].steps[].fight.guards.setting.asteroids` | How many times as many rocks there are. |
 | `quests.list[].steps[].fight.ship` | The ship that the quest is about is one of those to beat. |
 | `quests.list[].steps[].fight.fly` | Who fights for the ark: only the "first" ship of the fleet, or only the "ship" that the quest is about. All of the fleet, if left out. |
 | `quests.list[].steps[].lend` | Lend a ship for this many turns. |
@@ -884,6 +893,14 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].guards.skill` | How well computers fly them: "easy", "normal" or "hard". |
 | `places[].options[].guards.hazards` | How many hazards and rocks the battle has: "low", "normal" or "high". |
 | `places[].options[].guards.platforms` | How many armed platforms circle the planet and fight on their side (`platforms`). None, if left out. |
+| `places[].options[].guards.holdOut` | The battle is won by lasting for a while: the guards come in one after another, and those who are left fly off when the time is up. Beating them all wins too. An ordinary battle, if left out. |
+| `places[].options[].guards.holdOut.seconds` | How long to last. |
+| `places[].options[].guards.holdOut.first` | After how many seconds the first of them comes. 0: it is there from the start. |
+| `places[].options[].guards.holdOut.every` | How many seconds later each of the others of the wing comes. The rest take the places of those that are destroyed. |
+| `places[].options[].guards.holdOut.toTheEnd` | It goes on until the time is up, even with none of them left. Otherwise beating them all wins it. |
+| `places[].options[].guards.setting` | What is special about the arena. |
+| `places[].options[].guards.setting.shower` | The rocks fly in from outside, all one way. |
+| `places[].options[].guards.setting.asteroids` | How many times as many rocks there are. |
 | `places[].options[].gives` | What it brings, at once. |
 | `places[].options[].gives.metal` | Metal. |
 | `places[].options[].gives.crew` | People who come aboard the ark. |

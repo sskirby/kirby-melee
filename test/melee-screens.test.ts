@@ -155,9 +155,9 @@ test('who waits for a rematch is told for whom, and that the teams have changed'
   p.game.startMatch();
   r.settle();
   assert.match(p.text('over'), /Waiting for Bo and Cy\.\.\./);
-  const guest = r.guest, team = guest.crowd[1].team;
+  const guest = r.guest, team = String(guest.crowd[1].team);
   guest.showMenu();
-  for (let i = 0; i < 20 && guest.crowd[1].team === team; i++) guest.reroll(1);
+  for (let i = 0; i < 20 && String(guest.crowd[1].team) === team; i++) guest.reroll(1); // (a draw may be the same ships again)
   r.settle();
   assert.match(p.text('over'), /have changed for the next match.*To the picker/);
 });

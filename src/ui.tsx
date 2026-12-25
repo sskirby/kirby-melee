@@ -14,13 +14,13 @@ import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } fr
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { isTextBox } from './input.ts';
+import { isFunctionKey, isTextBox } from './input.ts';
 import { keyLabel } from './key-letters.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { CoopBetween, coopNews, coopResult, pickedNews, PlayersSwitch } from './coop-ui.tsx';
 import { DailySwitch, deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, TodaysRun, todaysNews, unsentNews } from './gauntlet-ui.tsx';
-import { ArkBar, CampaignOver, campaignNews, CampaignPanel, campaignResult, CampaignScreen, keptCampaignNews } from './campaign-ui.tsx';
+import { ArkBar, HoldClock, CampaignOver, campaignNews, CampaignPanel, campaignResult, CampaignScreen, keptCampaignNews } from './campaign-ui.tsx';
 import { isAgainstComputer } from './modes.ts';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
@@ -126,6 +126,7 @@ export function App({ g }: GameProps) {
       <div className="contents" inert={ov === 'tweaks' && !!g.editor}>
         <Hud g={g} hidden={!hud} low={paused} />
         {g.practice && ov === null && <PracticeBar g={g} />}
+        {hud && ov === null && g.shown?.holdOut && <HoldClock g={g} />}
         {g.mayAskArk && ov === null && <ArkBar g={g} />}
         {/* (They would lie over the pause menu, the result and the settings.) */}
         {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
@@ -313,7 +314,7 @@ function whoIsAway(g: Game): string | null {
 function whoIsLost(g: Game, short?: boolean): string | null {
   const o = g.online;
   if (o?.awaited === 'back') return `${o.opponent} is coming back...`;
-  if (o?.awaited && o.goneFor) return o.goneFor;
+  if (o?.awaited && o.noWayBack) return o.noWayBack;
   const who = o?.absent ? o.nameOf(1) : o?.awaited ? o.opponent : null;
   return who && `${who} lost connection${short ? '' : '. Waiting for them to come back...'}`;
 }
@@ -690,6 +691,7 @@ function ShipList({ g, i }: PlayerProps) {
 
 /** Typing in a filter box presses none of the game's keys. Enter picks the first ship found, and Esc shows them all again; both leave the box. */
 function filterKey(g: Game, i: number, e: ReactKeyboardEvent<HTMLInputElement>) {
+  if (isFunctionKey(e.code)) return;
   e.stopPropagation();
   // (229: Safari's Enter that accepts what an input method composed.)
   if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || (e.key !== 'Enter' && e.key !== 'Escape')) return;
@@ -1200,7 +1202,7 @@ function Online({ g }: GameProps) {
                      onFocus={() => { clearTimeout(down.current); setTyping(window.matchMedia('(pointer: coarse)').matches); }}
                      // Not at once: a tap on Join or Cancel takes the focus first, and its button must not move from under the finger.
                      onBlur={() => { down.current = setTimeout(() => setTyping(false), 300); }}
-                     onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
+                     onKeyDown={(e) => { if (e.code !== 'Escape' && !isFunctionKey(e.code)) e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
               <Button type="submit">Join</Button>
             </form>
           </div>)}

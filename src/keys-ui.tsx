@@ -134,8 +134,8 @@ export function KeysPage({ g, wait }: GameProps & { wait?: ReactNode }) {
                 </tr>))}
             </tbody>
           </table>
-          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 border-t border-rule pt-1.5 [--pc:var(--color-edge)]">
-            {GAME_KEYS.map((use) => <span key={use} className="flex items-center gap-2 text-xs"><span className="opacity-70">{USE_NAMES[use]}</span><KeyButton g={g} slot={{ use }} /></span>)}
+          <div className="mt-1.5 flex flex-wrap items-center justify-evenly gap-x-2.5 gap-y-1 border-t border-rule pt-1.5 [--pc:var(--color-edge)]">
+            {GAME_KEYS.map((use) => <span key={use} className="flex items-center gap-1.5 text-xs"><span className="opacity-70">{USE_NAMES[use]}</span><KeyButton g={g} slot={{ use }} /></span>)}
           </div>
         </div>
       </div>

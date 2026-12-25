@@ -2,6 +2,7 @@
 // and is saved at once; the other players of an online game hear of it when the box is left, or goes.
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { isFunctionKey } from './input.ts';
 import type { Game } from './main.ts';
 import { typedName } from './player-name.ts';
 import { TextInput } from './ui-kit.tsx';
@@ -18,6 +19,7 @@ export const nameBoxInUse = (): boolean => inUse !== null;
 
 /** Typing a name presses none of the game's keys. Enter and Esc leave the box, and Enter goes on to `next`. */
 function nameKey(e: KeyboardEvent<HTMLInputElement>, next?: () => HTMLElement | null): void {
+  if (isFunctionKey(e.code)) return;
   e.stopPropagation();
   // (229: Safari's Enter that accepts what an input method composed.)
   if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || (e.key !== 'Enter' && e.key !== 'Escape')) return;

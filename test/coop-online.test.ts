@@ -346,7 +346,7 @@ test('the host can carry on when nobody can join with the room code any more, or
   const r = await run();
   r.hostLink.broker = 'gone';
   r.hostLink.drop();
-  assert.match(r.host.online!.goneFor, /nobody can join/);
+  assert.match(r.host.online!.noWayBack, /nobody can join/);
   r.host.online!.carryOn();
   r.host.tick(1 / 60);
   assert.deepEqual([r.host.state, r.host.online!.covered], ['playing', true]);
@@ -451,13 +451,26 @@ test('a host who waits for a guest is told once nobody can join with the room co
   const r = await run(), { host } = r, link = r.hostLink as unknown as NetLink, lobby = new OnlineLobby(host);
   r.hostLink.broker = 'lost';
   lobby.brokerChanged(link, 'gone');
-  assert.equal(host.online!.goneFor, '', 'nobody needs it while both play');
+  assert.equal(host.online!.noWayBack, '', 'nobody needs it while both play');
   r.hostLink.drop();
-  assert.equal(host.online!.goneFor, '');
   lobby.brokerChanged(link, 'lost');
-  assert.equal(host.online!.goneFor, '');
+  assert.equal(host.online!.noWayBack, '');
   lobby.brokerChanged(link, 'gone');
-  assert.match(host.online!.goneFor, /nobody can join/);
+  assert.equal(host.online!.noWayBack, 'Your partner lost the connection, and nobody can join with your room code any more.');
+  lobby.brokerChanged(link, 'back');
+  assert.equal(host.online!.noWayBack, '', 'the server can be reached again after all');
+
+  // Also of one who said goodbye. And at the end of a run flown on, the room says how it stands itself.
+  const q = await run(), qLobby = new OnlineLobby(q.host), qLink = q.hostLink as unknown as NetLink;
+  q.guest.leaveOnline();
+  q.settle();
+  q.hostLink.broker = 'gone';
+  qLobby.brokerChanged(qLink, 'gone');
+  assert.equal(q.host.online!.noWayBack, 'Your partner left the game. Nobody can join with your room code any more.');
+  q.host.online!.carryOn();
+  finish(q.host, 0, 0);
+  q.host.tick(1 / 60);
+  assert.equal(q.host.parted!.reason, 'Your partner left the game. Your room code has stopped working too, so host again and send the new one.');
 });
 
 test('a guest who is back on the same page still knows that they play by the host\'s tweaks', async () => {
@@ -514,6 +527,10 @@ test('in a gauntlet the other player is a partner, not an opponent', async () =>
   assert.deepEqual(host.notices, ['Your partner has joined!']);
   host.online!.receive({ type: 'hello', v: PROTOCOL_VERSION - 1, config: '' } as Received);
   assert.match(host.awaiting!.reason, /^Your partner's copy of the game is older/);
+  const lobby = new OnlineLobby(host), link = {} as NetLink;
+  Object.assign(lobby, { pending: link, code: 'TEST' });
+  lobby.brokerChanged(link, 'back');
+  assert.equal(lobby.status, 'Waiting for your partner to join...');
 });
 
 test('someone who comes to watch while the computer flies for the guest sees that', async () => {
