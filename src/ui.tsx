@@ -290,7 +290,7 @@ const waitReason = (g: Game, short?: boolean): string =>
  * way to do so now. `row`: the last two side by side, in fewer words. `leave`: with a button to leave. Esc makes it a box with a way to leave (Game.waitMenu).
  */
 const NetWait = ({ g, className, row, leave }: GameProps & { className: string; row?: boolean; leave?: boolean }) => (
-  <div id="net-wait" data-keep-clear className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]',
+  <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]',
                                    g.waitMenu && 'rounded-md border border-edge bg-space/90 px-6 py-4', className)}>
     {/* (Paused, this stands where the pause's own note was, so it also says why Resume is off.) */}
     {waitReason(g, row)}
