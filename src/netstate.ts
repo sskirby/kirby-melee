@@ -21,7 +21,7 @@ export type WorldState = Record<string, Json>;
 /** The World as the encoder sees it: its state fields by name. */
 type Fields = Record<string, Json>;
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'platforms', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'platforms', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer', 'held'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
 const HAZARD_PHASES = ['calm', 'warning', 'firing'];

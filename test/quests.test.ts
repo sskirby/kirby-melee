@@ -35,7 +35,7 @@ const crews = (c: Campaign) => c.state.fleet.map((s) => s.crew);
 test('a call has a quest once the ark is there, and never the same one twice', () => {
   const c = start(), call = callOf(c), ids: string[] = [];
   assert.equal(call.quest, undefined);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < shipped.quests.list.length; i++) {
     c.state.ark = { row: call.row, col: call.col - 1 };
     Object.assign(c.state, { moved: 0, wrecked: ['mire_leech'], quests: [], turn: i + 1 });
     if (!c.state.places.includes(call)) { delete call.quest; c.state.places.push(call); }
