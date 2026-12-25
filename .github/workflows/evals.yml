@@ -1,0 +1,27 @@
+name: Evals
+
+# Tests the leaderboard's word list and Claude models on telling rude names from innocent ones (evals/README.md).
+# Every run costs money, so only when asked: by the label `evals` on a pull request, or from the Actions tab.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  names:
+    # Named after what started it: the skipped job of another label would hide this one's result from tools/pr.ts.
+    name: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'evals') && 'Rude names' || 'Rude names (not asked for)' }}
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'evals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - run: npm ci
+      - run: node evals/run.ts
+        env: # (a pull request from a fork doesn't get it)
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
