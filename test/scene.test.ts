@@ -1029,3 +1029,22 @@ test('beams reach rocks too, across the edge of the arena as well, and one on so
   assert.equal(r.toHull(987654, s.x, s.y, 0, 123), 123);
   assert.equal(r.toHull(null, s.x, s.y, 0, 123), 123);
 });
+
+test('pieces of a broken rock look the same after the player changes how finely to draw', async () => {
+  const { game } = await openGame();
+  game.setRendering(true);
+  game.startMatch({ seed: 3 });
+  game.tick(1 / 60);
+  const w = game.world!, whole = new Set(w.asteroids.map((a) => a.id));
+  for (const a of w.asteroids.slice(0, 4)) w.damageAsteroid(a, 9999);
+  for (let i = 0; i < 5; i++) game.tick(1 / 60);
+  const looks = () => w.asteroids.map((a) => { const v = game.renderer.views.get(a.id) as AsteroidView; return [a.id, v.kind, v.color.getHex()]; });
+  const before = looks();
+  assert.ok(w.asteroids.filter((a) => !whole.has(a.id)).length >= 4);
+  game.togglePause();
+  for (const detail of ['low', 'high'] as const) {
+    game.changeSetting('detail', detail);
+    game.tick(1 / 60);
+    assert.deepEqual(looks(), before);
+  }
+});

@@ -969,11 +969,11 @@ test('a player who left full screen gets it back with a button, on the menu or t
   await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
   await expect(page.locator('#pause')).toBeVisible();
   await expect(button).toHaveCount(0);
-  const quit = async () => (await page.locator('#btn-quit').boundingBox())!.x;
+  const quit = () => page.locator('#btn-quit').boundingBox();
   const before = await quit();
   await page.evaluate(() => document.exitFullscreen());
   await expect(button).toBeVisible();
-  expect(await quit(), 'Quit stays where it is as the button comes and goes').toBe(before);
+  expect(await quit(), 'Quit stays where it is as the button comes and goes').toEqual(before);
   await button.tap();
   await expect.poll(full).toBe(true);
   await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); return document.exitFullscreen(); });
@@ -991,6 +991,9 @@ test('opened from its home screen icon, the game has no full-screen button and a
   await page.locator('#menu .hint.main').tap();
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.togglePause(); });
+  await expect(page.locator('#pause')).toBeVisible();
+  await expect(page.locator('.fullscreen-row'), 'nor a place kept for one').toHaveCount(0);
 });
 
 test.describe('on an iPhone', () => {

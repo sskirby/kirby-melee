@@ -3,7 +3,6 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Game } from './main.ts';
-import { isTextBox } from './input.ts';
 import { BAR_BUTTON, Button, cx, Overlay, Title } from './ui-kit.tsx';
 
 /** `wait`: over a pause online, why the match stands still, in place of the title and always in view. `closeId`: the id of the button back. */
@@ -15,7 +14,7 @@ export function SidePage({ g, id, title, closeId, wait, children }: { g: Game; i
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const way = { ArrowUp: -1, ArrowDown: 1 }[e.key];
-      if (!way || isTextBox(e.target)) return;
+      if (!way) return; // (nor does a text box or a slider let its own get here)
       e.preventDefault();
       back.current?.closest(`#${id}`)?.scrollBy(0, way * 40);
     };

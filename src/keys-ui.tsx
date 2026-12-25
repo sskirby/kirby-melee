@@ -99,7 +99,7 @@ function KeyButton({ g, slot }: GameProps & { slot: KeySlot }) {
 const USES = ['left', 'right', 'thrust', 'down', 'primary', 'secondary'] as const;
 
 const Choice = ({ label, hint, children }: { label: string; hint: string; children: ReactNode }) => (
-  <div role="group" aria-label={label} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+  <div role="group" aria-label={label} className="flex flex-col items-start gap-y-1">
     <div><div className="text-sm font-semibold">{label}</div><div className="text-xs opacity-65">{hint}</div></div>
     <div className="flex shrink-0 [--pc:var(--color-gold)] [&>button]:px-3 [&>button]:py-1 [&>button]:text-xs">{children}</div>
   </div>);

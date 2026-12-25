@@ -9,7 +9,7 @@ import { hasHazard, MINIATURE, type MiniatureHazard } from './miniature.ts';
 import { PowerUpIcon } from './power-up-ui.tsx';
 import { powerUpEffect } from './power-up-words.ts';
 import { SidePage } from './side-page.tsx';
-import { cx, playerColor } from './ui-kit.tsx';
+import { cx, playerColor, Section } from './ui-kit.tsx';
 import type { Game } from './main.ts';
 
 /** What the menu's Hazards switch does (src/hazard-level.ts). */
@@ -28,10 +28,7 @@ export const CAMPAIGN_HELP = 'Lead an ark ship through a galaxy that the Dominio
 
 /** One subject: a heading and a few short sentences. */
 const Topic = ({ title, className, children }: { title: string; className?: string; children: ReactNode }) => (
-  <section className={cx('rounded-lg border border-line bg-panel/85 px-3.5 py-2.5 phone:px-3 phone:py-2 [&_p]:m-0 [&_p+p]:mt-1.5', className)}>
-    <h2 className="m-0 mb-1 text-md text-gold">{title}</h2>
-    {children}
-  </section>);
+  <Section title={title} className={cx('phone:py-2 [&_p]:m-0 [&_p+p]:mt-1.5', className)}>{children}</Section>);
 
 /** What a hazard does, beside a small fight in which one catches a ship. */
 const Hazard = ({ g, of, children }: { g: Game; of: MiniatureHazard; children: ReactNode }) => (

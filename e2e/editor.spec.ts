@@ -276,13 +276,13 @@ test('a config with only one render quality draws with that one', async ({ page 
 });
 
 test('an error in drawing the menu shows the way out, not a blank page', async ({ page }) => {
-  // The menu names Player 1's keys with String.replace: make that throw. React keeps such errors to itself unless told otherwise.
+  // The menu names Player 1's keys with String.slice: make that throw. React keeps such errors to itself unless told otherwise.
   await page.addInitScript(() => {
-    const replace = String.prototype.replace;
-    String.prototype.replace = function (this: string, ...args: Parameters<typeof replace>) {
+    const slice = String.prototype.slice;
+    String.prototype.slice = function (this: string, ...args: Parameters<typeof slice>) {
       if (String(this) === 'KeyW') throw new Error('drawing test error');
-      return replace.apply(this, args);
-    } as typeof replace;
+      return slice.apply(this, args);
+    } as typeof slice;
   });
   await openGame(page, { tweaks: { [TALON]: { crew: 30 } }, wait: false });
   await expect(page.locator('#fatal pre')).toHaveText('drawing test error');

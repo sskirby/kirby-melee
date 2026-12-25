@@ -12,7 +12,7 @@ export const KEY_LAYOUTS: Readonly<Record<KeyLayout, { name: string; what: strin
   any: { name: 'Any keyboard', what: 'Fits laptops too. Both players fly with the left hand.' },
   numpad: { name: 'With number pad', what: 'More room between players. Both fly with the left hand.' },
   classic: { name: 'Classic', what: 'Player 2 flies with the arrows, with the right hand.' },
-  custom: { name: 'Custom', what: 'Your own keys.' },
+  custom: { name: 'Custom', what: 'Your own: click a key, then press another.' },
 };
 export const isKeyLayout = (v: unknown): v is KeyLayout => typeof v === 'string' && Object.hasOwn(KEY_LAYOUTS, v);
 

@@ -36,7 +36,7 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
     composer.render = () => {}; // (this frame is not looked at)
     k.tick(1 / 60);
     composer.render = compose;
-    // Close together in the middle of the screen, where the pause menu goes, the big one under the Quit button.
+    // Close together in the middle of the screen, where the pause menu goes, the big one under How to play.
     k.world!.ships.forEach((s, i) => { s.x = i ? -70 : 70; s.y = i ? 320 : 290; s.vx = s.vy = 0; });
     k.renderer.shake = 0;
     k.renderer.updateCamera(k.world, 0, true);
@@ -64,17 +64,18 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
     const paints = el instanceof HTMLInputElement || css.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(css.borderTopWidth) > 0
       || [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
     const r = el.getBoundingClientRect();
-    return paints ? [{ x: r.x, y: r.y, width: r.width, height: r.height }] : [];
+    const s = css.boxShadow === 'none' ? 0 : 30; // (a card's shadow reaches this far)
+    return paints ? [{ x: r.x - s, y: r.y - s, width: r.width + 2 * s, height: r.height + 2 * s }] : [];
   }));
-  const quit = (await page.locator('#btn-quit').boundingBox())!;
-  // The Quit button is over a ship.
-  expect(spots.some((s) => s.x + s.r > quit.x && s.x - s.r < quit.x + quit.width && s.y + s.r > quit.y && s.y - s.r < quit.y + quit.height)).toBe(true);
+  const button = (await page.locator('#btn-pause-how').boundingBox())!;
+  // How to play is over a ship.
+  expect(spots.some((s) => s.x + s.r > button.x && s.x - s.r < button.x + button.width && s.y + s.r > button.y && s.y - s.r < button.y + button.height)).toBe(true);
 
   const width = 640;
   const inside = (x: number, y: number) => spots.some((s) => Math.hypot(x - s.x, y - s.y) < s.r * 0.9);
   const under = (x: number, y: number, b: { x: number; y: number; width: number; height: number }) =>
     x >= b.x - 1 && x <= b.x + b.width + 1 && y >= b.y - 1 && y <= b.y + b.height + 1;
-  const sum = { clear: [0, 0], covered: [0, 0], quit: [0, 0], rest: [0, 0] };
+  const sum = { clear: [0, 0], covered: [0, 0], button: [0, 0], rest: [0, 0] };
   // Every pixel round the ships; every fourth row and column elsewhere is plenty.
   for (let y = 0; y < 400; y++) {
     for (let x = 0; x < width; x++) {
@@ -82,16 +83,16 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
       if (!ship && (x % 4 || y % 4)) continue;
       const i = (y * width + x) * 4;
       const d = Math.abs(before[i] - after[i]) + Math.abs(before[i + 1] - after[i + 1]) + Math.abs(before[i + 2] - after[i + 2]);
-      const part = !ship ? sum.rest : under(x, y, quit) ? sum.quit : drawn.some((b) => under(x, y, b)) ? sum.covered : sum.clear;
+      const part = !ship ? sum.rest : under(x, y, button) ? sum.button : drawn.some((b) => under(x, y, b)) ? sum.covered : sum.clear;
       part[0] += d; part[1]++;
     }
   }
   const mean = ([d, n]: number[]) => d / n;
   // Round each ship (hull, ring and gauges) the picture is just as it was, except where the pause screen's
-  // words and buttons are: the Quit button is drawn over the ship. Elsewhere the dimming is over everything.
+  // words and buttons are: How to play is drawn over the ship. Elsewhere the dimming is over everything.
   expect(sum.clear[1]).toBeGreaterThan(1000);
   expect(mean(sum.clear)).toBeLessThan(1);
-  expect(mean(sum.quit)).toBeGreaterThan(20);
+  expect(mean(sum.button)).toBeGreaterThan(20);
   expect(mean(sum.rest)).toBeGreaterThan(5);
 
   // The holes follow the window when it changes size.

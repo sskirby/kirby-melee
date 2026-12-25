@@ -458,6 +458,7 @@ test('the arrow keys fly Player 2\'s ship while the slider is dragged, and move 
   await page.evaluate(() => {
     const k = window.kirbyMelee;
     k.setRendering(false);
+    k.pickKeyLayout('classic'); // (player 2 has the arrows)
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
   });
   const slider = page.locator('#volume input');
@@ -513,7 +514,7 @@ test('Enter after setting the volume by keyboard on the pause screen resumes, no
   });
   await page.locator('#btn-quit').focus();
   await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-quit');
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); // past How to play, the camera shake switch and the speaker button
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab'); // past How to play, Settings and the speaker button
   await expect(page.locator('#volume input')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-resume');

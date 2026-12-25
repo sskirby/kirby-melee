@@ -85,6 +85,8 @@ test('a key that is taken swaps with the one it replaces', async () => {
   assert.deepEqual(keys(p).players.map((k) => k.primary), ['Semicolon', 'KeyF']);
   give(p, { player: 0, use: 'left' }, 'KeyM');
   assert.deepEqual([keys(p).players[0].left, keys(p).mute], ['KeyM', 'KeyA']);
+  p.game.changeSetting('letters', 'azerty');
+  assert.equal(p.text('key-note'), '', 'it would name keys as they were');
 });
 
 test('Esc cancels, and a key that would break something is refused', async () => {

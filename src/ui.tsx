@@ -28,7 +28,7 @@ import { CAMPAIGN_HELP, DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
-import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
+import { canGoFullScreen, goFullScreen, homeScreenSteps, mayGoFullScreen } from './screen.ts';
 import { settings } from './settings.ts';
 import { KeysPage } from './keys-ui.tsx';
 import { GearIcon, SettingsGear, SettingsPage, VolumeSlider } from './settings-ui.tsx';
@@ -144,14 +144,16 @@ export function App({ g }: GameProps) {
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
       <div className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
-        {g.sound.status !== 'off' && <SoundToggle g={g} />}
+        {/* Clear of what the screen holds: beside the title on the menu, and here where that has no room, or on another screen. */}
+        {ov && <FrameRate className={cx('self-center', ov === 'menu' && 'fixed top-5 right-4 phone:static')} />}
+        {g.sound.status !== 'off' && <SoundToggle g={g} short={ov === 'menu' && !g.sidePage} />}
         {/* Outermost, so that it stays put as the first touch, which may be on it, turns "Tap for sound" into just the speaker. */}
         {ov === 'menu' && !g.sidePage && <SettingsGear g={g} />}
       </div>
       <ShipCards g={g} />
       {flying && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
-      {settings().frameRate && <div id="fps" className="pointer-events-none fixed top-16 left-1/2 z-30 -translate-x-1/2 font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]"></div>}
+      {!ov && <FrameRate className="fixed top-16 left-1/2 z-30 -translate-x-1/2" />}
     </>
   );
 }
@@ -801,7 +803,7 @@ function PauseMenu({ g }: GameProps) {
         <Button id="btn-pause-how" className="col-start-1 row-start-1 whitespace-nowrap" onClick={() => g.openSidePage('howToPlay')}>How to play</Button>
         <Button id="btn-pause-settings" className="col-start-3 row-start-1 justify-self-start" onClick={() => g.openSidePage('settings')}>Settings</Button>
       </div>
-      {g.touchUi && document.fullscreenEnabled && <div className="h-9"><FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton></div>}
+      {g.touchUi && mayGoFullScreen() && <div className="fullscreen-row h-9"><FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton></div>}
       <HomeScreenHint g={g} />
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
     </>);
@@ -1277,12 +1279,16 @@ function AbilityLabel({ g, i, slot, ship, right }: PlayerProps & { slot: Slot; s
 /** Milliseconds to wait for the click of a press that has lifted. */
 const CLICK_WAIT = 400;
 
+/** The frames drawn a second, if the player wants to see them. Game.updateHud writes it. */
+const FrameRate = ({ className }: { className: string }) => settings().frameRate
+  && <div id="fps" className={cx('pointer-events-none font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]', className)}></div>;
+
 /**
  * Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. Its volume slider shows above it
  * while the mouse is over it. By touch, once sound is on, the first tap opens the slider and the next one mutes, except
  * in a fight, where the fire buttons are over that corner: there a tap mutes, and the slider waits for a pause.
  */
-function SoundToggle({ g }: GameProps) {
+function SoundToggle({ g, short }: GameProps & { short: boolean }) {
   const st = g.sound.status;
   const muteKey = g.config.controls.mute && !g.touchUi ? ` (${keyLabel(g.config.controls.mute)})` : '';
   // A press on the speaker can let sound start before it lifts. The label, and so the button's size, stays until the
@@ -1334,8 +1340,8 @@ function SoundToggle({ g }: GameProps) {
             ? <path d="M16 9l6 6M22 9l-6 6" />
             : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
         </svg>
-        {/* (The smallest phones have no room for the words and the gear beside it.) */}
-        <span className="phone:max-[600px]:sr-only">{label}</span>
+        {/* (The smallest phones have no room for the words beside the gear.) */}
+        <span className={cx(short && 'phone:max-[620px]:sr-only')}>{label}</span>
       </Button>
       {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
       {/* (Enter presses nothing on a slider, so on the pause screen it is the menu's: to go on, not to quit.) */}

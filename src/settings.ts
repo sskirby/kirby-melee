@@ -56,7 +56,7 @@ let now = worked();
 export const settings = (): Readonly<Settings> => now;
 
 export function setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
-  picked = { ...picked, [key]: value };
+  picked = { ...picked, ...loadSettings(), [key]: value }; // (the game may be open in another tab, which has set others)
   delete address[key];
   now = worked();
   saveSettings(picked);

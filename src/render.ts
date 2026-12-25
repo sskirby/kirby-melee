@@ -29,7 +29,7 @@ import { instantBeam, type FxHost } from './fx/beams.ts';
 import { hullAlong } from './fx/hull-line.ts';
 import { ShipYard } from './ship-yard.ts';
 import type { RockLook } from './views/view.ts';
-import { builtFrom, drawables, makeView, rockLook, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type ShipView } from './views/index.ts';
+import { builtFrom, drawables, makeView, rockLook, hot, STATUS_COLORS, type Drawable, type EntityView, AsteroidView, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
 import { EMPTY_SPACE } from './skygen.ts';
 import { skyDrift, SkyView } from './views/sky.ts';
@@ -813,6 +813,17 @@ export class Renderer {
     this.rockPieces.clear();
     this.pool.clear();
     this.shake = 0;
+  }
+
+  /** The pieces of broken rocks and what each looks like, as `rockPieces` of a renderer that takes over in the middle of a fight. */
+  brokenRocks(): Map<number, RockLook> {
+    const looks = new Map(this.rockPieces);
+    for (const [id, view] of this.views) {
+      if (!(view instanceof AsteroidView)) continue;
+      const own = rockLook(id, this.theme);
+      if (view.kind !== own.kind || !view.color.equals(own.color)) looks.set(id, { kind: view.kind, color: view.color });
+    }
+    return looks;
   }
 
   /**
