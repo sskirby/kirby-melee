@@ -885,16 +885,20 @@ function Over({ g }: GameProps) {
       <Roasts g={g} />
       <Teams g={g} />
       {!run && <Fleets g={g} />}
-      {!g.parted && <Note>{rematchNote(g)}</Note>}
+      {!g.parted && (!g.online || g.spectating) && <Note>{rematchNote(g)}</Note>}
       <TakeSeat g={g} />
       {/* (Named after the match that ended: online, the other player may have switched the mode since.) */}
       {g.parted ? <PartedButtons g={g} why /> : !g.spectating && (
         <>
-          {/* (Always in view, as on a phone big teams are taller than the screen. Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.) */}
-          {again && <Button id="btn-rematch" big className="sticky bottom-0 z-1 max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>{g.campaign ? g.campaign.state.over ? 'New campaign' : 'To the map' : <>{run ? g.runOf ? 'Try again' : 'New run' : 'Rematch'}{g.teamsPlayed && !run && ' with the same teams'}</>} <Shortcut g={g}>Enter</Shortcut></Button>}
-          {again
-            ? <Button id="btn-menu" onClick={() => g.showMenu()}>{g.campaign ? 'To the menu' : g.coopRun ? 'Change ships' : g.teamsPlayed ? 'Change teams' : g.gauntlet ? g.runOf ? 'To the menu' : 'Change ship' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
-            : <Button id="btn-menu" big onClick={() => g.showMenu()}>To the picker <Shortcut g={g}>Enter</Shortcut></Button>}
+          {/* (Always in view, as on a phone big teams are taller than the screen, with what the others are up to: pressing Rematch shows only there.) */}
+          <div className={cx('sticky bottom-0 z-1 flex flex-col items-center gap-2', g.online && 'rounded-md bg-space/85 px-3 py-2')}>
+            {g.online && <Note className="text-center">{rematchNote(g)}</Note>}
+            {again
+              // (Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.)
+              ? <Button id="btn-rematch" big className="max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>{g.campaign ? g.campaign.state.over ? 'New campaign' : 'To the map' : <>{run ? g.runOf ? 'Try again' : 'New run' : 'Rematch'}{g.teamsPlayed && !run && ' with the same teams'}</>} <Shortcut g={g}>Enter</Shortcut></Button>
+              : <Button id="btn-menu" big onClick={() => g.showMenu()}>To the picker <Shortcut g={g}>Enter</Shortcut></Button>}
+          </div>
+          {again && <Button id="btn-menu" onClick={() => g.showMenu()}>{g.campaign ? 'To the menu' : g.coopRun ? 'Change ships' : g.teamsPlayed ? 'Change teams' : g.gauntlet ? g.runOf ? 'To the menu' : 'Change ship' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>}
         </>)}
       {g.canReplay && <Button id="btn-replay" onClick={() => g.watchReplay()}>Watch replay{g.teamMatch ? ' of the last duel' : run && ' of the last fight'} {g.replayKey && <Shortcut g={g}>{keyLabel(g.replayKey)}</Shortcut>}</Button>}
     </Overlay>);
@@ -1161,7 +1165,9 @@ function NetInfo({ g, flying }: GameProps & { flying: boolean }) {
   if (flying) return rtt == null ? null : <Float id="net-info" at="bottom" className="border-line bg-space/65 px-2.5 py-1 text-xs">{pingText(rtt)}</Float>;
   return (
     // One line if it fits between the screen's edge and the buttons in the corner, so that they and Leave never overlap.
-    <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-22rem)] max-[620px]:max-w-[calc(100vw-15rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
+    // (Until the first tap, as for whoever comes by an invite link, the sound button says "Tap for sound" and is wider.)
+    <Float id="net-info" at="bottom" className={cx('flex w-max items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs max-[620px]:max-w-[calc(100vw-15rem)]',
+      g.touchUi && g.sound.status === 'locked' ? 'max-w-[calc(100vw-25rem)]' : 'max-w-[calc(100vw-22rem)]')}>
       <span>{netInfoText(g.online)}</span> {!(g.touchUi && g.overlay === 'between' && !g.spectating) && <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>}
     </Float>);
 }

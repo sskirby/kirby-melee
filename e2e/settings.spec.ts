@@ -102,6 +102,13 @@ test.describe('on a phone', () => {
         }
       }
     }
+    // The status line of a room on a slow connection, with someone watching.
+    await page.evaluate(() => { const k = window.kirbyMelee; Object.assign(k.online!, { code: 'ABCDE', rtt: 238, watchers: 8 }); k.render(); });
+    await expect(page.locator('#sound-toggle')).toContainText('Tap for sound');
+    for (const width of [844, 667, 640, 568]) {
+      await page.setViewportSize({ width, height: 331 });
+      expect(apart((await gear.boundingBox())!, (await box(page, '#net-info'))!), `${width} wide, a long status line`).toBe(true);
+    }
     await page.evaluate(() => window.kirbyMelee.leaveOnline());
     await page.setViewportSize({ width: 844, height: 390 });
     // The first touch turns "Tap for sound" into just the speaker. The gear must not slide out from under the finger.
