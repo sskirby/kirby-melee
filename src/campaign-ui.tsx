@@ -277,12 +277,12 @@ function BuildList({ g, c }: MapProps) {
       <p className="m-0 text-sm opacity-75 phone:text-2xs">{full ? 'All docks are taken.' : `${c.rules.ark.docks - fleet.length} of ${c.rules.ark.docks} docks are free.`} You have {goodsText({ metal, crew }) || 'nothing left'}.</p>
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {ships.map((s) => {
-          const need = c.costOf(s.id);
+          const need = c.costOf(s.id), { sent, aboard } = c.crewFor(s.id);
           return (
             <Card key={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
               <ShipPicture g={g} s={s} className="size-11 phone:size-8" />
-              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge> <Improvements c={c} id={s.id} /></div><Detail>{cost(need.metal, metal, 'metal')}, {cost(need.crew, crew, 'crew')}</Detail></div>
-              <span data-no-tip><Button disabled={!c.canBuild(s.id)} className="px-2.5 py-1 disabled:opacity-45" aria-label={`Build the ${s.name}`} onClick={() => g.onMap((x) => x.build(s.id))}>Build</Button></span>
+              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge> <Improvements c={c} id={s.id} /></div><Detail>{cost(need.metal, metal, 'metal')}, {sent > 0 && sent < need.crew ? <span className="text-gold">your last {sent} crew: it flies with {aboard} of {c.builtOf(s.id).crew}</span> : cost(need.crew, crew, 'crew')}</Detail></div>
+              <span data-no-tip><HoldButton g={g} action={`build ${s.id}`} aria-disabled={!c.canBuild(s.id)} className="px-2.5 py-1 whitespace-nowrap aria-disabled:opacity-45" aria-label={`Build the ${s.name} (hold)`}>Build</HoldButton></span>
             </Card>);
         })}
       </CardList>

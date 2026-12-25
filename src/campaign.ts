@@ -694,7 +694,7 @@ export class Campaign {
   /** The ships that start in the next battle. */
   get wing(): ShipConfig[] { return this.state.fleet.slice(0, this.rules.wing).map((s) => this.builtOf(s.id)); }
 
-  /** What building a ship takes: metal for its balance score, and a full crew. */
+  /** What building a ship takes: metal for its balance score, and a full crew, or as much of it as there is (`crewFor`). */
   costOf(id: string): Required<CampaignGoods> {
     const { score, crew } = this.builtOf(id), takes = this.improvementsOf(id).flatMap(({ build }) => build ?? []);
     return { metal: Math.ceil(takes.reduce((n, by) => n * by.metal, score)), crew: takes.length ? Math.ceil(takes.reduce((n, by) => n * by.crew, crew)) : crew };
@@ -703,16 +703,21 @@ export class Campaign {
   canBuild(id: string): boolean {
     const { fleet, blueprints, metal, crew } = this.state;
     if (!this.free || fleet.length >= this.rules.ark.docks || !blueprints.includes(id)) return false;
-    const cost = this.costOf(id);
-    return metal >= cost.metal && crew >= cost.crew;
+    return metal >= this.costOf(id).metal && crew >= 1;
+  }
+
+  /** How many people go into building a ship now, and how many it then flies with: where the ark has too few for a full crew, all of them, and as large a part of its crew. */
+  crewFor(id: string): { sent: number; aboard: number } {
+    const needs = this.costOf(id).crew, all = this.builtOf(id).crew, has = Math.floor(this.state.crew);
+    return has >= needs ? { sent: needs, aboard: all } : { sent: has, aboard: Math.max(1, Math.floor((all * has) / needs)) };
   }
 
   build(id: string): boolean {
     if (!this.canBuild(id)) return false;
-    const { state } = this, cost = this.costOf(id);
-    state.metal -= cost.metal;
-    state.crew -= cost.crew;
-    state.fleet.push({ id, crew: this.builtOf(id).crew });
+    const { state } = this, { sent, aboard } = this.crewFor(id);
+    state.metal -= this.costOf(id).metal;
+    state.crew -= sent;
+    state.fleet.push({ id, crew: aboard });
     return true;
   }
 

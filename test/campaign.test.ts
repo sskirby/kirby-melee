@@ -300,11 +300,32 @@ test('a ship costs metal for its score and a full crew, needs a blueprint and a 
   c.state.metal = swarm.score - 1;
   assert.equal(c.build('iron_swarm'), false, 'too little metal');
   c.state.metal = 1000;
-  c.state.crew = swarm.crew - 1;
-  assert.equal(c.build('iron_swarm'), false, 'too few people');
+  c.state.crew = 0;
+  assert.equal(c.build('iron_swarm'), false, 'nobody to fly it');
   c.state.crew = 1000;
   while (c.build('iron_swarm'));
   assert.equal(c.state.fleet.length, shipped.ark.docks);
+});
+
+test('a ship can be built with less than a full crew, and gets the rest later', () => {
+  const c = Campaign.start(rules(), ships, 1), built = () => c.state.fleet.at(-1)!;
+  Object.assign(c.state, { metal: 1000, crew: 5 });
+  assert.ok(c.build('iron_swarm'));
+  assert.deepEqual([c.state.crew, built()], [0, { id: 'iron_swarm', crew: 5 }]);
+  assert.equal(c.shortOf(built()), swarm.crew - 5);
+  assert.deepEqual([c.canBuild('iron_swarm'), c.build('iron_swarm')], [false, false]);
+  c.state.crew = 20;
+  assert.equal(c.fill(built()), swarm.crew - 5);
+  // One whose blueprint takes fewer people to build flies with the same part of its crew as there are people for.
+  c.state.improved = { iron_swarm: ['automation'] };
+  const { crew: needs } = c.costOf('iron_swarm');
+  assert.ok(needs < swarm.crew);
+  c.state.crew = needs - 1;
+  assert.ok(c.build('iron_swarm'));
+  assert.deepEqual([c.state.crew, built().crew], [0, Math.floor((swarm.crew * (needs - 1)) / needs)]);
+  c.state.crew = 1;
+  assert.ok(c.build('iron_swarm'));
+  assert.equal(built().crew, 1);
 });
 
 test('the ark crews a ship that has lost some, as far as its people go, and any ship can lead', () => {

@@ -30,7 +30,7 @@ import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedS
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
-import { MatchFlow, percent, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
+import { MatchFlow, percent, shipToBuild, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
 import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
 import { isSolo } from './modes.ts';
@@ -1005,12 +1005,15 @@ export class Game extends MatchFlow {
 
   /** Can this be done now? */
   private mayDo(action: HeldAction): boolean {
+    const ship = shipToBuild(action);
+    if (ship !== undefined) return this.choosing && this.buildList && !!this.campaign?.canBuild(ship);
     switch (action) {
       case 'stopWaiting': return !!this.online?.mayStopWaiting; // the opponent isn't back, or given up on
       // Also if the next duel started meanwhile (online the other player may start it).
       case 'leave': return this.state === 'between' || this.state === 'playing';
       case 'newCampaign': return this.overlay === 'menu' && this.mode === 'campaign';
       case 'deleteRuns': return this.overlay === 'menu' && this.mode === 'gauntlet'; // (its button is still there)
+      default: return false;
     }
   }
 
@@ -1048,7 +1051,9 @@ export class Game extends MatchFlow {
       hold.seconds += dt;
       if (this.holdProgress(action) < 1) return;
       this.hold = null;
-      switch (action) {
+      const ship = shipToBuild(action);
+      if (ship !== undefined) this.onMap((c) => { c.build(ship); });
+      else switch (action) {
         case 'stopWaiting': this.online!.stopWaiting(); break;
         case 'leave': this.quitMatch(); break;
         case 'deleteRuns': this.deleteRuns(); break;
@@ -1095,7 +1100,7 @@ export class Game extends MatchFlow {
       if (this.keys.consume('KeyH') && shown) this.slowReplay();
       this.keys.consumeEnter(); // not a rematch, from here
     }
-    if (this.campaign && this.choosing) this.campaignKeys(this.campaign); // (Space too, whatever pauses a fight)
+    if (this.campaign && this.choosing) { this.dialogGrace -= dt; this.campaignKeys(this.campaign); } // (Space too, whatever pauses a fight)
     if (this.parted && !this.replay) this.partedKeys(dt); // (in a replay, Esc goes back to the result first)
     if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
     if (this.pausePressed()) {
