@@ -287,8 +287,9 @@ test('a team battle says what each team costs and how many ships it has, with le
   await openGame(page);
   await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); k.setHuman(1, true); });
   await page.addStyleTag({ content: '.room-line { letter-spacing: 0.6px }' }); // as wide as in a wider font, or with a cost such as 99.6
-  for (const [width, spent] of [[640, false], [700, false], [800, false], [960, false], [1000, false], [1024, false], [1060, true], [1280, false]] as const) {
+  for (const [width, spent, budget] of [[500, false, 300], [500, false, 100], [530, false, 300], [640, false], [700, false], [800, false], [960, false], [1000, false], [1024, false], [1060, true], [1280, false]] as const) {
     await page.setViewportSize({ width, height: 768 });
+    if (budget) await page.evaluate((budget) => { const k = window.kirbyMelee; for (const i of [0, 1]) for (let n = 0; n < 99 && k.picks[i].budget !== budget; n++) k.stepBudget(i, k.picks[i].budget! < budget ? 1 : -1); }, budget);
     // The words that show, each of them whole.
     const lines = await page.locator('#players .budget').evaluateAll((budgets) => budgets.map((b) => [...b.querySelectorAll('.room-line')].map((line) => {
       const l = line.getBoundingClientRect();
@@ -309,10 +310,19 @@ test('in a narrow window the menu is no wider than the window, and the columns h
     if (online) await goOnline(page);
     for (const mode of online ? ['duel', 'team'] as const : ['duel', 'team', 'gauntlet'] as const) {
       await page.evaluate((mode) => window.kirbyMelee.setMode(mode), mode);
-      for (const width of [500, 530, 600, 660, 661]) {
+      for (const width of [400 /* 500, zoomed to 125% */, 500, 530, 600, 660, 661]) {
         await page.setViewportSize({ width, height: 700 });
         expect(await outside(), `${mode} at ${width}${online ? ' online' : ''}`).toEqual([]);
         expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), `${mode} at ${width}`).toBeLessThanOrEqual(0);
+        if (width < 500) continue;
+        // What the mode is about ends above the columns, and the filter box has room for the words in it.
+        expect(await page.locator('#menu .intro').evaluate((el) => el.scrollHeight - el.clientHeight), `${mode} at ${width}`).toBeLessThanOrEqual(0);
+        const cut = await page.locator('#players .find').evaluateAll((boxes) => (boxes as HTMLInputElement[]).filter((box) => {
+          const style = getComputedStyle(box), pen = document.createElement('canvas').getContext('2d')!;
+          pen.font = style.font;
+          return pen.measureText(box.placeholder).width > box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        }).length);
+        expect(cut, `${mode} at ${width}`).toBe(0);
       }
     }
   }

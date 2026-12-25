@@ -143,9 +143,10 @@ export function App({ g }: GameProps) {
         </div>
         <ShipCards g={g} />
         {flying && <TouchControls key={touchP} g={g} p={touchP} />}
-        <RotateNote />
         {(ov ? ov === 'replay' : !g.onlinePaused) && <FrameRate className="fixed top-16 left-1/2 z-30 -translate-x-1/2" />}
       </div>
+      {/* (It lies over the editor too, and has to stop a finger there.) */}
+      <RotateNote />
     </>
   );
 }
@@ -331,7 +332,7 @@ function Menu({ g }: GameProps) {
         <Logo />
         <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 max-[1436px]:gap-x-4 phone:flex-nowrap phone:gap-x-3 phone:max-[740px]:gap-x-2">
           {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
-          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto phone:[&>button]:px-2 phone:max-[850px]:[&>button]:px-1.5 phone:max-[740px]:[&>button]:px-1', g.touchUi ? 'w-108' : 'w-108 min-[1436px]:w-128 min-[960px]:max-[1110px]:w-92 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
+          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] max-[460px]:w-auto max-[460px]:text-xs max-[460px]:[&>button]:px-1.5 phone:w-auto phone:[&>button]:px-2 phone:max-[850px]:[&>button]:px-1.5 phone:max-[740px]:[&>button]:px-1', g.touchUi ? 'w-108' : 'w-108 min-[1436px]:w-128 min-[960px]:max-[1110px]:w-92 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
             {g.modes.map((mode) => (
               <SwitchButton key={mode} pressed={g.mode === mode} disabled={!g.mayPickMode} onClick={() => g.setMode(mode)}>{MODE_NAMES[mode]}</SwitchButton>))}
             <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] max-[1436px]:[display:none]">{g.modeKey && !g.touchUi && g.mayPickMode ? `${keyLabel(g.modeKey)} switches` : ''}</span>
@@ -344,7 +345,7 @@ function Menu({ g }: GameProps) {
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only the ship lists give way. */}
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
       {g.online && g.editor?.saving
-        ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
+        ? <p className="saving m-0 h-14 narrow:h-18 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
         : melee
         ? (
           <div className="flex min-h-14 w-[960px] max-w-[96vw] shrink-0 flex-col items-center gap-1.5 phone:min-h-0">
@@ -353,7 +354,7 @@ function Menu({ g }: GameProps) {
               ? 'One fleet of random ships for each team. Whoever loses a ship flies the next one in the list. The last team with ships left wins.'
               : 'Everyone for themselves, each with random ships that fit their budget. When one is lost, the next comes in through a gate. The last with ships left wins.'}</p>
           </div>)
-        : <p className={cx('intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 narrow:text-xs short:lg:h-10 phone:[display:none]', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
+        : <p className={cx('intro m-0 h-14 narrow:h-18 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 narrow:text-xs short:lg:h-10 phone:[display:none]', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Keep the ships you like, and New team redraws the rest. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : campaign ? CAMPAIGN_HELP
         : g.inCoop ? coopHelp(g.config.gauntlet.fights.length)
@@ -475,7 +476,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
         {!o && (
           <>
             {/* (Two in the gauntlet have nothing to switch: their lists take the room.) */}
-            {!coop && <div className="mb-1.5 flex narrow:[&>button]:px-1 narrow:text-xs phone:mb-0 phone:flex-1 phone:text-xs phone:[&>button]:px-2">
+            {!coop && <div className="mb-1.5 flex narrow:[&>button]:px-1 max-[460px]:[&>button]:px-0! narrow:text-xs max-[460px]:text-2xs! phone:mb-0 phone:flex-1 phone:text-xs phone:[&>button]:px-2">
               {gauntlet ? <DailySwitch g={g} /> : (
                 <>
                   <SwitchButton pressed={pick.human} onClick={() => g.setHuman(i, true)}>Human</SwitchButton>
@@ -687,15 +688,15 @@ function TeamPick({ g, fleet, rows, narrow: melee, brief, budgets, draws, keeps:
   }, [String(rows)]);
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
-      <div ref={budget} className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', rows.includes(0) && 'on outline-2 outline-focus', melee ? 'phone:gap-1' : 'max-[700px]:gap-1.5 min-[960px]:max-[1110px]:gap-1.5')}>
-        {budgets && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] narrow:min-w-7 narrow:px-2 phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Smaller budget" onClick={() => onStep(-1)}>−</Button>}
-        <span className={cx('val text-center phone:min-w-9 phone:text-xl font-extrabold text-(--pc)', melee ? 'min-w-9 text-2xl phone:min-w-8!' : 'min-w-14 text-3xl narrow:min-w-9 narrow:text-2xl')}>{fleet.budget}</span>
-        {budgets && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] narrow:min-w-7 narrow:px-2 phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Bigger budget" onClick={() => onStep(1)}>+</Button>}
+      <div ref={budget} className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', rows.includes(0) && 'on outline-2 outline-focus', melee ? 'phone:gap-1' : 'max-[700px]:gap-1.5 narrow:gap-1! min-[960px]:max-[1110px]:gap-1.5')}>
+        {budgets && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] narrow:min-w-6 narrow:px-1.5 phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Smaller budget" onClick={() => onStep(-1)}>−</Button>}
+        <span className={cx('val text-center phone:min-w-9 phone:text-xl font-extrabold text-(--pc)', melee ? 'min-w-9 text-2xl phone:min-w-8!' : 'min-w-14 text-3xl narrow:min-w-8 narrow:text-xl')}>{fleet.budget}</span>
+        {budgets && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] narrow:min-w-6 narrow:px-1.5 phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Bigger budget" onClick={() => onStep(1)}>+</Button>}
         <span className={cx('h-8 min-w-0 flex-1 text-xs opacity-70', melee && 'phone:[display:none]')}>
           <RoomLine words={[`${scoreText(teamScore(fleet.team, (id) => g.shipById(id)))} pts`, ...(melee ? [] : [' spent'])]} />
           <RoomLine words={[`${n} ship${n === 1 ? '' : 's'}`]} />
         </span>
-        {draws && <Button className={cx('phone:px-2.5', melee ? 'ml-auto px-2.5 phone:px-1.5! phone:text-xs' : 'narrow:px-2 min-[960px]:max-[1110px]:px-2.5')} title={kept.length ? 'Draw new ships for those you don\'t keep' : 'Draw a new random team'} onClick={onDraw}>New<span className={melee ? '[display:none]' : ROOMY}> team</span></Button>}
+        {draws && <Button className={cx('phone:px-2.5', melee ? 'ml-auto px-2.5 phone:px-1.5! phone:text-xs' : 'narrow:px-1.5 narrow:text-xs min-[960px]:max-[1110px]:px-2.5')} title={kept.length ? 'Draw new ships for those you don\'t keep' : 'Draw a new random team'} onClick={onDraw}>New<span className={melee ? '[display:none]' : ROOMY}> team</span></Button>}
       </div>
       <CardList ref={ships} className="team-list min-h-0 flex-1">
         {fleet.team.map((id, j) => (
