@@ -23,6 +23,7 @@ import { placePlatforms, updatePlatforms, type PlatformGuard } from './sim/platf
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { shipsToCome, updateGates } from './sim/gates.ts';
+import { isDecided, updateHoldOut, type HoldOut } from './sim/hold-out.ts';
 import { placesInTeam, TEAMS } from './sides.ts';
 import { powerUpWait, updatePowerUps } from './sim/power-ups.ts';
 import { updateProjectile } from './sim/projectiles.ts';
@@ -56,6 +57,10 @@ export interface WorldOptions {
   teamFleets?: readonly (readonly ShipConfig[])[];
   /** The last player has no ship yet: theirs comes in when it is called (src/ark-help.ts). For a team that shares its ships. */
   spareSeat?: boolean;
+  /** When each player's first ship comes in, through a gate, in seconds from the start (default: they all start at once). For teams that share their ships. */
+  arrivals?: readonly number[];
+  /** A side wins once it has lasted for so long (default: only by beating the others). */
+  holdOut?: HoldOut;
   /** Armed platforms that circle the central body for one side (default: none). */
   platforms?: PlatformGuard;
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
@@ -105,8 +110,11 @@ export class World {
   ships: Ship[] = [];
   /** All the ships each player brought, in the order they fly. Partners who share theirs (`teamed`) have the same list. */
   readonly fleets: (readonly ShipConfig[])[];
-  /** The last seat was empty at the start (WorldOptions.spareSeat). */
-  readonly spareSeat: boolean;
+  /** Which seats were empty at the start (WorldOptions.spareSeat and arrivals). */
+  readonly late: readonly boolean[];
+  readonly holdOut?: HoldOut;
+  /** The side that had to last has done so. */
+  held = false;
   /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
   readonly teamed: boolean;
   /** Which side each player fights for. */
@@ -188,7 +196,8 @@ export class World {
     this.endless = opts.endless ?? false;
     const { teamFleets } = opts, sides = opts.sides ?? ships.map((_, i) => i);
     this.teamed = !!teamFleets;
-    this.spareSeat = !!opts.spareSeat;
+    this.late = ships.map((_, i) => (!!opts.spareSeat && i === ships.length - 1) || (opts.arrivals?.[i] ?? 0) > 0);
+    this.holdOut = opts.holdOut;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
     this.fleets = ships.map((cfg, i) => teamFleets?.[sides[i]] ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
@@ -202,8 +211,13 @@ export class World {
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
       this.add(this.ships, s);
     });
-    // (It counts as having had the first ship of the fleet, which another seat has: so the fleet has none less.)
-    if (opts.spareSeat) Object.assign(this.ships.at(-1)!, { alive: false, onCall: 'free', nth: 0 });
+    // (An empty seat has had none of the fleet's ships yet, whatever `nth` says: see `lastFlown`.)
+    const { waitSeconds } = game.match.gate;
+    this.ships.forEach((s, i) => {
+      if (!this.late[i]) return;
+      const at = opts.arrivals?.[i] ?? 0;
+      Object.assign(s, { alive: false, nth: 0, ...(at > 0 ? { onCall: 'called', lostFor: waitSeconds - at } : { onCall: 'free' }) });
+    });
     this.camera = game.render.camera;
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
@@ -442,12 +456,13 @@ export class World {
 
   checkEnd(): void {
     if (this.over) return;
-    if (this.sidesLeft().length <= 1 && this.endTimer === null) this.endTimer = this.game.match.endDelay;
+    updateHoldOut(this);
+    if (isDecided(this) && this.endTimer === null) this.endTimer = this.game.match.endDelay;
     if (this.endTimer !== null) {
       this.endTimer -= this.dt;
       if (this.endTimer <= 0) {
         this.over = true;
-        this.winner = this.sidesLeft()[0] ?? -1;
+        this.winner = this.held ? this.holdOut!.side : this.sidesLeft()[0] ?? -1;
         this.emit({ type: 'over', winner: this.winner });
       }
     }

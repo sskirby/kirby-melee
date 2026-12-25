@@ -140,6 +140,8 @@ export interface Ship extends Body {
   lostFor: number;
   /** A seat that nobody has flown from yet, kept for a ship that is called in early (src/ark-help.ts), until that is there. */
   onCall?: 'free' | 'called';
+  /** It is gone, but was not destroyed: it flew off (src/sim/hold-out.ts). */
+  left?: boolean;
   thrusting: boolean;
   muzzleIndex: number;
 }

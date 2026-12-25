@@ -1073,6 +1073,47 @@
     "platforms": {
      "$ref": "#/definitions/Count",
      "maximum": 6
+    },
+    "holdOut": {
+     "type": "object",
+     "properties": {
+      "seconds": {
+       "$ref": "#/definitions/Positive"
+      },
+      "first": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "every": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "toTheEnd": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "seconds",
+      "first",
+      "every"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "setting": {
+     "type": "object",
+     "properties": {
+      "shower": {
+       "type": "boolean"
+      },
+      "asteroids": {
+       "$ref": "#/definitions/Positive"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
     }
    },
    "required": [

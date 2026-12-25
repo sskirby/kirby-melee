@@ -644,6 +644,8 @@ export interface CampaignGuards {
   hazards: HazardLevel;
   /** @maximum 6 */
   platforms?: Count;
+  holdOut?: { seconds: Positive; first: NonNegative; every: NonNegative; toTheEnd?: boolean };
+  setting?: { shower?: boolean; asteroids?: Positive };
 }
 
 /** Something to do at a place of the campaign. */

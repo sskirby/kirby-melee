@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { MELEE_SEATS } from './match-flow.ts';
 import { DIAMONDS, TEAM_NAMES } from './sides.ts';
 import { listed } from './util.ts';
+import { lastFlown } from './sim/gates.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
 import { SKILL_NAMES, SKILLS } from './skill.ts';
 import { Button, cx, Panel, playerColor, SwitchButton, SwitchRow } from './ui-kit.tsx';
@@ -121,12 +122,12 @@ export function sidesOfHud(g: Game, own: readonly number[]): [number[], number[]
 const DOTS = 4;
 
 /** The place in its player's fleet of the last ship that has flown. */
-const flown = (g: Game, i: number): number => Math.max(...(g.world?.ships ?? []).filter((s) => s.player === i || (g.world!.teamed && s.side === g.world!.sides[i])).map((s) => s.nth));
+const flown = (g: Game, i: number): number => lastFlown((g.world?.ships ?? []).filter((s) => s.player === i || (g.world!.teamed && s.side === g.world!.sides[i])));
 
 /** A dot for each ship that player i has besides the one in the fight, or their team besides those: full while it is still to come. More than there is room for are a number. */
 export function ShipsLeft({ g, i }: PlayerProps) {
   const { world } = g, fleet = world?.fleets[i] ?? [], after = 1 + flown(g, i), left = fleet.length - after;
-  const started = world?.teamed ? world.sides.filter((s, j, { length }) => s === world.sides[i] && !(world.spareSeat && j === length - 1)).length : 1; // (partners share the dots: those after the ships they started in, which the seat of a called ship isn't)
+  const started = world?.teamed ? world.sides.filter((s, j) => s === world.sides[i] && !world.late[j]).length : 1; // (partners share the dots: those after the ships they started in, but not in the seats that were empty then)
   if (fleet.length <= started) return null;
   return (
     <span className="ships-left flex flex-none gap-1" data-left={left} role="img" aria-label={`${left} more ship${left === 1 ? '' : 's'}`}>
@@ -137,8 +138,8 @@ export function ShipsLeft({ g, i }: PlayerProps) {
 
 // ---------------------------------------------------------------- the result
 
-/** Which of the ships that player p has, alone or with partners, are gone: those that have flown and aren't in the fight. */
-const isLost = (g: Game, p: number, k: number): boolean => k <= flown(g, p) && !g.world!.ships.some((s) => s.alive && s.nth === k && g.world!.fleets[s.player] === g.world!.fleets[p]);
+/** Which of the ships that player p has, alone or with partners, are gone: those that have flown, aren't in the fight and didn't fly off at its end. */
+const isLost = (g: Game, p: number, k: number): boolean => k <= flown(g, p) && !g.world!.ships.some((s) => (s.alive || s.left) && s.nth === k && g.world!.fleets[s.player] === g.world!.fleets[p]);
 
 export function meleeResult(g: Game): Result | null {
   if (!g.world || g.world.winner === null) return null;
