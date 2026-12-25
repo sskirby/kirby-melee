@@ -279,17 +279,19 @@ export class Campaign {
   /** What the player knows to lie at a hex. */
   private known(at: Hex): CampaignTerrain[] { return this.isSeen(at) ? this.terrainAt(at) : []; }
 
-  /** The hexes that the ark can go to this turn, by their number on the map, each with the shortest way there around what the player knows to be in the way. */
+  /** The hexes that the ark can go to this turn, by their number on the map, each with the shortest way there around what the player knows to be in the way: of two as short, the one with less unexplored on it. */
   get reach(): Map<number, Hex[]> {
     const { ark } = this.state, ways = new Map<number, Hex[]>([[this.indexOf(ark), []]]);
     for (let n = 1, edge = [ark]; n <= this.movesLeft && edge.length; n++) {
       // (Rocks stop it, and a black hole takes it elsewhere: no way goes on from there.)
       const from = n === 1 ? edge : edge.filter((h) => !this.known(h).some((t) => t.stops || t.leads));
-      edge = from.flatMap((h) => this.near(h).filter((o) => {
-        if (ways.has(this.indexOf(o)) || this.known(o).some((t) => t.blocks)) return false;
-        ways.set(this.indexOf(o), [...ways.get(this.indexOf(h))!, o]);
-        return true;
-      }));
+      const next = new Map<Hex, Hex[]>(), dark = (way: Hex[]) => way.filter((h) => !this.isSeen(h)).length;
+      for (const h of from) for (const o of this.near(h)) {
+        const way = [...ways.get(this.indexOf(h))!, o], other = next.get(o);
+        if (!ways.has(this.indexOf(o)) && !this.known(o).some((t) => t.blocks) && (!other || dark(way) < dark(other))) next.set(o, way);
+      }
+      for (const [h, way] of next) ways.set(this.indexOf(h), way);
+      edge = [...next.keys()];
     }
     ways.delete(this.indexOf(ark));
     return ways;
@@ -796,8 +798,8 @@ export class Campaign {
   wayOf(patrol: Place): Hex[] {
     const { goal } = patrol;
     if (!goal || sameHex(goal, patrol)) return [];
-    // How far each hex is from the goal, from there outwards. (Raiders know where they are going, and let no storm stop them.)
-    const open = (h: Hex) => patrol.raid || !this.keepsOut(h), steps = new Map<Hex, number>(), start = this.hexes.find((h) => sameHex(h, goal) && open(h));
+    // How far each hex is from the goal, from there outwards. (Raiders let no storm stop them. Others go up to one that is over their goal.)
+    const near = this.keepsOut(goal), open = (h: Hex) => patrol.raid || near || !this.keepsOut(h), steps = new Map<Hex, number>(), start = this.hexes.find((h) => sameHex(h, goal));
     let edge = start ? [start] : [];
     for (let n = 0; edge.length; n++) {
       for (const h of edge) steps.set(h, n);
@@ -807,7 +809,7 @@ export class Campaign {
     const way: Hex[] = [];
     for (let at: Hex = patrol; ;) {
       const next = this.stepsFrom(at).filter((h) => steps.has(h)).sort((a, b) => steps.get(a)! - steps.get(b)!)[0];
-      if (!next || (way.length && steps.get(next)! >= steps.get(way.at(-1)!)!)) return way;
+      if (!next || (way.length && steps.get(next)! >= steps.get(way.at(-1)!)!) || (near && !patrol.raid && this.keepsOut(next))) return way;
       way.push(at = next);
     }
   }
@@ -897,7 +899,7 @@ export class Campaign {
       if (p.raid && this.placeAt(p.goal!)?.held) continue;
       if (p.raid) { p.raid = false; p.goal = undefined; }
       if ((wanted || state.alarm >= huntFrom) && state.trail) { p.goal = { ...state.trail }; continue; }
-      if (p.goal && !this.isTaken(p.goal) && this.wayOf(p).length) continue;
+      if (p.goal && !this.isTaken(p.goal) && !this.keepsOut(p.goal) && this.wayOf(p).length) continue;
       const rng = makeRng(state.seed + state.turn * SEED_STEP + p.row * 101 + p.col + PATROL_SEED);
       p.goal = shuffled(this.hexes.filter((h) => hexDistance(h, p) >= PATROL_LEG && !this.isTaken(h) && !this.keepsOut(h)), rng)[0] ?? { row: p.row, col: p.col };
     }

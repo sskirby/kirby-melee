@@ -7,7 +7,7 @@ import { loadConfig } from '../src/config.ts';
 import { hexDistance, hexesOf, hexToward, sameHex, WAY_COUNT, wayTo, type Hex } from '../src/hex.ts';
 import { battleTheme, drifted, type Terrain } from '../src/terrain.ts';
 import { makeRng } from '../src/util.ts';
-import { questsOf } from '../src/quests.ts';
+import { lend, questsOf } from '../src/quests.ts';
 import { World } from '../src/sim.ts';
 import { worldOf } from './campaign-player.ts';
 import { readJson, shipById } from './helpers.ts';
@@ -283,6 +283,21 @@ test('an unexplored star right beside the ark costs it nothing, and unexplored r
   assert.deepEqual([hexDistance(c.state.ark, at(4, 4)), c.movesLeft, c.isSeen(at(4, 3))], [1, 0, true]);
 });
 
+test('of two ways as short, the ark takes the explored one', () => {
+  for (const [hole, h] of [[at(3, 3), at(2, 4)], [at(3, 4), at(2, 4)], [at(5, 3), at(6, 4)], [at(5, 4), at(6, 4)]]) {
+    const c = on([lies('black-hole', hole, at(0, 12))]);
+    c.state.seen = c.state.seen.filter((i) => !sameHex(hexesOf(c.rules.map)[i], hole));
+    c.move(h);
+    assert.deepEqual(c.state.ark, h);
+  }
+});
+
+test('patrols that hunt the ark go up to a storm that is over where they last saw it', () => {
+  const c = on([lies('storm', at(4, 9), ...Array.from({ length: WAY_COUNT }, (_, way) => hexToward(at(4, 9), way)))], [patrol(at(4, 2), at(4, 9))]), way = c.wayOf(c.state.places[0]);
+  assert.equal(way.length, 5);
+  assert.ok(!c.terrainAt(way.at(-1)!).length && c.terrainAt(at(4, 8)).length);
+});
+
 test('patrols neither fly into a storm nor pick a place in it to go to', () => {
   const storm = [at(4, 7), at(4, 8), at(3, 7), at(5, 7)], c = on([{ kind: 'storm', hexes: storm, heading: 1 }], [patrol(at(4, 9), at(4, 8))]), [ship] = c.state.places;
   assert.deepEqual(c.wayOf(ship), []);
@@ -331,7 +346,10 @@ test('a turn in which something happened is no turn of lying low', () => {
   caught.state.terrain = [nebula];
   caught.settle([caught.state.fleet.map((s) => s.crew), [0]]);
   assert.equal(caught.calms, 0, 'it was caught');
-  assert.ok(parseCampaign(JSON.stringify(caught.state), caught.rules, ships));
+  const next = parseCampaign(JSON.stringify(caught.state), caught.rules, ships)!;
+  next.state.places = [];
+  next.endTurn();
+  assert.equal(next.calms, low, 'but the next turn is another');
   assert.equal(parseCampaign(JSON.stringify({ ...caught.state, busy: 'x' }), caught.rules, ships), null);
   const worked = on([nebula], [{ ...at(4, 4) }]);
   assert.equal(worked.calms, low);
@@ -349,6 +367,10 @@ test('a turn in which something happened is no turn of lying low', () => {
   delete quest.state.busy;
   assert.ok(actionsAt(quest, at(4, 4))[0].run(quest));
   assert.equal(quest.calms, 0, 'it chose how one ends');
+  const loan = shipped.quests.list.find((one) => one.steps.some((s) => s.lend))!, lent = on([nebula]);
+  lent.state.quests = [{ id: loan.id, step: loan.steps.findIndex((s) => s.lend), at: at(4, 4), until: 9 }];
+  assert.ok(lend(lent, lent.state.quests[0], lent.state.fleet[0].id));
+  assert.equal(lent.calms, 0, 'it lent a ship');
 });
 
 test('a storm always comes in again whole, in the same shape, and the same after a reload', () => {
@@ -427,6 +449,11 @@ test('the panel says what terrain does wherever there may be a battle', () => {
   const card = shipped.quests.list.find((q) => q.steps.some((s) => s.fight))!, step = card.steps.findIndex((s) => s.fight);
   c.state.quests = [{ id: card.id, step, at: at(4, 5), until: 9, guards: [], ship: 'iron_swarm' }];
   assert.ok(names(c, at(4, 5)).includes('Ion storm'), 'a quest');
+  const caught = on([lies('belt', at(4, 4))], [patrol(at(4, 5), at(4, 4))]);
+  caught.endTurn();
+  assert.deepEqual([info(caught, at(4, 4)).title, ...names(caught, at(4, 4))], ['Caught!', 'Asteroid belt']);
+  const call = on([lies('belt', at(4, 4))], [{ ...at(4, 4), visited: true, quest: { id: card.id, ship: 'iron_swarm' } } as Partial<Place>]);
+  assert.deepEqual(names(call, at(4, 4)), ['Time', 'Asteroid belt'], 'a call for help');
 });
 
 test('a battle in terrain goes by the hazard level like any other', () => {
