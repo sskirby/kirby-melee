@@ -14,7 +14,7 @@ import { Miniature, type MiniatureHazard } from './miniature.ts';
 import { HOLD_SECONDS, Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { ARROWS, boundKeys } from './key-names.ts';
-import { checkKeys, controlsFor, type KeyLayout } from './key-layouts.ts';
+import { controlsFor, ownKeys, type KeyLayout } from './key-layouts.ts';
 import { findLetters } from './key-letters.ts';
 import { rebind, slotName, type KeySlot } from './rebind.ts';
 import { headingOff, steerToward } from './touch.ts';
@@ -144,7 +144,7 @@ export class Game extends MatchFlow {
     this.shippedKeys = config.controls;
     this.config = { ...config, controls: controlsFor(settings(), config.controls) };
     this.keys = new Keyboard(this.config.controls, () => this.fighting);
-    this.keys.capture = (code) => this.takeKey(code);
+    this.keys.capture = { wants: () => !!this.rebinding, take: (code) => this.takeKey(code) };
     findLetters(() => this.render());
     this.touchUi = watchTouch((on) => {
       this.touchUi = on;
@@ -262,8 +262,8 @@ export class Game extends MatchFlow {
 
   /** Play with another set of keys. A custom one starts out as the keys in use. */
   pickKeyLayout(layout: KeyLayout): void {
-    if (layout === 'custom' && !settings().customKeys) setSetting('customKeys', checkKeys(this.config.controls));
-    setSetting('keyLayout', layout);
+    setSetting('keyLayout', layout); // (first, as it also reads what another tab has saved)
+    if (layout === 'custom' && !settings().customKeys) setSetting('customKeys', ownKeys(this.config.controls));
     this.rebinding = null;
     this.keyNote = layout === 'custom' ? 'Click a key to change it.' : '';
     this.keysChanged();
@@ -276,40 +276,40 @@ export class Game extends MatchFlow {
     this.render();
   }
 
-  /** A key went down. True if the Keys page was waiting for one. */
-  takeKey(code: string): boolean {
+  /** The key that the Keys page was waiting for. */
+  takeKey(code: string): void {
     const slot = this.rebinding;
-    if (!slot || this.sidePage !== 'keys') return false;
+    if (!slot) return;
     this.rebinding = null;
-    if (code === 'Escape' && slot.use !== 'pause') this.keyNote = '';
-    else {
-      const { controls, note } = rebind(this.config.controls, slot, code);
-      this.keyNote = note;
-      if (controls) {
-        setSetting('customKeys', controls);
-        setSetting('keyLayout', 'custom');
-      }
-    }
-    this.keysChanged();
-    return true;
+    const { controls, note } = code === 'Escape' && slot.use !== 'pause' ? { note: '' } : rebind(this.config.controls, slot, code);
+    this.keyNote = note;
+    if (controls) {
+      const { keyLayout, customKeys } = settings();
+      if (keyLayout !== 'custom' && customKeys) this.keyNote += ' These replace your earlier custom keys.';
+      setSetting('keyLayout', 'custom');
+      setSetting('customKeys', ownKeys(controls));
+      this.keysChanged();
+    } else this.render();
   }
 
-  private keysChanged(): void {
+  private useKeys(): void {
     this.config.controls = controlsFor(settings(), this.shippedKeys);
     this.keys.use(this.config.controls);
-    this.render();
   }
 
-  /** The keys that move the highlight on a screen that has one: every player's, and the arrows, unless they have another use. */
-  get steering(): Pick<PlayerKeys, 'thrust' | 'down' | 'left' | 'right'>[] {
+  private keysChanged(): void { this.useKeys(); this.render(); }
+
+  /** The keys that move the highlight on a screen that has one: every player's, and those of the arrows that have no other use. */
+  get steering(): Partial<PlayerKeys>[] {
     const { players, pause, mute, mode, replay } = this.config.controls;
     const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
-    return Object.values(ARROWS).some((key) => taken.has(key)) ? players : [...players, ARROWS];
+    return [...players, Object.fromEntries(Object.entries(ARROWS).filter(([, key]) => !taken.has(key)))];
   }
 
   /** The player sets something on the Settings page. It counts at once. */
   changeSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
     setSetting(key, value);
+    this.useKeys(); // (which another tab may have changed: it comes along)
     if (key === 'letters' && !this.rebinding) this.keyNote = ''; // (it says the old names)
     // How finely to draw is settled as a renderer is made.
     if (lowDetail() !== this.renderer.lowPower) {

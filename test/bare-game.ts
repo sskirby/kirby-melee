@@ -175,11 +175,11 @@ EffectComposer.prototype.render = () => {};
 
 /**
  * Open the game's menu, with these saved tweaks. Its clock stands still but for `tick`. `saved`: what the
- * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game. `query`: the address's, such as '?fps'. `userAgent`: what the browser calls itself. `touch`: on a phone or tablet.
+ * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game. `query`: the address's, such as '?fps'. `userAgent`: what the browser calls itself. `touch`: on a phone or tablet. `printed`: what it says is on the keys, by `code`.
  */
-export async function openGame({ tweaks: files = {}, saved = {}, query = '', userAgent, touch }: { tweaks?: TweakFiles; saved?: Record<string, string>; query?: string; userAgent?: string; touch?: boolean } = {}): Promise<BareGame> {
+export async function openGame({ tweaks: files = {}, saved = {}, query = '', userAgent, touch, printed }: { tweaks?: TweakFiles; saved?: Record<string, string>; query?: string; userAgent?: string; touch?: boolean; printed?: Record<string, string> } = {}): Promise<BareGame> {
   close();
-  const page = newPage(saved, userAgent, touch), tweaked = Object.keys(files).length;
+  const page = newPage(saved, userAgent, touch, printed), tweaked = Object.keys(files).length;
   page.location.url.search = query;
   rereadSettings();
   const config = tweaked ? await loadConfig(tweakedReadJson(readJson, files)) : structuredClone(shipped);

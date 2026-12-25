@@ -26,22 +26,22 @@ function withKey(controls: ControlsConfig, slot: KeySlot, code: KeyCode | undefi
   return { ...controls, players: controls.players.map((keys, i) => (i === slot.player ? { ...keys, [slot.use]: code } : keys)) };
 }
 
-/** Why this key can't do that, or null. Esc always pauses, Enter and Tab work the screens, and browsers on a Mac never say which keys come up while Cmd is down. */
-function whyNot({ player }: KeySlot, use: KeySlot['use'], code: KeyCode | undefined): string | null {
+/** Why this key can't do that, or null. Esc always pauses, Enter and Tab work the screens (where nobody fires), and browsers on a Mac never say which keys come up while Cmd is down. */
+function whyNot({ player, use }: KeySlot, code: KeyCode | undefined): string | null {
   if (code === undefined) return player === undefined || use === 'down' ? null : 'can\'t go without a key';
   if (!isKeyName(code)) return 'can\'t have that key';
   if (code === 'Escape' && use !== 'pause') return 'can\'t have Esc, which always pauses';
   if (code === 'Tab' || code.startsWith('Meta')) return `can't have ${code === 'Tab' ? 'Tab' : 'that key'}, which the browser needs`;
-  return code === 'Enter' && player === undefined ? 'can\'t have Enter, which the screens need' : null;
+  return code === 'Enter' && use !== 'primary' && use !== 'secondary' ? 'can\'t have Enter, which the screens need' : null;
 }
 
 /** Give this use another key. One that had a use already swaps with it. No `controls`: it can't be, and `note` says why. */
 export function rebind(controls: ControlsConfig, slot: KeySlot, code: KeyCode): { controls?: ControlsConfig; note: string } {
-  const refused = whyNot(slot, slot.use, code);
+  const refused = whyNot(slot, code);
   if (refused) return { note: `${slotName(slot)}: ${refused}. Nothing changed.` };
   const name = keyLabel(code), before = keyAt(controls, slot), other = slotOf(controls, code);
   if (before === code) return { note: '' };
   if (!other) return { controls: withKey(controls, slot, code), note: `${slotName(slot)}: now ${name}.` };
-  if (whyNot(other, other.use, before)) return { note: `${name} is taken (${slotName(other)}). Nothing changed.` };
+  if (whyNot(other, before)) return { note: `${name} is taken (${slotName(other)}). Nothing changed.` };
   return { controls: withKey(withKey(controls, slot, code), other, before), note: `${slotName(slot)}: now ${name}. ${slotName(other)}: now ${before ? keyLabel(before) : 'none'}.` };
 }

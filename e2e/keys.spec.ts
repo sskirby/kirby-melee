@@ -1,6 +1,7 @@
 // The Keys page of the Settings: that its controls are connected, and that it fits. (What they do: test/keys.test.ts.)
 import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
+import type { NetLink } from '../src/net.ts';
 
 const tick = (page: Page) => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.tick(1 / 60); });
 
@@ -24,7 +25,8 @@ test('a player picks a layout, sees it on the keyboard, and changes a key by cli
   await slot('0.primary').focus();
   await page.keyboard.press('Enter');
   await expect(slot('0.primary')).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.press('Space');
+  for (let i = 0; i < 2; i++) await page.keyboard.down('Space'); // held until it repeats
+  await page.keyboard.up('Space');
   await tick(page);
   await expect(slot('0.primary')).toHaveText('Space');
   await expect(slot('0.primary')).toHaveAttribute('aria-pressed', 'false');
@@ -48,5 +50,14 @@ test('it fits a laptop\'s window, and in a small one the way back stays in view'
     if (width >= 900) expect(down, `${at}: scrolls`).toBe(0);
     expect(sideways, `${at}: scrolls sideways`).toBe(0);
     await expect(page.locator('#btn-keys-close')).toBeInViewport({ ratio: 1 });
+  }
+  // Online there is a status bar below it.
+  await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
+  for (const id of ['keys', 'settings'] as const) {
+    await page.evaluate((id) => window.kirbyMelee.openSidePage(id), id);
+    for (const [width, height] of [[1366, 650], [1280, 600], [900, 600]]) {
+      await page.setViewportSize({ width, height });
+      expect(await page.locator(`#${id}`).evaluate((el) => el.scrollHeight - el.clientHeight), `${id} online at ${width}x${height}: scrolls`).toBe(0);
+    }
   }
 });

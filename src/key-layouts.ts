@@ -26,26 +26,36 @@ const SECOND: Readonly<Record<'numpad' | 'classic', PlayerKeys>> = {
 export const GAME_KEYS = ['pause', 'mute', 'mode', 'replay'] as const;
 export type GameKey = (typeof GAME_KEYS)[number];
 
-/** A player's own keys. What it leaves out is as in config/controls.json. */
-export type OwnKeys = Partial<ControlsConfig>;
+/** A player's own keys. What it leaves out is as in config/controls.json; null is no key at all. */
+export type OwnKeys = { players?: PlayerKeys[] } & { [use in GameKey]?: KeyCode | null };
+
+const isKey = (v: unknown): v is KeyCode => typeof v === 'string' && isKeyName(v);
+
+/** One player's saved keys, or null if one is missing (but for `down`) or has no such name. */
+export function checkPlayer(saved: any): PlayerKeys | null {
+  const keys = PLAYER_KEYS.flatMap((use) => (isKey(saved?.[use]) ? [[use, saved[use]]] : []));
+  return keys.length === PLAYER_KEYS.length || (keys.length === PLAYER_KEYS.length - 1 && !isKey(saved?.down)) ? Object.fromEntries(keys) as PlayerKeys : null;
+}
 
 /** Saved keys, without what can't be used. Null if nothing is left. */
 export function checkKeys(saved: unknown): OwnKeys | null {
   if (typeof saved !== 'object' || saved === null) return null;
   const from = saved as Record<string, unknown>, out: OwnKeys = {};
-  const isKey = (v: unknown): v is KeyCode => typeof v === 'string' && isKeyName(v);
-  for (const use of GAME_KEYS) { const key = from[use]; if (isKey(key)) out[use] = key; }
-  const players = Array.isArray(from.players) ? from.players.map((p) => {
-    const keys = PLAYER_KEYS.flatMap((use) => (isKey(p?.[use]) ? [[use, p[use]]] : []));
-    return keys.length === PLAYER_KEYS.length || (keys.length === PLAYER_KEYS.length - 1 && !isKey(p?.down)) ? Object.fromEntries(keys) as PlayerKeys : null;
-  }) : [];
+  for (const use of GAME_KEYS) { const key = from[use]; if (key === null || isKey(key)) out[use] = key; }
+  const players = Array.isArray(from.players) ? from.players.map(checkPlayer) : [];
   if (players.length >= 2 && players.every((p) => p !== null)) out.players = players;
   return Object.keys(out).length ? out : null;
 }
 
+/** All of these keys as a player's own, to save. */
+export const ownKeys = (controls: ControlsConfig): OwnKeys => ({ players: controls.players, ...Object.fromEntries(GAME_KEYS.map((use) => [use, controls[use] ?? null])) });
+
 /** The keys to play with, by the player's settings. `shipped`: config/controls.json. */
 export function controlsFor({ keyLayout, customKeys }: Pick<Settings, 'keyLayout' | 'customKeys'>, shipped: ControlsConfig): ControlsConfig {
-  if (keyLayout === 'custom') return { ...shipped, ...customKeys };
+  if (keyLayout === 'custom') {
+    const { players = shipped.players } = customKeys ?? {}, game = GAME_KEYS.map((use) => [use, customKeys?.[use] === undefined ? shipped[use] : customKeys[use] ?? undefined]);
+    return { ...shipped, players, ...Object.fromEntries(game) };
+  }
   if (keyLayout === 'any') return shipped;
   const [one, , ...more] = shipped.players;
   return { ...shipped, players: [one, SECOND[keyLayout], ...more] };

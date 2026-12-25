@@ -612,3 +612,26 @@ test('a config file that is missing or broken is not asked for again', async (t)
     t.mock.restoreAll();
   }
 });
+
+test('keys saved as a tweak become the player\'s own, as they were, but not from someone else\'s file', () => {
+  const one = { thrust: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', primary: 'KeyF', secondary: 'KeyG' };
+  const two = { thrust: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', primary: 'Period', secondary: 'Slash' };
+  const move = (controls: Json, files = {}) => migrateTweaks({ ...files, 'config/controls.json': controls }, MIGRATIONS.length);
+  const own = (controls: Json) => { const m = move(controls); assert.deepEqual([m.files, m.warnings], [{}, []]); assert.equal(m.settings.keyLayout, 'custom'); return m.settings.customKeys; };
+  assert.deepEqual(own({ players: [{ ...one, thrust: 'KeyE', _old: 'KeyW' }, two], mute: 'KeyN' }), { players: [{ ...one, thrust: 'KeyE' }, two], mute: 'KeyN' });
+  // Player 2 had the arrows then, so a key like this one did nothing else.
+  assert.deepEqual(own({ pause: 'KeyI' }), { players: [one, two], pause: 'KeyI' });
+  assert.deepEqual(own({ mute: null }), { players: [one, two], mute: null }, 'no key at all');
+  // What is no key costs only the player who has it theirs, and they are told.
+  const m = move({ players: [{ ...one, thrust: 'KeyE' }, { ...two, thrust: 'ArrowUpp' }], pause: 'Esc' }, { 'config/teams.json': { budgetStep: 10 } });
+  assert.deepEqual([m.files, m.settings.customKeys], [{ 'config/teams.json': { budgetStep: 10 } }, { players: [{ ...one, thrust: 'KeyE' }, two] }]);
+  assert.match(m.warnings.join(), /Some of the keys in your tweaks don't exist/);
+  const none = move({ pause: 'Esc' });
+  assert.deepEqual([none.settings, none.warnings.length], [{}, 1]);
+  assert.deepEqual(migrateTweaks({}, MIGRATIONS.length).settings, {});
+  for (const version of [MIGRATIONS.length, CONFIG_VERSION]) {
+    const theirs = parseTweaks(JSON.stringify(exportTweaks({ 'config/controls.json': { mute: 'KeyN' } }, version)));
+    assert.deepEqual(theirs.files, {});
+    assert.match(theirs.warnings.join(), /^The keys are picked on the Settings page now/);
+  }
+});

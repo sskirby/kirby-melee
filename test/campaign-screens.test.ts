@@ -74,6 +74,9 @@ test('the keys move over the map, and Enter goes there', async () => {
   assert.match(p.buttons('map-panel')[0], /^Move here/);
   p.press('KeyS');
   p.press('KeyW');
+  p.press('ArrowLeft');
+  assert.deepEqual(p.game.cursor, { row, col }, 'as do the arrows');
+  p.press('ArrowRight');
   p.press('Enter');
   assert.deepEqual(c.state.ark, { row, col: col + 1 });
   assert.equal(p.game.mapCursor, null, 'on to where the ark is');

@@ -7,11 +7,12 @@ import type { KeyCode } from './types.ts';
 /** A US keyboard's signs. (Its letters are in the codes themselves.) */
 const SIGNS: Readonly<Record<string, string>> = {
   Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: '\'', Comma: ',', Period: '.', Slash: '/',
+  IntlBackslash: '\\', // (beside left Shift, where a US keyboard has no key)
 };
 /** What these have elsewhere. */
 const ELSEWHERE: Readonly<Record<'azerty' | 'qwertz', Readonly<Record<string, string>>>> = {
-  azerty: { KeyQ: 'A', KeyW: 'Z', KeyA: 'Q', KeyZ: 'W', KeyM: ',', Semicolon: 'M', Comma: ';', Period: ':', Slash: '!', Quote: 'Ù', Minus: ')', BracketLeft: '^', BracketRight: '$', Backslash: '*', Backquote: '²' },
-  qwertz: { KeyY: 'Z', KeyZ: 'Y', Semicolon: 'Ö', Quote: 'Ä', BracketLeft: 'Ü', BracketRight: '+', Minus: 'ß', Equal: '´', Slash: '-', Backslash: '#', Backquote: '^' },
+  azerty: { KeyQ: 'A', KeyW: 'Z', KeyA: 'Q', KeyZ: 'W', KeyM: ',', Semicolon: 'M', Comma: ';', Period: ':', Slash: '!', Quote: 'Ù', Minus: ')', BracketLeft: '^', BracketRight: '$', Backslash: '*', Backquote: '²', IntlBackslash: '<' },
+  qwertz: { KeyY: 'Z', KeyZ: 'Y', Semicolon: 'Ö', Quote: 'Ä', BracketLeft: 'Ü', BracketRight: '+', Minus: 'ß', Equal: '´', Slash: '-', Backslash: '#', Backquote: '^', IntlBackslash: '<' },
 };
 const OTHERS: Readonly<Record<string, string>> = {
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc',

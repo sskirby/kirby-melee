@@ -40,11 +40,15 @@ const NUMBER_PAD: DrawnKey[] = [
 const codesOf = (keys: DrawnKey[]): Set<KeyCode> => new Set(keys.map(([code]) => code));
 const ON_PAD = codesOf(NUMBER_PAD), ON_LAPTOP = codesOf([...MAIN, ...LAPTOP]), ON_DESKTOP = codesOf(DESKTOP);
 
-/** The smallest keyboard that has all of these keys. */
+/** A European keyboard has one more key, beside a shorter left Shift. */
+const EUROPEAN: DrawnKey[] = [...MAIN.filter(([code]) => code !== 'ShiftLeft'), ['ShiftLeft', 0, 3, 1.25], ['IntlBackslash', 1.25, 3]];
+
+/** The smallest keyboard that has all of these keys. (None has the F keys and such, which are in the table only.) */
 export function boardFor({ players }: ControlsConfig): DrawnKey[] {
   const used = players.flatMap((keys) => Object.values(keys));
-  if (used.some((code) => ON_PAD.has(code))) return [...MAIN, ...DESKTOP, ...NUMBER_PAD];
-  return [...MAIN, ...(used.some((code) => ON_DESKTOP.has(code) && !ON_LAPTOP.has(code)) ? DESKTOP : LAPTOP)];
+  const main = used.includes('IntlBackslash') ? EUROPEAN : MAIN;
+  if (used.some((code) => ON_PAD.has(code))) return [...main, ...DESKTOP, ...NUMBER_PAD];
+  return [...main, ...(used.some((code) => ON_DESKTOP.has(code) && !ON_LAPTOP.has(code)) ? DESKTOP : LAPTOP)];
 }
 
 /** What is printed on the keys whose names are too long for them. */
@@ -73,7 +77,7 @@ function Board({ g }: GameProps) {
   }, []);
   const { controls, game } = g.config, keys = boardFor(controls), width = Math.max(...keys.map(([, x, , w = 1]) => x + w));
   return (
-    <svg id="keyboard" viewBox={`-2 -2 ${px(width) + 4} ${px(5) + 4}`} role="img" aria-label="A keyboard with each player's keys" className="block h-auto max-h-[max(150px,min(38vh,100vh-430px))] w-full shrink-0">
+    <svg id="keyboard" viewBox={`-2 -2 ${px(width) + 4} ${px(5) + 4}`} role="img" aria-label="A keyboard with each player's keys" className={cx('block h-auto w-full shrink-0', g.online ? 'max-h-[max(120px,min(38vh,100vh-476px))]' : 'max-h-[max(150px,min(38vh,100vh-430px))]')}>
       {keys.map(([code, x, y, w = 1, h = 1]) => {
         const slot = slotOf(controls, code), flown = slot?.player !== undefined, waits = !!slot && sameSlot(g.rebinding, slot), lit = waits || (flown && down.has(code));
         const middle = px(x + w / 2), room = flown && h >= 1;
@@ -82,7 +86,7 @@ function Board({ g }: GameProps) {
             <rect x={px(x) + 2} y={px(y) + 2} width={px(w) - 4} height={px(h) - 4} rx="6" className={lit ? 'fill-gold stroke-gold' : 'fill-btn stroke-line'} />
             {flown && !lit && <rect x={px(x) + 2} y={px(y) + 2} width={px(w) - 4} height={px(h) - 4} rx="6" className="fill-(--pc)/25 stroke-(--pc)" />}
             <text x={middle} y={px(y + h / 2) + (room ? 0 : 4)} textAnchor="middle" className={cx(lit ? 'fill-black' : 'fill-ink', flown ? 'text-md font-bold' : 'text-xs opacity-50')}>{onKey(code)}</text>
-            {room && <text x={middle} y={px(y + h / 2) + 13} textAnchor="middle" className={cx('text-[10px]', lit ? 'fill-black' : 'fill-ink')}>{ON_USED[slot.use as keyof PlayerKeys]}</text>}
+            {room && <text x={middle} y={px(y + h / 2) + 13} textAnchor="middle" fontSize="10" className={lit ? 'fill-black' : 'fill-ink'}>{ON_USED[slot.use as keyof PlayerKeys]}</text>}
           </g>);
       })}
     </svg>);
