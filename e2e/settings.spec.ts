@@ -158,3 +158,20 @@ test('the online status line leaves the controls of a replay free in a narrow wi
   const line = (await page.locator('#net-info').boundingBox())!, back = (await page.locator('#btn-replay-back').boundingBox())!;
   expect(back.y + back.height).toBeLessThanOrEqual(line.y);
 });
+
+test('before the first key, the gear is not over Leave in a small window online', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'ABCDE');
+    k.online!.rtt = 145;
+    k.render();
+  });
+  await expect(page.locator('#sound-toggle')).toContainText('Press any key for sound');
+  for (const width of [630, 700, 800, 910]) {
+    await page.setViewportSize({ width, height: 700 });
+    const leave = (await page.locator('#btn-leave').boundingBox())!, gear = (await page.locator('#btn-settings').boundingBox())!;
+    expect(leave.x + leave.width, `${width}`).toBeLessThanOrEqual(gear.x);
+  }
+});
