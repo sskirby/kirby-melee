@@ -1,6 +1,6 @@
 {
   "map": { "width": 13, "height": 9, "spacing": 2 },
-  "ark": { "ship": "ragnarok_ark", "moves": 2, "sight": 2, "signals": 5, "docks": 6, "eachTurn": { "metal": 2, "crew": 2 } },
+  "ark": { "ship": "ragnarok_ark", "moves": 2, "sight": 2, "signals": 5, "docks": 6, "eachTurn": { "metal": 2, "crew": 4 } },
   "start": { "metal": 40, "crew": 60, "ships": ["iron_swarm", "chrome_raider", "starwing_brawler"] },
   "wing": 3,
   "alarm": { "max": 20, "eachTurn": 0.5 },
@@ -135,21 +135,21 @@
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A barracks world of the Dominion. Free it, and the flagship has a fifth less crew.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "low" }, "gives": { "crew": 15 }, "holds": true }],
-      "eachTurn": { "crew": 4 }, "alarm": 2, "weakens": { "crew": 0.8 }
+      "eachTurn": { "crew": 8 }, "alarm": 2, "weakens": { "crew": 0.8 }
     },
     {
       "id": "reactor", "look": "planet", "planet": "magma", "names": ["Pyros", "Cinder", "Furnace"], "count": 1, "where": [0.4, 0.8],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A reactor world of the Dominion. Free it, and the flagship has less energy, which comes back more slowly.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal" }, "gives": { "crew": 15 }, "holds": true }],
-      "eachTurn": { "crew": 4 }, "alarm": 2, "weakens": { "energy": 0.8, "regen": 0.7 }
+      "eachTurn": { "crew": 8 }, "alarm": 2, "weakens": { "energy": 0.8, "regen": 0.7 }
     },
     {
       "id": "colony", "look": "planet", "names": ["Verdance", "New Halcyon", "Rime", "Thalassa"], "count": 2, "where": [0.2, 0.7],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A colony that the Dominion holds down. Its people will join your crews.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "easy", "hazards": "low" }, "gives": { "crew": 20 }, "holds": true }],
-      "eachTurn": { "crew": 5 }, "alarm": 2
+      "eachTurn": { "crew": 10 }, "alarm": 2
     },
     {
       "id": "mine", "look": "mine", "names": ["Cinder Belt", "Iron Shoal", "The Grindstone", "Rust Reef"], "count": 3, "where": [0.1, 0.8],
