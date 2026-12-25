@@ -678,7 +678,7 @@ export class AIPilot {
 
   private whereToFetch(p: PowerUp): Point | null {
     const w = this.world, s = this.ship;
-    if (p.held || !this.wantsPowerUp(p.what)) return null;
+    if (!this.wantsPowerUp(p.what)) return null;
     const speed = Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
     let meet: Point = p, time = 0;
     // It moves while we fly: work out where it will be when we get there, then how long that takes.
@@ -1133,7 +1133,7 @@ export class AIPilot {
       if (ab.everyShot && targets[0]?.kind === 'projectile') {
         const shots = targets.filter((t) => t.kind === 'projectile');
         return this.incoming(EVERY_SHOT_WARNING, shots) || shots.some((p) => p.triggerRadius > 0)
-          || w.drones.some((d) => d.alive && d.owner.side !== s.side && d.held?.side !== s.side && w.arena.distance(s, d) - d.r <= ab.range);
+          || w.drones.some((d) => d.alive && d.owner.side !== s.side && w.arena.distance(s, d) - d.r <= ab.range);
       }
       return targets.length > 0;
     }
@@ -1195,7 +1195,7 @@ export class AIPilot {
   hostileWithin(range: number): boolean {
     const w = this.world, s = this.ship;
     return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && w.arena.distance(s, p) < range)
-      || w.drones.some((d) => !d.held && d.owner.side !== s.side && w.arena.distance(s, d) < range);
+      || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(s, d) < range);
   }
 
   /** Does this enemy have a drone, or a shot that can be shot down, near enough for lightning to arc on to from it? */
@@ -1208,7 +1208,7 @@ export class AIPilot {
   beingSought(): boolean {
     const w = this.world, s = this.ship;
     return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
-      || w.drones.some((d) => !d.held && d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
+      || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
   /** How much is coming at us within `radius`: one for each enemy shot (without those that our own shield will stop, if `unshielded`), DRONE_THREAT for each drone. */
@@ -1216,7 +1216,7 @@ export class AIPilot {
     const w = this.world, s = this.ship;
     let threats = 0;
     for (const p of w.projectiles) if (isLoose(p) && p.owner.side !== s.side && w.arena.distance(s, p) < radius && !(unshielded && this.shieldStops(p))) threats++;
-    for (const d of w.drones) if (!d.held && d.owner.side !== s.side && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
+    for (const d of w.drones) if (d.owner.side !== s.side && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
     return threats;
   }
 
