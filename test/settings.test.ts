@@ -96,4 +96,27 @@ test('a setting changed here leaves alone what another tab has saved since', asy
   p.page.localStorage.setItem('kirbyMelee.settings', '{"detail":"low","roasts":false}');
   p.game.changeSetting('frameRate', true);
   assert.deepEqual(JSON.parse(p.page.localStorage.getItem('kirbyMelee.settings')!), { detail: 'low', roasts: false, frameRate: true });
+  p.page.localStorage.setItem('kirbyMelee.settings', '{"frameRate":false}');
+  p.game.changeSetting('wayOut', false);
+  assert.equal(settings().frameRate, false, 'nor is an older choice of this one put back');
+});
+
+test('what can\'t be saved still counts until the page closes', async () => {
+  const p = await openGame({ saved: { 'kirbyMelee.settings': '{"roasts":true}' } });
+  p.page.localStorage.setItem = () => { throw new Error('full'); };
+  p.game.changeSetting('roasts', false);
+  p.game.changeSetting('wayOut', false);
+  assert.deepEqual([settings().roasts, settings().wayOut], [false, false]);
+});
+
+test('the frame rate shows over a fight and beside its switch, and not over a menu', async () => {
+  const p = await openGame({ query: '?fps' }), { game } = p;
+  assert.equal(p.shows('fps'), false, 'menu');
+  game.openSidePage('settings');
+  assert.equal(p.shows('fps'), true, 'settings');
+  game.openSidePage(null);
+  game.startMatch({ seed: 1 });
+  assert.equal(p.shows('fps'), true, 'fight');
+  game.togglePause();
+  assert.equal(p.shows('fps'), false, 'pause');
 });

@@ -30,7 +30,8 @@ test('a player sets their name, the volume and a switch, by mouse and by keys, a
   await expect(screen(page), 'Enter only presses the button').toBeVisible();
   await screen(page).getByRole('group', { name: 'Detail' }).getByRole('button', { name: 'Low' }).click();
   await screen(page).getByRole('group', { name: 'Show frame rate' }).getByRole('button', { name: 'On' }).click();
-  await expect(page.locator('#fps')).toBeAttached();
+  await tick(page);
+  await expect(screen(page).locator('#fps')).toHaveText(/^\d* ?fps$/);
   expect(await page.evaluate(() => { const k = window.kirbyMelee; return [k.myName, k.sound.volume, k.renderer.lowPower, k.picks[0].ship]; })).toEqual(['Swift', 0.05, true, ship]);
   await page.locator('#btn-settings-close').click();
   await expect(page.locator('#menu')).toBeVisible();
@@ -45,34 +46,6 @@ test('what a player had set in the tweaks is taken over, and stays after a reloa
     await off('Arrow out of deep gravity');
     await off('Jokes about crashes');
   }
-});
-
-test('the frame rate is clear of the menu, the Settings page and the pause screen', async ({ page }) => {
-  await openGame(page, { query: '?fps' });
-  const over = () => page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.setRendering(false);
-    k.tick(1 / 60);
-    const f = document.getElementById('fps')!;
-    if (!f.textContent) f.textContent = '120 fps';
-    const a = f.getBoundingClientRect();
-    if (!a.width || a.left < 0 || a.right > innerWidth || a.bottom > innerHeight) return ['off the screen'];
-    return [...document.querySelectorAll('#ui button, #ui h1, #ui h2, #ui section, #ui input')].filter((el) => {
-      const b = el.getBoundingClientRect();
-      return b.width && getComputedStyle(el).visibility !== 'hidden' && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    }).map((el) => el.id || el.textContent);
-  });
-  await page.keyboard.press('Shift'); // (the sound button is wider before the first key)
-  for (const [width, height] of [[1920, 1000], [1280, 720], [900, 700], [640, 600]]) {
-    await page.setViewportSize({ width, height });
-    for (const to of ['settings', null] as const) {
-      await page.evaluate((p) => window.kirbyMelee.openSidePage(p), to);
-      expect(await over(), `${width}x${height}, ${to ?? 'menu'}`).toEqual([]);
-    }
-  }
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.evaluate(() => { const k = window.kirbyMelee; k.startMatch({ seed: 1 }); k.togglePause(); });
-  expect(await over(), 'paused').toEqual([]);
 });
 
 test('it fits a laptop\'s window, and in a small one the way back stays in view', async ({ page }) => {

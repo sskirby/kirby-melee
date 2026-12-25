@@ -52,6 +52,8 @@ test('How to play, opened the moment a guest pauses, stays up as the pause reach
   const { p, r } = await dueling(joined), { game } = p;
   p.press('Escape');
   assert.equal(game.onlinePaused, true);
+  game.changeSetting('frameRate', true);
+  assert.equal(p.shows('fps'), false, 'not over the pause screen');
   assert.equal(r.host.onlinePaused, false, 'not there yet');
   game.openSidePage('howToPlay');
   r.run(20);

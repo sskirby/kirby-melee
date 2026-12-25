@@ -35,7 +35,7 @@ export const SettingsGear = ({ g }: GameProps) => (
 const LOW = 'phone:py-1 phone:[&>h2]:mb-0 phone:[&>h2]:text-sm';
 
 /** One setting: its name, a word on it, and what sets it. */
-const Row = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
+const Row = ({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) => (
   <div role="group" aria-label={label} className="flex min-h-10 items-center justify-between gap-4 phone:min-h-8 phone:gap-2">
     <div className="min-w-0">
       <div className="text-sm font-semibold">{label}</div>
@@ -47,10 +47,14 @@ const Row = ({ label, hint, children }: { label: string; hint?: string; children
 /** The settings that are on or off. */
 type Switch = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
-const OnOff = ({ g, of, label, hint }: GameProps & { of: Switch; label: string; hint?: string }) => (
+const OnOff = ({ g, of, label, hint }: GameProps & { of: Switch; label: string; hint?: ReactNode }) => (
   <Row label={label} hint={hint}>
     {[true, false].map((on) => <SwitchButton key={String(on)} pressed={settings()[of] === on} onClick={() => g.changeSetting(of, on)}>{on ? 'On' : 'Off'}</SwitchButton>)}
   </Row>);
+
+/** The frames drawn a second, if the player wants to see them: over a fight, and beside the switch for it. Game.updateHud writes it. */
+export const FrameRate = ({ className }: { className: string }) => settings().frameRate
+  && <div id="fps" className={cx('pointer-events-none font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]', className)}></div>;
 
 const DETAIL_NAMES: Readonly<Record<Detail, string>> = { auto: 'Auto', high: 'High', low: 'Low' };
 
@@ -77,7 +81,7 @@ export function SettingsPage({ g, wait }: GameProps & { wait?: ReactNode }) {
           <Row label="Detail" hint="Low runs faster on slow devices">
             {DETAILS.map((d) => <SwitchButton key={d} pressed={settings().detail === d} onClick={() => g.changeSetting('detail', d)}>{DETAIL_NAMES[d]}</SwitchButton>)}
           </Row>
-          <OnOff g={g} of="frameRate" label="Show frame rate" />
+          <OnOff g={g} of="frameRate" label="Show frame rate" hint={settings().frameRate ? <FrameRate className="" /> : 'In a fight'} />
         </Section>
         <Section title="In a fight" className={cx(LOW, 'min-[640px]:col-span-2')}>
           <div className="grid grid-cols-1 gap-x-9 min-[640px]:grid-cols-2">
