@@ -173,6 +173,46 @@
     "^_": {}
    }
   },
+  "blueprints": {
+   "type": "object",
+   "properties": {
+    "scans": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "room": {
+     "$ref": "#/definitions/Count"
+    },
+    "choices": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 6
+    },
+    "upgrades": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "scans",
+    "room",
+    "choices",
+    "upgrades"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "improvements": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/CampaignImprovement"
+   }
+  },
   "dominion": {
    "type": "array",
    "items": {
@@ -218,6 +258,8 @@
   "alarm",
   "patrols",
   "raids",
+  "blueprints",
+  "improvements",
   "dominion",
   "flagship",
   "places"
@@ -242,6 +284,61 @@
   "NonNegative": {
    "type": "number",
    "minimum": 0
+  },
+  "CampaignImprovement": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "name": {
+     "type": "string"
+    },
+    "icon": {
+     "type": "string",
+     "pattern": "^[Mm][MmLlHhVvCcSsQqTtAaZz0-9 ,.\\-]*$"
+    },
+    "description": {
+     "type": "string"
+    },
+    "build": {
+     "type": "object",
+     "properties": {
+      "metal": {
+       "$ref": "#/definitions/Positive"
+      },
+      "crew": {
+       "$ref": "#/definitions/Positive"
+      }
+     },
+     "required": [
+      "metal",
+      "crew"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "room": {
+     "type": "integer",
+     "minimum": 1
+    }
+   },
+   "required": [
+    "id",
+    "name",
+    "icon",
+    "description",
+    "build",
+    "room"
+   ],
+   "additionalProperties": false,
+   "description": "An improvement of a blueprint that only the campaign has.",
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "UpgradeStats": {
    "type": "object",
@@ -427,6 +524,7 @@
     "mine",
     "derelict",
     "wrecks",
+    "station",
     "patrol"
    ],
    "description": "How a place looks on the map."
@@ -445,6 +543,9 @@
      "additionalProperties": false,
      "properties": {
       "blueprints": {
+       "$ref": "#/definitions/Count"
+      },
+      "improvements": {
        "$ref": "#/definitions/Count"
       },
       "metal": {
