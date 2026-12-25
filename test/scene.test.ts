@@ -2,7 +2,7 @@
 // Nothing is drawn (test/bare-game.ts), so how it looks, and that the shaders compile, is checked in e2e/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Color, NormalBlending } from 'three';
+import { Color, NormalBlending, Quaternion, Vector3 } from 'three';
 import type { Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
@@ -831,11 +831,22 @@ test('a klaw goes out on its chain with its jaws open, shuts them on what it cat
   const claw = w.projectiles[0], view = r.views.get(claw.id) as unknown as { open: number };
   assert.deepEqual([chain.mesh.visible, onCrane()], [true, 1]);
   const gape = view.open, links = chain.mesh.count;
-  play(k, 25);
-  assert.equal(rock.held?.by, claw.id);
+  const { obj } = rockOf(k, rock.id), tumbling = obj.quaternion.clone();
+  while (!rock.held) k.tick(1 / 60);
+  assert.ok(obj.quaternion.angleTo(tumbling) > 0.02);
+  assert.equal(rock.held.by, claw.id);
   assert.ok(chain.mesh.count > links, 'a longer chain');
+  k.tick(1 / 60);
+  const { quaternion } = obj, caught = quaternion.clone(), clawView = r.views.get(claw.id)!.obj as SolidMesh, pointed = clawView.rotation.z;
+  play(k, 10);
   assert.ok(view.open < gape - 0.2, 'shut on the rock');
-  play(k, 120);
+  while (!claw.whirl) k.tick(1 / 60);
+  assert.ok(quaternion.angleTo(caught) < 0.01, 'the rock no longer tumbles');
+  play(k, 45);
+  const turned = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), clawView.rotation.z - pointed);
+  assert.ok(quaternion.angleTo(turned.multiply(caught)) < 0.01, 'and turns only as the claw does');
+  assert.ok(quaternion.angleTo(caught) > 1);
+  play(k, 45);
   assert.deepEqual([!!claw.whirl, chain.mesh.visible, onCrane()], [true, true, 1], 'whirling its catch round the ship');
   while (rock.alive) k.tick(1 / 60);
   const { pool } = r.rockChunks, chunks = pool.items.slice(0, pool.live), mean = (of: 'vx' | 'vy') => chunks.reduce((sum, c) => sum + c[of], 0) / chunks.length;

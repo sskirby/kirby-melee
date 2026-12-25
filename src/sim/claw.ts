@@ -1,12 +1,12 @@
-// The claw on a chain (a shot with `tether`): it flies out, turns back at the end of its time or against the
-// central body, and brings home whatever it touches on either way. A ship it catches it holds on to: the chain
+// The claw on a chain (a shot with `tether`): it flies out, turns back as soon as it has caught something, at the end of its
+// time or against the central body, and brings home whatever it touches on either way. A ship it catches it holds on to: the chain
 // reels the two together (updateTether, ships.ts) until the hold ends, and then the claw goes home. Smaller
 // things hang on to it as cargo: rocks, enemy drones, and enemy missiles and mines. (Bullets it only stops.)
 // Back at the ship the claw whirls its cargo round it (`tether.spin`). What lasts all the turns is crushed at the hull
 // for energy, unless the pilot presses the key again first: then the rocks fly off the way they were going.
 // A power-up is the ship's as soon as the claw is back.
 
-import { FULL_TURN, degrees, toRadians, turnIn, turned } from '../angles.ts';
+import { FULL_TURN, degrees, normAngle, toRadians, turnIn, turned, type Radians } from '../angles.ts';
 import { turnToward } from '../motion.ts';
 import { clamp } from '../util.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -27,6 +27,8 @@ type Cargo = Asteroid | Drone | PowerUp | Projectile;
 const SLIDE = degrees(360);
 /** How fast the cargo swings out behind the claw on the way home, and how fast the chain is let out or in to its length for the spins, in units a second. */
 const SETTLE = 200;
+/** How fast the claw, with what it holds, turns into line with its chain when the ship has moved aside. */
+const SWING = degrees(720);
 
 const everyCargo = (world: World): Cargo[] => [...world.asteroids, ...world.drones, ...world.projectiles, ...world.powerUps];
 const cargoOf = (world: World, p: Projectile): Cargo[] => everyCargo(world).filter((c) => c.alive && c.held?.by === p.id);
@@ -68,27 +70,33 @@ function whirlOn(world: World, p: Projectile): void {
 
 /** Once everything has moved: put each claw that holds a ship on its hull, each that whirls on its circle, and the cargo where its claw is. */
 export function moveClaws(world: World): void {
-  const { arena, dt } = world, claws = new Map<number, Projectile>();
+  const { arena, dt } = world, claws = new Map<number, { p: Projectile; turn: Radians }>();
   for (const p of world.projectiles) {
     if (!p.alive || !p.tether) continue;
-    claws.set(p.id, p);
     if (p.grip) {
       const at = turnToward(arena.bearing(p.grip, p), arena.bearing(p.grip, p.owner), turnIn(SLIDE, dt));
       arena.placeFrom(p, p.grip, at, p.grip.r);
       p.vx = p.grip.vx; p.vy = p.grip.vy;
     } else if (p.whirl) {
-      arena.placeFrom(p, p.owner, turned(p.angle, turnIn(p.tether.spin!.degPerSecond, dt)), p.whirl.radius);
+      arena.placeFrom(p, p.owner, turned(arena.bearing(p.owner, p), turnIn(p.tether.spin!.degPerSecond, dt)), p.whirl.radius);
       Object.assign(p, whirling(world, p, p));
     }
-    if (p.returning) p.angle = arena.bearing(p.owner, p); // the chain pulls on its back
+    const was = p.angle;
+    if (p.returning) p.angle = turnToward(was, arena.bearing(p.owner, p), turnIn(degrees(SWING + (p.whirl ? p.tether.spin!.degPerSecond : 0)), dt)); // the chain pulls on its back
+    claws.set(p.id, { p, turn: normAngle(p.angle - was) });
   }
+  const cargo = everyCargo(world).filter((c) => c.alive && c.held);
   const rows = new Map<number, [number, number]>(); // how far the cargo of each claw reaches to either side of it
-  for (const c of everyCargo(world)) {
-    if (!c.held || !c.alive) continue;
-    const p = claws.get(c.held.by);
-    if (!p) { delete c.held; continue; } // the claw is gone: it flies on as it was going
-    // On the way home it swings out behind the claw, clear of the ship, one thing beside the other.
-    if (p.returning && !p.grip) {
+  for (const { held, r } of cargo) if (held!.firm) {
+    const [left, right] = rows.get(held!.by) ?? [0, 0];
+    rows.set(held!.by, [Math.max(left, r + held!.y), Math.max(right, r - held!.y)]);
+  }
+  for (const c of cargo) {
+    const claw = claws.get(c.held!.by);
+    if (!claw) { delete c.held; continue; } // the claw is gone: it flies on as it was going
+    const { p, turn } = claw;
+    // What it met on the way home swings out behind the claw, clear of the ship, one thing beside the other.
+    if (!c.held!.firm && !p.grip) {
       const step = SETTLE * dt, row = rows.get(p.id);
       let y = 0;
       if (!row) rows.set(p.id, [c.r, c.r]);
@@ -97,11 +105,12 @@ export function moveClaws(world: World): void {
         y = (row[side] + c.r) * (side ? -1 : 1);
         row[side] += 2 * c.r;
       }
-      c.held.x += clamp(c.r - c.held.x, 0, step);
-      c.held.y += clamp(y - c.held.y, -step, step);
+      c.held!.x += clamp(c.r - c.held!.x, 0, step);
+      c.held!.y += clamp(y - c.held!.y, -step, step);
     }
     const ahead = cos(p.angle), aside = sin(p.angle);
-    arena.place(c, p.x + c.held.x * ahead - c.held.y * aside, p.y + c.held.x * aside + c.held.y * ahead);
+    arena.place(c, p.x + c.held!.x * ahead - c.held!.y * aside, p.y + c.held!.x * aside + c.held!.y * ahead);
+    if (c.kind === 'drone' || c.kind === 'projectile') c.angle = turned(c.angle, turn); // it is held fast, so it turns only as the claw does (AsteroidView does the same)
     Object.assign(c, p.whirl ? whirling(world, p, c) : { vx: p.vx, vy: p.vy });
     if (p.returning && !p.grip && !p.whirl && (p.spun || !p.tether!.spin) && arena.touching(c, p.owner)) bringIn(world, p, c);
   }
@@ -131,6 +140,7 @@ export function clawsCatch(world: World, ships: Ship[]): void {
     if (by) hangOn(world, by, c);
   }
   for (const p of claws) catchShip(world, p, ships);
+  for (const p of claws) if (!p.returning && cargoOf(world, p).length) p.returning = true;
 }
 
 function catchShip(world: World, p: Projectile, ships: Ship[]): void {
@@ -160,7 +170,7 @@ function hangOn(world: World, p: Projectile, c: Cargo): void {
   if (c.kind !== 'powerUp') world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   if (c.kind === 'projectile' && !c.shootable) { c.alive = false; return; } // a bullet is only stopped
   const dx = world.arena.dx(p, c), dy = world.arena.dy(p, c), ahead = cos(p.angle), aside = sin(p.angle);
-  c.held = { by: p.id, side: p.owner.side, x: dx * ahead + dy * aside, y: dy * ahead - dx * aside };
+  c.held = { by: p.id, side: p.owner.side, x: dx * ahead + dy * aside, y: dy * ahead - dx * aside, ...(!p.returning && { firm: true }) };
   c.vx = p.vx; c.vy = p.vy;
   if (c.kind === 'projectile' && c.orbit) c.launched = true; // a knife leaves its owner's ring for good
 }
