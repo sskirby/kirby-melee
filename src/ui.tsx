@@ -234,7 +234,7 @@ function screenNews(g: Game): string {
 function noteNews(g: Game): string {
   // (A guest being taken back into a fight goes through every step of joining again and again: it is told once.)
   if (g.overlay === 'online') return g.lobby.back && !g.lobby.error ? g.lobby.back.why : g.lobby.status;
-  if (g.overlay === 'menu') return g.online && g.editor.saving ? LOADING_TWEAKS : g.spectating ? watchingNote(g) : '';
+  if (g.overlay === 'menu') return g.online && g.editor?.saving ? LOADING_TWEAKS : g.spectating ? watchingNote(g) : '';
   if (g.overlay === 'over' || g.overlay === 'replay') return g.parted ? partedNote(g) : rematchNote(g);
   if (g.overlay === 'between') return g.parted ? partedNote(g) : betweenNote(g);
   return '';
@@ -318,7 +318,7 @@ function Menu({ g }: GameProps) {
       </div>
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only the ship lists give way. */}
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
-      {g.online && g.editor.saving
+      {g.online && g.editor?.saving
         ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
         : melee
         ? (

@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { openGame, words, type BareGame } from './bare-game.ts';
+import { fakeEditor } from './fakes/editor.ts';
+import type { ConfigEditorOptions } from '../src/editor.ts';
 import type { NetLink } from '../src/net.ts';
 
 /** Play online with someone who never says a word: enough to see this side's screens. */
@@ -328,6 +330,35 @@ test('a save that fails after the config editor has closed is told on the menu, 
   p.game.setOverlay('menu');
   p.game.saveFailed('No room.');
   assert.match(p.text('toast'), /Your tweaks were not applied\. No room\./);
+});
+
+test('the config editor is fetched when it is first opened: until then Esc goes back, and the menu says so if it never comes', async () => {
+  const p = await openGame(), { game } = p, code = { ConfigEditor: function (options: ConfigEditorOptions) { return fakeEditor(options); } } as unknown as typeof import('../src/editor.ts');
+  let come!: (c: typeof code) => void, fail!: (e: Error) => void, asked = 0;
+  game.editor = undefined;
+  game.loadEditor = () => { asked++; return new Promise((resolve, reject) => { come = resolve; fail = reject; }); };
+  const settled = () => new Promise((r) => setImmediate(r));
+
+  game.openEditor();
+  assert.equal(game.overlay, 'tweaks');
+  p.press('Escape');
+  assert.equal(game.overlay, 'menu');
+  come(code); // too late to show
+  await settled();
+  assert.deepEqual([game.overlay, game.editor!.edits.current], ['menu', null]);
+
+  game.openEditor();
+  await settled();
+  assert.deepEqual([asked, game.editor!.edits.current], [1, 'config/game.json']);
+  game.editor!.close();
+  assert.equal(game.overlay, 'menu');
+
+  game.editor = undefined;
+  game.openEditor();
+  fail(new Error('offline'));
+  await settled();
+  assert.equal(game.overlay, 'menu');
+  assert.match(p.text('toast'), /Could not load the config editor\. .*Reload/);
 });
 
 test('on an iPhone, every browser that can add the game to the home screen says how', async () => {

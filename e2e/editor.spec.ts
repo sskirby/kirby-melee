@@ -152,7 +152,7 @@ async function holdConfig(page: Page): Promise<() => Promise<void>> {
   let release!: () => void;
   const released = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/config/**', async (route) => { await released; await route.continue(); });
-  return async () => { release(); await page.waitForFunction(() => window.kirbyMelee?.editor.saving === false); }; // (which, unlike evaluate, outlives the page: a save can load it afresh)
+  return async () => { release(); await page.waitForFunction(() => window.kirbyMelee?.editor?.saving === false); }; // (which, unlike evaluate, outlives the page: a save can load it afresh)
 }
 const withCrew = (text: string, crew: number) => text.replace(/"crew": \d+/, `"crew": ${crew}`);
 const tweaksFile = (files: object, configVersion = CONFIG_VERSION) => ({ name: 'tweaks.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion, files })) });
@@ -187,7 +187,7 @@ test('Save anyway is there while it is offered, and pressing it leaves the keybo
   await expect(anyway).toBeHidden();
   await page.click('#tweaks .btn-save');
   await expect(anyway).toBeVisible();
-  await page.evaluate(() => { window.kirbyMelee.editor.edits.mayReload = () => false; });
+  await page.evaluate(() => { window.kirbyMelee.editor!.edits.mayReload = () => false; });
   await anyway.focus();
   await page.keyboard.press('Enter');
   await expect(status).toHaveText(/^Saved\./);
@@ -344,7 +344,7 @@ test('Ctrl+S saves, also after picking another file', async ({ page }) => {
   await selectFile(page, 'config/teams.json');
   await expect(page.locator('#tweaks .files button.sel')).toBeFocused();
   const browserSaves = await page.evaluate(() => {
-    window.kirbyMelee.editor.edits.reload = () => {};
+    window.kirbyMelee.editor!.edits.reload = () => {};
     const e = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
     return document.activeElement!.dispatchEvent(e);
   });

@@ -110,3 +110,15 @@ test('one failed frame ends an online match, with a message', async (t) => {
   assert.ok(p.shows('menu'));
   assert.deepEqual([k.online, stopped], [null, []]);
 });
+
+test('a game that stops while the config editor is on its way says so once that has not come', async () => {
+  const { p, k, stopped } = await running();
+  k.editor = undefined;
+  k.loadEditor = async () => { await new Promise((r) => setImmediate(r)); throw new Error('offline'); };
+  k.openEditor();
+  k.tick = fails();
+  loop(p, 1000);
+  assert.deepEqual([goesOn, stopped], [false, []]);
+  for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(stopped, ['frame test error']);
+});

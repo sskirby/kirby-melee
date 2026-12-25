@@ -241,8 +241,8 @@ export abstract class MatchFlow {
   abstract readonly lobby: Pick<OnlineLobby, 'open' | 'seated' | 'comeBack' | 'cancel' | 'reopen' | 'askReload' | 'waitForHost'>;
   /** The keys held down, and those pressed since the last frame. */
   abstract readonly keys: Pick<Keyboard, 'player' | 'consume' | 'consumeRepeating' | 'clearPressed'>;
-  /** The config editor: whether what it saved is still loading. */
-  abstract readonly editor: { readonly saving: boolean };
+  /** The config editor, if it has been opened: whether what it saved is still loading. */
+  abstract readonly editor: { readonly saving: boolean } | undefined;
   /** The page is out of sight: another tab or app is in front, or the phone sleeps. */
   abstract readonly hidden: boolean;
   /** Something a screen shows has changed: draw the menus and overlays again. */

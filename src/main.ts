@@ -5,7 +5,7 @@
 import { loadConfig, readJsonWithin } from './config.ts';
 import { countFightFiles, tweakedReadJson } from './tweaks.ts';
 import { SIDE_GAP } from './framing.ts';
-import { ConfigEditor, type ConfigEditorOptions } from './editor.ts';
+import type { ConfigEditor, ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
 import { Renderer, type Gpu } from './render.ts';
@@ -22,7 +22,7 @@ import { isPowered } from './sim/abilities.ts';
 import { times, turnIn, type Radians } from './angles.ts';
 import { Sound } from './audio.ts';
 import { forgetInvite, OnlineLobby } from './online.ts';
-import { MatchStats, NetStats, countEvent, reportDuel, reportedShip, reportMatch } from './telemetry.ts';
+import { MatchStats, NetStats, countEvent, reportDuel, reportedShip, reportMatch, reportPlayerProblem } from './telemetry.ts';
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
@@ -87,7 +87,10 @@ export class Game extends MatchFlow {
   /** The page's own title, while the tab says something else (notify). */
   ownTitle: string | null = null;
   ui: Ui;
-  editor: ConfigEditor;
+  /** The config editor, once it has been opened: most players never do, so its code is a file of its own. */
+  editor: ConfigEditor | undefined;
+  /** Fetches that file. */
+  loadEditor: () => Promise<Pick<typeof import('./editor.ts'), 'ConfigEditor'>> = () => import('./editor.ts');
   last = 0;
   onStopped?: (err: unknown) => void;
   /** Called once the game runs well enough to be used. */
@@ -144,8 +147,7 @@ export class Game extends MatchFlow {
     this.sound = new Sound(config.sound);
     this.lobby = new OnlineLobby(this);
     this.ui = standIns?.ui ?? mountUi($('#ui'), this);
-    const options = this.editorOptions();
-    this.editor = standIns ? standIns.editor(options) : new ConfigEditor(options);
+    this.editor = standIns?.editor(this.editorOptions());
     this.sound.onChange = () => this.render();
     window.addEventListener('pagehide', (e) => {
       if (this.played < 2 && performance.now() - this.last < LEFT_WITHIN_MS) this.isUp(); // (from the second frame on, `frame` knows better)
@@ -255,11 +257,11 @@ export class Game extends MatchFlow {
     return {
       root: $('#tweaks'),
       readJson: savingReadJson,
-      ships: this.config.ships,
+      ships: this.ownConfig.ships,
       apply: (files) => this.applyTweaks(files),
       // The 'online' overlay: hosting or joining, perhaps with a connection on its way.
       mayReload: () => !this.online && this.state === 'menu' && this.overlay !== 'online',
-      onClose: () => { if (this.stoppedBehindEditor) this.stoppedBehindEditor(); else this.showMenu(); },
+      onClose: () => this.editorClosed(),
       onFailed: (reason) => this.saveFailed(reason),
       onSettled: () => { this.online?.maybeStart(); this.render(); },
     };
@@ -275,11 +277,38 @@ export class Game extends MatchFlow {
   /** The config editor. Online only the host has it (in the picker), and saving there applies the tweaks without reloading. */
   openEditor() {
     if (this.online && this.online.me !== 0) return;
-    this.editor.edits.live = !!this.online;
     // Online, no match starts while the host edits, or until what it saved applies (OnlineSession.maybeStart). Its "ready" is off until it's back in the picker.
     if (this.online) { this.picks[0].ready = false; this.online.sendPick(); }
     this.setOverlay('tweaks');
-    this.editor.open();
+    if (this.editor) this.showEditor(this.editor);
+    else void this.firstOpenEditor();
+  }
+
+  private showEditor(editor: ConfigEditor): void {
+    editor.edits.live = !!this.online;
+    void editor.open();
+  }
+
+  /** The page says that the editor is loading (index.html) until it has come. */
+  private async firstOpenEditor(): Promise<void> {
+    let code;
+    try {
+      code = await this.loadEditor();
+    } catch (cause) {
+      reportPlayerProblem(new Error('The config editor did not load', { cause }), {});
+      if (this.overlay !== 'tweaks') return;
+      this.editorClosed();
+      this.toast('Could not load the config editor. Check your internet connection, reload the page and try again.', 15000, !this.online);
+      return;
+    }
+    this.editor ??= new code.ConfigEditor(this.editorOptions());
+    if (this.overlay === 'tweaks') this.showEditor(this.editor); // (or the player has gone elsewhere meanwhile)
+  }
+
+  /** The player is done with the editor, or it never came. */
+  private editorClosed(): void {
+    if (this.stoppedBehindEditor) this.stoppedBehindEditor();
+    else this.showMenu();
   }
 
   /**
@@ -298,7 +327,7 @@ export class Game extends MatchFlow {
       this.useGameConfig(this.ownConfig);
       if (this.overlay !== 'tweaks') this.startDemo(); // the editor has closed: the menu shows a demo again
     }
-    this.editor.edits.ships = loaded.ships;
+    if (this.editor) this.editor.edits.ships = loaded.ships;
     // Keys, sounds and connection settings are set up once, as the page loads.
     const later = (['controls', 'sound', 'net'] as const).some((k) => JSON.stringify(loaded[k]) !== JSON.stringify(this.config[k]));
     if (later && this.overlay !== 'tweaks') this.toast('Your changes to controls, sound or online play take effect when you next load the page.'); // the editor is not there to say it
@@ -775,7 +804,7 @@ export class Game extends MatchFlow {
     if (!stopped) return true;
     this.sound.reset();
     const stop = () => { this.online?.close(); this.onStopped?.(err); };
-    if (this.editor.isOpen) this.stoppedBehindEditor = stop; // there may be unsaved edits in it
+    if (this.overlay === 'tweaks') this.stoppedBehindEditor = stop; // there may be unsaved edits in it
     else stop();
     return false;
   }
@@ -879,8 +908,11 @@ export class Game extends MatchFlow {
 
   tick(dt: number): void {
     // The config editor owns the keyboard (it closes itself on Esc).
-    if (this.editor.isOpen) {
-      if (this.pausePressed()) this.editor.close();
+    if (this.overlay === 'tweaks') {
+      if (this.pausePressed()) {
+        if (this.editor) this.editor.close();
+        else this.editorClosed(); // (still loading)
+      }
       this.keys.clearPressed();
     }
     if (this.overlay === 'online') {
