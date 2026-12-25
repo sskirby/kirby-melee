@@ -34,7 +34,7 @@ import { canHelp, HELP_KINDS, nextInReserve } from './ark-help.ts';
 import { MatchFlow, isBuild, percent, shipToBuild, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
 import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
-import { isSolo } from './modes.ts';
+import { isAgainstComputer } from './modes.ts';
 import { actionsAt, END_TURN, hasWorkLeft, mayEndTurn } from './campaign-words.ts';
 import { sameHex, type Hex } from './hex.ts';
 import { Portraits } from './portraits.ts';
@@ -490,7 +490,7 @@ export class Game extends MatchFlow {
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
-    const humans = this.inCoop ? 2 : isSolo(this.mode) ? Number(!this.campaign || !this.crewFlies) : this.picks.filter((p) => p.human).length;
+    const humans = this.inCoop ? 2 : isAgainstComputer(this.mode) ? Number(!this.campaign || !this.crewFlies) : this.picks.filter((p) => p.human).length;
     const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
     countEvent(`match/${this.mode}${this.inTeams ? '-teams' : ''}/${who}`);
@@ -593,7 +593,7 @@ export class Game extends MatchFlow {
       if (!this.replay.paused) this.pauseReplay();
       return;
     } // (online too: it is this player's own)
-    if (this.online || !this.controllers.some((c) => 'human' in c)) return;
+    if ((this.online && !this.online.alone) || !this.controllers.some((c) => 'human' in c)) return;
     if (this.state === 'playing') this.togglePause();
     else if (this.state === 'between') { this.countdownPaused = true; this.hold = null; this.render(); }
     else if (this.state !== 'paused') return;
@@ -670,11 +670,14 @@ export class Game extends MatchFlow {
   }
 
   /**
-   * Two players choose at once, each with their own keys, and their fire key settles it. A fight may have ended under a finger
+   * Two players choose at once, each with their own keys (or on their own screen), and their fire key settles it. A fight may have ended under a finger
    * on that, so it only counts once the screen has been up for a moment, and the same key takes a pick back as long as the other hasn't made theirs.
    */
   coopKeys(run: CoopRun): void {
-    this.config.controls.players.forEach((k, i) => {
+    const { online } = this;
+    this.config.controls.players.forEach((k, keys) => {
+      const i = online ? online.me : keys; // (online either set of keys is yours)
+      if (i < 0) return; // a spectator's
       const { [i]: was } = this.coopChoice, fire = this.keys.consumeForScreen(k.primary) && this.dialogGrace <= 0;
       let choice = was;
       if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
@@ -1154,6 +1157,10 @@ export class Game extends MatchFlow {
     if (this.campaign && this.choosing) { this.dialogGrace -= dt; this.campaignKeys(this.campaign); } // (Space too, whatever pauses a fight)
     if (this.parted && !this.replay) this.partedKeys(dt); // (in a replay, Esc goes back to the result first)
     if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
+    if (this.online?.mayCarryOn && !this.parted && !this.waitMenu) { // the match stands still
+      if (this.state === 'playing') this.dialogGrace -= dt; // (else coopKeys does)
+      if (this.keys.consumeEnter() && this.dialogGrace <= 0) this.online.carryOn();
+    }
     if (this.pausePressed()) {
       if (this.online?.mayStopWaiting) this.hold = { action: 'stopWaiting', by: 'Esc', seconds: 0 };
       else if (this.state === 'playing' || this.state === 'paused') this.pauseOrWait();
@@ -1167,7 +1174,7 @@ export class Game extends MatchFlow {
     }
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
     if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
-    if (this.coopRun && this.choosing) { this.dialogGrace -= dt; this.coopKeys(this.coopRun); }
+    if (this.coopRun && this.choosing && !this.parted) { this.dialogGrace -= dt; this.coopKeys(this.coopRun); }
     if (this.state === 'menu' || this.state === 'over') { if (this.keys.consumeEnter()) this.startMatch(); }
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.nextMode);
@@ -1238,7 +1245,8 @@ export class Game extends MatchFlow {
     this.dialogGrace -= dt;
     const esc = this.pausePressed(), enter = this.keys.consumeEnter();
     if (this.dialogGrace > 0) return;
-    if (enter && this.online?.waiting) this.waitForNext();
+    if (enter && this.online?.mayCarryOn) this.online.carryOn();
+    else if (enter && this.online?.waiting) this.waitForNext();
     else if (enter && this.parted?.rejoin) this.rejoinParted();
     else if (enter || esc) this.leaveParted();
   }

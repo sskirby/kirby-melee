@@ -23,6 +23,7 @@ export class FakeGame extends MatchFlow {
     open: (code?: string) => { this.joining = code ?? null; },
     seated() {},
     comeBack: (code: string) => { this.joining = code; },
+    comeBackBehind: (code: string) => { this.joining = code; },
     reopen: (_link: NetLink, _code: string, reason: string, broker: BrokerState) => { this.awaiting = { reason, broker }; },
     cancel() {},
     askReload() {},

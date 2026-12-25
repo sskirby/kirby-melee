@@ -745,9 +745,9 @@ test('a word on the mode by a player who never had a say does not count as one o
 });
 
 test('the mode key goes round all the modes for a guest as for the host', async () => {
-  const r = await room(), pressed = (g: FakeGame) => { const seen = []; for (let i = 0; i < 3; i++) { g.setMode(g.nextMode); r.settle(); seen.push(g.mode); } return seen; };
-  assert.deepEqual(pressed(r.guest), ['team', 'melee', 'duel']);
-  assert.deepEqual(pressed(r.host), ['team', 'melee', 'duel']);
+  const r = await room(), pressed = (g: FakeGame) => { const seen = []; for (let i = 0; i < 4; i++) { g.setMode(g.nextMode); r.settle(); seen.push(g.mode); } return seen; };
+  assert.deepEqual(pressed(r.guest), ['team', 'melee', 'gauntlet', 'duel']);
+  assert.deepEqual(pressed(r.host), ['team', 'melee', 'gauntlet', 'duel']);
 });
 
 test('a computer\'s ships can\'t be kept: there would be nothing to show for it', async () => {

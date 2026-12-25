@@ -20,7 +20,7 @@ import { Daily } from './daily.ts';
 import { firstKept } from './day.ts';
 import { Leaderboard } from './leaderboard.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
-import { isMode, isSolo, MODES, type Mode } from './modes.ts';
+import { isMode, isOnlineMode, MODES, type Mode } from './modes.ts';
 import { DIALOG_GRACE_SECONDS, OnlineSession, type OnlineLobby } from './online.ts';
 import { isFilter, isShipSort, listShips, RANDOM_SHIP, stepPick, type ShipSort } from './picks.ts';
 import { RELEASE, type Release } from './release.ts';
@@ -93,6 +93,8 @@ export interface Leaving {
   reopen?: RoomToReopen;
   /** Wait for the host to reload, and join this room again. */
   rejoin?: string;
+  /** We are trying to get back in by ourselves already (OnlineLobby.returnNote). */
+  returns?: boolean;
 }
 
 /** The most players of a melee. */
@@ -260,7 +262,7 @@ export abstract class MatchFlow {
   // ---------------------------------------------------------------- what the page does (main.ts; never called while the constructor runs)
 
   /** The host / join dialog. */
-  abstract readonly lobby: Pick<OnlineLobby, 'open' | 'seated' | 'comeBack' | 'cancel' | 'reopen' | 'askReload' | 'waitForHost'>;
+  abstract readonly lobby: Pick<OnlineLobby, 'open' | 'seated' | 'comeBack' | 'comeBackBehind' | 'cancel' | 'reopen' | 'askReload' | 'waitForHost'>;
   /** The keys held down, and those pressed since the last frame. */
   abstract readonly keys: Pick<Keyboard, 'player' | 'consume' | 'consumeRepeating' | 'clearPressed'>;
   /** The config editor, if it has been opened: whether what it saved is still loading. */
@@ -316,11 +318,11 @@ export abstract class MatchFlow {
   /** What is on the menu is a melee between two teams. */
   get inTeams(): boolean { return this.mode === 'melee' && this.twoTeams; }
 
-  /** What is on the menu is a gauntlet for two. */
-  get inCoop(): boolean { return this.mode === 'gauntlet' && this.together; }
+  /** What is on the menu is a gauntlet for two: online it always is. */
+  get inCoop(): boolean { return this.mode === 'gauntlet' && (this.together || !!this.online); }
 
   /** What is on the menu is today's run of the gauntlet, which is for one. */
-  get today(): boolean { return this.todayPicked && !this.together; }
+  get today(): boolean { return this.todayPicked && !this.together && !this.online; }
 
   /** The ships that player i brings to the next match, with their partners if they have any. */
   fleetOf(i: number): Fleet {
@@ -444,7 +446,7 @@ export abstract class MatchFlow {
   }
 
   setMode(mode: unknown, { fromNet = false } = {}): void {
-    if (!isMode(mode) || (this.online && isSolo(mode))) return;
+    if (!isMode(mode) || (this.online && !isOnlineMode(mode))) return;
     if (!fromNet && mode !== this.mode) {
       if (!this.mayPickMode) return;
       if (this.online && this.online.me !== 0 && (mode === 'melee' || this.mode === 'melee')) { this.online.askMode(mode); return; }
@@ -481,7 +483,7 @@ export abstract class MatchFlow {
   }
 
   /** The modes there are to pick from here. */
-  get modes(): readonly Mode[] { return MODES.filter((m) => !this.online || !isSolo(m)); }
+  get modes(): readonly Mode[] { return MODES.filter((m) => !this.online || isOnlineMode(m)); }
 
   /** In a melee: two teams, or everyone for themselves. Online any player may say so, but only the host changes it. */
   setTwoTeams(on: boolean): void {
@@ -814,7 +816,7 @@ export abstract class MatchFlow {
     const { controls } = this.config;
     let changed = false;
     this.picks.forEach((pick, i) => {
-      if (this.mode === 'gauntlet' && i) { // (the other player's key brings them in, or sends them off again)
+      if (this.mode === 'gauntlet' && i && !this.online) { // (the other player's key brings them in, or sends them off again)
         if (this.keys.consume(controls.players[i].secondary)) { this.together = !this.together; changed = true; }
         if (!this.inCoop) return;
       }
@@ -913,6 +915,8 @@ export abstract class MatchFlow {
     if (page) {
       const mine = this.online && this.picks[this.online.me]; // (a spectator has none)
       if (mine?.ready) { mine.ready = false; this.online!.sendPick(); }
+      const settledOn = this.choosing && mine ? this.coopRun?.picked[this.online!.me] : null;
+      if (settledOn != null) this.online!.choose(settledOn); // (takes it back)
     }
     this.render();
   }
@@ -1154,38 +1158,53 @@ export abstract class MatchFlow {
   }
 
   private startCoopFight(run: CoopRun): void {
-    const { ships, seed, ...start } = run.start, places = placesInTeam(COOP_SIDES);
-    this.newWorld(ships, COOP_SIDES.map((side) => !side), seed, start);
-    this.fightNames = COOP_SIDES.map((side, i) => (side ? `Computer ${places[i] + 1}` : ''));
-    this.fightCrowd = COOP_SIDES.map((side, i) => ({ ...this.firstChoice(1), side, human: !side, skill: start.skills[i], team: [ships[i].id], filter: '' }));
+    this.newCoopFight(run);
     this.beginPlaying();
   }
 
+  /** The fight that comes next in a run for two. Online its players have `names`, and all its keys come from the host, the computers' too. */
+  newCoopFight(run: CoopRun, names?: readonly string[]): void {
+    const { ships, seed, ...start } = run.start, places = placesInTeam(COOP_SIDES);
+    this.newWorld(ships, COOP_SIDES.map((side) => !side || !!names), seed, start);
+    this.fightNames = COOP_SIDES.map((side, i) => (side ? `Computer ${places[i] + 1}` : names?.[i] ?? ''));
+    this.fightCrowd = COOP_SIDES.map((side, i) => ({ ...this.firstChoice(1), side, human: !side, skill: start.skills[i], team: [ships[i].id], filter: '' }));
+  }
+
   /** A fight of a run for two ended: offer both something for a win, or show how the run went. */
-  private endCoopFight(run: CoopRun, { crew }: DuelResult): void {
+  endCoopFight(run: CoopRun, { crew }: DuelResult): void {
     run.record(crew);
     this.saveCoop(run);
     if (run.over) {
-      countEvent(`gauntlet/coop-won-${run.won}`);
+      if (!this.online || this.online.me === 0) countEvent(`gauntlet/coop-won-${run.won}`); // (a run counts once)
       this.showResult();
-      return;
+    } else {
+      this.state = 'between';
+      this.coopChoice.fill(0);
+      this.dialogGrace = DIALOG_GRACE_SECONDS;
+      this.setOverlay('gauntlet');
+      this.playResult(resultCue([], [], true));
     }
-    this.state = 'between';
-    this.coopChoice.fill(0);
-    this.dialogGrace = DIALOG_GRACE_SECONDS;
-    this.setOverlay('gauntlet');
-    this.playResult(resultCue([], [], true));
+    this.online?.fightOver(run);
   }
 
-  private saveCoop(run: CoopRun): void {
-    if (run.won && this.keepsRuns) this.coopRuns = saveCoopRun(coopRecord(run, this.gauntletStart), this.coopRuns);
+  saveCoop(run: CoopRun): void {
+    if (run.won && this.keepsRuns && !this.spectating) this.coopRuns = saveCoopRun(coopRecord(run, this.gauntletStart), this.coopRuns);
+  }
+
+  /** Online, a run for two that began `at` is on, here or in what the host has sent of it. */
+  beginCoopRun(run: CoopRun, at: number): void {
+    this.coopRun = run;
+    this.gauntletStart = at;
+    this.runOf = this.runToSend = null;
   }
 
   /** Player i picks one of the things a win offered, or takes that back. Once both have, on to the next fight. */
   chooseCoop(i: number, index: number): void {
     const run = this.coopRun;
-    if (this.state !== 'between' || !run || !run.offers(i)[index]) return;
+    if (this.state !== 'between' || !run || !run.offers(i)[index] || this.parted) return;
+    if (this.online && i !== this.online.me) return;
     this.coopChoice[i] = index;
+    if (this.online) { this.online.choose(index); return; }
     if (!run.pick(i, index)) { this.render(); return; }
     this.saveCoop(run);
     this.startCoopFight(run);
@@ -1416,7 +1435,7 @@ export abstract class MatchFlow {
         // (Before the pilots look, as in a replay.)
         if (this.help === 'ready' && this.crewFlies && this.state === 'playing') { const kind = crewCallsFor(world); if (kind) this.callArk(kind); }
         // After an online duel ends the ships just drift; nobody steers them any more.
-        const inputs = this.online && this.state !== 'menu' ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : 'human' in c ? this.humanInput(c.human) : {}));
+        const inputs = this.online?.alone && this.state === 'playing' ? this.online.inputsAlone() : this.online && this.state !== 'menu' ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : 'human' in c ? this.humanInput(c.human) : {}));
         if (this.state === 'playing') this.recording?.addInputs(inputs);
         if (this.gauntlet && !world.over) this.runKeys.add(packInput(inputs[0] as Input));
         world.step(inputs);
@@ -1447,11 +1466,11 @@ export abstract class MatchFlow {
 
   togglePause() {
     this.pauseChoice = 0;
-    if (this.online) {
+    if (this.online && !this.online.alone) {
       if (this.online.watching) return; // spectators can't pause
       // Both players stop on the same tick: the request goes out with this player's input (see Lockstep).
       const lock = this.online.lock;
-      if (this.online.absence || (this.onlinePaused && this.online.theirAway)) return; // not until they are back
+      if (this.online.awaited || (this.onlinePaused && this.online.theirAway)) return; // not until they are back
       if (lock && this.state === 'playing') lock.request = this.onlinePaused ? 'resume' : 'pause';
       return;
     }
@@ -1501,7 +1520,7 @@ export abstract class MatchFlow {
   /** Both browsers are connected (OnlineLobby, or a test's fake link): start the session. `me` is 0 host, 1 guest, or SPECTATOR. */
   connectOnline(link: Channel, me: number, code: string): void {
     // (A host whose last guest left has a session waiting for this one, with the spectators.)
-    const isNew = !this.online?.waiting || this.online.link !== link, melee = isNew && this.mode === 'melee' && me === 0;
+    const isNew = !this.online?.waiting || this.online.link !== link, melee = isNew && this.mode === 'melee' && me === 0, coop = this.inCoop;
     if (isNew) {
       // (The seats of this keyboard are back on leaving, as the menu's own mode is: restoreChoices.)
       if (!this.online) this.seatsHere = { crowd: this.crowd, fleets: this.fleets };
@@ -1511,7 +1530,7 @@ export abstract class MatchFlow {
       if (me !== 0) this.twoTeams = false; // (the host says)
       this.online = new OnlineSession(this, link, me, code);
     }
-    if (isSolo(this.mode)) this.mode = 'duel';
+    if (!isOnlineMode(this.mode) || (this.mode === 'gauntlet' && !coop)) this.mode = 'duel'; // (a run for one stays here)
     const session = this.online!;
     const reading = this.state === 'over' && !!this.parted;
     if (reading) this.parted = null;

@@ -455,14 +455,14 @@ const OVER_NEWS: Record<Over, [one: string, more: string]> = {
 };
 
 /** What there is to say of the runs that wouldn't go by themselves, on the screen that is up. (The result screen has no room for all of it, and the menu comes next.) */
-export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'overlay' | 'mode' | 'gauntlet' | 'runToSend'> & Partial<Pick<Game, 'together'>>): string {
-  const { unsent: { all, waiting }, stuck, unstuck, nameless, sending } = leaderboard;
-  const menu = g.overlay === 'menu' && g.mode === 'gauntlet' && !g.together /* (two have no leaderboard on theirs) */, badNames = waiting.filter((u) => u.badName).length, others = waiting.length - badNames;
+export function unsentNews(g: Pick<Game, 'leaderboard' | 'overlay' | 'mode' | 'gauntlet' | 'runToSend'> & Partial<Pick<Game, 'inCoop'>>): string {
+  const { unsent: { all, waiting }, stuck, unstuck, nameless, sending } = g.leaderboard;
+  const menu = g.overlay === 'menu' && g.mode === 'gauntlet' && !g.inCoop /* (two have no leaderboard on theirs) */, badNames = waiting.filter((u) => u.badName).length, others = waiting.length - badNames;
   if (!menu && !(g.gauntlet?.over && g.runToSend && !mayPress(sending))) return '';
   if (stuck) {
     if (nameless && menu) return SENT.nameless;
     // (With no line for the run on screen, "a run" would seem to be that one.)
-    const one = !menu && unsaid(leaderboard) ? 'An earlier run' : 'A run you sent';
+    const one = !menu && unsaid(g.leaderboard) ? 'An earlier run' : 'A run you sent';
     const reached = others && waiting.some((u) => !u.badName && u.tries >= TRIES_ALONE) ? `${others === 1 ? `${one} hasn't` : `${others} runs you sent haven't`} reached the leaderboard yet.` : '';
     const refused = badNames && menu ? `The leaderboard refuses the name on ${badNames === 1 ? 'a run' : `${badNames} runs`} you sent. Try another.` : '';
     return [reached, refused].filter(Boolean).join(' ') || (badNames ? '' : 'Sending…');
