@@ -10,6 +10,7 @@ import { loadWorld, saveWorld, hashWorld } from '../src/netstate.ts';
 import { clawsCatch } from '../src/sim/claw.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
 import { isPowered } from '../src/sim/abilities.ts';
+import { AIPilot } from '../src/ai.ts';
 import { byId } from './arena.ts';
 import { World, type Ship } from '../src/sim.ts';
 
@@ -171,14 +172,51 @@ test('a missile in the way does not save a rock or a ship behind it from the cla
   }
 });
 
-test('a claw goes past a power-up, which it cannot grab', () => {
+test('a claw brings home a power-up, which is then the ship\'s', () => {
   const { w, s, claw } = thrown();
-  const p = spawnPowerUp(w, weightless.powerUps.kinds.find((k) => k.crewShare)!)!, at = { x: s.x + 300, y: s.y };
-  Object.assign(p, { presence: undefined, ...at, vx: 0, vy: 0 });
-  assert.ok(until(w, () => claw.x > at.x + 60));
-  assert.deepEqual([claw.returning, p.alive], [false, true]);
+  const crew = weightless.powerUps.kinds.find((k) => k.crewShare)!;
+  const p = spawnPowerUp(w, crew)!;
+  Object.assign(p, { presence: undefined, x: s.x + 300, y: s.y, vx: 0, vy: 0 });
+  s.crew = 10;
+  assert.ok(until(w, () => !!p.held));
   assert.ok(until(w, () => !claw.alive));
-  assert.ok(p.alive && w.arena.distance(p, at) < 60, 'left about where it was');
+  assert.equal(p.alive, false);
+  assert.ok(s.crew > 10);
+});
+
+test('a power-up on the chain is nobody else\'s, does not run out, and is given once', () => {
+  const d = thrown('zealot_lantern'), { w, s, claw } = d;
+  const p = spawnPowerUp(w, weightless.powerUps.kinds.find((k) => k.crewShare)!)!;
+  Object.assign(p, { presence: undefined, x: s.x + 200, y: s.y, vx: 0, vy: 0, t: 0.6 });
+  s.crew = 20;
+  const taken: number[] = [];
+  w.onEvent = (e) => { if (e.type === 'powerUp' && e.phase === 'taken') taken.push(e.id); };
+  hook(d);
+  assert.equal(p.held?.by, claw.id);
+  assert.ok(until(w, () => !claw.alive, 10));
+  run(w, 0.5);
+  assert.deepEqual(taken, [s.id]);
+});
+
+test('no pilot goes after a power-up that hangs on a claw', () => {
+  const { w, s, t, claw } = thrown();
+  const p = spawnPowerUp(w, weightless.powerUps.kinds.find((k) => k.seconds)!)!;
+  Object.assign(p, { presence: undefined, x: claw.x + 60, y: claw.y, vx: 0, vy: 0 });
+  Object.assign(t, { x: s.x + 200, y: s.y + 150 });
+  const fetching = () => new AIPilot(w, t).powerUpToFetch();
+  assert.ok(fetching(), 'loose, it is worth having');
+  p.held = { by: claw.id, side: s.side, x: 0, y: 0 };
+  assert.equal(fetching(), null);
+});
+
+test('a claw with a rock and a power-up gives its ship the power-up at once, and then whirls the rock', () => {
+  const { w, s, claw } = thrown(), rock = rockAhead(w, s, 300);
+  assert.ok(until(w, () => !!rock.held));
+  const p = spawnPowerUp(w, weightless.powerUps.kinds.find((k) => k.crewShare)!)!;
+  Object.assign(p, { presence: undefined, x: s.x + 180, y: s.y, vx: 0, vy: 0 });
+  assert.ok(until(w, () => !!p.held));
+  assert.ok(until(w, () => !!claw.whirl));
+  assert.deepEqual([p.alive, rock.held?.by], [false, claw.id]);
 });
 
 test('a claw holds a ship until its time is up, keeps what it already carries, and then goes home', () => {
