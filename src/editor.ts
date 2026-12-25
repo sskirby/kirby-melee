@@ -20,6 +20,9 @@ function countChanges(patch: Json): number {
 /** Keys that do nothing on their own, such as those a screen reader's shortcuts start with. */
 const MODIFIERS = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock'];
 
+/** There Ctrl+F moves the cursor, and Cmd+F searches. */
+const ON_MAC = /Mac/.test(navigator.platform);
+
 export interface ConfigEditorOptions extends Omit<ConfigEditsOptions, 'view' | 'reload'> {
   /** The #tweaks overlay. */
   root: HTMLElement;
@@ -58,7 +61,7 @@ export class ConfigEditor implements EditsView {
   build(): void {
     const r = this.root;
     r.innerHTML = `
-      <div class="panel">
+      <div class="panel" tabindex="-1">
         <header>
           <h1>Config tweaks</h1>
           <p class="sub">Change anything, then <b class="save-name">Save &amp; reload</b>. Tweaks are saved in this browser only and apply on top of the game's own <code>config/</code> files.</p>
@@ -131,7 +134,7 @@ export class ConfigEditor implements EditsView {
       this.close();
     }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.edits.save(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.defaultPrevented) { e.preventDefault(); this.text.search(); } // (the browser's own finds only the lines on screen)
+    else if ((e.metaKey || (e.ctrlKey && !ON_MAC)) && e.key.toLowerCase() === 'f' && !e.defaultPrevented) { e.preventDefault(); this.text.search(); } // (the browser's own finds only the lines on screen)
     else if (e.key === 'Tab' && (e.shiftKey || !this.text.is(e.target))) this.tabbing = true; // (the browser moves the focus)
     else if (e.key === 'Tab') {
       // Tab types an indent, but not for someone on their way through with the keyboard, who has done nothing here yet.
@@ -143,6 +146,8 @@ export class ConfigEditor implements EditsView {
 
   async open(): Promise<void> {
     this.root.hidden = false;
+    // The keys work only with the focus in here. (A click beside the buttons and boxes gives it to the panel, too.)
+    if (!this.root.contains(document.activeElement)) $(this.root, '.panel').focus({ preventScroll: true });
     for (const el of this.root.querySelectorAll('.save-name')) el.textContent = this.edits.saveName;
     await this.edits.open();
   }

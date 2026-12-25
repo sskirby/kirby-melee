@@ -68,7 +68,7 @@ test('a saved edit changes the game, survives a reload and is highlighted', asyn
   const tip = page.locator('#tweaks .tip');
   await expect(tip).toContainText('"crew": 12');
   // It goes when the text scrolls, and when the mouse does.
-  await page.locator('#tweaks .cm-scroller').evaluate((t) => { t.scrollTop = 20; });
+  await page.locator('#tweaks .cm-scroller').evaluate((t) => { t.scrollTop = 2; /* the mouse is still on the same line */ });
   await expect(tip).toBeHidden();
   await page.locator('#tweaks .path').hover();
   await line.hover();
@@ -90,15 +90,16 @@ test('one change can be put back without touching the others', async ({ page }) 
   // Undo brings it back.
   await page.keyboard.press('ControlOrMeta+z');
   expect(await editorText(page)).toMatch(/"crew": 30,/);
-  // On its own, not with what was typed just before.
+  // It is an edit of its own: what is typed right after it is undone without it.
   await page.evaluate(() => {
     const { text } = window.kirbyMelee.editor!, { view } = text;
-    view.dispatch({ changes: { from: view.state.doc.length, insert: ' ' }, userEvent: 'input.type' });
     text.restore([...text.marks.values()].find((m) => m.hunk?.old[0].includes('crew'))!.hunk!);
+    view.dispatch({ ...view.state.replaceSelection(' '), userEvent: 'input.type' });
   });
   await page.keyboard.press('ControlOrMeta+z');
-  expect(await editorText(page)).toMatch(/"crew": 30,[^]*} *\n $/);
+  expect(await editorText(page)).toMatch(/"crew": 12,/);
   await page.keyboard.press('ControlOrMeta+z');
+  expect(await editorText(page)).toMatch(/"crew": 30,/);
   await first.hover();
   await first.locator('.undo').click();
   await saveAndReload(page);
@@ -469,7 +470,14 @@ test('the search opens from anywhere in the editor, fits a short window, and lea
   await openEditor(page, TALON);
   await setEditorText(page, '{ broken');
   await selectFile(page, 'config/teams.json');
-  await page.keyboard.press('ControlOrMeta+f'); // (from the list of files)
+  await expect(page.locator('#tweaks .cm-content')).toHaveCSS('tab-size', '2');
+  for (const from of ['the list of files', 'beside everything', 'the editor as it opens']) {
+    if (from === 'beside everything') await page.locator('#tweaks header .sub').click();
+    if (from === 'the editor as it opens') { await page.click('#tweaks .btn-close'); await page.click('#btn-tweaks, #btn-tweaks-saved'); }
+    await page.keyboard.press('ControlOrMeta+f');
+    await expect(page.locator('#tweaks .cm-search'), from).toBeVisible();
+    if (from !== 'the editor as it opens') { await page.keyboard.press('Escape'); await expect(page.locator('#tweaks .cm-search')).toHaveCount(0); }
+  }
   await page.keyboard.type('budget');
   await page.keyboard.press('Enter');
   await expect(page.locator('#tweaks .cm-searchMatch-selected')).toBeInViewport();

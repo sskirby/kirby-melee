@@ -9,7 +9,7 @@ import { diff } from '@codemirror/merge';
 export interface Hunk { start: number; end: number; old: string[] }
 
 /**
- * About how many lines can differ before CodeMirror stops looking for the few that are the same between them, and says
+ * About how many lines can differ, those gone and those new, before CodeMirror stops looking for the few that are the same between them, and says
  * that all of it changed: every line of a long file indented another way, say. Finding them would hold up each key typed.
  */
 const MOST_CHANGED = 3000;
