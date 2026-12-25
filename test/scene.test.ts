@@ -803,16 +803,22 @@ test('on a phone, the pointers of a melee have the room of arrows, and the one t
   [[0, 0], [1500, 40], [1500, 60], [0, 100]].forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
   Object.assign(r.view, { x: 0, y: 0, h: 800 });
   const [one, two] = r.shipPointers(w, null);
-  assert.equal(667 - one.x, 40);
+  assert.equal(667 - one.x, 24);
   assert.ok(Math.abs(one.y - two.y) >= 24);
   const box = r.powerUpPointer({ x: 1500, y: 40, r: 10 } as PowerUp, w)!;
-  assert.equal(667 - box.x, 80);
+  assert.equal(667 - box.x, 40);
   const high = r.powerUpPointer({ x: 1500, y: 700, r: 10 } as PowerUp, w)!;
   assert.ok(667 - high.x > 200, 'clear of the boxes at the right');
   Object.assign(w.ships[2], { x: 0, y: 1200 });
   Object.assign(w.ships[1], { x: 600, y: 1200 });
   const above = r.shipPointers(w, null);
-  assert.deepEqual(above.map((p) => p.y), [75, 75], 'side by side, as arrows');
+  assert.deepEqual(above.map((p) => p.y), [70, 70], 'side by side, as arrows');
+  // At the foot of the screen while somebody flies here, but above the timeline once it is a replay.
+  const below = () => 375 - r.powerUpPointer({ x: 0, y: -1200, r: 10 } as PowerUp, w)!.y;
+  r.steered = new Set([0]);
+  assert.equal(below(), 24);
+  r.steered = new Set();
+  assert.equal(below(), 75);
 });
 
 test('a klaw goes out on its chain with its jaws open, shuts them on what it catches, and is back on the crane at the end', async () => {

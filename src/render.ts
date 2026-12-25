@@ -37,7 +37,7 @@ import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { apart, crowdRoom, edgeSpot, follow, followWorld, heldBy, isCrowd, maxViewHeight, OwnView, screenSpots, type Spot, type View } from './framing.ts';
+import { aboveFoot, apart, crowdRoom, duelRoom, edgeSpot, follow, followWorld, heldBy, isCrowd, maxViewHeight, OwnView, screenSpots, type EdgeRoom, type Spot, type View } from './framing.ts';
 import { FULL_TURN, fromDegrees, type Radians } from './angles.ts';
 import { fightColors } from './sides.ts';
 import type { PowerUp, Ship, SimEvent, World } from './sim.ts';
@@ -343,7 +343,12 @@ export class Renderer {
   powerUpPointer(p: PowerUp, world: World): ReturnType<typeof edgeSpot> { return this.pointer(world, p, 'power-up'); }
 
   private pointer(world: World, p: Point & { r: number }, to: 'ship' | 'power-up'): ReturnType<typeof edgeSpot> {
-    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, isCrowd(world) ? crowdRoom(smallTouchScreen(), to, this.ownSeats.size, world.teamed) : undefined);
+    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, this.edgeRoom(world, to));
+  }
+
+  private edgeRoom(world: World, to: 'ship' | 'power-up'): EdgeRoom {
+    const phone = smallTouchScreen(), room = isCrowd(world) ? crowdRoom(phone, to, this.ownSeats.size, world.teamed) : duelRoom(phone, world.endless);
+    return this.steered.size ? room : aboveFoot(room);
   }
 
   /** Where to point from the edge of the screen to each ship of a crowd that is out of view (unless it is cloaked, or lost), clear of one another and of the `taken` spot. */
@@ -353,7 +358,7 @@ export class Renderer {
       const spot = s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id)) ? this.pointer(world, s, 'ship') : null;
       return spot ? [{ player: s.player, ...spot }] : [];
     });
-    return apart(spots, window.innerHeight, smallTouchScreen(), taken);
+    return apart(spots, { width: window.innerWidth, height: window.innerHeight }, smallTouchScreen(), taken, this.edgeRoom(world, 'ship'));
   }
 
   /** Largest visible height that never shows more than one copy of the arena. */

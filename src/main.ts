@@ -4,6 +4,7 @@
 
 import { loadConfig, readJsonWithin } from './config.ts';
 import { countFightFiles, tweakedReadJson } from './tweaks.ts';
+import { SIDE_GAP } from './framing.ts';
 import { ConfigEditor, type ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
@@ -637,7 +638,9 @@ export class Game extends MatchFlow {
     if (!el) return;
     el.hidden = !spot;
     if (!spot) return;
-    el.style.transform = `translate(${spot.x}px, ${spot.y}px) translate(-50%, -50%)`;
+    // (All of it on the screen, whatever its name: 50% is half its own width. Its size isn't read, which would lay the page out every frame.)
+    const half = `50% + ${SIDE_GAP}px`;
+    el.style.transform = `translate(clamp(${half}, ${spot.x}px, ${window.innerWidth}px - (${half})), ${spot.y}px) translate(-50%, -50%)`;
     el.style.color = color;
     el.querySelector('.name')!.textContent = name;
     el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${spot.angle}rad)`;

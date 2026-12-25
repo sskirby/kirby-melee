@@ -76,3 +76,40 @@ test('in a melee, a player\'s ship out of view is pointed to by name, in their c
   await place(-500);
   await expect(pointer).toBeHidden();
 });
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 667, height: 375 } });
+
+  test('the pointer to a power-up touches the edge of the screen, all of it in view however long its name', async ({ page }) => {
+    await openGame(page);
+    const { width, height } = page.viewportSize()!, pointer = page.locator('#power-up-pointer');
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.setRendering(false);
+      k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
+      k.world!.powerUpTimer = 0;
+      k.tick(1 / 60);
+    });
+    /** The pointer's box with the power-up `x`, `y` off the ships. */
+    const box = async (name: string, x: number, y: number) => {
+      await page.evaluate(([name, x, y]) => {
+        const k = window.kirbyMelee, w = k.world!;
+        w.ships.forEach((s, i) => Object.assign(s, { x: i * 300 - 150, y: 700, vx: 0, vy: 0 }));
+        Object.assign(w.powerUps[0], { x, y: 700 + y, vx: 0, vy: 0, what: w.game.powerUps.kinds.find((q) => q.name === name) });
+        k.renderer.updateCamera(w, 0, true);
+        k.tick(0);
+      }, [name, x, y] as const);
+      await expect(pointer).toContainText(name);
+      return (await pointer.boundingBox())!;
+    };
+    for (const name of ['Shield', 'Double damage']) {
+      const left = await box(name, -1800, 0), right = await box(name, 1800, 0), bottom = await box(name, 0, -1000);
+      for (const gap of [left.x, width - right.x - right.width]) {
+        expect(gap, name).toBeGreaterThan(4);
+        expect(gap, name).toBeLessThan(15);
+      }
+      expect(height - bottom.y - bottom.height).toBeGreaterThan(8);
+      expect(height - bottom.y - bottom.height).toBeLessThan(20);
+    }
+  });
+});

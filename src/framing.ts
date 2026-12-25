@@ -287,18 +287,27 @@ export function screenSpots(arena: Arena, view: View, width: number, height: num
 const EDGE_ROOM: EdgeRoom = { side: 80, top: 165, bottom: 75 };
 /** In a melee the pointers have names of up to 16 letters, and the others' boxes are under one another at the right (its foot: with a power-up at work on each). */
 const CROWD_ROOM: EdgeRoom = { side: 110, top: 45, bottom: 75, corners: { left: { width: 375, height: 235 }, right: { width: 375, height: 235 } } };
-/** ...but on a phone those to ships are only arrows, and there is the pause button at the top. (Its boxes grow past the middle with power-ups at work: it isn't kept clear of that.) */
-const CROWD_ROOM_PHONE: EdgeRoom = { side: 40, top: 75, bottom: 75, corners: { left: { width: 185, height: 65 }, right: { width: 185, height: 155 } } };
-/** ...while the one to a power-up has its name there too. */
-const POWER_UP_ROOM_PHONE: EdgeRoom = { side: 80, top: 75, bottom: 75, corners: { left: { width: 230, height: 65 }, right: { width: 230, height: 155 } } };
+/**
+ * ...but on a phone, where little of the fight is to be covered, the pointers are right at the edges, over the controls (which touches
+ * still reach). Those to ships are only arrows, and there is the pause button at the top. (Its boxes grow past the middle with power-ups at work: it isn't kept clear of that.)
+ */
+const CROWD_ROOM_PHONE: EdgeRoom = { side: 24, top: 70, bottom: 24, corners: { left: { width: 185, height: 65 }, right: { width: 185, height: 155 } } };
+/** ...while the one to a power-up has its name there too. (`side` is for the shortest name: Game.putPointer keeps a longer one on the screen.) */
+const POWER_UP_ROOM_PHONE: EdgeRoom = { side: 40, top: 70, bottom: 24, corners: { left: { width: 230, height: 65 }, right: { width: 230, height: 155 } } };
+/** In a duel on a phone: a box in each upper corner, with room for a power-up at work under it. */
+const DUEL_ROOM_PHONE: EdgeRoom = { ...POWER_UP_ROOM_PHONE, corners: { left: { width: 230, height: 86 }, right: { width: 230, height: 86 } } };
 /** `corners`: what to keep the middle of a pointer clear of in the upper corners, besides. */
-interface EdgeRoom { side: number; top: number; bottom: number; corners?: Record<'left' | 'right', { width: number; height: number }> }
+export interface EdgeRoom { side: number; top: number; bottom: number; corners?: Record<'left' | 'right', { width: number; height: number }> }
 /** ...and with two people at one screen, the box of the second is as big as the first's, over the others. (They have a keyboard, so it is no phone.) */
 const PAIR_ROOM: EdgeRoom = { ...CROWD_ROOM, corners: { left: { width: 375, height: 235 }, right: { width: 375, height: 355 } } };
 /** Partners in a team have their boxes on the same side, so either column can be as long as the right one is without teams. */
 const evenRoom = (room: EdgeRoom, height: number): EdgeRoom => ({ ...room, corners: { left: { ...room.corners!.left, height }, right: { ...room.corners!.right, height } } });
 const TEAM_ROOM = evenRoom(CROWD_ROOM, 355), TEAM_ROOM_PHONE = evenRoom(CROWD_ROOM_PHONE, 155), POWER_UP_TEAM_ROOM_PHONE = evenRoom(POWER_UP_ROOM_PHONE, 155);
 export const crowdRoom = (phone: boolean, of: 'ship' | 'power-up', people = 1, teamed = false): EdgeRoom => (teamed ? !phone ? TEAM_ROOM : of === 'ship' ? TEAM_ROOM_PHONE : POWER_UP_TEAM_ROOM_PHONE : people > 1 ? PAIR_ROOM : !phone ? CROWD_ROOM : of === 'ship' ? CROWD_ROOM_PHONE : POWER_UP_ROOM_PHONE);
+/** (On the practice range a phone has the buttons that change the ship under the pause button.) */
+export const duelRoom = (phone: boolean, practice = false): EdgeRoom => (!phone ? EDGE_ROOM : practice ? { ...DUEL_ROOM_PHONE, top: 112 } : DUEL_ROOM_PHONE);
+/** The same room, but clear of what is at the foot of the screen while nobody flies here: a replay's timeline, or Leave for whoever only watches. */
+export const aboveFoot = (room: EdgeRoom): EdgeRoom => ({ ...room, bottom: EDGE_ROOM.bottom });
 /** In a low window (a phone's, whose panels are smaller) the room at the top and bottom is no more than this share of its height. */
 const EDGE_ROOM_SHARE = 0.3;
 
@@ -317,18 +326,22 @@ export function edgeSpot(arena: Arena, view: View, width: number, height: number
   return { x: width / 2 + dx * k, y: height / 2 + dy * k, angle: angleOf(dx, dy) };
 }
 
+/** What a pointer keeps at least between itself and the sides of the screen, however long its name, in CSS pixels. */
+export const SIDE_GAP = 6;
 /** The most room a pointer takes, in CSS pixels: to a ship by name, to one on a phone, where it is only an arrow, and to a power-up. */
 const POINTER_WIDTH = { named: 200, arrow: 36, powerUp: 130 }, POINTER_HEIGHT = 24;
 
 /**
  * Move each pointer to a ship that would lie over an earlier one, or over the power-up's (`taken`), down until it is clear of them
- * all, or up where that would take it into the room at the foot of a window this high.
+ * all, or up where that would take it into the `room` at the foot of a window this big.
  */
-export function apart<T extends Point>(spots: readonly T[], height: number, phone: boolean, taken: Point | null = null): T[] {
-  const placed: T[] = [], width = phone ? POINTER_WIDTH.arrow : POINTER_WIDTH.named, foot = height - Math.min(CROWD_ROOM.bottom, height * EDGE_ROOM_SHARE);
+export function apart<T extends Point>(spots: readonly T[], { width: across, height }: { width: number; height: number }, phone: boolean, taken: Point | null = null, room = crowdRoom(phone, 'ship')): T[] {
+  const placed: T[] = [], width = phone ? POINTER_WIDTH.arrow : POINTER_WIDTH.named, foot = height - Math.min(room.bottom, height * EDGE_ROOM_SHARE);
+  // The power-up's may have been moved in from the side to have its name on the screen (Game.putPointer).
+  const inward = POINTER_WIDTH.powerUp / 2 + SIDE_GAP, named = taken && { x: clamp(taken.x, inward, across - inward), y: taken.y };
   for (const s of spots) {
     const beside = (p: Point, y: number, apartBy: number) => Math.abs(p.x - s.x) < apartBy && Math.abs(p.y - y) < POINTER_HEIGHT;
-    const over = (y: number) => (taken && beside(taken, y, (width + POINTER_WIDTH.powerUp) / 2)) || placed.some((p) => beside(p, y, width));
+    const over = (y: number) => (named && beside(named, y, (width + POINTER_WIDTH.powerUp) / 2)) || placed.some((p) => beside(p, y, width));
     let y = s.y;
     while (over(y)) y++;
     if (y > foot) for (y = s.y; over(y);) y--;

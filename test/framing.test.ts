@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { Arena } from '../src/arena.ts';
-import { apart, crowdRoom, edgeSpot, follow, followSight, followWorld, heldBy, newSight, outOfSight, OwnView, screenSpots, WIDEST, type View } from '../src/framing.ts';
+import { aboveFoot, apart, crowdRoom, duelRoom, edgeSpot, follow, followSight, followWorld, heldBy, newSight, outOfSight, OwnView, screenSpots, WIDEST, type View } from '../src/framing.ts';
 import { config, ships, weightless } from './arena.ts';
 import type { Point } from '../src/entities.ts';
 import type { CameraConfig } from '../src/types.ts';
@@ -40,9 +40,22 @@ test('a pointer to what is out of view sits at the edge of the window, on the li
   assert.deepEqual(pointer(2000, 900), [800, 165, 0, -1]);
   // And of the sound button, below.
   assert.deepEqual(pointer(2000, -900), [800, 725, 0, 1]);
-  // A phone's panels are smaller, and leave it less room.
-  const phone = edgeSpot(arena, view, 800, 300, { x: 2000, y: 900, r: 20 })!;
-  assert.ok(phone.y >= 85 && phone.y <= 95, `${phone.y}`);
+});
+
+test('on a phone the pointer to a power-up is right at the edge, but clear of the panels and the pause button', () => {
+  const arena = new Arena(4800, 2700), view = { x: 0, y: 0, h: 700 };
+  const at = (x: number, y: number, room = duelRoom(true)) => { const s = edgeSpot(arena, view, 734, 343, { x, y, r: 20 }, room)!; return [s.x, s.y].map(Math.round); };
+  assert.deepEqual(at(2000, 0), [734 - 40, 172]);
+  assert.deepEqual(at(-2000, 0), [40, 172]);
+  assert.deepEqual(at(0, -1000), [367, 343 - 24]);
+  assert.deepEqual(at(0, 1000), [367, 70], 'under the pause button, which ends at 54');
+  // A panel is 160 wide and ends at 71 with a power-up at work. A pointer is up to 118 by 22.
+  for (const side of [-1, 1]) for (let x = 0; x <= 2300; x += 10) {
+    const [across, down] = at(side * x, 1000), fromSide = Math.min(across, 734 - across);
+    assert.ok(fromSide >= 160 + 59 || down >= 71 + 11, `${across}, ${down}`);
+  }
+  assert.equal(at(0, 1000, duelRoom(true, true))[1], 103, 'on the practice range, under the buttons that change the ship');
+  assert.deepEqual(at(0, -1000, aboveFoot(duelRoom(true))), [367, 343 - 75], 'above the timeline of a replay');
 });
 
 test('in a crowd the pointers keep clear of the boxes in the upper corners and of the sides, on big and small windows', () => {
@@ -50,15 +63,15 @@ test('in a crowd the pointers keep clear of the boxes in the upper corners and o
   // Each with what a pointer's middle keeps clear of: the boxes at the left and the right, and the sides. (On a phone, to a ship and to a power-up.)
   for (const [width, height, phone, to, left, right, side, teamed] of [
     [1400, 900, false, 'ship', [355, 225], [355, 225], 100], [1280, 720, false, 'power-up', [355, 225], [355, 225], 100],
-    [1400, 900, false, 'ship', [355, 270], [355, 270], 100, true], [667, 375, true, 'ship', [180, 154], [180, 154], 20, true], [667, 375, true, 'power-up', [225, 154], [225, 154], 65, true], // (partners in a team, on the same side)
-    [667, 375, true, 'ship', [180, 63], [180, 154], 20], [568, 320, true, 'ship', [180, 63], [180, 154], 20], [568, 320, true, 'power-up', [225, 63], [225, 154], 65],
+    [1400, 900, false, 'ship', [355, 270], [355, 270], 100, true], [667, 375, true, 'ship', [180, 154], [180, 154], 20, true], [667, 375, true, 'power-up', [225, 154], [225, 154], 35, true], // (partners in a team, on the same side)
+    [667, 375, true, 'ship', [180, 63], [180, 154], 20], [568, 320, true, 'ship', [180, 63], [180, 154], 20], [568, 320, true, 'power-up', [225, 63], [225, 154], 35],
   ] as const) {
     let last: Point | null = null;
     for (let turn = 0; turn <= 360; turn += 0.25) {
       const a = turn / 180 * Math.PI, p = { x: 2000 * Math.cos(a), y: 2000 * Math.sin(a), r: 1 };
       const s = edgeSpot(new Arena(9600, 9600), view, width, height, p, crowdRoom(phone, to, 1, teamed))!;
       const when = `${turn} degrees at ${width} x ${height}: ${s.x}, ${s.y}`, fromSide = Math.min(s.x, width - s.x), [across, down] = s.x < width / 2 ? left : right;
-      assert.ok(fromSide >= side && s.y >= 30 && s.y <= height - 60, when);
+      assert.ok(fromSide >= side && s.y >= 30 && s.y <= height - (phone ? 20 : 60), when);
       assert.ok(fromSide >= across || s.y >= down, when);
       // On the line to it, and never far from where it just was.
       assert.ok(Math.abs((s.x - width / 2) * -p.y - (s.y - height / 2) * p.x) < 1, when);
@@ -370,15 +383,18 @@ test('in a crowd nothing near a ship that the view of everyone has not caught up
   assert.ok(hidden(-1500, 0) && hidden(0, -800), 'beyond');
 });
 
+const WINDOW = { width: 1600, height: 800 };
 test('pointers at the edge that would lie over each other are moved apart: down, or up at the foot of the window', () => {
   const at = (...ys: number[]) => ys.map((y) => ({ x: 80, y }));
-  assert.deepEqual(apart(at(300, 310, 300), 800, false).map((p) => p.y), [300, 324, 348]);
-  assert.deepEqual(apart(at(725, 725), 800, false).map((p) => p.y), [725, 701], 'clear of the sound button');
-  for (const y of [399, 400, 401]) assert.deepEqual(apart(at(y, y), 800, false).map((p) => p.y), [y, y + 24], 'the same way on both sides of the middle');
-  assert.deepEqual(apart(at(300), 800, false, { x: 90, y: 295 }).map((p) => p.y), [319], 'and off the one that is there already');
-  assert.deepEqual(apart([{ x: 80, y: 300 }, { x: 1400, y: 300 }], 800, false).map((p) => p.y), [300, 300]);
+  assert.deepEqual(apart(at(300, 310, 300), WINDOW, false).map((p) => p.y), [300, 324, 348]);
+  assert.deepEqual(apart(at(725, 725), WINDOW, false).map((p) => p.y), [725, 701], 'clear of the sound button');
+  for (const y of [399, 400, 401]) assert.deepEqual(apart(at(y, y), WINDOW, false).map((p) => p.y), [y, y + 24], 'the same way on both sides of the middle');
+  assert.deepEqual(apart(at(300), WINDOW, false, { x: 90, y: 295 }).map((p) => p.y), [319], 'and off the one that is there already');
+  assert.deepEqual(apart([{ x: 80, y: 300 }, { x: 1400, y: 300 }], WINDOW, false).map((p) => p.y), [300, 300]);
   const near = [{ x: 80, y: 300 }, { x: 130, y: 300 }];
-  assert.deepEqual(apart(near, 800, false).map((p) => p.y), [300, 324]);
-  assert.deepEqual(apart(near, 800, true).map((p) => p.y), [300, 300], 'only arrows, on a phone');
-  assert.deepEqual(apart(near, 800, true, { x: 30, y: 300 }).map((p) => p.y), [324, 300], 'but the one to a power-up has its name');
+  assert.deepEqual(apart(near, WINDOW, false).map((p) => p.y), [300, 324]);
+  assert.deepEqual(apart(near, WINDOW, true).map((p) => p.y), [300, 300], 'only arrows, on a phone');
+  assert.deepEqual(apart([near[0], { x: 160, y: 300 }], WINDOW, true, { x: 30, y: 300 }).map((p) => p.y), [324, 300], 'but the one to a power-up has its name');
+  assert.deepEqual(apart([{ x: 145, y: 300 }], WINDOW, true, { x: 40, y: 300 }).map((p) => p.y), [324], '...which a long name moves in from the side');
+  assert.deepEqual(apart([{ x: 24, y: 776 }, { x: 24, y: 776 }], WINDOW, true).map((p) => p.y), [776, 752], 'and nothing is at the foot of its screen');
 });
