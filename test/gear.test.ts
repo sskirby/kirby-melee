@@ -439,6 +439,10 @@ test('bank shot: a held beam bounces for as long as it is held, and burns no mor
   const bounce = s.channelBounce;
   hold(w, 0.05, SPECIAL, s, t);
   assert.equal(s.channelBounce, bounce);
+  // Let go and pressed again, it starts afresh.
+  run(w, 0.1);
+  hold(w, 1 / 60, SPECIAL, s, t);
+  assert.ok(s.channelBounce && s.channelBounce !== bounce);
   s.angle = radians(Math.PI);
   hold(w, 0.05, SPECIAL, s, t);
   assert.equal(s.channelBounce, null);

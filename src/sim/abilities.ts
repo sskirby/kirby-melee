@@ -291,7 +291,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   if (held && s.energy < cost) s.ranDry[slot] = true;
   if (!held || s.ranDry[slot]) return;
   world.useEnergy(s, cost);
-  if (!running) s.wallLast = null; // a wall starts afresh
+  if (!running) s.wallLast = s.channelBounce = null; // a wall and a bank shot start afresh
   s.channel = ab;
   if (slot === 'secondary') layMine(world, s);
   s.tractorTarget = null;
