@@ -6,8 +6,8 @@ import { inverseMass, kick, limitSpeed, moveApart, pullPerDistance, speedAlong, 
 import { SLOTS } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
 import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
-import { continueSalvo, endBursts, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
-import { swing, updateGear } from './gear.ts';
+import { continueSalvo, endBursts, chargeBeam, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
+import { updateGear } from './gear.ts';
 import { fireBeam } from './beams.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
@@ -129,7 +129,7 @@ export const justPressed = (s: Ship, slot: Slot) => !s.prev[slot] && !s.heldOver
 function attack(world: World, s: Ship, keys: Keys): void {
   const c = s.cfg, input = obeyed(s, keys);
   let after: { slot: Slot; pressed: boolean } | null = null;
-  updateOngoing(world, s);
+  updateOngoing(world, s, input);
   for (const slot of SLOTS) {
     const ab = c[slot];
     if (!ab) continue;
@@ -237,17 +237,9 @@ export function applyStatus(world: World, t: Target, st: StatusConfig | null | u
 }
 
 /** Attacks that play out over time: charging beams, sweeps and bursts of shots. */
-export function updateOngoing(world: World, s: Ship): void {
+export function updateOngoing(world: World, s: Ship, input: Keys): void {
   const dt = world.dt;
-  if (s.charging) {
-    s.charging.t -= dt;
-    if (s.charging.t <= 0) {
-      const { ab, mult = 1 } = s.charging;
-      s.charging = null;
-      // A beam fed by the whole battery is wider as well as harder-hitting.
-      fireBeam(world, s, ab, turned(s.angle, swing(s, ab)), { mult, width: (ab.width ?? 3) * Math.sqrt(mult) });
-    }
-  }
+  chargeBeam(world, s, !!s.charging && !!input[s.charging.slot]);
   if (s.sweep) {
     const sw = s.sweep;
     sw.t += dt;

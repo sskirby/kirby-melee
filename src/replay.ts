@@ -3,11 +3,12 @@
 // No DOM or three.js in here: Game (src/main.ts) shows a replay, on the result screen's behalf.
 
 import { AIPilot, type PilotMemory } from './ai.ts';
+import { sendHelp, type HelpKind } from './ark-help.ts';
 import { packInput, unpackInput } from './net.ts';
 import { loadWorld, saveWorld, type WorldState } from './netstate.ts';
 import { World, type WorldOptions } from './sim.ts';
 import type { Skill } from './skill.ts';
-import type { FittedShip, GameConfig, Input } from './types.ts';
+import type { CampaignHelp, FittedShip, GameConfig, Input } from './types.ts';
 
 /** What a fight is built from, but for its seed. */
 export interface FightSetup {
@@ -18,6 +19,8 @@ export interface FightSetup {
   /** How well the computer flies each of those (default normal). */
   skills?: Skill[];
   options: Omit<WorldOptions, 'seed'>;
+  /** What the ark's help does, in a battle of the campaign. */
+  help?: CampaignHelp;
 }
 
 /** The host plays at most a frame's steps past the end of a fight before it says how it ended (OnlineSession.step). */
@@ -30,6 +33,8 @@ export class Recording {
   readonly world: World;
   /** Every ship's packed keys, step after step. */
   private readonly keys: number[] = [];
+  /** What the ark was called for, and before which step. */
+  readonly calls: { step: number; kind: HelpKind }[] = [];
   /** The world after the fight ended, and after each of the steps that came then: the host's ending is one of these, if we agree. */
   private readonly endings: string[] = [];
   /** The host's ending replaced the world, and changed nothing. */
@@ -51,6 +56,13 @@ export class Recording {
 
   /** As `add`, with the keys not packed yet. */
   addInputs(inputs: Partial<Input>[]): void { this.add(inputs.map((i) => packInput(i as Input))); }
+
+  /** Call the ark for help, before the next step. Returns whether it could. */
+  call(kind: HelpKind): boolean {
+    if (!this.setup.help || !sendHelp(this.world, kind, this.setup.help)) return false;
+    this.calls.push({ step: this.steps, kind });
+    return true;
+  }
 
   private saved(): string { return JSON.stringify(saveWorld(this.world)); }
 
@@ -125,6 +137,7 @@ export class Replay {
   advance(): void {
     if (this.over) return;
     if (this.step % CHECKPOINT_STEPS === 0) this.checkpoints[this.step / CHECKPOINT_STEPS] ??= this.checkpoint();
+    for (const { step, kind } of this.recording.calls) if (step === this.step) sendHelp(this.world, kind, this.recording.setup.help!);
     const inputs = this.pilots.map((p, i) => p?.update() ?? this.recording.at(this.step, i));
     const seen = this.world.events.length;
     this.world.step(inputs);

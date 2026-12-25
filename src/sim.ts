@@ -54,6 +54,8 @@ export interface WorldOptions {
    * Whoever loses a ship flies the next that nobody of theirs has flown. Replaces `reserves`.
    */
   teamFleets?: readonly (readonly ShipConfig[])[];
+  /** The last player has no ship yet: theirs comes in when it is called (src/ark-help.ts). For a team that shares its ships. */
+  spareSeat?: boolean;
   /** Armed platforms that circle the central body for one side (default: none). */
   platforms?: PlatformGuard;
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
@@ -103,6 +105,8 @@ export class World {
   ships: Ship[] = [];
   /** All the ships each player brought, in the order they fly. Partners who share theirs (`teamed`) have the same list. */
   readonly fleets: (readonly ShipConfig[])[];
+  /** The last seat was empty at the start (WorldOptions.spareSeat). */
+  readonly spareSeat: boolean;
   /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
   readonly teamed: boolean;
   /** Which side each player fights for. */
@@ -184,6 +188,7 @@ export class World {
     this.endless = opts.endless ?? false;
     const { teamFleets } = opts, sides = opts.sides ?? ships.map((_, i) => i);
     this.teamed = !!teamFleets;
+    this.spareSeat = !!opts.spareSeat;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
     this.fleets = ships.map((cfg, i) => teamFleets?.[sides[i]] ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
@@ -197,6 +202,8 @@ export class World {
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
       this.add(this.ships, s);
     });
+    // (It counts as having had the first ship of the fleet, which another seat has: so the fleet has none less.)
+    if (opts.spareSeat) Object.assign(this.ships.at(-1)!, { alive: false, onCall: 'free', nth: 0 });
     this.camera = game.render.camera;
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');

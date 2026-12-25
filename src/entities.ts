@@ -86,7 +86,7 @@ export interface Ship extends Body {
   buff: { ab: BuffAbility; t: number } | null;
   /** The power-up that is still working for it, for `t` more seconds of `duration`. */
   boost: { what: PowerUpKind; t: number; duration: number } | null;
-  /** A beam charging up. */
+  /** A beam charging up, with `t` seconds to go: one that fires on release (firesOnRelease) is held at 0. */
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
   /** A sweeping beam: each target is hit once. */
   sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number; /** How far off its aim it goes, from a gun that swings. */ off?: Radians } | null;
@@ -138,6 +138,8 @@ export interface Ship extends Body {
   crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
   /** Seconds since it was lost. */
   lostFor: number;
+  /** A seat that nobody has flown from yet, kept for a ship that is called in early (src/ark-help.ts), until that is there. */
+  onCall?: 'free' | 'called';
   thrusting: boolean;
   muzzleIndex: number;
 }
@@ -335,6 +337,8 @@ export interface PowerUp extends Moving {
   alive: boolean;
   /** Hanging on to a claw (src/sim/claw.ts). */
   held?: Hold;
+  /** Somebody sent it (src/ark-help.ts): it is none of those that come by themselves, and doesn't keep them away. */
+  sent?: boolean;
 }
 
 /** One segment of a light wall, from (x, y) along (dx, dy). */

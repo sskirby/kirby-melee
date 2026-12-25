@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sound } from '../src/audio.ts';
 import { fakeSound, soundConfig } from './fakes/synth.ts';
-import { byId, calm, config, duel, oneBody, run, weightless } from './arena.ts';
+import { byId, calm, config, duel, oneBody, run, weightless, withAbility } from './arena.ts';
 import { World } from '../src/sim.ts';
 import type { BeamAbility, Input, TeleportAbility } from '../src/types.ts';
 
@@ -240,7 +240,7 @@ test('a build-up of next to no time is heard as it begins, though not for what i
 });
 
 test('unmuted in the middle of the second of two charges in a row, a player hears the rest of it', () => {
-  const { s, sound, synth, clock, play } = heard('veiled_crescent', 'iron_swarm');
+  const { s, sound, synth, clock, play } = heard('veiled_crescent', 'iron_swarm', withAbility('veiled_crescent', 'primary', { firesOnRelease: false }));
   const hold = (seconds: number) => { s.energy = s.cfg.energy.max; play(seconds, { primary: true }); };
   const { chargeTime } = s.cfg.primary as BeamAbility;
   hold(0.3);
@@ -263,6 +263,18 @@ test('a build-up that has run its course is not heard again, in slow motion or n
   clock.currentTime += w.dt;
   sound.update(w, undefined, undefined, 0.5);
   assert.deepEqual(synth.played.map((p) => p.fadedAt), [null]);
+});
+
+test('a lance let go too soon falls silent, and one held on is heard charging only once', () => {
+  const { s, synth, play } = heard('veiled_crescent', 'iron_swarm');
+  play(0.2, { primary: true });
+  assert.equal(synth.sounding().length, 1);
+  play(0.02);
+  assert.equal(synth.sounding().length, 0);
+  s.energy = s.cfg.energy.max;
+  play(3, { primary: true });
+  assert.ok(s.charging);
+  assert.equal(synth.played.length, 2);
 });
 
 test('a gate that opens in no time is not heard opening', () => {

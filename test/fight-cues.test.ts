@@ -210,8 +210,8 @@ test('an ability is powered with the energy for it, and a held one until it cuts
   }
 });
 
-test('a charging shot, and one out there to burst on release, stay powered on an empty battery', () => {
-  for (const id of ['red_marlin', 'shard_lattice']) {
+test('a charging shot or lance, and one out there to burst on release, stay powered on an empty battery', () => {
+  for (const id of ['red_marlin', 'shard_lattice', 'veiled_crescent']) {
     const { w, s, play } = refusals(id);
     s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
     s.energy = s.cfg.primary!.energyCost;

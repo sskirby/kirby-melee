@@ -251,6 +251,9 @@
   "platforms": {
    "$ref": "#/definitions/PlatformConfig"
   },
+  "help": {
+   "$ref": "#/definitions/CampaignHelp"
+  },
   "aces": {
    "type": "object",
    "properties": {
@@ -363,6 +366,7 @@
   "improvements",
   "refits",
   "platforms",
+  "help",
   "aces",
   "quests",
   "dominion",
@@ -720,6 +724,98 @@
   "Color": {
    "type": "string",
    "pattern": "^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+  },
+  "CampaignHelp": {
+   "type": "object",
+   "properties": {
+    "crate": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "crewShare": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "seconds": {
+       "$ref": "#/definitions/Positive"
+      },
+      "color": {
+       "$ref": "#/definitions/Color"
+      }
+     },
+     "required": [
+      "name",
+      "crewShare",
+      "seconds",
+      "color"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "volley": {
+     "type": "object",
+     "properties": {
+      "rows": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 6
+      },
+      "shells": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 30
+      },
+      "spacing": {
+       "$ref": "#/definitions/Positive"
+      },
+      "behind": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "damage": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "speed": {
+       "$ref": "#/definitions/Positive"
+      },
+      "seconds": {
+       "$ref": "#/definitions/Positive"
+      },
+      "radius": {
+       "$ref": "#/definitions/Positive"
+      },
+      "color": {
+       "$ref": "#/definitions/Color"
+      }
+     },
+     "required": [
+      "rows",
+      "shells",
+      "spacing",
+      "behind",
+      "damage",
+      "speed",
+      "seconds",
+      "radius",
+      "color"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "crate",
+    "volley"
+   ],
+   "additionalProperties": false,
+   "description": "What the ark can do for its ships in a battle, once (src/ark-help.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "CampaignQuest": {
    "type": "object",

@@ -4,6 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
 import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
@@ -462,3 +463,23 @@ export function campaignResult(g: Game): Result | null {
 
 /** What the battle brought and cost. */
 export const CampaignOver = ({ g }: GameProps) => <p id="battle-news" className="m-0 max-w-[90vw] text-center text-gold">{news(g)}</p>;
+
+// ---------------------------------------------------------------- in a battle
+
+/** Calls the ark for help, once in a battle that the player flies: then what it can do, to pick from while the fight goes on. */
+export function ArkBar({ g }: GameProps) {
+  const { world, arkKey } = g, help = g.setup?.help, look = 'bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
+  if (!world || !help) return null;
+  const next = nextInReserve(world);
+  const names: Record<HelpKind, string> = { crate: help.crate.name, volley: 'Volley', reserve: next ? `Send in ${next.name}` : 'No reserve left' };
+  const letter = (code: string | undefined) => !g.touchUi && code && <small> ({keyLabel(code)})</small>;
+  return (
+    <div id="ark-bar" data-keep-clear role="group" aria-label="The ark's help" className={cx('absolute left-1/2 z-11 flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap phone:gap-1.5',
+                                                                                             // (Clear of the ships' boxes, or of the sound button.)
+                                                                                             g.touchUi ? 'top-26 max-w-[calc(100vw-35rem)] phone:top-16 phone:max-w-[calc(100vw-21rem)]' : 'bottom-3 max-w-[calc(100vw-9rem)]')}
+         // (A click leaves no focus on them, or Space and Enter would press them in the fight.)
+         onMouseDown={(e) => e.preventDefault()}>
+      {g.help === 'asked' && HELP_KINDS.map((kind, i) => <Button key={kind} id={`btn-help-${kind}`} className={look} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{kind === 'reserve' && next && g.touchUi ? 'Reserve' /* (there is no room for its name) */ : names[kind]}{letter(g.helpKey(i))}</Button>)}
+      <Button id="btn-ark" className={look} aria-expanded={g.help === 'asked'} onClick={() => g.askArk()}>{g.help === 'asked' ? 'Not now' : 'Call the ark'}{letter(arkKey)}</Button>
+    </div>);
+}

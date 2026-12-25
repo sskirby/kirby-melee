@@ -30,6 +30,7 @@ import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedS
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
+import { canHelp, HELP_KINDS, nextInReserve } from './ark-help.ts';
 import { MatchFlow, isBuild, percent, shipToBuild, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
 import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
@@ -245,6 +246,17 @@ export class Game extends MatchFlow {
     return [pause, mute, mode].includes(replay) ? undefined : this.unlessFlown(replay);
   }
 
+  /** The key that calls the ark in a battle of the campaign: none if a player flies with it, or it does something else. */
+  get arkKey(): string | undefined {
+    const { ark, pause, mute, mode } = this.config.controls;
+    return [pause, mute, mode].includes(ark) ? undefined : this.unlessFlown(ark);
+  }
+  /** The key for what the ark can do at this place in the list, while it is up. */
+  helpKey(i: number): string | undefined {
+    const { ark, pause, mute, mode } = this.config.controls, key = `Digit${i + 1}`;
+    return [ark, pause, mute, mode].includes(key) ? undefined : this.unlessFlown(key);
+  }
+
   /** The key, unless a player has it for one of their own uses, `except` these. */
   private unlessFlown(key: string | undefined, except: string[] = []): string | undefined {
     return this.config.controls.players.some((keys) => boundKeys(keys).some(([use, flown]) => flown === key && !except.includes(use))) ? undefined : key;
@@ -314,8 +326,8 @@ export class Game extends MatchFlow {
 
   /** The keys that move the highlight on a screen that has one: every player's, and those of the arrows that have no other use. */
   get steering(): Partial<PlayerKeys>[] {
-    const { players, pause, mute, mode, replay } = this.config.controls;
-    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
+    const { players, pause, mute, mode, replay, ark } = this.config.controls;
+    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ark, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
     return [...players, Object.fromEntries(Object.entries(ARROWS).filter(([, key]) => !taken.has(key)))];
   }
 
@@ -681,6 +693,17 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- campaign
 
+  /** What the buttons for the ark's help showed last. */
+  private arkShown = '';
+  private helpKeys(): void {
+    const { world } = this, shown = [this.mayAskArk, ...HELP_KINDS.map((kind) => canHelp(world!, kind) && (kind !== 'reserve' || nextInReserve(world!)!.id))].join();
+    if (shown !== this.arkShown) { this.arkShown = shown; this.render(); } // (a ship of the reserve has come in, or it is decided)
+    if (this.keys.consume(this.arkKey)) this.askArk();
+    if (this.help !== 'asked') return;
+    const kind = HELP_KINDS.find((_, i) => this.keys.consume(this.helpKey(i)));
+    if (kind) this.callArk(kind);
+  }
+
   /** The hex that the map's panel is about. */
   get cursor(): Hex { return this.mapCursor ?? this.campaign!.state.ark; }
 
@@ -899,7 +922,7 @@ export class Game extends MatchFlow {
       el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${angleOf(way.x, way.y)}rad)`;
       pointers.push({ el, way });
     };
-    const what = world?.powerUps[0]?.what;
+    const what = out.find((p) => p.what)?.what;
     fill('power-up-pointer', undefined, what?.color, what?.name);
     world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, i, this.colors[i], this.pointerName(i)));
     if (!pointers.length) return;
@@ -1150,6 +1173,7 @@ export class Game extends MatchFlow {
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.nextMode);
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
     if (this.practice) this.practiceKeys();
+    if (this.help && this.state === 'playing') this.helpKeys();
     if (this.state === 'menu' && this.mode === 'gauntlet' && this.today) this.daily.keepUp();
     this.holdOn(dt);
     this.countDown(dt);

@@ -5,11 +5,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import worker, * as exported from '../leaderboard/worker.ts';
+import worker, { type Health } from '../leaderboard/worker.ts';
+import * as exported from '../leaderboard/worker.ts';
 import { senderOf } from '../leaderboard/sender.ts';
 import { nameToShow } from '../leaderboard/names.ts';
 import { check, prepare, readVerdicts, releaseProblem, remove, reportRuns, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
+import { dayAt } from '../src/day.ts';
 import { goodRun } from './gauntlet-player.ts';
 import { SEASON, type SentRun, type ShownRun, hashOf, MARK_LENGTH } from '../src/sent-run.ts';
 
@@ -416,6 +418,84 @@ test('the owner hears of runs whose replay breaks down or comes to other points,
   await reportRuns(verdicts, other);
 });
 
+test('the health of the leaderboard: how long runs wait and take, why some failed, and what is stored', async () => {
+  const HOUR = 60 * 60_000, s = service(), health = async () => (await s.ask('/runs/health')).body as unknown as Health;
+  assert.deepEqual(await health(), { runs: null, cleanUp: null });
+  const at = Math.ceil(Date.now() / HOUR) * HOUR + HOUR, sent = at - 10 * 60_000, BROKE: Omit<Extract<Checked, { problem: string }>, 'id'> = { problem: 'its replay breaks down', broken: true };
+  for (let seed = 1; seed <= 9; seed++) await s.post({ ...RUN, seed, name: 'Pilot' });
+  await s.query('UPDATE runs SET sent_at = ?', sent);
+  await s.query('UPDATE runs SET sent_at = ? WHERE id = 8', sent - HOUR);
+  await s.query('UPDATE runs SET day = ? WHERE id = 2', dayAt(at));
+  // 1 to 3 take 61, 121 and 361 s, 4 breaks down before it passes, 5 comes to other points, 6 is no run, 7 breaks down thrice, 8 once, and 9 is new.
+  const breaks = async (id: number, now: number) => { await s.query('UPDATE runs SET taken = 1 WHERE id = ?', id); await save(s.query, [{ id, ...BROKE }], now); };
+  await save(s.query, [passes(1)], sent + 61_000);
+  await save(s.query, [passes(2)], sent + 121_000);
+  for (const id of [4, 7, 7, 7, 8]) await breaks(id, sent + 200_000);
+  await save(s.query, [passes(3), passes(4), passes(5, 5), { id: 6, problem: 'x'.repeat(300) }], sent + 361_000);
+  await s.timer(at + 5 * 60_000);
+  assert.equal((await health()).runs, null, 'only counted on the hour');
+  await s.timer(at);
+  const { at: counted, ...runs } = (await health()).runs!, bytes = RUN.keys.length;
+  assert.equal(counted, at);
+  assert.deepEqual(runs, {
+    waiting: { runs: 1, oldest: 600 }, retrying: { runs: 1, oldest: 4200 }, live: { runs: 4, retried: 1, median: 121, slowest: 361 },
+    failed: [{ problem: 'its replay breaks down', runs: 1 }, { problem: 'other points', runs: 1 }, { problem: 'x'.repeat(100), runs: 1 }],
+    stored: [{ status: 'failed', runs: 3, daily: 0, bytes: 3 * bytes }, { status: 'shown', runs: 4, daily: 1, bytes: 4 * bytes }, { status: 'unchecked', runs: 2, daily: 0, bytes: 2 * bytes }],
+    overdue: { runs: 0, days: 0 },
+  });
+  assert.doesNotMatch(JSON.stringify(runs), /Pilot/);
+  // A day later only what still waits, and what is stored, is left to tell.
+  await s.timer(at + DAY);
+  const later = (await health()).runs!;
+  assert.deepEqual([later.live.runs, later.failed, later.waiting, later.stored.length], [0, [], { runs: 1, oldest: 600 + DAY / 1000 }, 3]);
+});
+
+test('the timer notes what it deleted, and one part that fails stops no other and reaches the owner once an hour', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret'), health = async () => (await s.ask('/runs/health')).body as unknown as Health;
+  t.mock.method(console, 'error', () => {});
+  const midnight = NOW + 5 * DAY, today = dayAt(midnight), old = midnight - 40 * DAY;
+  const add = (from: number, count: number, sentAt: number, day: number | null) => s.query(`WITH RECURSIVE n(i) AS (SELECT ${from} UNION ALL SELECT i + 1 FROM n WHERE i < ${from + count - 1})
+    INSERT INTO runs (status, name, release, ship, seed, picks, keys, points, sent_at, season, balance, day) SELECT 'shown', 'x', '', 's', i, '[]', '', i, ${sentAt}, ${SEASON}, 1, ${day} FROM n`);
+  await add(1, 503, old, null);
+  await add(1000, 2, old, today - 7);
+  await s.query(`INSERT INTO days (day, seed, ship, opponents) VALUES (?, 1, 's', '[]')`, today - 7);
+  await s.timer(midnight);
+  let now = await health();
+  assert.deepEqual([now.cleanUp, now.runs!.overdue], [{ at: midnight, deleted: 3 }, { runs: 0, days: 0 }]);
+  // A run that came just after the timer went off has not waited less than no time.
+  await s.post({ ...RUN, name: 'Pilot' });
+  await s.settled();
+  await s.query('UPDATE runs SET sent_at = ? WHERE seed = ? AND points = ?', midnight + 20_000, RUN.seed, RUN.points);
+  await s.timer(midnight);
+  assert.deepEqual((await health()).runs!.waiting, { runs: 1, oldest: 0 });
+  // From here on nothing can be deleted.
+  await add(2000, 2, old, today - 7);
+  await s.query(`CREATE TRIGGER stuck BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT, 'stuck'); END`);
+  await add(3000, 1, old, null);
+  github.asked = 0;
+  for (let at = midnight + DAY; at < midnight + DAY + 60 * 60_000; at += 5 * 60_000) await s.timer(at);
+  assert.equal(github.asked, 12, 'the check is started all the same');
+  assert.deepEqual(github.reports, ['The leaderboard\'s timer could not delete old days', 'The leaderboard\'s timer could not delete runs that are on no list']);
+  now = await health();
+  assert.deepEqual([now.cleanUp!.at, now.runs!.at, now.runs!.overdue], [midnight, midnight + DAY, { runs: 2, days: 0 }]);
+  // Nor can GitHub be reached, or the numbers be noted.
+  await s.query('DROP TRIGGER stuck');
+  await s.query(`INSERT INTO days (day, seed, ship, opponents) VALUES (?, 1, 's', '[]')`, today - 7);
+  await s.query('DROP TABLE health');
+  github.reports = [];
+  github.answers = Promise.reject(new Error('no connection'));
+  github.answers.catch(() => {});
+  const { fetch } = globalThis, told: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (!new URL(url).hostname.endsWith('.sentry.io')) return fetch(url, init);
+    told.push(JSON.parse((init.body as string).split('\n')[2]).message);
+    return new Response('{}');
+  });
+  for (let at = midnight + DAY + 60 * 60_000; at < midnight + DAY + 2 * 60 * 60_000; at += 5 * 60_000) await s.timer(at);
+  assert.deepEqual(told, ['The leaderboard\'s timer could not start the check', 'The leaderboard\'s timer could not count the runs']);
+  assert.deepEqual([...await s.query('SELECT day FROM days'), ...await s.query('SELECT id FROM runs WHERE day IS NOT NULL')], []);
+});
+
 test('Cloudflare has a timer that goes off as often as the service expects', () => {
   assert.deepEqual(JSON.parse(readFileSync(new URL('../leaderboard/wrangler.json', import.meta.url), 'utf8')).triggers, { crons: ['*/5 * * * *'] });
 });
@@ -442,6 +522,7 @@ test('the service answers nothing else, and exports nothing else, or Cloudflare 
   assert.equal((await ask('/runs')).status, 400);
   assert.equal((await ask('/runs?season=1.5')).status, 400);
   assert.equal((await ask('/runs', { method: 'DELETE' })).status, 405);
+  assert.equal((await ask('/runs/health', { method: 'POST' })).status, 405);
 });
 
 test('names are made fit to show, and rude ones are refused', () => {

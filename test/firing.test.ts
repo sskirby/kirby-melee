@@ -281,11 +281,12 @@ test('a battery never holds more than its maximum', () => {
 });
 
 test('a ship charging a beam or spooling up a jump can use nothing else until it is done', () => {
-  const slow = (id: string, slot: Slot, other: ShipConfig['primary']): ShipConfig => ({ ...byId(id), [slot === 'primary' ? 'secondary' : 'primary']: other });
+  const slow = (id: string, slot: Slot, other: ShipConfig['primary'], cfg = byId(id)): ShipConfig => ({ ...cfg, [slot === 'primary' ? 'secondary' : 'primary']: other });
   const gun = byId('iron_swarm').primary, chargedGun = byId('red_marlin').primary;
+  const lance = withAbility('veiled_crescent', 'primary', { firesOnRelease: false }); // (one that is held leaves the other free)
   const cases = [
-    [slow('veiled_crescent', 'primary', byId('tomb_scythe').secondary), 'primary', 'charging'],
-    [slow('veiled_crescent', 'primary', chargedGun), 'primary', 'charging'],
+    [slow('veiled_crescent', 'primary', byId('tomb_scythe').secondary, lance), 'primary', 'charging'],
+    [slow('veiled_crescent', 'primary', chargedGun, lance), 'primary', 'charging'],
     [slow('chrome_raider', 'secondary', gun), 'secondary', 'spool'],
     [slow('chrome_raider', 'secondary', chargedGun), 'secondary', 'spool'],
   ] as const;

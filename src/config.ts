@@ -116,10 +116,10 @@ export async function fromTweaks(problems: Problem[], readJson: ReadJson): Promi
 }
 
 /** Keys that do nothing, as no key has that name, or that are given two things to do. */
-function uselessKeys({ players, pause, mute, mode, replay }: Config['controls']): Problem[] {
+function uselessKeys({ players, pause, mute, mode, replay, ark }: Config['controls']): Problem[] {
   const keys = [
     ...players.flatMap((keys, i) => boundKeys(keys).map(([use, key]) => [`players[${i}].${use}`, key] as const)),
-    ...Object.entries({ pause, mute, mode, replay }),
+    ...Object.entries({ pause, mute, mode, replay, ark }),
   ];
   const usedBy = new Map<string, string>();
   return keys.flatMap(([use, key]) => {
@@ -127,6 +127,7 @@ function uselessKeys({ players, pause, mute, mode, replay }: Config['controls'])
     const problem = (message: string) => [{ where: `config/controls.json: ${use}`, message, harmless: true }];
     if (!isKeyName(key)) return problem(`is "${key}", which is not the name of a key${suggestKey(key)}`);
     const other = usedBy.get(key);
+    if (other !== undefined && use === 'ark') return []; // (it goes without one, and says so in the fight: whoever has given its key to something else may not even know it)
     if (other !== undefined) return problem(`is "${key}", the same key as ${other}`);
     if (key === 'Escape' && use !== 'pause') return problem('is "Escape", which always pauses too'); // (Game.pausePressed)
     usedBy.set(key, use);
@@ -240,6 +241,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   }
   for (const { id, primary, secondary } of ships) for (const [slot, ab] of Object.entries({ primary, secondary })) {
     if (ab?.type === 'beam' && ab.everyShot && !ab.autoAim) problems.push({ where: `config/ships/${id}.json: ${slot}.everyShot`, message: 'does nothing without autoAim', harmless: true });
+    if (ab?.type === 'beam' && ab.glowRadius > 0 && !ab.chargeTime && !ab.firesOnRelease) problems.push({ where: `config/ships/${id}.json: ${slot}.glowRadius`, message: 'does nothing without chargeTime', harmless: true });
     if (ab?.type === 'channel' && ab.trackArc > 0 && !(ab.damagePerSecond > 0 && !ab.trail)) problems.push({ where: `config/ships/${id}.json: ${slot}.trackArc`, message: 'does nothing without damagePerSecond, or with a trail', harmless: true });
     if (ab?.type === 'projectile' && ab.explode?.proximity) {
       const { proximity, radius } = ab.explode, where = `config/ships/${id}.json: ${slot}.explode.proximity`;
