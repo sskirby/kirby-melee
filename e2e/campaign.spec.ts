@@ -85,6 +85,17 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   }), 'no flight with reduced motion').toBe('Moved: lit 4');
   await expect(page.locator('#docks li')).toHaveCount(6);
   await expect(page.locator('#docks li[title]')).toHaveCount(4);
+  // What Tab goes to clears the docks, also when a window of another width wraps them.
+  const clears = () => page.evaluate(() => parseFloat(document.querySelector<HTMLElement>('#map-panel')!.style.scrollPaddingTop) - document.querySelector<HTMLElement>('#docks')!.offsetHeight);
+  const { width, height } = page.viewportSize()!, tall = () => page.locator('#docks').evaluate((el) => el.clientHeight), rows = await tall();
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.rules.ark.docks += 4; g.render(); });
+  await expect.poll(clears).toBe(4);
+  expect(await tall()).toBeGreaterThan(rows);
+  await page.setViewportSize({ width: 700, height });
+  await expect.poll(tall).toBe(rows);
+  await expect.poll(clears).toBe(4);
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.rules.ark.docks -= 4; g.render(); });
+  await page.setViewportSize({ width, height });
   // No button moves from under the mouse when the ark runs out of people or metal, whatever font there is.
   for (const letterSpacing of ['', '1.5px']) expect(await page.evaluate((letterSpacing) => {
     document.body.style.letterSpacing = letterSpacing;

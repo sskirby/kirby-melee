@@ -287,10 +287,12 @@ const MOST_IN_SIGHT = 12;
 function Docks({ g, c }: MapProps) {
   const { fleet } = c.state, list = useRef<HTMLUListElement>(null), had = useRef(fleet.length), last = fleet.at(-1), slots = Math.max(c.ark.docks, fleet.length), sticky = slots <= MOST_IN_SIGHT;
   useLayoutEffect(() => { // A button that Tab goes back to comes out from under them.
-    const panel = list.current!.closest<HTMLElement>('#map-panel')!;
-    panel.style.scrollPaddingTop = sticky ? `${list.current!.offsetHeight + 4}px` : '';
-    return () => { panel.style.scrollPaddingTop = ''; };
-  });
+    if (!sticky) return;
+    const docks = list.current!, panel = docks.closest<HTMLElement>('#map-panel')!;
+    const watch = new ResizeObserver(() => { panel.style.scrollPaddingTop = `${docks.offsetHeight + 4}px`; });
+    watch.observe(docks);
+    return () => { watch.disconnect(); panel.style.scrollPaddingTop = ''; };
+  }, [sticky]);
   useLayoutEffect(() => {
     const built = fleet.length > had.current;
     had.current = fleet.length;
