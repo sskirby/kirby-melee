@@ -326,13 +326,17 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   }
   assert.equal(k.state, 'over');
   let clock = performance.now();
-  const slow = t.mock.method(performance, 'now', () => clock += 1000); // (a slow device, on which the replay takes more than a frame to get ready)
-  const before = pulse();
+  const slow = t.mock.method(performance, 'now', () => clock += 1000); // (a slow device, on which a replay of the fight's end takes more than a frame to get ready)
+  const before = pulse(), { match } = k.config.game, { replaySeconds } = match;
+  match.replaySeconds = -match.endDelay; // (from the very end)
   k.watchReplay();
   play(k, 1);
   assert.notEqual(k.overlay, 'replay');
   near(pulse(), before, 0.02);
   slow.mock.restore();
+  k.endReplay();
+  match.replaySeconds = replaySeconds;
+  k.watchReplay();
   for (let i = 0; i < 400 && k.overlay !== 'replay'; i++) { play(k, 1); await new Promise((done) => { setImmediate(done); }); }
   play(k, 6);
   assert.ok(ring().shown, 'a replay has no countdown');
