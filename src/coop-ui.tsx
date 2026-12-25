@@ -29,26 +29,36 @@ const KeysOf = ({ keys: { thrust, down, left, right, primary } }: { keys: Player
   return <><b>{keyLabel(before)}</b> and <b>{keyLabel(after)}</b>, then <b>{keyLabel(primary)}</b></>;
 };
 
-const lostLine = (i: number): string => `Player ${i + 1} was lost in this fight and has been towed home.`;
+/** What to call player i: online they may have a name. */
+const nameOf = (g: Game, i: number): string => g.fightNames[i] || `Player ${i + 1}`;
+const lostLine = (g: Game, i: number): string => `${nameOf(g, i)} was lost in this fight and has been towed home.`;
 const pilots = ({ fight: { skill } }: CoopRun): string => `${SKILL_NAMES[skill]} pilots`;
 
 /** The screen between fights in words, for a screen reader. */
-export function coopNews({ coopRun: run }: Game): string {
+export function coopNews(g: Game): string {
+  const { coopRun: run } = g;
   if (!run) return '';
   const each = PLAYERS.map((i) => {
     const own = run.runs[i], built = builtIn(own), offers = run.offers(i).map((o) => offerText(own, o)).map(({ name, what }) => `${name}: ${what}.`);
-    return `Player ${i + 1}: ${run.towed[i] ? `${lostLine(i)} ` : ''}${crewLine(own)}${built ? ` Upgrades: ${built.picked.map(([u, times]) => nameTimes(u.name, times)).join(', ')}. In all: ${built.effects}.` : ''} Pick one: ${offers.join(' ')}`;
+    return `${nameOf(g, i)}: ${run.towed[i] ? `${lostLine(g, i)} ` : ''}${crewLine(own)}${built ? ` Upgrades: ${built.picked.map(([u, times]) => nameTimes(u.name, times)).join(', ')}. In all: ${built.effects}.` : ''}${mayChoose(g, i) ? ` Pick one: ${offers.join(' ')}` : ''}`;
   });
   return `${wonTitle(run)}. ${wonSub(run.gained, run.points)}. ${each.join(' ')} Next: ${run.fight.ships.map((s) => s.name).join(' and ')}, ${pilots(run)}.`;
 }
 
 /** Who has picked, and what. */
-export const pickedNews = ({ coopRun: run }: Game): string =>
-  (run ? PLAYERS.flatMap((i) => (run.picked[i] === null ? [] : [`Player ${i + 1} picked ${offerText(run.runs[i], run.offers(i)[run.picked[i]]).name}.`])).join(' ') : '');
+export function pickedNews(g: Game): string {
+  const { coopRun: run } = g;
+  return run ? PLAYERS.flatMap((i) => (run.picked[i] === null ? [] : [`${nameOf(g, i)} picked ${offerText(run.runs[i], run.offers(i)[run.picked[i]]).name}.`])).join(' ') : '';
+}
+
+/** Whether the offers of player i are this browser's to pick from. */
+const mayChoose = (g: Game, i: number): boolean => !g.parted && (!g.online || i === g.online.me);
 
 /** Player i's side of it: their ship, what is built into it, and what there is to pick from. */
 function PlayerOffers({ g, run, i, press }: GameProps & { run: CoopRun; i: number; press: ReturnType<typeof useFreshPress> }) {
-  const own = run.runs[i], picked = run.picked[i], choice = g.coopChoice[i], offers = useRef<HTMLDivElement>(null), before = useRef(choice);
+  const own = run.runs[i], picked = run.picked[i], mine = mayChoose(g, i), choice = mine ? g.coopChoice[i] : -1, offers = useRef<HTMLDivElement>(null), before = useRef(choice);
+  // (Online only your own keys, on either side of the keyboard, do anything here.)
+  const keys = g.config.controls.players[g.online ? 0 : i];
   // In a small window, what the keys move to may be out of sight.
   useLayoutEffect(() => {
     if (before.current !== choice) offers.current?.children[choice]?.scrollIntoView({ block: 'nearest' });
@@ -57,18 +67,18 @@ function PlayerOffers({ g, run, i, press }: GameProps & { run: CoopRun; i: numbe
   return (
     <Panel color={g.colors[i]} data-player={i} className="flex min-w-0 flex-1 flex-col gap-2 px-3.5 py-3 max-[700px]:px-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 className="m-0 text-lg text-(--pc)">Player {i + 1}</h2>
-        <span className={cx('state text-sm', picked === null ? 'opacity-75' : 'font-bold text-crew')}>{picked !== null ? 'Ready' : !g.touchUi && <KeysOf keys={g.config.controls.players[i]} />}</span>
+        <h2 className="m-0 min-w-0 truncate text-lg text-(--pc)">{nameOf(g, i)}{g.online && g.you === i && ' (you)'}</h2>
+        <span className={cx('state text-sm', picked === null ? 'opacity-75' : 'font-bold text-crew')}>{picked !== null ? 'Ready' : !mine ? 'Choosing' : !g.touchUi && <KeysOf keys={keys} />}</span>
       </div>
       <p className="m-0 text-sm">{crewLine(own)}</p>
-      {run.towed[i] && <p className="towed m-0 text-sm text-gold">{lostLine(i)}</p>}
-      <Upgrades run={own} label={`Player ${i + 1}'s upgrades`} />
+      {run.towed[i] && <p className="towed m-0 text-sm text-gold">{lostLine(g, i)}</p>}
+      <Upgrades run={own} label={`${nameOf(g, i)}'s upgrades`} />
       <div ref={offers} className="offers mt-auto flex flex-col gap-2 pt-1">
         {run.offers(i).map((offer, k) => {
           const { name, what, icon } = offerText(own, offer), chosen = picked === k;
           return (
-            <Button key={k} data-offer={`${i}.${k}`} aria-pressed={chosen} selected={choice === k} {...press(() => g.chooseCoop(i, k))}
-                    className={cx('flex scroll-my-3 flex-col items-start gap-0.5 px-3 py-2 text-left short:py-1', chosen && 'border-crew bg-white/10', picked !== null && !chosen && 'opacity-50')}>
+            <Button key={k} data-offer={`${i}.${k}`} aria-pressed={chosen} disabled={!mine} selected={choice === k} {...press(() => g.chooseCoop(i, k))}
+                    className={cx('flex scroll-my-3 flex-col items-start gap-0.5 px-3 py-2 text-left short:py-1', chosen && 'border-crew bg-white/10', picked !== null && !chosen && 'opacity-50', !mine && 'pointer-events-none')}>
               <span className="flex items-center gap-2 text-md font-bold">{icon && <Icon d={icon} className="size-4.5 text-gold" />}{name}</span>
               <span className="text-sm opacity-80">{what}</span>
             </Button>);
@@ -79,13 +89,13 @@ function PlayerOffers({ g, run, i, press }: GameProps & { run: CoopRun; i: numbe
 
 /** A fight is won: each player picks what their ship gets before the next. */
 export function CoopBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: ReactNode }) {
-  const run = g.coopRun, { players } = g.config.controls;
+  const run = g.coopRun, { players } = g.config.controls, plays = !g.spectating && !g.parted;
   useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down, k.primary]));
   const press = useFreshPress(g);
   if (!run) return null;
   const [a, b] = run.fight.ships;
   return (
-    <Overlay id="gauntlet-between" dense>
+    <Overlay id="gauntlet-between" bar={!!g.online && !g.parted} dense>
       <Title small color={g.colors[0]}>{wonTitle(run)}</Title>
       <p className="gained m-0 text-lg text-gold tabular-nums phone:text-md">{wonSub(run.gained, run.points)}</p>
       {roasts}
@@ -93,7 +103,7 @@ export function CoopBetween({ g, roasts, leave }: GameProps & { roasts: ReactNod
         {PLAYERS.map((i) => <PlayerOffers key={i} g={g} run={run} i={i} press={press} />)}
       </div>
       <p className="next m-0 text-center text-md">Next: <b className="cursor-help" data-tip-ship={a.id} style={{ color: g.colors[2] }}>{a.name}</b> and <b className="cursor-help" data-tip-ship={b.id} style={{ color: g.colors[3] }}>{b.name}</b>, {pilots(run)}</p>
-      <Hint>The next fight starts when both have picked.{run.picked.some((p) => p !== null) && ' Pick the same again to change your mind.'}</Hint>
+      {plays && <Hint>The next fight starts when {!g.online ? 'both' : g.online.covered ? 'you' : 'you both'} have picked.{(g.online ? run.picked[g.online.me] !== null : run.picked.some((p) => p !== null)) && ' Pick the same again to change your mind.'}</Hint>}
       {leave}
     </Overlay>);
 }
