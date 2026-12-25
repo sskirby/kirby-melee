@@ -1,7 +1,7 @@
 // The screens of a gauntlet for two: the menu's switch for it, what both pick between two fights, and how a run ended.
 // The rules are in src/coop.ts, and MatchFlow (src/match-flow.ts) runs it. What it shares with a run for one is in gauntlet-ui.tsx.
 
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { builtIn, crewLine, Icon, nameTimes, offerText, Upgrades, useFreshPress, wonSub, wonTitle } from './gauntlet-ui.tsx';
 import { coopHelp } from './how-to-play.tsx';
 import { keyLabel } from './input.ts';
@@ -46,6 +46,37 @@ export function coopNews({ coopRun: run }: Game): string {
 export const pickedNews = ({ coopRun: run }: Game): string =>
   (run ? PLAYERS.flatMap((i) => (run.picked[i] === null ? [] : [`Player ${i + 1} picked ${offerText(run.runs[i], run.offers(i)[run.picked[i]]).name}.`])).join(' ') : '');
 
+/** Player i's side of it: their ship, what is built into it, and what there is to pick from. */
+function PlayerOffers({ g, run, i, press }: GameProps & { run: CoopRun; i: number; press: ReturnType<typeof useFreshPress> }) {
+  const own = run.runs[i], picked = run.picked[i], choice = g.coopChoice[i], offers = useRef<HTMLDivElement>(null), before = useRef(choice);
+  // In a small window, what the keys move to may be out of sight.
+  useLayoutEffect(() => {
+    if (before.current !== choice) offers.current?.children[choice]?.scrollIntoView({ block: 'nearest' });
+    before.current = choice;
+  }, [choice]);
+  return (
+    <Panel color={g.colors[i]} data-player={i} className="flex min-w-0 flex-1 flex-col gap-2 px-3.5 py-3 max-[700px]:px-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 className="m-0 text-lg text-(--pc)">Player {i + 1}</h2>
+        <span className={cx('state text-sm', picked === null ? 'opacity-75' : 'font-bold text-crew')}>{picked !== null ? 'Ready' : !g.touchUi && <KeysOf keys={g.config.controls.players[i]} />}</span>
+      </div>
+      <p className="m-0 text-sm">{crewLine(own)}</p>
+      {run.towed[i] && <p className="towed m-0 text-sm text-gold">{lostLine(i)}</p>}
+      <Upgrades run={own} label={`Player ${i + 1}'s upgrades`} />
+      <div ref={offers} className="offers mt-auto flex flex-col gap-2 pt-1">
+        {run.offers(i).map((offer, k) => {
+          const { name, what, icon } = offerText(own, offer), chosen = picked === k;
+          return (
+            <Button key={k} data-offer={`${i}.${k}`} aria-pressed={chosen} selected={choice === k} {...press(() => g.chooseCoop(i, k))}
+                    className={cx('flex scroll-my-3 flex-col items-start gap-0.5 px-3 py-2 text-left short:py-1', chosen && 'border-crew bg-white/10', picked !== null && !chosen && 'opacity-50')}>
+              <span className="flex items-center gap-2 text-md font-bold">{icon && <Icon d={icon} className="size-4.5 text-gold" />}{name}</span>
+              <span className="text-sm opacity-80">{what}</span>
+            </Button>);
+        })}
+      </div>
+    </Panel>);
+}
+
 /** A fight is won: each player picks what their ship gets before the next. */
 export function CoopBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: ReactNode }) {
   const run = g.coopRun, { players } = g.config.controls;
@@ -59,30 +90,7 @@ export function CoopBetween({ g, roasts, leave }: GameProps & { roasts: ReactNod
       <p className="gained m-0 text-lg text-gold tabular-nums phone:text-md">{wonSub(run.gained, run.points)}</p>
       {roasts}
       <div className="flex w-[900px] max-w-[96vw] shrink-0 items-stretch gap-4 max-[700px]:gap-2">
-        {PLAYERS.map((i) => {
-          const own = run.runs[i], picked = run.picked[i];
-          return (
-            <Panel key={i} color={g.colors[i]} data-player={i} className="flex min-w-0 flex-1 flex-col gap-2 px-3.5 py-3 max-[700px]:px-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <h2 className="m-0 text-lg text-(--pc)">Player {i + 1}</h2>
-                <span className={cx('state text-sm', picked === null ? 'opacity-75' : 'font-bold text-crew')}>{picked !== null ? 'Ready' : !g.touchUi && <KeysOf keys={players[i]} />}</span>
-              </div>
-              <p className="m-0 text-sm">{crewLine(own)}</p>
-              {run.towed[i] && <p className="towed m-0 text-sm text-gold">{lostLine(i)}</p>}
-              <Upgrades run={own} label={`Player ${i + 1}'s upgrades`} />
-              <div className="offers mt-auto flex flex-col gap-2 pt-1">
-                {run.offers(i).map((offer, k) => {
-                  const { name, what, icon } = offerText(own, offer), chosen = picked === k;
-                  return (
-                    <Button key={k} data-offer={`${i}.${k}`} aria-pressed={chosen} selected={g.coopChoice[i] === k} {...press(() => g.chooseCoop(i, k))}
-                            className={cx('flex flex-col items-start gap-0.5 px-3 py-2 text-left short:py-1', chosen && 'border-crew bg-white/10', picked !== null && !chosen && 'opacity-50')}>
-                      <span className="flex items-center gap-2 text-md font-bold">{icon && <Icon d={icon} className="size-4.5 text-gold" />}{name}</span>
-                      <span className="text-sm opacity-80">{what}</span>
-                    </Button>);
-                })}
-              </div>
-            </Panel>);
-        })}
+        {PLAYERS.map((i) => <PlayerOffers key={i} g={g} run={run} i={i} press={press} />)}
       </div>
       <p className="next m-0 text-center text-md">Next: <b className="cursor-help" data-tip-ship={a.id} style={{ color: g.colors[2] }}>{a.name}</b> and <b className="cursor-help" data-tip-ship={b.id} style={{ color: g.colors[3] }}>{b.name}</b>, {pilots(run)}</p>
       <Hint>The next fight starts when both have picked.{run.picked.some((p) => p !== null) && ' Pick the same again to change your mind.'}</Hint>
@@ -100,5 +108,5 @@ export function coopResult(g: Game): Result | null {
     return { title: 'Gauntlet cleared!', color: g.colors[0], sub: `${each.join(' and ')} beat ${run.length === 1 ? 'the only pair that came' : `all ${run.length} pairs`}` };
   }
   const where = `fight ${number} of ${run.length}`;
-  return { title: 'Run over', color: g.colors[2], sub: (g.resultWorld ?? g.world)?.winner === -1 ? `All four ships were lost in ${where}` : `${ships.map((s) => s.name).join(' and ')} (${SKILL_NAMES[skill]}) won ${where}` };
+  return { title: 'Run over', color: g.colors[2], sub: g.world?.winner === -1 ? `All four ships were lost in ${where}` : `${ships.map((s) => s.name).join(' and ')} (${SKILL_NAMES[skill]}) won ${where}` };
 }

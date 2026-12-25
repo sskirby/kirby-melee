@@ -302,11 +302,11 @@ export abstract class MatchFlow {
   /** What is on the menu is a melee between two teams. */
   get inTeams(): boolean { return this.mode === 'melee' && this.twoTeams; }
 
-  /** What is on the menu is a gauntlet for two. Not by touch alone, which flies one ship. */
-  get inCoop(): boolean { return this.mode === 'gauntlet' && this.together && !this.touchOnly; }
+  /** What is on the menu is a gauntlet for two. */
+  get inCoop(): boolean { return this.mode === 'gauntlet' && this.together; }
 
   /** What is on the menu is today's run of the gauntlet, which is for one. */
-  get today(): boolean { return this.todayPicked && !(this.together && !this.touchOnly); }
+  get today(): boolean { return this.todayPicked && !this.together; }
 
   /** The ships that player i brings to the next match, with their partners if they have any. */
   fleetOf(i: number): Fleet {
@@ -421,9 +421,10 @@ export abstract class MatchFlow {
     this.oneHumanByTouch();
   }
 
-  /** Two people were remembered where only one can fly: the computer takes player 2. */
+  /** Two people were remembered where only one can fly: the computer takes player 2, and the gauntlet is for one. */
   protected oneHumanByTouch(): void {
     if (!this.touchOnly) return;
+    this.together = false;
     if (this.pair.every((p) => p.human)) this.pair[1].human = false;
     if (!this.online && this.crowd[1]) this.crowd[1].human = false;
   }
@@ -454,7 +455,7 @@ export abstract class MatchFlow {
 
   /** In the gauntlet: two players side by side, or one. */
   setTogether(on: boolean): void {
-    this.together = on;
+    this.together = on && !this.touchOnly;
     this.rememberChoices();
     this.render();
   }
@@ -1116,6 +1117,7 @@ export abstract class MatchFlow {
     this.trackMatch();
     this.gauntletStart = Date.now();
     this.runOf = this.runToSend = null; // (there is no leaderboard for two)
+    this.nameGiven();
     this.coopRun = new CoopRun(this.resolveShips().map((id) => this.ship(id)), this.config.ships, this.config.gauntlet, seed);
     this.startCoopFight(this.coopRun);
   }

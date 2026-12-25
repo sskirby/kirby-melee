@@ -148,7 +148,7 @@ test('whatever makes no sense in a saved list is left out', () => {
   const good = { at: 1, points: 5, won: 1, of: 8, ship: 'a', upgrades: [], repairs: 0, partner: { ship: 'b', upgrades: ['x'], repairs: 2 } };
   const bad = [null, 3, {}, { ...good, partner: undefined }, { ...good, partner: null }, { ...good, partner: { upgrades: [] } }, { ...good, partner: { ship: 4 } }, { ...good, points: -1 }];
   assert.deepEqual(parseCoopRuns(JSON.stringify([...bad, good])), [good]);
-  assert.deepEqual(parseCoopRuns(JSON.stringify([{ ...good, partner: { ship: 'b' } }])), [{ ...good, partner: { ship: 'b', upgrades: [], repairs: 0 } }]);
+  assert.deepEqual(parseCoopRuns(JSON.stringify([{ ...good, upgrades: ['y'], repairs: 3, partner: { ship: 'b' } }])), [{ ...good, upgrades: ['y'], repairs: 3, partner: { ship: 'b', upgrades: [], repairs: 0 } }]);
   for (const text of [null, '', '{', '{}', '7']) assert.deepEqual(parseCoopRuns(text), []);
 });
 

@@ -455,9 +455,9 @@ const OVER_NEWS: Record<Over, [one: string, more: string]> = {
 };
 
 /** What there is to say of the runs that wouldn't go by themselves, on the screen that is up. (The result screen has no room for all of it, and the menu comes next.) */
-export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'overlay' | 'mode' | 'gauntlet' | 'runToSend'>): string {
+export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'overlay' | 'mode' | 'gauntlet' | 'runToSend'> & Partial<Pick<Game, 'together'>>): string {
   const { unsent: { all, waiting }, stuck, unstuck, nameless, sending } = leaderboard;
-  const menu = g.overlay === 'menu' && g.mode === 'gauntlet', badNames = waiting.filter((u) => u.badName).length, others = waiting.length - badNames;
+  const menu = g.overlay === 'menu' && g.mode === 'gauntlet' && !g.together /* (two have no leaderboard on theirs) */, badNames = waiting.filter((u) => u.badName).length, others = waiting.length - badNames;
   if (!menu && !(g.gauntlet?.over && g.runToSend && !mayPress(sending))) return '';
   if (stuck) {
     if (nameless && menu) return SENT.nameless;

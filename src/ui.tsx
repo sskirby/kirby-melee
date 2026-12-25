@@ -165,7 +165,7 @@ function Announcer({ g }: GameProps) {
     tally: g.overlay === 'over' || g.overlay === 'replay' /* or it is read again afterwards */ ? (g.gauntlet || g.coopRun ? runScoreNews(g) : tallyNews(g)) : '',
     sending: g.overlay === 'over' || g.overlay === 'replay' ? sendingNews(g) : '',
     unsent: unsentNews(g),
-    deleting: g.overlay === 'menu' && g.mode === 'gauntlet' ? deletingNews(g) : '',
+    deleting: g.overlay === 'menu' && g.mode === 'gauntlet' && !g.inCoop ? deletingNews(g) : '',
     picked: g.overlay === 'gauntlet' ? pickedNews(g) : '',
     roasts: result ? roastLines(g).join(' ') : '',
     next: g.overlay === 'between' && !g.parted ? `Next: ${nextShips(g).join(' vs ')}.` : '',
@@ -536,7 +536,8 @@ function PickerKeys({ g, i, at }: PlayerProps & { at: Mode | 'budget' }) {
         ? <><Key code={k.thrust} />{k.down && <>/<Key code={k.down} /></>} move · {teams && !g.keys.isEnter(k.primary) && <><Key code={k.primary} /> keep · </>}<Key code={k.left} />/<Key code={k.right} /> {teams ? 'new team' : 'budget'}</>
         : <>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down</>}
       {g.inTeams && <> · <Key code={k.secondary} /> other team</>}
-      {g.mode !== 'melee' && !g.inCoop && <> · <Key code={k.secondary} /> {at === 'gauntlet' ? 'today\'s run' : at === 'duel' && i === 1 && g.picks[0].human ? 'human/CPU/target' : 'human/CPU'}</>}
+      {/* (Two in the gauntlet have no use for that key, but the line stays as high.) */}
+      {g.mode !== 'melee' && <span className={cx(g.inCoop && 'invisible')}> · <Key code={k.secondary} /> {at === 'gauntlet' ? 'today\'s run' : at === 'duel' && i === 1 && g.picks[0].human ? 'human/CPU/target' : 'human/CPU'}</span>}
     </>);
 }
 

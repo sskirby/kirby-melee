@@ -519,7 +519,7 @@ export class Game extends MatchFlow {
    */
   coopKeys(run: CoopRun): void {
     this.config.controls.players.forEach((k, i) => {
-      const { [i]: was } = this.coopChoice, fire = this.keys.consume(k.primary) && this.dialogGrace <= 0;
+      const { [i]: was } = this.coopChoice, fire = this.keys.consumeForScreen(k.primary) && this.dialogGrace <= 0;
       let choice = was;
       if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
       if (this.keys.consume(k.right) || (k.down && this.keys.consume(k.down))) choice = Math.min(run.offers(i).length - 1, choice + 1);

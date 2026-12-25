@@ -2,6 +2,7 @@
 // and the best runs. (Its rules: test/coop.test.ts. Layout: e2e/gauntlet.spec.ts.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { clearReports, counted } from './fakes/reports.ts'; // (first: see there)
 import { openGame, words, type BareGame } from './bare-game.ts';
 import type { NetLink } from '../src/net.ts';
 
@@ -72,17 +73,63 @@ test('that two play is remembered, and that player 1 picked today\'s run before'
   assert.equal(again.game.today, true);
 });
 
-test('by touch alone the gauntlet is for one', async () => {
-  const p = await coop();
-  p.game.touchOnly = p.game.touchUi = true;
-  p.game.render();
-  assert.ok(!p.game.inCoop && !p.shows('players-switch'));
-  p.game.startMatch({ seed: 5 });
-  assert.ok(p.game.gauntlet && !p.game.coopRun);
+test('by touch alone the gauntlet is for one, and a key press doesn\'t change what the menu says', async () => {
+  const saved = (await coop()).page.localStorage.all(), open = async () => { const p = await openGame({ saved, touch: true }); p.game.render(); return p; };
+  const p = await open(), { game } = p;
+  assert.ok(!game.inCoop && !p.shows('players-switch'));
+  game.setTogether(true);
+  assert.ok(!game.inCoop);
+  p.press('Enter');
+  assert.ok(game.gauntlet && !game.coopRun);
+  assert.equal(game.colors[1], game.config.game.render.playerColors[1]);
+  // There is a keyboard, so a second player can join.
+  const other = await open();
+  other.press('Slash');
+  assert.ok(other.game.inCoop && other.shows('players-switch'));
+});
+
+test('what waits to be sent to the leaderboard is no matter to two: nothing is said of it, and it goes as they start', async () => {
+  const p = await openGame(), { game } = p;
+  game.setMode('gauntlet');
+  game.startMatch({ seed: 5 });
+  Object.assign(game.world!.ships[0], { invuln: 99 });
+  p.destroy(1);
+  game.chooseOffer(0);
+  p.destroy(0);
+  game.runToSend = {} as typeof game.runToSend; // (as on the live site)
+  game.runOf = { day: 1, attempt: 1 };
+  game.showMenu();
+  Object.assign(game.leaderboard, { deleting: 'deleted' });
+  game.render();
+  assert.match(p.text('announcer'), /Your runs are deleted/);
+  game.setTogether(true);
+  assert.doesNotMatch(p.text('announcer'), /Your runs are deleted/);
+  let sent = 0;
+  game.nameGiven = () => { sent++; };
+  game.startMatch({ seed: 5 });
+  assert.equal(sent, 1);
+  win(p, 9, 9);
+  game.chooseCoop(0, 0);
+  game.chooseCoop(1, 0);
+  p.destroy(0, 1);
+  assert.ok(!p.shows('send-run'));
+  assert.match(p.text('over'), /Your best run yet!/);
+});
+
+test('player 2 has a colour of player 1\'s side, and the ships to come are built ahead', async () => {
+  const { game } = await coop(), { blue } = game.config.game.render.teamColors;
+  assert.deepEqual(game.colors.slice(0, 2), blue.slice(0, 2));
+  assert.deepEqual(game.nextShips().map((s) => s.id), [CONCORD, TALON]);
+  game.startMatch({ seed: 5 });
+  for (const s of game.world!.ships.slice(0, 2)) s.invuln = 99;
+  for (const s of game.world!.ships.slice(2)) game.world!.damageShip(s, 999);
+  while (game.state === 'playing') game.tick(1 / 60);
+  assert.deepEqual(game.nextShips(), game.coopRun!.start.ships);
 });
 
 test('a run for two: both fly and choose with their own keys, one is lost and comes back, both are lost and it is over', async () => {
   const p = await coop(), { game } = p;
+  clearReports();
   p.press('Enter');
   const run = game.coopRun!;
   assert.deepEqual([game.state, game.gauntlet, game.playersHere()], ['playing', null, [0, 1]]);
@@ -130,8 +177,15 @@ test('a run for two: both fly and choose with their own keys, one is lost and co
   assert.deepEqual(run.picked, [null, null], 'but can be taken back');
   p.press('KeyF');
   assert.match(offers(p, 1)[0], /^Repair/);
-  p.press('Period');
+  p.down('Period');
+  p.tick(20);
   assert.equal(game.state, 'playing');
+  assert.equal(game.world!.projectiles.length, 0, 'the key that settled it doesn\'t fire');
+  p.up('Period');
+  p.down('Period');
+  p.tick(2);
+  assert.ok(game.world!.projectiles.length, 'until it is pressed again');
+  p.up('Period');
   assert.equal(p.text('run-line'), `Fight 2 of 8 · ${run.points} points`);
   assert.deepEqual([run.runs[0].upgrades.length, run.runs[1].repairs], [1, 1]);
   assert.deepEqual(game.world!.ships.map((s) => s.cfg), run.start.ships);
@@ -139,6 +193,7 @@ test('a run for two: both fly and choose with their own keys, one is lost and co
 
   const { points } = run;
   p.destroy(0, 1);
+  assert.deepEqual(counted.filter((c) => /^(match|gauntlet)\//.test(c)), ['match/gauntlet/two-players', 'gauntlet/coop-won-1']);
   assert.match(p.text('over'), /^Run over/);
   assert.match(p.text('over'), /.* and .* \(Easy\) won fight 2 of 8/);
   assert.equal(p.text('run-points'), `${points} points`);
@@ -183,7 +238,13 @@ test('it can be paused and ended, and what comes after it is as it was', async (
   assert.equal(p.text('btn-quit'), 'End the run');
   p.press('Escape');
   win(p, 9, 9);
-  game.chooseCoop(0, 1);
+  settle(p);
+  p.press('KeyS');
+  p.press('KeyF');
+  game.chooseCoop(1, 0);
+  assert.equal(game.coopRuns[0].upgrades.length + game.coopRuns[0].repairs, 1, 'what was just picked is saved');
+  win(p, 9, 9);
+  assert.deepEqual(highlighted(p), [0, 0], 'from the top again');
   p.down('Escape');
   p.tick(80);
   p.up('Escape');

@@ -87,6 +87,10 @@ test('after three failed tries alone, one button sends every run', async () => {
   assert.deepEqual(errors.map(({ err, tags }) => [err.message, tags]), [['A run can\'t be sent to the leaderboard', { why: 'down' }]], 'once');
   assert.match(p.text('gauntlet'), /A run you sent hasn't reached the leaderboard yet\./);
   assert.match(p.text('announcer'), /hasn't reached/);
+  // Two players have their ship lists in the place of all that.
+  p.game.setTogether(true);
+  assert.doesNotMatch(p.text('announcer'), /hasn't reached/);
+  p.game.setTogether(false);
   game.leaderboard.nextRun();
   await game.leaderboard.send(run(2), 'Ann');
   assert.match(p.text('gauntlet'), /2 runs you sent haven't reached/);

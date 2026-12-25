@@ -437,7 +437,7 @@ test('the player\'s keys take the focus back from "End the run"', async ({ page 
   expect(await state(page)).toBe('playing');
 });
 
-for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [1024, 768], [768, 1024], [1180, 820]]], [false, [[960, 640], [1024, 640], [1280, 720], [1400, 900], [1920, 1080]]]] as const) {
+for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [1024, 768], [768, 1024], [1180, 820]]], [false, [[960, 640], [960, 800], [1024, 640], [1280, 720], [1400, 900], [1920, 1080]]]] as const) {
   test.describe(hasTouch ? 'on a phone or tablet' : 'on a computer', () => {
     test.use({ hasTouch, isMobile: hasTouch });
 
@@ -484,8 +484,10 @@ for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [10
         if (hasTouch) continue;
         await page.locator('#players-switch button', { hasText: 'Two' }).click();
         await expect(page.locator('#players .player')).toHaveCount(2);
-        const two = (await layout()).filter((box, i) => box.some((v, j) => typeof v === 'number' && Math.abs(v - (picking[i][j] as number)) > 8));
+        const two = (await layout()).filter((box, i) => box.some((v, j) => typeof v === 'number' && Math.abs(v - (picking[i][j] as number)) > 2));
         expect(two, `for two at ${width}x${height}`).toEqual([]);
+        const box = await page.locator('#menu .intro').evaluate((el) => el.scrollHeight - el.clientHeight);
+        expect(box, `the text for two fits at ${width}x${height}`).toBeLessThanOrEqual(0);
         expect(await covering(), `for two at ${width}x${height}`).toEqual({ hit: [], cards: 2 });
         await page.locator('#players-switch button', { hasText: 'One' }).click();
       }
@@ -630,3 +632,20 @@ for (const [width, height] of [[960, 640], [1280, 720]] as const) {
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, 'no box of the HUD lies over another').toBe(true)));
   });
 }
+
+test('with more choices than a small window holds, what the keys move to is in view', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 560 });
+  await openGame(page, { tweaks: { 'config/gauntlet.json': { choices: 6 } } });
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setMode('gauntlet');
+    k.setTogether(true);
+    k.startMatch({ seed: 5 });
+    for (const s of k.world!.ships.slice(2)) k.world!.damageShip(s, 999);
+    while (k.state === 'playing') k.tick(1 / 60);
+  });
+  const last = page.locator('#gauntlet-between [data-offer="1.5"]');
+  for (let i = 0; i < 5; i++) await press(page, 'ArrowDown');
+  await expect(last).toHaveClass(/\bsel\b/);
+  await expect(last).toBeInViewport({ ratio: 1 });
+});

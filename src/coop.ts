@@ -95,7 +95,7 @@ export function parseCoopRuns(text: string | null): CoopRecord[] {
   try { saved = JSON.parse(text ?? 'null'); } catch { saved = null; }
   if (!Array.isArray(saved)) return [];
   return saved.flatMap((r: Partial<CoopRecord> | null) => {
-    const [own] = parseRuns(JSON.stringify([r])), [theirs] = parseRuns(JSON.stringify([{ ...r, ...r?.partner, ship: r?.partner?.ship }]));
+    const [own] = parseRuns(JSON.stringify([r])), [theirs] = parseRuns(JSON.stringify([{ at: r?.at, points: r?.points, won: r?.won, of: r?.of, ...r?.partner }]));
     return own && theirs ? [{ ...own, partner: { ship: theirs.ship, upgrades: theirs.upgrades, repairs: theirs.repairs } }] : [];
   }).reduce<CoopRecord[]>(withCoopRun, []);
 }

@@ -371,7 +371,7 @@ the same points, usually within a few minutes ([how it works](leaderboard/README
 Below the leaderboard it says how many runs were sent from that browser: hold **Delete my runs** for a second to erase them. Once the browser's data is cleared, or on another device, the button can't find them.
 
 **Two players** can fly it side by side at one keyboard: press **Two** at the top of the menu, or player 2's special key. Eight pairs of computer ships come,
-both ships of a pair from the scores of that fight. Each player keeps their own crew and picks their own repairs and upgrades: between fights each chooses with their own up and
+both ships of a pair from the scores of that fight, or the nearest if those ships have all come. Each player keeps their own crew and picks their own repairs and upgrades: between fights each chooses with their own up and
 down keys and settles it with their fire key, and the next fight starts once both have. Their shots pass through each other, but hard bumps hurt. A ship that is lost
 in a fight its partner wins is towed home with about a quarter of its crew (`towedCrew` and `crewBackPerWin`). With both lost the run is over. The two have one score, the points of both together, and a list of best
 runs of their own on the result screen. There is no daily run and no leaderboard for two, and on a touch screen without a keyboard the gauntlet is for one.
