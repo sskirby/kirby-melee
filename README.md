@@ -400,6 +400,9 @@ campaign has a new map. It is saved in the browser after every step, and goes on
   destroy gives a **scan** of it, and two scans of a kind are a blueprint to build it from. Derelicts have whole blueprints aboard.
 - **Improvements** come from research stations. Pick one of three, and the blueprint that gets it: every ship of that kind has it from then on, those in your
   fleet too. They are the gauntlet's upgrades, and two that make a ship cheaper to build. A blueprint has room for three.
+- **The ark** gets better too, for metal, at any time: longer sensors, a faster drive, bigger docks, another probe, a sick bay. Rare parts are at old shipyards. Copy the plans and be gone,
+  and you can build the part from then on, or beat the guards and have one fitted for free.
+- **Aces** are ships that have been in three battles you won. They get a name of their own, and you pick one of three perks for them. It is lost with the ship.
 - **Quests** come from calls for help on the map. Go there to hear what it is about, and take it on if you like: a hex to reach, a duel, a ship to lend, a choice at the end.
   You can have two at a time, and each has to be done within a few turns. Its hex is marked **!** on the map.
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first

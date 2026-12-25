@@ -767,6 +767,29 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `improvements[].build.metal` | The metal. |
 | `improvements[].build.crew` | The crew. The ship still has all of its own. |
 | `improvements[].room` | How much of a blueprint's room it takes: other improvements take 1. |
+| `refits` | What makes the ark itself better. The player buys them with metal, each once. Rare ones have to be found. |
+| `refits[].id` | A name for the game to tell it by: every one needs its own. |
+| `refits[].name` | What it is called. |
+| `refits[].icon` | Its picture, as improvements[].icon. |
+| `refits[].description` | What the player reads about it. |
+| `refits[].metal` | The metal it costs. |
+| `refits[].rare` | It isn't for sale until the ark has found the plans of it, or it is found whole (places[].options[].gives). |
+| `refits[].adds` | What the ark has more of from then on, as in `ark` and `probes`. |
+| `refits[].adds.moves` | Hexes that it goes in a turn. |
+| `refits[].adds.sight` | Hexes around it that it uncovers. |
+| `refits[].adds.signals` | Hexes from which it notices that something is there. |
+| `refits[].adds.docks` | Docks. |
+| `refits[].adds.probes` | Probes that it carries. |
+| `refits[].adds.metal` | Metal that comes in every turn. |
+| `refits[].alarm` | Multiplies how much the alarm rises by itself every turn. |
+| `refits[].unseen` | The Dominion's ships see the ark from this many hexes less, but always from beside it (patrols.sight). |
+| `refits[].soonerAces` | How many wins less a ship needs to be an ace, but always one. |
+| `refits[].saves` | The part of the crew lost in a battle that comes back to the ark (0.5 is half). |
+| `aces` | Ships of the fleet that have won battles, and get a name and a perk of their own for it. |
+| `aces.wins` | How many battles a ship has to win, and to come home from. |
+| `aces.choices` | How many perks there are to choose from. |
+| `aces.names` | The names that they get. |
+| `aces.perks` | The gauntlet's upgrades that can be a perk: the `id` of each (gauntlet.json upgrades[]). One that isn't there is never offered. A perk comes on top of what the ship's blueprint has, beyond an upgrade's `limit` too. |
 | `quests` | Short jobs for the ark, which calls on the map lead to (places[].options[].quest). |
 | `quests.carried` | How many the player can have at once. |
 | `quests.list` | The quests. Each comes up once in a campaign at most. |
@@ -798,7 +821,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].steps[].choose[].gives` | What it brings, as `gives` of a quest. |
 | `quests.list[].steps[].choose[].gives.*` | See `gives` of a quest. |
 | `quests.list[].gives` | What it brings after the last step, if that isn't `choose`. |
-| `quests.list[].gives.*` | `metal`, `crew`, `blueprints` of ships that can't be built yet and `improvements`, as many as it says; with `ship` the ship that the quest is about joins the fleet; with `blueprint` that ship can be built, or another if it already can; `weakens` is how much of their crew the guards of the nearest place that can be held have in their next battle (0.5 is half); `alarm` is how much the alarm rises. |
+| `quests.list[].gives.*` | `metal`, `crew`, `blueprints` of ships that can't be built yet and `improvements`, `refits` and `plans`, as many as it says; with `ship` the ship that the quest is about joins the fleet; with `blueprint` that ship can be built, or another if it already can; `weakens` is how much of their crew the guards of the nearest place that can be held have in their next battle (0.5 is half); `alarm` is how much the alarm rises. |
 | `quests.list[].failed` | What the player reads if the time is up or the battle is lost. |
 | `dominion` | The ships the Dominion flies. |
 | `flagship` | The Dominion's flagship. Beating it wins the campaign. |
@@ -813,7 +836,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `flagship.escorts.hazards` | How many hazards the last battle has: "low", "normal" or "high". |
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
-| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol" or "gate". |
+| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol", "gate" or "shipyard". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
@@ -832,6 +855,8 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].gives.metal` | Metal. |
 | `places[].options[].gives.crew` | People who come aboard the ark. |
 | `places[].options[].gives.blueprints` | Blueprints of ships that can't be built yet. Guards that were beaten give away their own first. (Scans of them come on top.) |
+| `places[].options[].gives.refits` | Rare improvements of the ark (refits[].rare), fitted at once and for nothing. |
+| `places[].options[].gives.plans` | Plans of rare improvements of the ark, which it can then buy. |
 | `places[].options[].gives.improvements` | Improvements for a blueprint. For each the player picks one of a few, and the blueprint that gets it. |
 | `places[].options[].holds` | The place is yours from then on, and brings `eachTurn`. Otherwise it is gone. |
 | `places[].options[].quest` | Take on one of the `quests`, a different one each time. It has no guards then, and takes none of the ark's time. |

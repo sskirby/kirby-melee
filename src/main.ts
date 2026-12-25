@@ -120,8 +120,8 @@ export class Game extends MatchFlow {
   readonly portraits = new Portraits(() => this.renderer, () => this.render());
   /** The hex the player looks at on the campaign's map. Null: the ark's. */
   mapCursor: Hex | null = null;
-  /** The map's panel lists the ships that can be built. */
-  buildList = false;
+  /** The list in the map's panel: the ships that can be built, what makes the ark better, or the perks of a new ace. */
+  list: 'ships' | 'ark' | 'ace' | null = null;
   /** The player is picking a way to send a probe. */
   probing = false;
   /** What a blueprint has just got, for a screen reader. */
@@ -337,7 +337,7 @@ export class Game extends MatchFlow {
 
   setOverlay(name: Overlay): void {
     $('#tweaks').hidden = name !== 'tweaks' || !this.editor; // the config editor is drawn by editor.ts, not ui.tsx (but for LoadingEditor)
-    if (name === 'campaign') { this.mapCursor = null; this.buildList = this.probing = false; this.improvedNow = ''; this.improving = this.campaign?.choices.length && !this.campaign.battle ? '' : null; }
+    if (name === 'campaign') { this.mapCursor = null; this.probing = false; this.improvedNow = ''; this.list = this.campaign?.newAce ? 'ace' : null; this.improving = this.campaign?.choices.length && !this.campaign.battle ? '' : null; }
     if (name === 'pause') this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
     super.setOverlay(name);
   }
@@ -679,7 +679,7 @@ export class Game extends MatchFlow {
 
   pointAt(h: Hex): void {
     this.mapCursor = h;
-    this.buildList = false;
+    this.list = null;
     this.improving = null;
     this.render();
   }
@@ -691,8 +691,8 @@ export class Game extends MatchFlow {
     this.render();
   }
 
-  showBuildList(on: boolean): void {
-    this.buildList = on;
+  showList(list: typeof this.list): void {
+    this.list = list;
     this.render();
   }
 
@@ -709,6 +709,19 @@ export class Game extends MatchFlow {
     const name = (one: { name: string } | undefined) => one?.name ?? '';
     const news = `The ${name(this.shipById(ship))} has ${name(campaign.choices.find((i) => i.id === improving))} now.`;
     this.onMap((c) => { this.improvedNow = news; c.improve(ship, improving); this.improving = c.choices.length ? '' : null; });
+  }
+
+  /** Buy a part of the ark. */
+  buyPart(id: string): void {
+    const one = this.campaign?.knownRefits.find((r) => r.id === id);
+    if (one && this.campaign!.canRefit(id)) this.onMap((c) => { this.improvedNow = `The ark has this now: ${one.name}.`; return c.refit(id); });
+  }
+
+  /** Give the new ace this perk (id), and go on to the next ace if there is one. */
+  choosePerk(perk: string): void {
+    const { ship, perks } = this.campaign?.newAce ?? {}, one = perks?.find((p) => p.id === perk);
+    if (!ship || !one) return;
+    this.onMap((c) => { c.choosePerk(perk); this.improvedNow = `${ship.name} has ${one.name} now.`; this.list = c.newAce ? 'ace' : null; });
   }
 
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
@@ -728,7 +741,7 @@ export class Game extends MatchFlow {
   /** On the campaign's map: either player's keys move the cursor, Space does the first thing there is to do there, and Enter ends the turn: apart, so that nobody ends one by mistake. */
   campaignKeys(campaign: Campaign): void {
     const act = this.keys.consumeForScreen('Space'), end = this.keys.consumeEnter(); // first, as in pauseKeys
-    const listed = this.buildList || this.improving !== null /* which have buttons of their own */, { width, height } = campaign.rules.map;
+    const listed = this.list || this.improving !== null /* which have buttons of their own */, { width, height } = campaign.rules.map;
     let { row, col } = this.cursor;
     for (const k of this.steering) {
       if (this.keys.consumeRepeating(k.left)) col--;
@@ -1105,7 +1118,7 @@ export class Game extends MatchFlow {
       else if (this.state === 'playing' || this.state === 'paused') this.pauseOrWait();
       else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
-      else if (this.state === 'between' && this.campaign && this.buildList) this.showBuildList(false);
+      else if (this.state === 'between' && this.campaign && this.list) this.showList(null);
       else if (this.state === 'between' && this.campaign && this.probing) this.aimProbe(false);
       else if (this.state === 'between' && this.campaign && this.improving !== null) this.showImprovements(null);
       else if (this.state === 'between' && this.campaign) this.showMenu(); // (nothing is lost: it is kept)
