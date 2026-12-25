@@ -162,6 +162,7 @@ export class BareGame {
 
   /** Destroy these players' ships, and play on until the match or duel is called. */
   destroy(...players: number[]): void {
+    this.tickUntil(() => this.game.startsIn <= 0, 200); // (a campaign's battle counts down first)
     this.strike(...players);
     this.tickUntil(() => this.game.state !== 'playing', 300);
   }
