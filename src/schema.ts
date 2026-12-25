@@ -262,9 +262,10 @@ function resolve(schema: Schema, root: Schema): { schema: Schema; name?: string 
   let name: string | undefined;
   while (schema.$ref) {
     name ??= schema.$ref.replace('#/definitions/', '');
-    const { $ref, minimum, maximum } = schema;
+    const { $ref, minimum, maximum, exclusiveMinimum, exclusiveMaximum } = schema;
     schema = root.definitions![$ref.replace('#/definitions/', '')];
-    if (minimum !== undefined || maximum !== undefined) schema = { ...schema, ...(minimum !== undefined && { minimum }), ...(maximum !== undefined && { maximum }) };
+    const limits = Object.entries({ minimum, maximum, exclusiveMinimum, exclusiveMaximum }).filter(([, limit]) => limit !== undefined);
+    if (limits.length) schema = { ...schema, ...Object.fromEntries(limits) };
   }
   return { schema, name };
 }

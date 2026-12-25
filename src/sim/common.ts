@@ -66,4 +66,7 @@ export function withAttacks(world: World, act: () => void): void {
 /** Whether a shot or drone was launched in the turns the ships are taking. No beam aims at or hits it: the ship that comes later would see it, and the first not. */
 export const isNew = (world: World, e: { id: number }) => !!world.turns && e.id >= world.turns.firstNew;
 
+/** Whether a shot flies free: nothing touches one that hangs on a claw, or a claw that holds on to a ship. */
+export const isLoose = (p: Projectile): boolean => p.alive && !p.held && !p.grip;
+
 export const isCloaked = (t: { kind: string } & Partial<Pick<Ship, 'cloak'>>) => t.kind === 'ship' && (t.cloak ?? 0) > 0;
