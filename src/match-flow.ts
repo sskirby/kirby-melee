@@ -26,7 +26,7 @@ import { packInput } from './net.ts';
 import { KeyLog } from './run-keys.ts';
 import { asSentRun, MAX_RUN_STEPS, type SentRun } from './sent-run.ts';
 import { forSeats, NO_TALLY, withResult, type Tally } from './tally.ts';
-import { drawFleet, fitFleets, keptOf, sideBudget, sideSizes, takeSides, toggleKept, usualBudget, type Fleet, type SideFleet } from './fleets.ts';
+import { drawFleet, fitFleets, keptOf, sideBudget, sideSizes, takeSides, toggleKept, usualBudget, wholeCents, type Fleet, type SideFleet } from './fleets.ts';
 import { starters } from './sides.ts';
 import { teamFits, TeamMatch, type DuelResult } from './teams.ts';
 import { countEvent, type MatchStats } from './telemetry.ts';
@@ -356,7 +356,7 @@ export abstract class MatchFlow {
   /** As everywhere else, the least wins if tweaks put it above the most. */
   withinBudgets(budget: number): number {
     const { minBudget, maxBudget } = this.config.teams;
-    return Math.max(minBudget, Math.min(maxBudget, budget));
+    return wholeCents(Math.max(minBudget, Math.min(maxBudget, budget)));
   }
 
   /** The menu was changed here: remember it for the next visit, unless it is for playing online. */
@@ -579,7 +579,7 @@ export abstract class MatchFlow {
     if (!this.inTeams || !this.mayBudgetTeams) return;
     const usual = usualBudget(crowd, teams), budget = sideBudget(crowd, side, fleet.budget + dir * teams.budgetStep - usual, teams);
     if (budget === fleet.budget) return;
-    fleet.extra = budget === sideBudget(crowd, side, 0, teams) ? 0 : budget - usual;
+    fleet.extra = budget === sideBudget(crowd, side, 0, teams) ? 0 : wholeCents(budget - usual);
     this.settleTeams();
     this.fleetsChanged();
   }

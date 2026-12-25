@@ -4,6 +4,7 @@
 // How a match ends is also modelled in tla/Match.tla. What shows on the screen is in test/online-screens.test.ts.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { byId } from './arena.ts';
 import { room, browser, shipped, sleepThrough, wait, Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { GameState } from '../src/match-flow.ts';
@@ -374,6 +375,11 @@ test('the host refuses a guest team over its budget, and unreadies when the gues
   assert.equal(guest.mode, 'team');
   const theirs = host.picks[1].team;
   assert.deepEqual(theirs, guest.picks[1].team);
+
+  // A budget with no end of decimals would cover the buttons beside it.
+  host.online!.receive(pickOf(guest, { budget: 60.12345678901234 }));
+  assert.equal(host.picks[1].budget, 60.12);
+  host.online!.receive(pickOf(guest));
 
   // A modified guest claims the whole roster on its budget and says it's ready: refused.
   host.online!.setReady();
@@ -1409,15 +1415,16 @@ test('a match sent to a guest who has begun one, or without saying how many had 
   assert.equal(s.guest.state, 'playing');
 });
 
-test('a guest back in a team battle takes both budgets from the host, so that a rematch with the same teams can begin', async () => {
+for (const fraction of [0, 0.4]) test(`a guest back in a team battle takes both budgets from the host, so that a rematch with the same teams can begin (scores of x + ${fraction})`, async () => {
+  const cost = { 'config/ships/red_marlin.json': { score: byId('red_marlin').score + fraction } } as TweakFiles;
   const r = await withToken(async () => {
-    const r = await room();
+    const r = await room({ host: cost, guest: cost });
     r.host.setMode('team');
     r.settle();
     // More than a page asks for at first.
-    const team: string[] = [];
-    let budget = 0;
-    for (const s of r.guest.config.ships) if (budget <= r.guest.config.teams.defaultBudget) { team.push(s.id); budget += s.score; }
+    const team = ['red_marlin'];
+    let budget = r.guest.ship('red_marlin').score;
+    for (const s of r.guest.config.ships) if (s.id !== 'red_marlin' && budget <= r.guest.config.teams.defaultBudget) { team.push(s.id); budget += s.score; }
     for (const g of [r.host, r.guest]) g.pick({ budget, team });
     r.settle();
     r.ready();

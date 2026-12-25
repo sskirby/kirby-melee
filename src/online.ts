@@ -67,7 +67,7 @@ import { seatToken, rememberSeat, type RoomToReopen } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { MELEE_SEATS, seatNames, type Leaving, type MatchFlow, type PlayerPick } from './match-flow.ts';
 import { MeleeRoom } from './melee.ts';
-import type { SideFleet } from './fleets.ts';
+import { wholeCents, type SideFleet } from './fleets.ts';
 import type { DuelResult } from './teams.ts';
 import { NO_TALLY, packTally, unpackTally, type Tally } from './tally.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
@@ -1775,7 +1775,7 @@ export class OnlineSession {
     const fleets = sent.map((f: { [K in keyof FleetView]?: unknown } | null): SideFleet | null => {
       const team = checkTeam(f?.team, (id) => !!this.game.shipById(id)), { budget, kept } = f ?? {};
       if (!team || !isNum(budget) || !Array.isArray(kept) || !kept.every((k) => isInt(k) && k in team)) return null;
-      return { team, budget, extra: 0, keep: { of: String(team), places: kept } };
+      return { team, budget: wholeCents(budget), extra: 0, keep: { of: String(team), places: kept } };
     });
     return fleets.every((f) => f !== null) ? fleets : null;
   }

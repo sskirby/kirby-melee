@@ -69,6 +69,28 @@ test('budgets with a fraction are the same for everyone, who can all get ready',
   }
 });
 
+test('steps of a fraction leave a budget as short as it was, and one back where it began is the usual one', async () => {
+  const r = await melee(2, { host: { 'config/teams.json': { budgetStep: 0.1 } } }), { host } = r;
+  const steps = (dir: number, step: () => void) => { for (let i = 0; i < 3; i++) step(); r.settle(); return r.all((g) => [g.crowd[0].budget, g.fleets[0]?.budget, dir]); };
+  assert.deepEqual(steps(1, () => host.stepBudget(0, 1)), [[60.3, undefined, 1], [60.3, undefined, 1]]);
+  steps(-1, () => host.stepBudget(0, -1));
+  assert.equal(host.crowd[0].chosen, undefined);
+  host.setTwoTeams(true);
+  assert.deepEqual(steps(1, () => host.stepSideBudget(0, 1)).map((x) => x[1]), [60.3, 60.3]);
+  steps(-1, () => host.stepSideBudget(0, -1));
+  assert.deepEqual([host.fleets[0].budget, host.fleets[0].extra], [60, 0]);
+});
+
+test('a "ready" that crosses a small step of the other team\'s budget does not count', async () => {
+  const r = await melee(2, { host: { 'config/teams.json': { budgetStep: 0.25 } } });
+  r.host.setTwoTeams(true);
+  r.settle();
+  r.guest.online!.setReady();
+  r.host.stepSideBudget(r.host.crowd[0].side!, 1);
+  r.settle();
+  for (const g of r.all((g) => g)) assert.equal(!!g.crowd[1].ready, false);
+});
+
 test('each player draws their own team, which the others see', async () => {
   const r = await melee(3);
   const third = r.watchers[0], before = teams(third);

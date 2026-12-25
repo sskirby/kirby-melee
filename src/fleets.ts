@@ -57,12 +57,18 @@ export function takeSides(crowd: Seated[], together: boolean): void {
   if (mover) mover.side = 1 - larger;
 }
 
+/**
+ * A budget to the hundredth: tweaks may leave it with a fraction, and steps of 0.1 would soon make it 60.300000000000004.
+ * One that has been through this stays as it is, so that everyone online has the same.
+ */
+export const wholeCents = (budget: number): number => Math.round(budget * 100) / 100;
+
 /** What both sides may spend: as much as the players of the larger one would in a melee without teams, if that is allowed. */
-export const usualBudget = (crowd: readonly Seated[], { meleeBudget, maxBudget }: TeamsConfig): number => Math.min(maxBudget, meleeBudget * Math.max(...sideSizes(crowd)));
+export const usualBudget = (crowd: readonly Seated[], { meleeBudget, maxBudget }: TeamsConfig): number => wholeCents(Math.min(maxBudget, meleeBudget * Math.max(...sideSizes(crowd))));
 
 /** ...and one of them with this much extra, within the limits: at least what a player alone has to for each of its players. */
 export const sideBudget = (crowd: readonly Seated[], side: number, extra: number, rules: TeamsConfig): number =>
-  Math.max(rules.minBudget * Math.max(1, sideSizes(crowd)[side]), Math.min(rules.maxBudget, usualBudget(crowd, rules) + extra));
+  wholeCents(Math.max(rules.minBudget * Math.max(1, sideSizes(crowd)[side]), Math.min(rules.maxBudget, usualBudget(crowd, rules) + extra)));
 
 /** Both sides' fleets as they should be for these players: those that still fit stay as they are. */
 export function fitFleets(fleets: readonly SideFleet[], crowd: readonly Seated[], ships: ShipConfig[], rules: TeamsConfig): SideFleet[] {
