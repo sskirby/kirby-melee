@@ -2,7 +2,7 @@
 // Nothing is drawn (test/bare-game.ts), so how it looks, and that the shaders compile, is checked in e2e/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Color, NormalBlending } from 'three';
+import { Color, NormalBlending, Quaternion, Vector3 } from 'three';
 import type { Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
@@ -831,15 +831,51 @@ test('a klaw goes out on its chain with its jaws open, shuts them on what it cat
   const claw = w.projectiles[0], view = r.views.get(claw.id) as unknown as { open: number };
   assert.deepEqual([chain.mesh.visible, onCrane()], [true, 1]);
   const gape = view.open, links = chain.mesh.count;
-  play(k, 25);
-  assert.equal(rock.held?.by, claw.id);
+  const { obj } = rockOf(k, rock.id), tumbling = obj.quaternion.clone();
+  while (!rock.held) k.tick(1 / 60);
+  assert.ok(obj.quaternion.angleTo(tumbling) > 0.02);
+  assert.equal(rock.held.by, claw.id);
   assert.ok(chain.mesh.count > links, 'a longer chain');
+  k.tick(1 / 60);
+  const { quaternion } = obj, caught = quaternion.clone(), clawView = r.views.get(claw.id)!.obj as SolidMesh, pointed = clawView.rotation.z;
+  play(k, 10);
   assert.ok(view.open < gape - 0.2, 'shut on the rock');
-  play(k, 120);
+  while (!claw.whirl) k.tick(1 / 60);
+  assert.ok(quaternion.angleTo(caught) < 0.01, 'the rock no longer tumbles');
+  play(k, 45);
+  const turned = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), clawView.rotation.z - pointed);
+  assert.ok(quaternion.angleTo(turned.multiply(caught)) < 0.01, 'and turns only as the claw does');
+  assert.ok(quaternion.angleTo(caught) > 1);
+  play(k, 45);
   assert.deepEqual([!!claw.whirl, chain.mesh.visible, onCrane()], [true, true, 1], 'whirling its catch round the ship');
   while (rock.alive) k.tick(1 / 60);
   const { pool } = r.rockChunks, chunks = pool.items.slice(0, pool.live), mean = (of: 'vx' | 'vy') => chunks.reduce((sum, c) => sum + c[of], 0) / chunks.length;
   assert.ok(chunks.length && Math.hypot(mean('vx') - s.vx, mean('vy') - s.vy) < 60, 'its splinters stay at the ship, and are not flung on round the circle');
   play(k, 60);
   assert.deepEqual([claw.alive, chain.mesh.visible, onCrane()], [false, false, 0]);
+});
+
+test('a mine turns slowly, but in the jaws of a claw only as that does', async () => {
+  const { k, w, r } = await fighting(['scrap_krusha', 'mire_leech']);
+  use(w, w.ships[1], 'secondary');
+  const [mine] = w.projectiles;
+  Object.assign(mine, { held: { by: -1, side: 0, x: 0, y: 0 } });
+  const turnsBy = (move: () => void) => { r.render(w, 0); const { obj } = r.views.get(mine.id)!, was = obj.rotation.z; move(); r.render(w, 0.1); return obj.rotation.z - was; };
+  near(turnsBy(() => {}), 0, 1e-9);
+  near(turnsBy(() => { (mine as { angle: number }).angle += 0.3; }), 0.3, 1e-9);
+  delete mine.held;
+  near(turnsBy(() => {}), 0.2, 1e-9);
+
+  // A rock that is let go, and caught again by a claw that has turned meanwhile, doesn't snap round to it.
+  use(w, w.ships[0], 'secondary');
+  const claw = w.projectiles.find((p) => p.tether)! as { id: number; angle: number }, rock = w.asteroids[0], held = { by: claw.id, side: 0, x: 0, y: 0 };
+  rock.held = held;
+  r.render(w, 0);
+  delete rock.held;
+  r.render(w, 0);
+  const { quaternion } = rockOf(k, rock.id).obj, was = quaternion.clone();
+  claw.angle += 2;
+  rock.held = held;
+  r.render(w, 0);
+  assert.ok(quaternion.angleTo(was) < 1e-6);
 });

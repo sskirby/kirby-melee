@@ -68,7 +68,11 @@ export function updateProjectile(world: World, p: Projectile): void {
       limitSpeed(p, top);
     }
   }
-  world.integrate(p, p.gravity);
+  if (p.tether) {
+    // As fast as its chain is let out, however fast the ship flies after it: not held back by the top speed of all things, nor on its way home (updateClaw).
+    if (p.gravity) world.applyGravity(p, dt);
+    world.arena.shift(p, p.vx * dt, p.vy * dt);
+  } else world.integrate(p, p.gravity);
   if (p.vx || p.vy) p.angle = courseOf(p);
 
   // Proximity mines.
