@@ -709,6 +709,12 @@ export class Game extends MatchFlow {
     if (this.campaign && (this.campaign.state.ark !== at || this.campaign.caughtBy)) this.mapCursor = null; // on to where the ark is now, or who caught it
   }
 
+  /** The same for the buttons of the fleet. What the map says above them stays, so that they don't move away from under the finger. */
+  onFleet(what: (campaign: Campaign) => unknown): void {
+    const { improvedNow, campaignNews } = this;
+    this.onMap((c) => { what(c); this.improvedNow = improvedNow; return campaignNews; });
+  }
+
   /** On the campaign's map: either player's keys move the cursor, Space does the first thing there is to do there, and Enter ends the turn: apart, so that nobody ends one by mistake. */
   campaignKeys(campaign: Campaign): void {
     const act = this.keys.consumeForScreen('Space'), end = this.keys.consumeEnter(); // first, as in pauseKeys
