@@ -409,10 +409,16 @@ test('the numbers of a countdown for two come out of both ships, while the start
   k.setTwoTeams(true);
   k.addSeat('player 2');
   k.crowd.forEach((s, i) => { s.side = i ? 0 : 1; });
-  k.startMatch({ seed: 5 });
-  play(k, 2);
-  assert.ok(k.launchSpot(0)!.x > k.launchSpot(1)!.x);
-  assert.deepEqual(sides(), [[1], [0]], 'each on the side of their ship');
+  for (const [width, height] of [[1400, 900], [3840, 1080], [500, 900]]) {
+    Object.assign(window, { innerWidth: width, innerHeight: height });
+    k.renderer.resize();
+    k.showMenu();
+    play(k, 1);
+    k.startMatch({ seed: 5 });
+    play(k, 2);
+    assert.ok(k.launchSpot(0)!.x > k.launchSpot(1)!.x);
+    assert.deepEqual(sides(), [[1], [0]], `each on the side of their ship at ${width} x ${height}`);
+  }
 });
 
 test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {
