@@ -20,7 +20,7 @@ import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { CoopBetween, coopNews, coopResult, pickedNews, PlayersSwitch } from './coop-ui.tsx';
 import { DailySwitch, deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, TodaysRun, todaysNews, unsentNews } from './gauntlet-ui.tsx';
-import { CampaignOver, campaignNews, CampaignPanel, campaignResult, CampaignScreen, keptCampaignNews } from './campaign-ui.tsx';
+import { ArkBar, CampaignOver, campaignNews, CampaignPanel, campaignResult, CampaignScreen, keptCampaignNews } from './campaign-ui.tsx';
 import { isSolo } from './modes.ts';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
@@ -126,6 +126,7 @@ export function App({ g }: GameProps) {
       <div className="contents" inert={ov === 'tweaks' && !!g.editor}>
         <Hud g={g} hidden={!hud} low={paused} />
         {g.practice && ov === null && <PracticeBar g={g} />}
+        {g.mayAskArk && ov === null && <ArkBar g={g} />}
         {/* (They would lie over the pause menu, the result and the settings.) */}
         {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
         {ov === null && g.countdown && <StartCountdown g={g} />}
@@ -808,7 +809,7 @@ function Pause({ g }: GameProps) {
         <div className={cx('flex basis-full flex-col items-center gap-3.5', ships.length < 3 && 'xl:basis-auto')}>
           <PauseMenu g={g} />
         </div>
-        {ships.map((s, i) => (
+        {ships.map((s, i) => !s.onCall && (
           <SheetBox key={i} color={g.colors[i]} seeThrough className={cx('pause-ship', `p${i}`, 'text-left', ships.length < 3 ? 'w-[300px]' : 'w-[280px]', i === 0 && ships.length < 3 && 'xl:-order-1')}>
             <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">{practiceName(g, i) || othersName(g, i) || `Player ${i + 1}`}{playerTag(g, i)}</div>
             <ShipSheet s={g.flownBy(i) ?? s.cfg} />

@@ -186,6 +186,21 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   const low = (await page.locator('#countdown span').boundingBox())!;
   expect(low.y + low.height, 'and all of it in a very low one').toBeLessThanOrEqual(300);
   await page.setViewportSize(size);
+  // The ark helps once, by mouse: its buttons take no focus, which Space and Enter would press in the fight.
+  await page.getByRole('button', { name: 'Call the ark' }).click();
+  for (const [width, height, touch] of [[500, 700, false], [640, 480, false], [744, 560, true]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((touch) => { const g = window.kirbyMelee; g.touchUi = touch; g.render(); }, touch);
+    expect(await page.evaluate(() => {
+      const box = (el: Element) => el.getBoundingClientRect(), others = [...document.querySelectorAll('#hud [data-keep-clear], #sound-toggle')].map(box);
+      return [...document.querySelectorAll('#ark-bar button')].map(box).filter((b) => b.left < 0 || b.right > innerWidth || others.some((o) => o.width > 0 && b.left < o.right && b.right > o.left && b.top < o.bottom && b.bottom > o.top)).length;
+    }), `the ark's buttons lie over nothing at ${width}x${height}`).toBe(0);
+  }
+  await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); });
+  await page.setViewportSize(size);
+  await page.getByRole('button', { name: /^Send in / }).click();
+  await expect(page.locator('#ark-bar')).toHaveCount(0);
+  expect(await page.evaluate(() => [window.kirbyMelee.help, document.activeElement === document.body])).toEqual(['used', true]);
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!;
     w.ships.forEach((s, i) => { if (w.sides[i]) w.damageShip(s, 999); else s.invuln = 99; });

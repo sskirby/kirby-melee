@@ -11,7 +11,7 @@ export const sameSlot = (a: KeySlot | null, b: KeySlot): boolean => a?.player ==
 
 export const USE_NAMES: Readonly<Record<KeySlot['use'], string>> = {
   left: 'Turn left', right: 'Turn right', thrust: 'Thrust', down: 'Menu down', primary: 'Primary', secondary: 'Special',
-  pause: 'Pause', mute: 'Sound on or off', mode: 'Change mode', replay: 'Watch replay',
+  pause: 'Pause', mute: 'Sound on or off', mode: 'Change mode', replay: 'Watch replay', ark: 'Call the ark',
 };
 export const slotName = ({ player, use }: KeySlot): string => (player === undefined ? USE_NAMES[use] : `Player ${player + 1}, ${USE_NAMES[use].toLowerCase()}`);
 

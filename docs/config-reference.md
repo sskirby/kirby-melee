@@ -562,6 +562,7 @@ The keyboard keys a player has until they pick others on the Settings page's Key
 | `mute` | Turn sound off and on. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `replay` | On the result screen: watch the end of the fight again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `ark` | In a battle of the campaign: call the ark for help, and then 1, 2 or 3 for which. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
 ## `config/sound.json`
 
@@ -798,6 +799,22 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `platforms.damage` | Crew that the beam costs. |
 | `platforms.width` | How wide the beam is. |
 | `platforms.color` | Colour of the beam and the lights. |
+| `help` | What the ark can do for your ships, once in each battle: a repair crate, a volley, or the next ship of the reserve early. |
+| `help.crate` | A crate that appears by your ship. Whoever touches it first has it. |
+| `help.crate.name` | What it is called. |
+| `help.crate.crewShare` | How much crew it gives, as a share of a full crew. |
+| `help.crate.seconds` | How long it stays. |
+| `help.crate.color` | Its colour. |
+| `help.volley` | Shells that fly past your ship from behind, towards the enemy nearest to it. They pass through your own ships. |
+| `help.volley.rows` | How many rows of them. |
+| `help.volley.shells` | How many side by side in a row. |
+| `help.volley.spacing` | How far apart they are, and the rows. |
+| `help.volley.behind` | How far behind your ship the first row starts. |
+| `help.volley.damage` | Crew that one costs a ship it hits. |
+| `help.volley.speed` | How fast they fly. |
+| `help.volley.seconds` | How long they fly. |
+| `help.volley.radius` | How big one is. |
+| `help.volley.color` | Their colour. |
 | `aces` | Ships of the fleet that have won battles, and get a name and a perk of their own for it. |
 | `aces.wins` | How many battles a ship has to win, and to come home from. |
 | `aces.choices` | How many perks there are to choose from. |

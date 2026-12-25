@@ -45,12 +45,13 @@ export function updatePowerUps(world: World): void {
       world.emit({ type: 'powerUp', phase: 'gone', x: p.x, y: p.y, color: p.what.color });
     }
   }
-  if (world.powerUps.some((p) => !p.alive)) {
-    world.powerUps = world.powerUps.filter((p) => p.alive);
+  const gone = world.powerUps.filter((p) => !p.alive);
+  if (gone.length) world.powerUps = world.powerUps.filter((p) => p.alive);
+  if (gone.some((p) => !p.sent)) {
     world.powerUpTimer = powerUpWait(world);
   }
   // (Once a ship is lost there is nothing left to fight over.)
-  if (!cfg.enabled || world.powerUps.length || world.endTimer !== null) return;
+  if (!cfg.enabled || world.powerUps.some((p) => !p.sent) || world.endTimer !== null) return;
   world.powerUpTimer -= dt;
   if (world.powerUpTimer <= 0) spawnPowerUp(world);
 }
@@ -90,7 +91,7 @@ function drawIn(world: World, p: PowerUp): void {
 }
 
 /** The velocity of a power-up that circles the central body from `at`, the way round that the ships start on. */
-function orbitVelocity(world: World, at: Point): { vx: number; vy: number } {
+export function orbitVelocity(world: World, at: Point): { vx: number; vy: number } {
   const { arena, centralBody } = world;
   const dx = arena.dx(centralBody, at), dy = arena.dy(centralBody, at), d = hypot(dx, dy);
   const v = d > 0 ? Math.sqrt(world.GM / d) * world.game.powerUps.orbitSpeedMultiplier : 0;
