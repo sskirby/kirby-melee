@@ -2,7 +2,7 @@
 // Gravity near the body is many times stronger than any engine, but a burn mostly along the way the
 // ship is circling builds up speed, and the ship spirals out.
 
-import { angleOf, fromDegrees, times, turned, within, normAngle, radians, type Radians } from './angles.ts';
+import { angleOf, fromDegrees, times, turned, within, normAngle, type Radians } from './angles.ts';
 import { clamp01, lerp } from './curves.ts';
 import { pullPerDistance, speedOf } from './motion.ts';
 import { engineThrust, flyOn } from './sim/ships.ts';
@@ -51,7 +51,7 @@ export function wayOut(world: World, s: Ship, last?: LastWay): WayOut | null {
   if (!(d > 0)) return null;
   const spin = dx * s.vy - dy * s.vx; // distance times how fast it circles
   const surface = body.r + s.r, top = whereEngineWins(world, s, surface);
-  if (d >= top && d * pullPerDistance(world.GM, d * d, world.game.physics.gravitySoftening) * margin <= thrust) return null;
+  if (d >= top && gravity(world, d) * margin <= thrust) return null;
   if (coastsClear(world, s, top * margin, surface * margin)) return null;
   const up = angleOf(dx, dy);
   const noseSide: Side = normAngle(s.angle - up) >= 0 ? 1 : -1;
@@ -67,14 +67,18 @@ export function wayOut(world: World, s: Ship, last?: LastWay): WayOut | null {
  */
 function whereEngineWins(world: World, s: Ship, surface: number): number {
   let near = surface, far = Math.max(surface, Math.sqrt(world.GM / engineThrust(world, s, Infinity)));
-  if (!world.inSlingshotZone(world.arena.pointFrom(world.centralBody, radians(0), far))) return far;
-  if (engineThrust(world, s, surface) >= world.GM / (surface * surface)) return 0; // from anywhere
+  const edge = world.centralBody.r * (world.game.centralBody.slingshot?.radiusMultiplier ?? 0);
+  if (far > edge) near = Math.max(surface, edge);
+  else if (engineThrust(world, s, surface) >= gravity(world, surface)) return 0; // from anywhere
   for (let i = 0; i < HALVINGS; i++) {
     const middle = (near + far) / 2;
-    if (world.GM / (middle * middle) > engineThrust(world, s, middle)) near = middle; else far = middle;
+    if (gravity(world, middle) > engineThrust(world, s, middle)) near = middle; else far = middle;
   }
   return far;
 }
+
+/** How hard the central body pulls this far from its centre. */
+function gravity(world: World, d: number): number { return d * pullPerDistance(world.GM, d * d, world.game.physics.gravitySoftening); }
 
 /**
  * How far off the way out a burn still helps. It is wide because a slow ship close in circles faster than it can turn: held

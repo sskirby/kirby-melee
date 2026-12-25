@@ -166,15 +166,25 @@ test('round a body so heavy that a slow engine beats gravity only in the middle 
   }
 });
 
-test('no arrow for a ship on the surface whose engine beats gravity even there', () => {
-  for (const id of ['chrome_raider', 'torch_corvette', 'iron_swarm']) {
-    const w = new World(still, [byId(id)], { seed: 1 }), [s] = w.ships, surface = w.centralBody.r + s.r;
-    assert.ok(engineThrust(w, s, surface) > w.GM / surface ** 2, `${id}: the case this is about`);
-    for (const [gap, vx] of [[0, 0], [1, 0], [1, -40], [-0.5, 0]]) {
-      Object.assign(s, { x: surface + gap, y: 0, vx, vy: 0 });
-      assert.equal(wayOut(w, s), null, `${id} ${gap} up at ${vx}`);
+test('a ship resting on the surface has an arrow only if gravity beats its engine there or further out, whatever the body', () => {
+  const seen = { arrow: 0, none: 0 };
+  for (let seed = 1; seed <= 40; seed++) {
+    const theme = rollTheme(config, seed);
+    for (const cfg of ships) {
+      const w = new World(still, [cfg], { seed, theme }), [s] = w.ships;
+      w.hazards = [];
+      const surface = w.centralBody.r + s.r;
+      Object.assign(s, { x: surface, y: 0, vx: 0, vy: 0 });
+      const way = wayOut(w, s);
+      /** Whether a ship at rest here sinks, engine on. */
+      const sinks = (d: number) => { const e = { x: d, y: 0, vx: 0, vy: 0 }; w.applyGravity(e); return -e.vx > engineThrust(w, s, d) * w.dt; };
+      let held = false;
+      for (let d = surface; d < 1200 && !held; d += 2) held = sinks(d);
+      assert.equal(!!way, held, `${cfg.id}, body ${seed}`);
+      seen[way ? 'arrow' : 'none']++;
     }
   }
+  assert.ok(seen.arrow > 100 && seen.none > 100, JSON.stringify(seen));
 });
 
 test('the arrow points the way the ship circles, and keeps its side when it slows', () => {
