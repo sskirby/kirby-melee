@@ -18,6 +18,8 @@ export class Keyboard {
   private heldEnter: string | null = null;
   /** Every key that the game does something with, which the browser then leaves alone. */
   private gameKeys = new Set<string>();
+  /** The function key that opens the settings, if one does and nobody flies with it. */
+  private settingsKey: string | undefined;
   /** Ctrl and Cmd belong to the browser, unless a player flies with them. */
   private ctrlIsShortcut = true;
   private metaIsShortcut = true;
@@ -54,6 +56,8 @@ export class Keyboard {
         if (!e.metaKey) this.shortcutKeys.add(e.code);
         return;
       }
+      // So does Shift+F10, which opens a menu, and an F10 that an input method turns what is being typed into other letters with.
+      if (isFunctionKey(e.code) && (e.isComposing || e.keyCode === 229 || ((e.shiftKey || e.altKey) && e.code === this.settingsKey))) return;
       if (!e.repeat) this.spent.delete(e.code);
       if (pressesButton(e)) { this.spent.add(e.code); return; }
       if (e.code === 'Tab' && fighting()) e.preventDefault();
@@ -94,9 +98,11 @@ export class Keyboard {
   /** Play with these keys from now on. */
   use(controls: ControlsConfig): void {
     this.controls = controls;
-    const { players, pause, mute, mode, replay, ark } = controls;
-    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay, ark].filter((k) => k !== undefined);
+    const { players, pause, mute, mode, replay, ark, settings } = controls;
+    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay, ark, settings].filter((k) => k !== undefined);
     this.gameKeys = new Set([...keys, ...Object.values(ARROWS)]);
+    const flown = players.some((p) => boundKeys(p).some(([, key]) => key === settings));
+    this.settingsKey = settings && isFunctionKey(settings) && !flown ? settings : undefined;
     this.enterKeys = keys.includes('NumpadEnter') ? ['Enter'] : ['Enter', 'NumpadEnter'];
     const binds = (key: 'Control' | 'Meta') => keys.includes(`${key}Left`) || keys.includes(`${key}Right`);
     this.ctrlIsShortcut = !binds('Control');
@@ -179,6 +185,9 @@ export const HOLD_SECONDS = 1;
 
 /** Enter or Space on a button that has the focus presses that button, so it is not a key press for the game. */
 const pressesButton = (e: KeyboardEvent): boolean => e.target instanceof HTMLButtonElement && ['Enter', 'NumpadEnter', 'Space'].includes(e.code);
+
+/** F1, F10 and such, which type nothing: a text box leaves them to the game. */
+export const isFunctionKey = (code: string): boolean => /^F\d/.test(code);
 
 /** (The config editor's is an element that can be edited.) */
 export const isTextBox = (target: EventTarget | null): boolean =>

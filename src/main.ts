@@ -258,6 +258,13 @@ export class Game extends MatchFlow {
     return [ark, pause, mute, mode].includes(key) ? undefined : this.unlessFlown(key);
   }
 
+  /** The key that does what the gear in the corner does: none if a player flies with it, or it does something else, if only on this screen. */
+  get settingsKey(): string | undefined {
+    const { settings: key, pause, mute, mode, replay, ark } = this.config.controls;
+    const here = this.replay ? ['Space', 'KeyH'] : this.campaign && this.choosing ? ['Space'] : []; // (see tick and campaignKeys)
+    return [pause, mute, mode, replay, ark, ...here].includes(key) ? undefined : this.unlessFlown(key);
+  }
+
   /** The key, unless a player has it for one of their own uses, `except` these. */
   private unlessFlown(key: string | undefined, except: string[] = []): string | undefined {
     return this.config.controls.players.some((keys) => boundKeys(keys).some(([use, flown]) => flown === key && !except.includes(use))) ? undefined : key;
@@ -265,7 +272,7 @@ export class Game extends MatchFlow {
 
   /** The keys on the practice range for the ship before and the next one: none for one that player 1 flies with, or that does something else. */
   get stepKeys(): { before?: string; next?: string } {
-    const { pause, mute, mode, players: [one] } = this.config.controls, taken = [pause, mute, mode, ...boundKeys(one).map(([, key]) => key)];
+    const { pause, mute, mode, settings: settingsKey, players: [one] } = this.config.controls, taken = [pause, mute, mode, settingsKey, ...boundKeys(one).map(([, key]) => key)];
     const free = (key: string) => (taken.includes(key) ? undefined : key);
     return { before: free('KeyB'), next: free('KeyN') };
   }
@@ -280,11 +287,15 @@ export class Game extends MatchFlow {
     if (page === 'howToPlay') this.newHere = false;
     this.rebinding = null;
     this.keyNote = '';
+    if (page && this.maySidePage) this.hold = null; // or what it is held for would happen behind the page
     super.openSidePage(page);
   }
 
   /** Go back from the page that is up: from the keys to the settings they belong to. */
   leaveSidePage(): void { this.openSidePage(this.sidePage === 'keys' ? 'settings' : null); }
+
+  /** The gear in the corner, or its key: open the settings, or close them. */
+  toggleSettings(): void { this.openSidePage(this.sidePage === 'settings' ? null : 'settings'); }
 
   /** Play with another set of keys. A custom one starts out as the keys in use. */
   pickKeyLayout(layout: KeyLayout): void {
@@ -327,8 +338,8 @@ export class Game extends MatchFlow {
 
   /** The keys that move the highlight on a screen that has one: every player's, and those of the arrows that have no other use. */
   get steering(): Partial<PlayerKeys>[] {
-    const { players, pause, mute, mode, replay, ark } = this.config.controls;
-    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ark, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
+    const { players, pause, mute, mode, replay, ark, settings: settingsKey } = this.config.controls;
+    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ark, settingsKey, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
     return [...players, Object.fromEntries(Object.entries(ARROWS).filter(([, key]) => !taken.has(key)))];
   }
 
@@ -1134,17 +1145,19 @@ export class Game extends MatchFlow {
       this.keys.clearPressed();
     }
     if (this.overlay === 'online' && !this.sidePage) {
-      // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
-      // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
+      // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes, the settings still open,
+      // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc and the function keys get here.)
       this.dialogGrace -= dt;
       if (this.pausePressed() && this.dialogGrace <= 0) this.leaveOnline();
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
+      if (this.keys.consume(this.settingsKey)) this.toggleSettings();
       this.keys.clearPressed();
     }
     if (this.sidePage) {
-      // Nor does anything here reach the picker or the pause behind it: Esc and Enter go back, and the mute key still mutes.
+      // Nor does anything here reach the picker or the pause behind it: Esc and Enter go back, the mute key still mutes, and the settings' own key opens or closes them.
       if (this.pausePressed() || this.keys.consumeEnter()) this.leaveSidePage();
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
+      if (this.keys.consume(this.settingsKey)) this.toggleSettings();
       this.keys.clearPressed();
     }
     // Before the keys of controls.json, which may be the same: the replay's buttons name these.
@@ -1182,6 +1195,7 @@ export class Game extends MatchFlow {
     this.countDown(dt);
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.muteKey();
+    if (this.keys.consume(this.settingsKey)) this.toggleSettings(); // (openSidePage leaves a fight alone)
     if (this.state === 'menu') this.menuKeys();
     this.keys.clearPressed();
 
