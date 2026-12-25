@@ -135,13 +135,35 @@ test('a falling ship has the arrow if it would hit the surface, counting the har
     const shows = [1, 3].map((fallMultiplier) => {
       const { w, s } = wedge(300, -500, vy, pulled(fallMultiplier)), arrow = !!wayOut(w, s), crew = s.crew;
       // What coasting comes to: the surface, or out to where the engine is stronger than gravity.
-      for (let t = 0; t < 5 && s.crew === crew && Math.hypot(s.x, s.y) < 400; t += w.dt) w.step([{}]);
+      let gap = Infinity;
+      for (let t = 0; t < 5 && s.crew === crew && Math.hypot(s.x, s.y) < 400; t += w.dt) { w.step([{}]); gap = Math.min(gap, Math.hypot(s.x, s.y) - w.centralBody.r - s.r); }
+      if (s.crew === crew && gap < 4) return arrow; // too near the line to call
       assert.equal(arrow, s.crew < crew, `at ${vy} across, pulled ${fallMultiplier} times as hard`);
       return arrow;
     });
     if (shows[1] && !shows[0]) onlyPulled++;
   }
   assert.ok(onlyPulled > 0, 'the harder pull makes a difference to some');
+});
+
+test('round a body so heavy that a slow engine beats gravity only in the middle of the zone, the arrow stays on through a fall', () => {
+  for (const id of ['bastion_carrier', 'nova_ascendant', 'basilica_dreadnought']) {
+    const theme = structuredClone(rollTheme(config, 1)), size = 1.25;
+    Object.assign(theme.centralBody, { kind: 'planet', radius: config.centralBody.radius * size, mass: config.centralBody.mass * size ** 3 * 1.6 });
+    const w = new World(still, [byId(id)], { seed: 1, theme }), [s] = w.ships, { r } = w.centralBody;
+    const beats = (radii: number) => engineThrust(w, s, radii * r) > w.GM / (radii * r) ** 2;
+    assert.deepEqual([1.5, 3.5, 4.6, 6].map(beats), [false, true, false, true], `${id}: the case this is about`);
+    // Falling from rest above the zone, straight in, until the surface.
+    Object.assign(s, { x: r * 4.7, y: 0, vx: 0, vy: 0, angle: radians(0) });
+    const last: LastWay = { shown: false }, crew = s.crew;
+    for (let i = 0; i < 10 / w.dt && s.crew === crew; i++) {
+      const way = wayOut(w, s, last);
+      assert.ok(way, `${id}: no arrow ${(s.x / r).toFixed(2)} radii out`);
+      last.shown = true; last.side = way.side;
+      w.step([{}]);
+    }
+    assert.ok(s.crew < crew, 'it fell all the way');
+  }
 });
 
 test('the arrow points the way the ship circles, and keeps its side when it slows', () => {

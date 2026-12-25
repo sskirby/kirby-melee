@@ -71,7 +71,7 @@ export function HowToPlay({ g, wait }: { g: Game; wait?: ReactNode }) {
           </div>
           <p className="mt-1.5!">The area is marked first. Both burn up missiles, mines and drones. <b>Hazards</b> on the menu: {HAZARDS_HELP}</p>
         </Topic>
-        <Topic title="Slingshot"><p>Inside the dashed ring around the planet, your engine is stronger and can push you past your top speed. Dive in, thrust, and shoot out the other side.</p></Topic>
+        <Topic title="Slingshot"><p>Inside the dashed ring around the planet, you fall faster and your engine can push you past your top speed. Dive in, thrust, and shoot out the other side.</p></Topic>
         <PowerUps g={g} />
         {/* The menu says this over the ship list, except on a phone, which has no room for it there. */}
         <Topic title="Gauntlet" className="order-3 [display:none] phone:block min-[560px]:col-span-2 min-[900px]:col-span-4">

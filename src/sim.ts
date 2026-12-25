@@ -316,7 +316,7 @@ export class World {
     return e;
   }
 
-  /** Whether a point is close enough to the central body for engines to be stronger and pass top speed. */
+  /** Whether a point is close enough to the central body for ships to fall faster, and their engines to be stronger and pass top speed. */
   inSlingshotZone(p: Point): boolean {
     const z = this.game.centralBody.slingshot;
     return !!z && z.radiusMultiplier > 0 && this.arena.distance(p, this.centralBody) < this.centralBody.r * z.radiusMultiplier;

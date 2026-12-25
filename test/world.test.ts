@@ -582,17 +582,18 @@ test('a ship falls faster than plain gravity takes it in the slingshot zone, and
   near(pull(edge + 0.1, -100, 0), 1);
   near(pull(2, 100, 0), 1); // climbing
   near(pull(2, 0, 100), 1); // going round
-  near(pull(2, -100, 100), 1 + (fallMultiplier - 1) / 2); // at a slant
+  near(pull(2, -100, 100), 1 + (fallMultiplier - 1) * (Math.SQRT1_2 - 0.3) / 0.7); // at a slant
+  near(pull(2, -25, 100), 1); // sinking no more than an uneven orbit does
   near(pull(2, -100, 0, 0.5), 0.5);
 });
 
 test('a ship that only coasts through a dive leaves faster than it came, and one that circles keeps circling', () => {
   /** Lets a ship coast from the zone's edge until it is back there or the time is up: its speed then, and how near and far it was, in body radii. */
-  const coast = (x: number, y: number, vx: number, vy: number) => {
+  const coast = (x: number, y: number, vx: number, vy: number, seconds = 20) => {
     const w = new World(still, [byId('talon_interceptor')], { seed: 1 }), [s] = w.ships, { r } = w.centralBody, crew = s.crew;
     Object.assign(s, { x: x * r, y: y * r, vx, vy });
     let nearest = Infinity, furthest = 0;
-    for (let t = 0; t < 20 && furthest < 4.6; t += w.dt) {
+    for (let t = 0; t < seconds && furthest < 4.6; t += w.dt) {
       w.step([{}]);
       const d = Math.hypot(s.x, s.y) / r;
       nearest = Math.min(nearest, d); furthest = Math.max(furthest, d);
@@ -602,9 +603,11 @@ test('a ship that only coasts through a dive leaves faster than it came, and one
   };
   const dive = coast(-3.5, 2.9, 200, 0);
   assert.ok(dive.nearest < 3 && dive.speed > 215, `in at 200, out at ${dive.speed} after passing ${dive.nearest} radii out`);
-  for (const radii of [2, 3, 4]) {
-    const { nearest, furthest } = coast(0, radii, 0.98 * Math.sqrt(still.centralBody.mass / (radii * still.centralBody.radius)), 0);
-    assert.ok(nearest > radii * 0.9 && furthest < radii * 1.05, `circling ${radii} radii out took it from ${nearest} to ${furthest}`);
+  // An uneven orbit, too: it used to gain a little each time round, until the ship crashed or was flung out.
+  for (const [radii, share] of [[2, 0.98], [2, 0.9], [3, 0.9], [3, 1.05], [4, 0.9]]) {
+    const { nearest, furthest } = coast(0, radii, share * Math.sqrt(still.centralBody.mass / (radii * still.centralBody.radius)), 0, 60);
+    const far = share ** 2 / (2 - share ** 2) * radii; // the other end of its orbit
+    assert.ok(nearest > Math.min(radii, far) * 0.97 && furthest < Math.max(radii, far) * 1.03, `circling ${radii} radii out at ${share} took it from ${nearest} to ${furthest}`);
   }
 });
 

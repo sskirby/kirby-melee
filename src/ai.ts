@@ -1070,13 +1070,13 @@ export class AIPilot {
 
     const bomb = this.thrownNow(ab);
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
-    const drifting = (b: Moving, r: number, falls: boolean, left = Infinity) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left });
+    const drifting = (b: Moving, r: number, falls: boolean, left = Infinity, ship = false) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left, ship });
     const inTheWay = [
       drifting(w.centralBody, w.centralBody.r, false),
       ...shots.map((p) => drifting(p, p.r + SHOT_TOUCH_ROOM, p.gravity, p.lifetime ? p.lifetime - p.age : Infinity)),
       ...w.zones.filter((z) => z.shredsShots && theirs(z)).map((z) => drifting(z, z.radius, false, z.t)),
       // A bomb on a timer flies on through these.
-      ...(ab.fuse ? [] : w.hostileTargets(s)).map((b) => drifting(b, b.r, b.kind === 'ship' || (b.kind === 'drone' && b.type === 'decoy'))), // other drones fly
+      ...(ab.fuse ? [] : w.hostileTargets(s)).map((b) => drifting(b, b.r, b.kind === 'ship' || (b.kind === 'drone' && b.type === 'decoy'), Infinity, b.kind === 'ship')), // other drones fly
       ...(ab.fuse ? [] : w.solidAsteroids()).map((a) => drifting(a, a.r, true)),
     ];
     const walls = w.walls.filter(theirs);
@@ -1092,7 +1092,7 @@ export class AIPilot {
       stopped = inTheWay.some((b) => meets(b, t)) || walls.some((wall) => t <= wall.t && wallDist(w, wall, bomb) < ab.radius + SHOT_TOUCH_ROOM);
       w.integrate(bomb, ab.gravity, step);
       flyOn(w, us, true, step);
-      for (const b of inTheWay) w.integrate(b, b.falls, step);
+      for (const b of inTheWay) { if (b.ship) flyOn(w, b, b.falls, step); else w.integrate(b, b.falls, step); }
     }
     return arena.distance(bomb, us) < ab.explode.radius + s.r + OWN_BLAST_ROOM;
   }

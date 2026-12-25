@@ -185,22 +185,22 @@ export function burnEngine(world: World, s: Ship, body: Moving, dt: number): voi
   limitSpeed(body, Math.max(before, maxSpeed * world.slingshotMultiplier('maxSpeedMultiplier', distance)));
 }
 
+/** How steep a fall (the share of a ship's speed that is straight down) gets no extra pull in the slingshot zone. An orbit this uneven or less stays as it is. */
+const ORBITING = 0.3;
+
 /**
  * Moves a ship on by one step (of `dt` seconds), under gravity or not: the ship itself, or a copy of it in a forecast.
  * In the slingshot zone the central body pulls a ship harder while it falls, and as usual while it climbs, so a dive
- * leaves it faster than it came. The extra goes with the square of how straight down it is heading: in full on every
- * inward drift, it would drag a circling ship to the surface in a second or two.
+ * leaves it faster than it came. The steeper the fall, the more of the extra it gets: a ship that circles gets none, or
+ * each time round would add speed until it crashed or was flung out.
  */
 export function flyOn(world: World, body: Moving, gravity: boolean, dt = world.dt): void {
   const extra = (world.game.centralBody.slingshot?.fallMultiplier ?? 1) - 1;
   if (gravity && extra && world.inSlingshotZone(body)) {
     const dx = world.arena.dx(body, world.centralBody), dy = world.arena.dy(body, world.centralBody);
     const distance = hypot(dx, dy), falling = speedToward(body.vx, body.vy, dx, dy, distance);
-    if (falling > 0) {
-      const straightDown = falling / speedOf(body);
-      const pull = pullPerDistance(world.GM, distance * distance, world.game.physics.gravitySoftening) * extra * straightDown * straightDown;
-      kick(body, dx, dy, pull * dt);
-    }
+    const steepness = falling > 0 ? (falling / speedOf(body) - ORBITING) / (1 - ORBITING) : 0;
+    if (steepness > 0) kick(body, dx, dy, pullPerDistance(world.GM, distance * distance, world.game.physics.gravitySoftening) * extra * steepness * dt);
   }
   world.integrate(body, gravity, dt);
 }

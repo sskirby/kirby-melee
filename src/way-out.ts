@@ -2,7 +2,7 @@
 // Gravity near the body is many times stronger than any engine, but a burn mostly along the way the
 // ship is circling builds up speed, and the ship spirals out.
 
-import { angleOf, fromDegrees, times, turned, within, normAngle, type Radians } from './angles.ts';
+import { angleOf, fromDegrees, times, turned, within, normAngle, radians, type Radians } from './angles.ts';
 import { clamp01, lerp } from './curves.ts';
 import { pullPerDistance, speedOf } from './motion.ts';
 import { engineThrust, flyOn } from './sim/ships.ts';
@@ -48,9 +48,10 @@ export function wayOut(world: World, s: Ship, last?: LastWay): WayOut | null {
   const thrust = engineThrust(world, s, d);
   if (!(thrust > 0)) return null;
   const margin = last?.shown ? CLEARLY : 1;
-  if (!(d > 0) || d * pullPerDistance(world.GM, d * d, world.game.physics.gravitySoftening) * margin <= thrust) return null;
+  if (!(d > 0)) return null;
   const spin = dx * s.vy - dy * s.vx; // distance times how fast it circles
   const surface = body.r + s.r, top = whereEngineWins(world, s, surface);
+  if (d >= top && d * pullPerDistance(world.GM, d * d, world.game.physics.gravitySoftening) * margin <= thrust) return null;
   if (coastsClear(world, s, top * margin, surface * margin)) return null;
   const up = angleOf(dx, dy);
   const noseSide: Side = normAngle(s.angle - up) >= 0 ? 1 : -1;
@@ -60,12 +61,13 @@ export function wayOut(world: World, s: Ship, last?: LastWay): WayOut | null {
 }
 
 /**
- * How far from the central body's centre `s`'s engine starts to beat gravity. The engine is stronger further in
- * (the slingshot zone), so it is somewhere between the surface and where the engine would beat gravity on its
- * strength out of the zone.
+ * How far from the central body's centre `s`'s engine beats gravity from there on out. The engine is stronger further in
+ * (the slingshot zone), so that can be nearer than where it would on its strength out of the zone. Round a heavy body, a
+ * slow ship's engine may beat gravity in the middle of the zone and lose to it again at the edge: then only the outer place counts.
  */
 function whereEngineWins(world: World, s: Ship, surface: number): number {
   let near = surface, far = Math.max(surface, Math.sqrt(world.GM / engineThrust(world, s, Infinity)));
+  if (!world.inSlingshotZone(world.arena.pointFrom(world.centralBody, radians(0), far))) return far;
   for (let i = 0; i < HALVINGS; i++) {
     const middle = (near + far) / 2;
     if (world.GM / (middle * middle) > engineThrust(world, s, middle)) near = middle; else far = middle;
