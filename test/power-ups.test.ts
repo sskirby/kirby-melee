@@ -395,6 +395,8 @@ test('the computer pilot fetches one it can use, but not in vain', () => {
   assert.ok(scene(kind('damageMultiplier'), (w) => { w.ships[1].x = -500; w.powerUps[0].x = 80; }).right, '...unless it is at hand');
   const charge = (w: World) => { const ab = ability(byId('dawnstar_battleship'), 'secondary', 'beam'); w.ships[0].charging = { ab, slot: 'secondary', t: 0.5 }; };
   assert.ok(scene(kind('damageMultiplier'), charge).left, 'nor while it charges a beam, which goes where the nose points');
+  const lance = (t: number) => (w: World) => { const ab = ability(byId('veiled_crescent'), 'primary', 'beam'); w.ships[0].charging = { ab, slot: 'primary', t }; };
+  assert.deepEqual([scene(kind('damageMultiplier'), lance(0.2)).left, scene(kind('damageMultiplier'), lance(0)).right], [true, true], 'though one it holds can wait once it is charged');
   assert.ok(scene(kind('damageMultiplier'), (w) => { charge(w); w.ships[0].sweep = { ab: w.ships[0].charging!.ab, t: 0, hit: new Set(), mult: 1 }; w.ships[0].charging = null; }).left, 'or sweeps one');
   assert.ok(scene({ ...kind('energyShare'), seconds: undefined }).left, 'not for energy with a full battery');
   assert.ok(scene({ ...kind('energyShare'), seconds: undefined }, (w) => { w.ships[0].energy = 0; }).right);

@@ -4,11 +4,14 @@
 import * as THREE from 'three';
 import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
+import { chargedShare, GLOW_AT, glowReach } from '../sim/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
 import { BOOST_GLOW, BoostRing } from '../fx/power-up.ts';
 import { OWN_RING_WIDTH, OwnRing } from '../fx/own-ring.ts';
 import { RING_INSET, ringShape, shapedRing, type RingShape } from '../fx/ring-shape.ts';
 import { RamWave } from '../fx/ram.ts';
+import { ChargeGlow } from '../fx/charge-glow.ts';
+import { SLOTS } from '../abilities/index.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
 import { onTheWayOut, wayOut, type LastWay } from '../way-out.ts';
 import { HitFlash, HitGlow } from '../fx/hit-flash.ts';
@@ -148,6 +151,8 @@ export class ShipView implements EntityView<Ship> {
   boost: BoostRing;
   /** A built-in ram (src/sim/gear.ts), and what it covers. */
   ram?: RamWave;
+  /** The glow of a charging beam that destroys what touches it, for a ship with one. */
+  bubble?: ChargeGlow;
   exhaustPuffs = new Emission();
   sparks = new Emission();
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. Only on those that are to be pointed out. */
@@ -208,9 +213,14 @@ export class ShipView implements EntityView<Ship> {
       model.root.add(this.arrow.mesh);
     }
     model.charge = new THREE.Mesh(host.geo.flash, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    model.charge.position.set(1.1, 0, 0.3);
+    model.charge.position.set(GLOW_AT, 0, 0.3);
     model.charge.visible = false;
     model.root.add(model.charge);
+    const burning = SLOTS.map((slot) => e.cfg[slot]).find((ab) => ab?.type === 'beam' && ab.glowRadius > 0);
+    if (burning) {
+      this.bubble = new ChargeGlow(burning.color);
+      model.root.add(this.bubble.mesh);
+    }
     model.halo = new THREE.Mesh(new THREE.RingGeometry(1.7, 1.95, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
     model.halo.visible = false;
     model.root.add(model.halo);
@@ -266,7 +276,7 @@ export class ShipView implements EntityView<Ship> {
     const onScreen = this.host.waited + world.time;
     this.ownRing?.update(onScreen, cloaked ? ringOpacity / RING_OPACITY : 1, e.angle);
     this.highlight?.update(onScreen, !cloaked, e.angle);
-    this.showCharge(e, world.time);
+    this.showCharge(e, world.time, cloaked);
     this.showWayOut(e, world, cloaked, frameDt);
 
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks
@@ -307,14 +317,17 @@ export class ShipView implements EntityView<Ship> {
     this.arrow.update(way?.heading ?? null, !!way && onTheWayOut(e, way), e.angle, world.time, frameDt);
   }
 
-  /** A charging beam or a held charge shot: a glow at the nose that grows until it fires. */
-  showCharge(e: Ship, time: number): void {
+  /** A charging beam or a held charge shot: a glow at the nose that grows until it fires. A cloaked ship has none, since it would give the ship away. */
+  showCharge(e: Ship, time: number, cloaked: boolean): void {
     const glow = this.model.charge;
-    glow.visible = !!(e.charging || e.holdCharge);
+    glow.visible = !cloaked && !!(e.charging || e.holdCharge);
+    const size = this.model.root.scale.x, ahead = (GLOW_AT * e.r) / size;
+    this.bubble?.update(time, cloaked ? 0 : glowReach(e) / size, ahead, e.charging ? chargedShare(e.charging) : 0);
     if (e.charging) {
-      const charged = 1 - e.charging.t / e.charging.ab.chargeTime;
+      const charged = chargedShare(e.charging);
       glow.material.color.copy(hot(e.charging.ab.color, 3));
-      glow.scale.setScalar(0.15 + charged * 0.45);
+      // One that is held throbs once it is ready.
+      glow.scale.setScalar((0.15 + charged * (e.charging.ab.glowRadius ? 0.2 : 0.45)) * (charged >= 1 ? 1 + 0.12 * wave(time, 40) : 1));
     } else if (e.holdCharge) {
       const charged = e.holdCharge.t / e.holdCharge.ab.holdCharge!.maxTime;
       glow.material.color.copy(hot(e.holdCharge.ab.color, 3));
