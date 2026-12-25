@@ -26,7 +26,7 @@ import { Fleets, meleeResult, OpenSeats, Pilots, rematchCrowdNote, SeatHead, sea
 import { CAMPAIGN_HELP, DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
-import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
+import { pickedCardSide, pickedCardTop, placeShipTip, placeTipLeft, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
 import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
@@ -1443,10 +1443,11 @@ function ShipCards({ g }: GameProps) {
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.
   useLayoutEffect(() => {
     if (!hover || !tip.current) return;
-    const { left, top } = placeShipTip({
+    const map = hover.el.closest('#map-panel');
+    const { left, top } = (map ? placeTipLeft : placeShipTip)({
       card: tip.current.getBoundingClientRect(),
       row: hover.el.getBoundingClientRect(),
-      column: (hover.el.closest('.player, .side') ?? hover.el).getBoundingClientRect(),
+      column: (map ?? hover.el.closest('.player, .side') ?? hover.el).getBoundingClientRect(),
       screen: { width: window.innerWidth, height: window.innerHeight },
     });
     Object.assign(tip.current.style, { left: `${left}px`, top: `${top}px` });

@@ -353,9 +353,17 @@ test('the panel says where ships of the Dominion are headed, and which places th
   c.state.seen.push(...hexesOf(c.rules.map).keys());
   const headed = (at: Place) => { p.game.pointAt(at); return p.text('hex-info'); };
   assert.match(headed(patrol), /Headed for ?empty space, \d+ turns? away/);
+  assert.match(p.text('announcer'), /Headed for empty space, \d+ turns? away\./, 'and heard');
+  const at = patrol.goal!, { row, col } = mine;
+  c.state.seen = [patrol.row * c.rules.map.width + patrol.col];
+  assert.match(headed(patrol), /Headed for ?unexplored space/);
+  c.state.seen.push(...hexesOf(c.rules.map).keys());
+  Object.assign(mine, { row: at.row, col: at.col });
+  assert.match(headed(patrol), new RegExp(`Headed for ?${mine.name}, `));
+  Object.assign(mine, { row, col });
   patrol.goal = { ...ark };
   assert.match(headed(patrol), /Headed for ?the ark, \d+ turns? away/);
-  c.state.trail = patrol.goal = { row: 8, col: 12 };
+  c.state.trail = patrol.goal = at;
   assert.match(headed(patrol), /Headed for ?where it last saw the ark/);
   Object.assign(mine, { held: true, guards: [[]] });
   Object.assign(other, { raid: true, goal: { row: mine.row, col: mine.col } });
@@ -363,6 +371,9 @@ test('the panel says where ships of the Dominion are headed, and which places th
   assert.ok(headed(other).includes(`${mine.name}, ${n} turn`));
   assert.ok(headed(mine).includes(`raiders get here in ${n} turn`));
   assert.match(factOf(c, mine)!.text, /^Raid in \d+$/);
+  c.state.ark = { row: mine.row, col: mine.col };
+  assert.ok(headed(other).includes(`${mine.name}, ${n} turn`), 'also with the ark there');
+  c.state.ark = ark;
   c.state.seen = [mine.row * c.rules.map.width + mine.col];
   assert.match(headed(mine), /Yours\./, 'nobody knows of raiders out of sight');
 });
@@ -371,12 +382,13 @@ test('ships that catch the ark are shown on the map first, and fought from there
   const { p, c } = await campaign(), [patrol] = c.patrols, { row, col } = c.state.ark;
   Object.assign(patrol, { row, col: col + 1, goal: { row, col } });
   c.state.places = [patrol];
-  p.game.mapCursor = null;
-  p.game.render();
+  c.kindOf(patrol).options[0].guards!.chance = 0.5; // (as a mod may have it: they are here now)
+  p.game.pointAt({ row: 0, col: 12 }); // (whatever the player was looking at)
   p.press('Enter');
   assert.deepEqual([p.game.overlay, p.game.state], ['campaign', 'between']);
   assert.match(p.text('map-panel'), /Caught!.*have caught the ark!/);
   assert.match(p.buttons('map-panel')[0], /^Fight them off/);
+  assert.equal(p.all('data-tip-ship').length, patrol.guards[0].length + c.state.fleet.length);
   p.press('Enter');
   assert.equal(p.game.state, 'playing');
   lose(p, ...patrol.guards[0].map((_, i) => 3 + i));

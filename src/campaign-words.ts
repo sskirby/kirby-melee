@@ -28,13 +28,16 @@ export function guardsOf(c: Campaign, place: Place): string[] {
   return c.kindOf(place).options.flatMap((o, i) => (surelyGuarded(o) ? place.guards[i] : []));
 }
 
-/** Where ships that go about are headed, in words: "Iron Shoal, 2 turns away". '' if they stay where they are. */
+/** What stands before that on the panel. */
+export const HEADED = 'Headed for';
+
+/** Where ships that go about are headed, in words: "Iron Shoal, 2 turns away". '' if they stay where they are. A place is named once it is seen. */
 export function headingText(c: Campaign, patrol: Place): string {
   const { goal } = patrol, turns = c.turnsOf(patrol);
   if (!goal || !c.patrols.includes(patrol)) return '';
   const { ark, trail } = c.state, there = c.placeAt(goal);
-  const to = sameHex(goal, ark) ? 'the ark' : patrol.raid ? there!.name : trail && sameHex(goal, trail) ? 'where it last saw the ark' : c.isSeen(goal) ? 'empty space' : 'unexplored space';
-  return turns ? `${to}, ${turnsText(turns)} away` : to;
+  const to = patrol.raid ? there!.name : sameHex(goal, ark) ? 'the ark' : trail && sameHex(goal, trail) ? 'where it last saw the ark' : c.isSeen(goal) ? there?.name ?? 'empty space' : 'unexplored space';
+  return turns ? `${to}, ${turnsText(turns)} away` : patrol.raid ? to : '';
 }
 
 /** The fact written over a place on the map. */
@@ -65,7 +68,7 @@ export interface HexInfo {
 /** What the player knows of a hex. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
   const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
-  if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: [], ships: named(guardsOf(c, c.caughtBy)) };
+  if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: [], ships: named(c.battle!.teamFleets[1].map((s) => s.id)) };
   if (sameHex(at, state.flagship)) {
     const { flagship } = c, weak = state.places.filter((p) => c.kindOf(p).weakens), held = weak.filter((p) => p.held).length;
     return {
@@ -76,7 +79,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
   }
   if (place && seen) {
     const kind = c.kindOf(place), each = goodsText(kind.eachTurn ?? {});
-    const [raider] = c.raidersOf(place), heading = headingText(c, place), goes: [string, string][] = heading ? [['Headed for', heading]] : [];
+    const [raider] = c.raidersOf(place), heading = headingText(c, place), goes: [string, string][] = heading ? [[HEADED, heading]] : [];
     if (place.held) {
       return {
         title: place.name, text: raider ? `Yours, but raiders get here in ${turnsText(c.turnsOf(raider))}. Meet them, or be here with your fleet.` : 'Yours.',

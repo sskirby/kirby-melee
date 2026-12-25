@@ -156,7 +156,8 @@
      "$ref": "#/definitions/NonNegative"
     },
     "every": {
-     "type": "number"
+     "type": "integer",
+     "minimum": 1
     },
     "by": {
      "type": "string"

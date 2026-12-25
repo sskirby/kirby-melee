@@ -37,6 +37,16 @@ export function placeShipTip({ card, row, column, screen, gap = 12 }: {
   return { left, top };
 }
 
+/**
+ * Where the card goes for a ship in a panel at the right edge: to the panel's left, clear of the ships in it. Above the
+ * panel where that is as wide as the screen.
+ */
+export function placeTipLeft({ card, row, column, screen, gap = 12 }: Parameters<typeof placeShipTip>[0]): { left: number; top: number } {
+  const left = column.left - gap - card.width, beside = left >= gap;
+  const top = beside ? row.top + row.height / 2 - card.height / 2 : column.top - gap - card.height;
+  return { left: beside ? left : Math.max(gap, (screen.width - card.width) / 2), top: Math.max(gap, Math.min(top, screen.height - card.height - gap)) };
+}
+
 /** The widest a ship's stat card gets, in px: what its stats are laid out for. */
 const CARD_WIDTH = 300;
 /** Kept clear at one end of a picked ship's card, in px: the How to play button is in the corner over player 1's, and the sound button in the one under player 2's. */

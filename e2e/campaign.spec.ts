@@ -85,10 +85,29 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   for (const h of [ark, flagship]) await expect.poll(async () => { await tick(page, 8); return light(h); }, { timeout: 30_000 }).toBeGreaterThan(90);
   expect(await light({ row: 8, col: 7 })).toBeLessThan(60); // unexplored
 
+  // Dots lead from ships of the Dominion that are in sight to where they are headed, and give nobody away who isn't.
+  const dots = async (inSight: boolean) => {
+    await page.evaluate((inSight) => {
+      const g = window.kirbyMelee, { state, rules: { map: { width } } } = g.campaign!, [patrol] = g.campaign!.patrols;
+      state.places = [Object.assign(patrol, { row: 8, col: 8, goal: { row: 8, col: 4 } })];
+      state.seen = state.seen.filter((i) => i < 8 * width).concat(inSight ? [8 * width + 8] : []);
+      g.render();
+    }, inSight);
+    await page.waitForTimeout(100);
+    return light({ row: 8, col: 6 });
+  };
+  await expect.poll(() => dots(true), { timeout: 30_000 }).toBeGreaterThan(90);
+  await expect.poll(() => dots(false), { timeout: 30_000 }).toBeLessThan(60);
+
   for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {
     await page.setViewportSize({ width, height });
     const [room, panel] = await Promise.all(['#map-room', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
     for (const box of [room, panel]) expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, `${width}`).toBe(true);
     expect(panel.x >= room.x + room.width - 1 || panel.y >= room.y + room.height - 1, `${width}`).toBe(true);
+    // A ship's card opens over the map, clear of the ships in the panel.
+    await page.locator('#fleet li').first().hover();
+    const tip = (await page.locator('#ship-tip').boundingBox())!;
+    expect(tip.x >= 0 && tip.y >= 0 && (tip.x + tip.width <= panel.x || tip.y + tip.height <= panel.y), `${width}: the card`).toBe(true);
+    await page.mouse.move(1, 1);
   }
 });

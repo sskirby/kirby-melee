@@ -709,7 +709,12 @@ export interface CampaignConfig {
   wing: number;
   alarm: { max: Positive; eachTurn: NonNegative };
   patrols: { sight: Count; huntFrom: NonNegative };
-  raids: { from: NonNegative; /** @asType integer @minimum 1 */ every: number; by: string };
+  raids: {
+    from: NonNegative;
+    /** @asType integer @minimum 1 */
+    every: number;
+    by: string;
+  };
   dominion: ShipId[];
   flagship: {
     ship: ShipId;

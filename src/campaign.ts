@@ -355,7 +355,7 @@ export class Campaign {
   /** The ark leaves for the free hex beside it that is furthest from these ships. */
   private getAway(from: Hex): void {
     const { state } = this, next = this.near(state.ark).filter((h) => !this.isTaken(h)).sort((a, b) => hexDistance(b, from) - hexDistance(a, from))[0];
-    if (next) state.ark = next;
+    if (next) state.from = state.ark = next;
     this.look();
   }
 
@@ -438,12 +438,12 @@ export class Campaign {
     }
   }
 
-  /** In how many turns these ships get to where they are headed. */
+  /** In how many turns these ships get to where they are headed. 0 if there is no way now. */
   turnsOf(patrol: Place): number { return Math.ceil(this.wayOf(patrol).length / (this.kindOf(patrol).moves ?? 1)); }
 
   /** The raiders on their way to this place that the player can see, the first to come first. */
   raidersOf(place: Place): Place[] {
-    return this.patrols.filter((p) => p.raid && this.isSeen(p) && sameHex(p.goal!, place)).sort((a, b) => this.turnsOf(a) - this.turnsOf(b));
+    return this.patrols.filter((p) => p.raid && this.isSeen(p) && sameHex(p.goal!, place) && this.turnsOf(p) > 0).sort((a, b) => this.turnsOf(a) - this.turnsOf(b));
   }
 
   /** The Dominion's part of a turn: its ships go where they were headed, raiders set out, and all of them get their next goal. */
@@ -460,7 +460,7 @@ export class Campaign {
         if (!next) break;
         const there = this.placeAt(next);
         if (p.raid && there?.held && sameHex(next, p.goal!)) { this.retake(there, p); news.taken.push(there.name); break; }
-        if (there) break; // (the ark was there when it was seen)
+        if (this.isTaken(next)) break; // (the ark was there when it was seen)
         Object.assign(p, { row: next.row, col: next.col });
       }
     }
@@ -505,7 +505,7 @@ export class Campaign {
       if (p.raid && this.placeAt(p.goal!)?.held) continue;
       if (p.raid) { p.raid = false; p.goal = undefined; }
       if (state.alarm >= huntFrom && state.trail) { p.goal = { ...state.trail }; continue; }
-      if (p.goal && this.wayOf(p).length) continue;
+      if (p.goal && !this.isTaken(p.goal) && this.wayOf(p).length) continue;
       const rng = makeRng(state.seed + state.turn * SEED_STEP + p.row * 101 + p.col + PATROL_SEED);
       p.goal = shuffled(this.hexes.filter((h) => hexDistance(h, p) >= PATROL_LEG && !this.isTaken(h)), rng)[0] ?? { row: p.row, col: p.col };
     }
