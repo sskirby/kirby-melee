@@ -12,7 +12,7 @@ import { suits, upgraded, withUpgrade } from './gauntlet.ts';
 import { hexDistance, hexesOf, hexToward, wayTo, sameHex, type Hex } from './hex.ts';
 import { starters } from './sides.ts';
 import { clamp, makeRng, shuffled, type Rng } from './util.ts';
-import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsOf, type QuestState, stepOf, stillCalled, takeOn } from './quests.ts';
+import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsHere, questsOf, type QuestState, stepOf, stillCalled, takeOn } from './quests.ts';
 import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Terrain } from './terrain.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { World } from './sim.ts';
@@ -362,22 +362,29 @@ export class Campaign {
     return !this.free || this.hunted || this.state.acted || this.state.stuck ? 0 : Math.max(0, this.ark.moves + (this.state.swung ?? 0) - this.state.moved);
   }
 
-  /** Ships of the Dominion that go about and are at this hex now. The ark doesn't get past them without a battle. */
-  foesAt(at: Hex): Place | undefined { return this.patrols.find((p) => sameHex(p, at)); }
+  /** Ships of the Dominion that are at this hex now: some that go about, or the flagship. The ark doesn't get past them without a battle. */
+  foesAt(at: Hex): Place | 'flagship' | undefined { return sameHex(at, this.state.flagship) ? 'flagship' : this.patrols.find((p) => sameHex(p, at)); }
+  /** The same, as far as the player knows. */
+  knownFoesAt(at: Hex): Place | 'flagship' | undefined { return this.knows(at) ? this.foesAt(at) : undefined; }
+  /** Does the player know what is at this hex? Where the flagship is, they do from the start. */
+  private knows(at: Hex): boolean { return this.isSeen(at) || sameHex(at, this.state.flagship); }
   /** The name of what keeps the ark off a hex, known to the player or not: also ships of the Dominion, while it has none to fight them with. */
-  private keepsOff(at: Hex): string | undefined { return this.terrainAt(at).find((t) => t.blocks)?.name ?? (this.state.fleet.length ? undefined : this.foesAt(at)?.name); }
+  private keepsOff(at: Hex): string | undefined {
+    const terrain = this.terrainAt(at).find((t) => t.blocks)?.name, foes = this.state.fleet.length ? undefined : this.foesAt(at);
+    return terrain ?? (foes === 'flagship' ? 'the flagship' : foes?.name);
+  }
   /** Does the ark go no further than this hex, once it is on it? Rocks stop it, a black hole takes it elsewhere, and ships of the Dominion have to be fought. */
   private endsMove(at: Hex): boolean { return this.terrainAt(at).some((t) => t.stops || t.leads) || !!this.foesAt(at); }
 
-  /** The hexes that the ark can go to this turn, by their number on the map, each with the shortest way there around what the player knows to be in the way: of two as short, the one with less unexplored on it. */
+  /** The hexes that the ark can go to this turn, by their number on the map, each with the shortest way there around what the player knows to be in the way: of two as short, the one with less unexplored on it, and fewer signals. */
   get reach(): Map<number, Hex[]> {
-    const { ark } = this.state, ways = new Map<number, Hex[]>([[this.indexOf(ark), []]]);
+    const { ark } = this.state, ways = new Map<number, Hex[]>([[this.indexOf(ark), []]]), signal = (h: Hex) => { const place = this.placeAt(h); return !!place && this.isNoticed(place); };
     for (let n = 1, edge = [ark]; n <= this.movesLeft && edge.length; n++) {
-      const from = n === 1 ? edge : edge.filter((h) => !this.isSeen(h) || !this.endsMove(h));
-      const next = new Map<Hex, Hex[]>(), dark = (way: Hex[]) => way.filter((h) => !this.isSeen(h)).length;
+      const from = n === 1 ? edge : edge.filter((h) => !this.knows(h) || !this.endsMove(h));
+      const next = new Map<Hex, Hex[]>(), dark = (way: Hex[]) => way.reduce((n, h) => n + (this.isSeen(h) ? 0 : signal(h) ? 1.1 : 1), 0);
       for (const h of from) for (const o of this.near(h)) {
         const way = [...ways.get(this.indexOf(h))!, o], other = next.get(o);
-        if (!ways.has(this.indexOf(o)) && !(this.isSeen(o) && this.keepsOff(o)) && (!other || dark(way) < dark(other))) next.set(o, way);
+        if (!ways.has(this.indexOf(o)) && !(this.knows(o) && this.keepsOff(o)) && (!other || dark(way) < dark(other))) next.set(o, way);
       }
       for (const [h, way] of next) ways.set(this.indexOf(h), way);
       edge = [...next.keys()];
@@ -403,10 +410,18 @@ export class Campaign {
     }
     state.moved += steps;
     if (!steps) return blocked!;
-    const foes = this.foesAt(at), known = this.isSeen(at), came = both(blocked, out ? this.comeOut(out, 'hole', at) : this.come(at, from));
-    // (The player sees first who they have run into, and what else came of the move.)
-    const fights = foes && this.act(fightOf(foes)) === 'battle';
-    return (fights && (came || !known) ? { ...(came ?? nothing()), met: true } : came) ?? true;
+    const known = this.knows(at), came = both(blocked, out ? this.comeOut(out, 'hole', at) : this.come(at, from));
+    if (!this.meet()) return came ?? true;
+    // (The battle takes the rest of the turn, so there is no swinging round a star.)
+    if (came?.swung) { delete state.swung; delete came.swung; }
+    // (The player sees first who they have run into, and what came of a quest.)
+    return !known || came?.quests ? { ...(came ?? nothing()), met: true } : true;
+  }
+
+  /** Begin the battle with the ships of the Dominion that are where the ark has come to. Returns whether there are any. */
+  private meet(): boolean {
+    const foes = this.foesAt(this.state.ark);
+    return foes === 'flagship' ? this.attackFlagship() : !!foes && this.act(fightOf(foes)) === 'battle';
   }
 
   /** The ark comes to a hex. Returns what came of that. */
@@ -733,6 +748,8 @@ export class Campaign {
     }
     // (The scans first: what the place gives may be for a ship that they make a blueprint of, or another than that.)
     const learnt = this.scan(beaten), gained = this.gain(place, option, guards);
+    // (Ships that were in the way of a quest don't keep the ark from it.)
+    if (this.kindOf(place).moves && questsHere(this).length) state.acted = false;
     return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...this.scanned(beaten) }, gained)!;
   }
 
@@ -819,7 +836,9 @@ export class Campaign {
   }
 
   private fallBack(): Outcome | null {
-    this.state.ark = this.state.from;
+    const { from } = this.state;
+    if (this.foesAt(from)) return this.getAway(from); // (they have come there since)
+    this.state.ark = from;
     return this.look();
   }
 

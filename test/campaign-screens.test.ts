@@ -724,6 +724,18 @@ test('the button on ships of the Dominion attacks them from beside them, and wit
   assert.equal(p.game.state, 'playing');
 });
 
+test('the flagship can be attacked from beside it, and without a ship the panel says why not', async () => {
+  const { p, c } = await campaign(), { row, col } = c.state.ark, { fleet } = c.state;
+  Object.assign(c.state, { places: [], terrain: [], flagship: { row, col: col + 1 }, seen: [], fleet: [] });
+  p.game.pointAt(c.state.flagship);
+  assert.match(p.text('map-panel'), /You have no ships to fight them with/);
+  c.state.fleet = fleet;
+  p.game.render();
+  assert.match(p.buttons('map-panel')[0], /^Attack the flagship/);
+  p.press('Space');
+  assert.deepEqual([p.game.state, c.state.battle], ['playing', 'flagship']);
+});
+
 test('ships that the ark runs into are shown on the map first, and fought from there', async () => {
   const { p, c } = await campaign(), [patrol] = c.patrols, { row, col } = c.state.ark;
   Object.assign(patrol, { row, col: col + 1 });
