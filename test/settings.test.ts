@@ -90,3 +90,10 @@ test('no joke is told to a player who wants none', async () => {
   game.changeSetting('roasts', false);
   assert.equal(told(), false);
 });
+
+test('a setting changed here leaves alone what another tab has saved since', async () => {
+  const p = await openGame();
+  p.page.localStorage.setItem('kirbyMelee.settings', '{"detail":"low","roasts":false}');
+  p.game.changeSetting('frameRate', true);
+  assert.deepEqual(JSON.parse(p.page.localStorage.getItem('kirbyMelee.settings')!), { detail: 'low', roasts: false, frameRate: true });
+});

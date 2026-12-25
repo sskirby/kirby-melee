@@ -8,6 +8,9 @@ const installed = () => window.matchMedia('(display-mode: fullscreen), (display-
 /** Can the page be made full screen, and isn't it yet? */
 export const canGoFullScreen = (): boolean => document.fullscreenEnabled && !document.fullscreenElement && !installed();
 
+/** May a button for it come back at any time, so that its place should be kept? */
+export const mayGoFullScreen = (): boolean => document.fullscreenEnabled && (!!document.fullscreenElement /* (which looks like installed) */ || !installed());
+
 /** Ask for the whole screen, held sideways, where the browser allows it (Android and iPads). Only in answer to a tap. */
 export function goFullScreen(): void {
   if (!canGoFullScreen()) return;

@@ -1,5 +1,5 @@
 // The Settings page: that its controls are connected, and that it fits. (What each setting does: test/settings.test.ts and test/scene.test.ts.)
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, waitForGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 
@@ -34,6 +34,45 @@ test('a player sets their name, the volume and a switch, by mouse and by keys, a
   expect(await page.evaluate(() => { const k = window.kirbyMelee; return [k.myName, k.sound.volume, k.renderer.lowPower, k.picks[0].ship]; })).toEqual(['Swift', 0.05, true, ship]);
   await page.locator('#btn-settings-close').click();
   await expect(page.locator('#menu')).toBeVisible();
+});
+
+test('what a player had set in the tweaks is taken over, and stays after a reload', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { render: { showWayOut: false }, roasts: { enabled: false } } } });
+  const off = async (label: string) => expect(screen(page).getByRole('group', { name: label }).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+  for (const again of [false, true]) {
+    if (again) { await page.reload(); await waitForGame(page); }
+    await page.evaluate(() => window.kirbyMelee.openSidePage('settings'));
+    await off('Arrow out of deep gravity');
+    await off('Jokes about crashes');
+  }
+});
+
+test('the frame rate is clear of the menu, the Settings page and the pause screen', async ({ page }) => {
+  await openGame(page, { query: '?fps' });
+  const over = () => page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.tick(1 / 60);
+    const f = document.getElementById('fps')!;
+    if (!f.textContent) f.textContent = '120 fps';
+    const a = f.getBoundingClientRect();
+    if (!a.width || a.left < 0 || a.right > innerWidth || a.bottom > innerHeight) return ['off the screen'];
+    return [...document.querySelectorAll('#ui button, #ui h1, #ui h2, #ui section, #ui input')].filter((el) => {
+      const b = el.getBoundingClientRect();
+      return b.width && getComputedStyle(el).visibility !== 'hidden' && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    }).map((el) => el.id || el.textContent);
+  });
+  await page.keyboard.press('Shift'); // (the sound button is wider before the first key)
+  for (const [width, height] of [[1920, 1000], [1280, 720], [900, 700], [640, 600]]) {
+    await page.setViewportSize({ width, height });
+    for (const to of ['settings', null] as const) {
+      await page.evaluate((p) => window.kirbyMelee.openSidePage(p), to);
+      expect(await over(), `${width}x${height}, ${to ?? 'menu'}`).toEqual([]);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => { const k = window.kirbyMelee; k.startMatch({ seed: 1 }); k.togglePause(); });
+  expect(await over(), 'paused').toEqual([]);
 });
 
 test('it fits a laptop\'s window, and in a small one the way back stays in view', async ({ page }) => {
@@ -71,7 +110,7 @@ test.describe('on a phone', () => {
     // The first touch turns "Tap for sound" into just the speaker. The gear must not slide out from under the finger.
     await expect(page.locator('#sound-toggle')).toContainText('Tap for sound');
     const before = await gear.boundingBox();
-    await page.touchscreen.tap(300, 385);
+    await page.touchscreen.tap(130, 22);
     await expect(page.locator('#sound-toggle')).not.toContainText('Tap for sound');
     expect(await gear.boundingBox()).toEqual(before);
     await gear.tap();
@@ -85,5 +124,14 @@ test.describe('on a phone', () => {
     await expect(screen(page)).toBeVisible();
     await page.locator('#btn-settings-close').tap();
     await expect(page.locator('#pause')).toBeVisible();
+    // The smallest phones hide what the speaker says only where the gear needs the room. (The taps made the page full screen, which can't be resized.)
+    await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
+    await page.setViewportSize({ width: 568, height: 320 });
+    const words = page.locator('#sound-toggle span').first(), width = async () => (await words.boundingBox())!.width;
+    await page.evaluate(() => { const k = window.kirbyMelee; if (!k.sound.muted) k.sound.toggleMute(); });
+    expect(await width()).toBeGreaterThan(20);
+    await page.evaluate(() => window.kirbyMelee.quitMatch());
+    await expect(gear).toBeVisible();
+    expect(await width()).toBeLessThan(2);
   });
 });

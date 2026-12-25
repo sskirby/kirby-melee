@@ -23,7 +23,7 @@ import { isPowered } from './sim/abilities.ts';
 import { times, turnIn, type Radians } from './angles.ts';
 import { Sound } from './audio.ts';
 import { forgetInvite, OnlineLobby } from './online.ts';
-import { MatchStats, NetStats, countEvent, reportDuel, reportedShip, reportMatch } from './telemetry.ts';
+import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedShip, reportMatch } from './telemetry.ts';
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
@@ -247,10 +247,12 @@ export class Game extends MatchFlow {
     setSetting(key, value);
     // How finely to draw is settled as a renderer is made.
     if (lowDetail() !== this.renderer.lowPower) {
+      const rocks = this.renderer.brokenRocks(), world = this.shown;
       this.renewRenderer();
-      const world = this.shown;
+      this.renderer.rockPieces = rocks;
       if (world) this.dressArena(world);
-      if (this.matchStats) this.matchStats.info.quality = this.renderer.lowPower ? 'low' : 'high';
+      this.matchStats?.changeQuality(this.renderer.lowPower ? 'low' : 'high');
+      describeDevice();
     }
     this.render();
   }
