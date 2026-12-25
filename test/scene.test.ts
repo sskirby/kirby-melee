@@ -296,7 +296,7 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
   assert.deepEqual(shown(startRings(k, 0.1, undefined, [true, false])), [true, true], 'and both in a duel against the computer after it');
 });
 
-test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async () => {
+test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
   const { game: k } = await openGame();
   k.setMode('campaign');
   k.newCampaign(7);
@@ -325,7 +325,14 @@ test('the start ring closes in while a battle of a campaign counts down, again a
     near(pulse(), last, 0.02); // (without a jump as the result comes up)
   }
   assert.equal(k.state, 'over');
+  let clock = performance.now();
+  const slow = t.mock.method(performance, 'now', () => clock += 1000); // (a slow device, on which the replay takes more than a frame to get ready)
+  const before = pulse();
   k.watchReplay();
+  play(k, 1);
+  assert.notEqual(k.overlay, 'replay');
+  near(pulse(), before, 0.02);
+  slow.mock.restore();
   for (let i = 0; i < 400 && k.overlay !== 'replay'; i++) { play(k, 1); await new Promise((done) => { setImmediate(done); }); }
   play(k, 6);
   assert.ok(ring().shown, 'a replay has no countdown');
