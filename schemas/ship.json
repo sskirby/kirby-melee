@@ -391,6 +391,9 @@
       "hurtsOwner": {
        "type": "boolean"
       },
+      "proximity": {
+       "$ref": "#/definitions/NonNegative"
+      },
       "chain": {
        "type": "object",
        "properties": {

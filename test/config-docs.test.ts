@@ -6,7 +6,7 @@ import { abilityField, cardRows, energyPrice, ABILITY_TYPES } from '../src/abili
 import { SHIP_FIELDS, SHIP_SUBFIELDS } from '../src/ship-fields.ts';
 import { FILE_DOCS, patternSegments, type JsonPath } from '../src/config-fields/index.ts';
 import { loadConfig } from '../src/config.ts';
-import { readJson } from './helpers.ts';
+import { ability, readJson } from './helpers.ts';
 import type { Ability, Json } from '../src/types.ts';
 
 const { ships } = await loadConfig(readJson);
@@ -159,4 +159,12 @@ test('a card shows the damage of a shot that explodes as its blast, not the dama
   assert.ok(labels({ ...shell, damage: 10, triggerRadius: 40 } as Ability).includes('Damage'), 'a mine does it');
   assert.ok(labels(shell).includes('Blast'));
   assert.ok(labels(bolt).includes('Damage'));
+});
+
+test('a card says how near an enemy sets off a bomb, as it does in a fight', () => {
+  const nova = ability(ships.find((s) => s.id === 'nova_ascendant')!, 'secondary', 'projectile'), explode = nova.explode!;
+  const trigger = (patch: object) => cardRows({ ...nova, ...patch }).find(([label]) => label === 'Goes off within')?.[1];
+  assert.equal(trigger({}), `${explode.proximity} of an enemy`);
+  assert.equal(trigger({ explode: { ...explode, radius: 100 } }), '100 of an enemy', 'no further than its blast');
+  assert.equal(trigger({ fuse: true }), undefined, 'not with a timer');
 });

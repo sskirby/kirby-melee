@@ -184,6 +184,9 @@ test('settings that contradict each other are pointed out, but can be played wit
   assert.match(await harmless({ [GAME]: { powerUps: { orbitRadii: [4, 3] } } }), /powerUps\.orbitRadii\[0\] \(4\) must not be more than/);
   assert.equal(await harmless({ 'config/ships/nova_ascendant.json': { primary: { autoAim: false } } }), 'config/ships/nova_ascendant.json: primary.everyShot does nothing without autoAim');
   assert.equal(await harmless({ 'config/ships/concord_explorer.json': { primary: { damagePerSecond: 0 } } }), 'config/ships/concord_explorer.json: primary.trackArc does nothing without damagePerSecond, or with a trail');
+  const nova = 'config/ships/nova_ascendant.json';
+  assert.equal(await harmless({ [nova]: { secondary: { explode: { proximity: 300 } } } }), `${nova}: secondary.explode.proximity (300) must not be more than explode.radius (240); the rest does nothing`);
+  assert.equal(await harmless({ [nova]: { secondary: { fuse: true } } }), `${nova}: secondary.explode.proximity does nothing with a fuse`);
   // Power-ups that would be gone as they arrive, and one that does nothing.
   assert.match(await harmless({ [GAME]: { powerUps: { orbitRadii: [1, 3] } } }), /powerUps\.orbitRadii\[0\] \(1\) is so near the central body that a power-up can touch it/);
   assert.match(await harmless({ [GAME]: { powerUps: { radius: 400 } } }), /powerUps\.orbitRadii\[0\] .* can touch it/);

@@ -16,7 +16,7 @@ import { damage, together } from '../src/sim/damage.ts';
 import { battleTheme } from '../src/terrain.ts';
 import { byId, hold, run, weightless } from './arena.ts';
 import { worldOf } from './campaign-player.ts';
-import { readJson } from './helpers.ts';
+import { ability, readJson } from './helpers.ts';
 import type { BeamAbility, ChannelAbility, PlatformConfig, ShipConfig } from '../src/types.ts';
 
 const { game, ships, campaign, gauntlet: { upgrades } } = await loadConfig(readJson);
@@ -144,6 +144,20 @@ test('an explosion hurts a platform once, and so does a disc that comes back', (
     hold(w, 3, [{}], ...w.ships);
     assert.equal(p.maxHp - p.hp, shots * (ab.explode?.damage ?? ab.damage!), id);
   }
+});
+
+test('a nova bomb that passes near an enemy platform goes off and hurts it, one that passes a platform of its own side does not', () => {
+  const passing = (side: number) => {
+    const { w, s, t, p } = guarded({ a: byId('nova_ascendant'), spec: { damage: 0 } });
+    p.side = side;
+    Object.assign(s, { x: p.x - 200, y: p.y + p.r + 150, angle: radians(0) }); // (the bomb flies by 150 from its hull)
+    w.step([{ secondary: true }]);
+    const bomb = w.projectiles.find((q) => q.look === 'nova')!;
+    hold(w, 1.6, [{}], s, t);
+    return { alive: bomb.alive, hurt: p.maxHp - p.hp };
+  };
+  assert.deepEqual(passing(1), { alive: false, hurt: ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!.damage });
+  assert.deepEqual(passing(0), { alive: true, hurt: 0 });
 });
 
 test('a disc that touches a ship and a platform at once hurts each of them once', () => {

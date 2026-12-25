@@ -50,7 +50,7 @@ export interface ProjectileAbility extends AbilityBase {
   burst?: BurstConfig;
   tether?: TetherConfig;
   well?: { strength: number; radius: Positive; duration: NonNegative; softening?: NonNegative };
-  explode?: { radius: Positive; damage: number; push?: number; hurtsOwner?: boolean; chain?: { radiusPerSize: NonNegative } };
+  explode?: { radius: Positive; damage: number; push?: number; hurtsOwner?: boolean; proximity?: NonNegative; chain?: { radiusPerSize: NonNegative } };
   fuse?: boolean;
   spawnAt?: 'enemy';
   zone?: { radius: Positive; damagePerSecond: NonNegative; duration: NonNegative };
@@ -75,6 +75,9 @@ export function shotsPerUse(ab: ProjectileAbility): number {
 
 /** Does letting go of the key end its shots' flight? (A charged shot is only fired then, and a blast goes off in its own time.) */
 export const endsOnRelease = (ab: ProjectileAbility): boolean => !!ab.burstOnRelease && !ab.holdCharge && !ab.explode && !ab.flak && !!(ab.burst || ab.well || ab.zone);
+
+/** How near an enemy sets off this bomb without touching it: no further than its blast reaches, and 0 for one that has no trigger or goes off on a timer. */
+export const proximityOf = ({ explode, fuse }: { explode?: ProjectileAbility['explode'] | null; fuse?: boolean }): number => (fuse || !explode ? 0 : Math.min(explode.proximity ?? 0, explode.radius));
 
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
 function sidesWords(sides: number[]): string {
@@ -133,9 +136,10 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (c) => [['Corrodes', `${c.ticks} × ${c.damage}`]],
     },
     explode: {
-      doc: 'Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock\'s being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it.',
-      card: (e) => {
+      doc: 'Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, proximity, chain: { radiusPerSize } }. With proximity, also when an enemy ship, drone or platform comes this close, but with hurtsOwner not while its owner is in the blast. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock\'s being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it.',
+      card: (e, ab) => {
         const rows: CardRow[] = [['Blast', `${e.damage} dmg, ${e.radius} wide${e.hurtsOwner ? ', hurts you too' : ''}`]];
+        if (proximityOf(ab)) rows.push(['Goes off within', `${proximityOf(ab)} of an enemy`]);
         if (e.chain) rows.push(['Solid things it destroys', 'blow up too']);
         return rows;
       },
