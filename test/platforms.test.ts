@@ -126,7 +126,7 @@ test('every ship has a weapon that wears a platform down, and no use of an abili
     for (const slot of ['primary', 'secondary'] as const) for (const [away, facing] of [[30, Math.PI], [30, 0 /* it burns what is behind it */], [250, Math.PI]]) {
       const { w, s, p } = guarded({ a: cfg, spec: { damage: 0, hp: 1000 } });
       s.x = p.x + p.r + s.r + away; s.angle = radians(facing);
-      for (let i = 0; i < 4 / w.dt; i++) { s.energy = s.cfg.energy.max; hold(w, w.dt, [{ [slot]: i % 30 < 25 }], ...w.ships); }
+      for (let i = 0; i < 4 / w.dt; i++) { s.energy = s.cfg.energy.max; hold(w, w.dt, [{ [slot]: i % 80 < 70 /* long enough to charge a beam */ }], ...w.ships); }
       assert.ok(Number.isFinite(p.hp) && Number.isFinite(s.crew) && s.crew <= s.cfg.crew, `${cfg.id} ${slot}`);
       hurt += 1000 - p.hp;
     }

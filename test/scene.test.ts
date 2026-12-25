@@ -139,6 +139,34 @@ test('a beam moves with the ship that fired it', async () => {
   assert.ok(Math.hypot(...now) < s.r * 1.5);
 });
 
+test('a charging lance is drawn with a bubble that grows to where it destroys shots, and goes when it is let go', async () => {
+  const { k, w } = await fighting(['veiled_crescent', 'dawnstar_battleship']), [s, other] = w.ships;
+  const ab = s.cfg.primary!, reach = ab.type === 'beam' ? ab.glowRadius : 0;
+  play(k, 1);
+  const { bubble, model } = k.renderer.shipView(s.id)!;
+  assert.equal(k.renderer.shipView(other.id)!.bubble, undefined, 'one that only charges has none');
+  assert.equal(bubble!.mesh.visible, false);
+  const drawn = () => bubble!.mesh.scale.x * model.root.scale.x;
+  k.keys.player = (i) => ({ ...NO_KEYS, primary: i === 0 });
+  play(k, 6);
+  const early = drawn();
+  play(k, 60);
+  assert.equal(bubble!.mesh.visible, true);
+  assert.ok(drawn() > early);
+  // (The plane it is drawn on reaches a little further than the bubble.)
+  near(drawn(), reach * 1.16, reach * 0.02);
+  near(bubble!.mesh.position.x * model.root.scale.x, s.r * 1.1, 0.01);
+  s.cloak = 5;
+  play(k, 1);
+  assert.deepEqual([bubble!.mesh.visible, model.charge.visible], [false, false], 'nothing gives a cloaked ship away');
+  s.cloak = 0;
+  play(k, 1);
+  assert.equal(bubble!.mesh.visible, true);
+  k.keys.player = () => NO_KEYS;
+  play(k, 2);
+  assert.equal(bubble!.mesh.visible, false);
+});
+
 test('each beam, held beam and cable draws and is cleared', async () => {
   const { game: k } = await openGame(), r = k.renderer;
   const fire = (ship: string, slot: 'primary' | 'secondary', frames: number) => {

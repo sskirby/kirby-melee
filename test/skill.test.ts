@@ -5,7 +5,8 @@ import { AIPilot } from '../src/ai.ts';
 import { World } from '../src/sim.ts';
 import { hashWorld } from '../src/netstate.ts';
 import type { Skill } from '../src/skill.ts';
-import { byId, config, still } from './arena.ts';
+import { byId, config, still, withAbility } from './arena.ts';
+import { ability } from './helpers.ts';
 import { radians } from '../src/angles.ts';
 import type { GameConfig, SkillLevel } from '../src/types.ts';
 
@@ -144,6 +145,13 @@ test('while it holds its fire, a pilot still gets clear of the central body, and
   // The Red Marlin charges its shot: letting go would fire it.
   const charging = holding('red_marlin', (w) => { w.step([{ primary: true }]); Object.assign(w.ships[0], { x: 0, y: 1100, vx: 0, vy: 0 }); });
   assert.deepEqual(charging.map((d) => d.primary), [true, true]);
+  // The Veiled Crescent holds its lance: letting go too soon would waste it. A beam that charges by itself needs no key.
+  const lance = (firesOnRelease: boolean) => holding('veiled_crescent', (w) => {
+    const [s] = w.ships;
+    s.cfg = withAbility('veiled_crescent', 'primary', { firesOnRelease });
+    s.charging = { ab: ability(s.cfg, 'primary', 'beam'), slot: 'primary', t: 0.3 };
+  })[1].primary;
+  assert.deepEqual([lance(true), lance(false)], [true, false]);
   // The Shard Lattice holds its crystal until it is near the enemy: letting go bursts it.
   const crystal = holding('shard_lattice', (w) => { w.step([{ primary: true }]); Object.assign(w.ships[1], { x: 450 }); });
   assert.deepEqual(crystal.map((d) => d.primary), [true, true]);
