@@ -16,8 +16,6 @@ import { registerHooks } from 'node:module';
 import { readdir, readFile } from 'node:fs/promises';
 import { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithOxc } from 'vite';
 import { loadConfig } from '../src/config.ts';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -26,6 +24,7 @@ import { fakeGpu } from './fakes/gpu.ts';
 import { fakeEditor } from './fakes/editor.ts';
 import { newPage, type Page } from './fakes/page.ts';
 import { readJson } from './helpers.ts';
+import { htmlOf } from './react.ts';
 import type { Game as RealGame } from '../src/main.ts';
 import type { TweakFiles } from '../src/types.ts';
 
@@ -73,7 +72,7 @@ function elements(html: string, attribute: string): string[] {
 class Screen {
   html = '';
   game: RealGame | null = null;
-  render(): void { if (this.game) this.html = renderToStaticMarkup(createElement(App, { g: this.game })); }
+  render(): void { if (this.game) this.html = htmlOf(App, { g: this.game }); }
 }
 
 /** The game, and the players at it. */

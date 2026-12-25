@@ -2,10 +2,9 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { openGame, words } from './bare-game.ts';
 import { flyRun, goodRun, openReleased } from './gauntlet-player.ts';
+import { htmlOf } from './react.ts';
 import { Leaderboard, LEADERBOARD_URL, shownRuns } from '../src/leaderboard.ts';
 import { asSentRun, hashOf, MARK_LENGTH, SEASON, type SentRun, type ShownRun } from '../src/sent-run.ts';
 
@@ -175,7 +174,7 @@ test('the list is loaded when it is looked at, and stays if it can\'t be loaded 
 
 test('the menu shows the list, which entries are the player\'s own, and why there is none', async () => {
   const { game } = await openGame(), { SharedRuns } = await import('../src/gauntlet-ui.tsx');
-  const html = () => renderToStaticMarkup(createElement(SharedRuns, { g: game, className: '' })), board = game.leaderboard;
+  const html = () => htmlOf(SharedRuns, { g: game, className: '' }), board = game.leaderboard;
   assert.equal(words(html()), 'Loading…');
   board.down = true;
   assert.match(words(html()), /can't be reached right now\. Try again/);
@@ -193,7 +192,7 @@ test('the menu shows the list, which entries are the player\'s own, and why ther
 
 test('runs sent from this browser stay the player\'s own under an earlier name', async () => {
   const { game } = await openGame(), { SharedRuns } = await import('../src/gauntlet-ui.tsx');
-  const owned = () => [...renderToStaticMarkup(createElement(SharedRuns, { g: game, className: '' })).matchAll(/<li.*?<\/li>/gs)].map(([li]) => /aria-current/.test(li));
+  const owned = () => [...htmlOf(SharedRuns, { g: game, className: '' }).matchAll(/<li.*?<\/li>/gs)].map(([li]) => /aria-current/.test(li));
   const board = game.leaderboard, markOfRun = async (seed: number) => (await hashOf(board.sent.secretOf({ ship: RUN.ship, seed } as SentRun).secret)).slice(0, MARK_LENGTH);
   answer = { body: { runs: [{ ...RUN, name: 'Old name', mark: await markOfRun(1) }, { ...RUN, id: 4, mark: 'f'.repeat(MARK_LENGTH) }, { ...RUN, id: 5 }] } };
   game.setMyName('New name');
@@ -211,7 +210,7 @@ test('a page that has no means to work out marks, as one not served securely, st
 
 test('each run says which balance version it was flown on, and those on older ones are dimmed', async () => {
   const { game } = await openGame(), { SharedRuns } = await import('../src/gauntlet-ui.tsx');
-  const html = () => renderToStaticMarkup(createElement(SharedRuns, { g: game, className: '' })), board = game.leaderboard;
+  const html = () => htmlOf(SharedRuns, { g: game, className: '' }), board = game.leaderboard;
   const entries = () => [...html().matchAll(/<li.*?<\/li>/gs)].map(([li]) => [/ class="version[^>]*>(.*?)</.exec(li)?.[1] ?? null, / older /.test(li)]);
   board.runs = [RUN, { ...RUN, id: 4, balance: 4 }, { ...RUN, id: 5, balance: null }, { ...RUN, id: 6, balance: 5 }];
   board.balance = 4;
