@@ -152,9 +152,9 @@ function GalaxyMap({ g, c }: MapProps) {
 const ActionButton = ({ g, a, main, hotkey }: GameProps & { a: MapAction; main: boolean; hotkey?: 'Space' | 'Enter' }) => (
   <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.onMap(a.run)}>{a.label}{hotkey && !g.touchUi && <small> ({hotkey})</small>}</Button>);
 
-/** The keys that move over the map, by player 1's: whoever flies with Space, which has other work here, has the arrow instead. */
-const mapKeys = ({ steering }: Game): KeyCode[] =>
-  (['left', 'right', 'thrust', 'down'] as const).map((k) => (steering[0][k] === 'Space' ? steering.at(-1)![k] : steering[0][k])).filter((k) => k !== undefined);
+/** The keys that move over the map: player 1's, or the arrows or player 2's for a direction where that is Space, which has other work here. */
+const mapKeys = ({ steering: [one, ...rest] }: Game): KeyCode[] =>
+  (['left', 'right', 'thrust', 'down'] as const).map((k) => [one, ...[...rest].reverse()].map((keys) => keys[k]).find((key) => key && key !== 'Space')).filter((k) => k !== undefined);
 
 /** What is known of the hex under the cursor, what can be done, and the fleet. */
 function HexPanel({ g, c }: MapProps) {

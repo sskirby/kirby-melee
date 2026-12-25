@@ -120,6 +120,9 @@ test('Space does what its button says, whoever flies, fires or pauses with it', 
   flies.p.press('ArrowUp');
   assert.equal(flies.p.game.cursor.row, row - 1);
 
+  const pad = await withSpace({ players: [{ ...one, thrust: 'Space', secondary: 'ArrowUp' }, two] });
+  assert.match(pad.p.text('map-panel'), /A D I S move over the map/, 'player 2\'s, where the arrow has other work too');
+
   const pauses = await withSpace({ pause: 'Space' });
   pauses.p.press('KeyD');
   pauses.p.press('Space');
