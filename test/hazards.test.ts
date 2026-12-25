@@ -452,7 +452,7 @@ for (const kind of ['star', 'blackHole'] as const) {
   test(`${name} burns up a nova bomb without setting it off`, () => {
     const { w, s, t } = firing(kind, 'nova_ascendant');
     const bomb = leave(w, s, 'secondary', 500, 0);
-    Object.assign(t, { x: 500, y: 200 }); // within its blast, outside the hazard
+    Object.assign(t, { x: 500, y: 220 + t.r }); // within its blast, outside the hazard, too far off to trip it
     const crew = t.crew;
     steps(w, 0.4);
     assert.equal(bomb.alive, false);

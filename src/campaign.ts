@@ -18,7 +18,7 @@ import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Te
 import type { HazardLevel } from './hazard-level.ts';
 import type { World } from './sim.ts';
 import type { Skill } from './skill.ts';
-import type { CampaignConfig, CampaignGift, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, CampaignRefit, CampaignTerrain, FittedShip, GauntletUpgrade, ShipConfig } from './types.ts';
+import type { CampaignHelp, CampaignConfig, CampaignGift, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, CampaignRefit, CampaignTerrain, FittedShip, GauntletUpgrade, ShipConfig } from './types.ts';
 
 /** A ship of the ark's fleet, with the crew it has left. */
 export interface FleetShip {
@@ -130,6 +130,10 @@ export interface CampaignBattle {
   /** What is special about the arena, if it is in terrain. */
   setting?: BattleSetting;
   platforms?: PlatformGuard;
+  /** The ark can help, once. Not in a duel of a quest's. */
+  help?: CampaignHelp;
+  /** The last seat is empty: it is for a ship that the ark sends in early. */
+  spareSeat?: boolean;
 }
 
 /** A ship (id) that can't be built yet, how many scans of it there are and how many it needs. */
@@ -700,9 +704,12 @@ export class Campaign {
     const { regen = 1, hazards: level = hazards, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...this.setting };
     const teamFleets = [mine, theirs].map((ships) => (regen === 1 ? ships : ships.map((s) => upgraded(s, { regen }))));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
+    const spareSeat = mine.length > this.rules.wing;
+    if (spareSeat) sides.push(0);
     return {
       ships: starters(teamFleets, sides), sides, teamFleets, hazards: level, seed: (seed + battles * SEED_STEP) >>> 0, ...(Object.keys(setting).length ? { setting } : {}),
       ...(platforms ? { platforms: { side: 1, count: platforms, spec: this.rules.platforms } } : {}),
+      ...(fight?.fly ? {} : { help: this.rules.help }), ...(spareSeat ? { spareSeat } : {}),
       skills: sides.map((side) => (side ? skill : 'normal')),
     };
   }

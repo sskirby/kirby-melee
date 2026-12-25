@@ -34,7 +34,7 @@ export const beam = defineAbility<BeamAbility>({
     damage: { doc: 'Crew it kills on a hit.', label: 'Damage' },
     range: { doc: 'How far it reaches.', label: 'Range' },
     chargeTime: { doc: 'Seconds it charges after the key press before it fires.', label: 'Charge', unit: 's' },
-    firesOnRelease: { doc: 'Charges (for chargeTime) only while the key is held. Letting go fires it, or, before chargeTime is up, fires nothing and wastes the energy. The other ability can be used meanwhile.', label: 'Hold to charge' },
+    firesOnRelease: { doc: 'Charges (for chargeTime) only while the key is held. Letting go fires it, or, before chargeTime is up, fires nothing. The energy goes evenly over the charge, so a short one costs little and holding a charged one nothing; with too little left the charge is lost. The other ability can be used meanwhile.', label: 'Hold to charge' },
     glowRadius: { doc: 'With chargeTime: the glow at the nose destroys every enemy shot and drone that touches it. It grows to this radius as the beam charges. 0 = only a light.', card: (r) => (r ? [['Glow destroys shots and drones', true]] : []) },
     sweepArc: { doc: 'Degrees the beam sweeps across over sweepTime, hitting each target once. 0 = a straight shot.', label: 'Sweep', unit: '°' },
     pierces: { doc: 'Goes through everything in its path instead of stopping at the first hit.', label: 'Pierces' },

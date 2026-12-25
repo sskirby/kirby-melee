@@ -15,7 +15,7 @@ import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
 import type { Drone, PowerUp, Projectile, Ship } from '../src/entities.ts';
-import type { TweakFiles } from '../src/types.ts';
+import type { PowerUpKind, TweakFiles } from '../src/types.ts';
 
 const NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -957,6 +957,12 @@ test('in a fight of more than two, the ships out of the player\'s view are point
   r.revealCloaked = new Set();
   w.powerUps.push({ x: 0, y: 900, r: 10 } as PowerUp);
   assert.deepEqual(pointed(), [undefined, 3], 'and a power-up, before the ships');
+  // Of two, the one that somebody sent, unless only the other is out of view.
+  const [own, sent] = [{ name: 'own' }, { name: 'sent' }] as PowerUpKind[], shown = () => r.outOfView(w).flatMap((p) => p.what ?? []);
+  w.powerUps = [{ what: own, x: 0, y: 900, r: 10 }, { what: sent, sent: true, x: 0, y: 900, r: 10 }] as PowerUp[];
+  assert.deepEqual(shown(), [sent]);
+  w.powerUps[1].y = 50;
+  assert.deepEqual(shown(), [own]);
   w.powerUps.length = 0;
   w.ships[3].alive = false;
   assert.deepEqual(pointed(), []);
