@@ -158,7 +158,7 @@ CI runs these on every PR, except where noted. In a new checkout, run `mise run 
   their own. Run `npx playwright install chromium` once first. A server already on
   their port is tested instead, whatever it built, so set `E2E_PORT` to run them
   in two checkouts at once.
-- `mise run live`: plays the live site and checks that Sentry and GoatCounter take its reports
+- `mise run live`: plays the live site, also as a player does (`live/as-a-player.ts`), and checks that Sentry and GoatCounter take its reports
   (`live/site.spec.ts`). CI runs it after each deploy, and on PRs that change it.
 - `mise run tla`: checks the models of online play (`tla/README.md`). CI runs it only when
   the models or what checks them change (the `changes` job in `.github/workflows/test.yml`).
@@ -199,7 +199,8 @@ A rule about one situation is better as one from the start.
 ### Writing browser tests
 
 - Sentry's library sends what it is told some seconds later. `sendNow` in `e2e/sentry-reports.ts` has it send at once.
-- `openGame` stops the game's clock before the first frame. Step it with
+- `openGame` stops the game's clock before the first frame. What goes wrong only
+  as the game starts by itself, on its own clock, is for `e2e/as-a-player.spec.ts`. Step the stopped clock with
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only
   checks state.
@@ -268,6 +269,10 @@ why and run the failed job once more, not the whole run, which would put the old
 broken game, open a PR at once that only reverts the merge (`git revert`). It needs no reviewers and no playing:
 post "Adversarial review: skipped, only reverts #<number>" as its review, and say the same in both stamps.
 If only GoatCounter or Sentry failed, find out why first.
+
+The command then says which errors players met for the first time in the last day, as Sentry has them. The work isn't done while it names one:
+find out what each is, as a bug that got past all the checks shows there first, often from the merge before yours. If a release broke it, do as
+above, or fix it if that is as quick. If not, or if somebody is on it already, tell the owner (in a project, the coordinator).
 
 Afterwards, in each clone that has the branch, `mise run pr clean <branch>` stops its server and removes its worktree and local branch.
 

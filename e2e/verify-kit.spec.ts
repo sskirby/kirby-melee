@@ -20,7 +20,7 @@ function jpegSize(jpg: Buffer): { width: number; height: number } {
 
 // One test, as opening the game takes most of the time, and CI deals tests out to different machines.
 test('playing: keys, time, stills, close-ups, placed ships and errors', async ({ baseURL }) => {
-  const out = await mkdtemp(path.join(tmpdir(), 'verify-kit-')), v = await openKit({ url: baseURL, out, setUp: async (page) => { await plainPictures(page); await noReflections(page); }, context });
+  const out = await mkdtemp(path.join(tmpdir(), 'verify-kit-')), v = await openKit({ url: baseURL, out, asAPlayer: false /* e2e/as-a-player.spec.ts does */, setUp: async (page) => { await plainPictures(page); await noReflections(page); }, context });
   let closed = false;
   try {
     await test.step('the menu shows the same demo fight every time, and a tapped key fires', async () => {
