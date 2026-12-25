@@ -68,9 +68,12 @@
   --text-3xl: 26px;
   --text-4xl: 42px;
   --text-5xl: 54px;
+  --text-6xl: 120px;
 
   --animate-nudge: nudge 1.6s ease-in-out infinite;
   @keyframes nudge { 50% { opacity: 0.55; } }
+  --animate-count: count 0.25s ease-out;
+  @keyframes count { from { opacity: 0; transform: scale(1.6); } }
 }
 
 @layer base {

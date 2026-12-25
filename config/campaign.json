@@ -3,6 +3,7 @@
   "ark": { "ship": "ragnarok_ark", "moves": 2, "sight": 2, "signals": 5, "docks": 6, "eachTurn": { "metal": 2, "crew": 2 } },
   "start": { "metal": 40, "crew": 60, "ships": ["iron_swarm", "chrome_raider", "starwing_brawler"] },
   "wing": 3,
+  "countdown": 3,
   "alarm": { "max": 20, "eachTurn": 0.5 },
   "patrols": { "sight": 3, "huntFrom": 12 },
   "raids": { "from": 6, "every": 4, "by": "raiders" },

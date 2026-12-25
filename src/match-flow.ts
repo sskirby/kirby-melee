@@ -104,6 +104,8 @@ export type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'> & Partial<Pick<
 export const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 
 const NO_NAMES: readonly string[] = ['', ''];
+/** How many seconds "Go!" stays once a counted-down fight has begun. */
+const GO_SECONDS = 0.8;
 
 /** What to call each player of a melee: '' for a person who has not said. */
 export const seatNames = (crowd: readonly { name?: string; human: boolean }[]): string[] => crowd.map((p, i) => (p.human ? p.name ?? '' : `Computer ${i + 1}`));
@@ -217,6 +219,8 @@ export abstract class MatchFlow {
   fightNames: readonly string[] = NO_NAMES;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
+  /** Seconds until the fight on screen begins. The ships stand still until then. For GO_SECONDS after that it goes on below 0, for the "Go!". */
+  startsIn = -GO_SECONDS;
   /** What Esc, or a button, is being held for, and for how many seconds so far. `letGo`: a button was let go too early, so many seconds ago. */
   hold: { action: HeldAction; by: 'Esc' | 'button'; seconds: number; letGo?: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
@@ -1046,10 +1050,18 @@ export abstract class MatchFlow {
     this.render();
   }
 
-  beginPlaying() {
+  /** On to the fight, after a countdown of so many seconds. */
+  beginPlaying(countdown = 0) {
+    this.startsIn = countdown || -GO_SECONDS;
     this.state = 'playing';
     this.setOverlay(null);
     this.keys.clearPressed();
+  }
+
+  /** What the countdown to the fight says: the whole seconds left, then "Go!" as it begins. Empty if there is none. */
+  get countdown(): string {
+    if (this.state !== 'playing' || this.startsIn <= -GO_SECONDS) return '';
+    return this.startsIn > 0 ? `${Math.ceil(this.startsIn)}` : 'Go!';
   }
 
   /** The next duel of a team battle: the two teams' current ships, with whatever crew they carry. */
@@ -1296,7 +1308,7 @@ export abstract class MatchFlow {
     this.newWorld(ships, humans, seed, start);
     this.fightNames = sides.map((side, i) => (side ? `Dominion ${places[i] + 1}` : humans[i] ? '' : `Wing ${places[i] + 1}`));
     this.fightCrowd = sides.map((side, i) => ({ ...this.firstChoice(1), side, human: humans[i], skill: skills[i], team: teamFleets[side].map((s) => s.id), filter: '' }));
-    this.beginPlaying();
+    this.beginPlaying(crewFlies ? 0 : this.config.campaign.countdown); // (time to get from the map's keys to the ship's)
   }
 
   private endBattle(campaign: Campaign, world: World): void {
@@ -1362,6 +1374,10 @@ export abstract class MatchFlow {
   playWorld(dt: number): void {
     const world = this.world;
     if (!this.running || !world) return;
+    if (this.state === 'playing' && this.startsIn > -GO_SECONDS) {
+      this.startsIn -= dt;
+      if (this.startsIn > 0) return;
+    }
     const play = () => {
       this.acc += dt;
       let steps = 0;

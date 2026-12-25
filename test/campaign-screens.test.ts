@@ -68,6 +68,55 @@ test('a campaign goes on where it was after the page is closed, and one that can
   assert.equal((await openGame({ saved: { [KEPT]: '{"seed":' } })).game.keptCampaign, null);
 });
 
+test('a battle that the player flies counts down from 3 with everything standing still, then says Go!', async () => {
+  const { p, c } = await campaign();
+  const fight = (crewFlies = false) => {
+    c.state.alarm = c.rules.alarm.max; // the flagship is there
+    p.game.onMap((x) => x.attackFlagship(), crewFlies);
+    return p.game.world!;
+  };
+  let world = fight();
+  p.down('KeyW'); // (held from before it starts, it counts from the first moment)
+  const seen: string[] = [];
+  for (let i = 0; i < 4 * 60; i++) {
+    const text = p.shows('countdown') ? p.text('countdown') : '';
+    if (text !== seen.at(-1)) seen.push(text);
+    assert.equal(world.time > 0, !['3', '2', '1'].includes(text), `at "${text}"`);
+    p.tick();
+  }
+  assert.deepEqual(seen, ['3', '2', '1', 'Go!', '']);
+  assert.ok(Math.abs(world.time - 1) < 0.05, 'three seconds of the four went by first');
+  p.up('KeyW');
+
+  p.game.quitMatch();
+  assert.ok(!p.shows('countdown'));
+  p.game.startMatch(); // back to the map, where that battle is still on
+  p.game.startBattle();
+  world = p.game.world!;
+  p.tick(90);
+  p.press('Escape');
+  assert.equal(p.game.state, 'paused');
+  assert.ok(!p.shows('countdown'), 'not over the pause menu');
+  p.tick(300);
+  p.press('Escape');
+  assert.equal(p.text('countdown'), '2', 'it goes on where it was');
+  assert.equal(world.time, 0);
+  p.game.quitMatch();
+  const demo = p.game.world!, before = demo.time;
+  p.tick(30);
+  assert.ok(demo.time > before, 'the menu\'s demo does not wait for it');
+
+  p.game.startMatch();
+  p.game.startBattle(true);
+  assert.ok(!p.shows('countdown'), 'none if the crew flies');
+  p.tick(2);
+  assert.ok(p.game.world!.time > 0);
+  p.game.quitMatch();
+  p.game.setMode('duel');
+  p.game.startMatch();
+  assert.ok(!p.shows('countdown'), 'nor in a duel');
+});
+
 test('the keys move over the map, and Space goes there', async () => {
   const { p, c } = await campaign(), { row, col } = c.state.ark;
   p.press('KeyD');

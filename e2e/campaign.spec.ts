@@ -75,6 +75,8 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   });
   await page.locator('#map-option-0').click();
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await expect(page.locator('#countdown')).toHaveText('3');
+  await tick(page, 180);
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!;
     w.ships.forEach((s, i) => { if (w.sides[i]) w.damageShip(s, 999); else s.invuln = 99; });
