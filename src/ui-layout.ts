@@ -37,14 +37,20 @@ export function placeShipTip({ card, row, column, screen, gap = 12 }: {
   return { left, top };
 }
 
+/** The narrowest such a card may be, in px. */
+const LEAST_WIDTH = 200;
+
 /**
  * Where the card goes for a ship in a panel at the right edge: to the panel's left, clear of the ships in it. Above the
- * panel where that is as wide as the screen.
+ * panel where that is as wide as the screen. With too little room it is made narrower (`width`), or no taller than `maxHeight`.
  */
-export function placeTipLeft({ card, row, column, screen, gap = 12 }: Parameters<typeof placeShipTip>[0]): { left: number; top: number } {
-  const left = column.left - gap - card.width, beside = left >= gap;
+export function placeTipLeft({ card, row, column, screen, gap = 12 }: Parameters<typeof placeShipTip>[0]): { left: number; top: number; width: number; maxHeight: number } {
+  const room = column.left - 2 * gap, beside = room >= LEAST_WIDTH, width = beside ? Math.min(card.width, room) : card.width;
   const top = beside ? row.top + row.height / 2 - card.height / 2 : column.top - gap - card.height;
-  return { left: beside ? left : Math.max(gap, (screen.width - card.width) / 2), top: Math.max(gap, Math.min(top, screen.height - card.height - gap)) };
+  return {
+    left: beside ? column.left - gap - width : Math.max(gap, (screen.width - width) / 2), top: Math.max(gap, Math.min(top, screen.height - card.height - gap)),
+    width, maxHeight: (beside ? screen.height : column.top) - 2 * gap,
+  };
 }
 
 /** The widest a ship's stat card gets, in px: what its stats are laid out for. */

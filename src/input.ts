@@ -89,10 +89,13 @@ export class Keyboard {
    * Was Enter pressed, for a screen to do something at? A ship that fires with it doesn't, until it is pressed again.
    * Ask only where Enter means that, never in a fight.
    */
-  consumeEnter(): boolean {
-    const pressed = this.enterKeys.filter((key) => this.consume(key));
-    for (const key of pressed) if (this.down.delete(key)) this.spent.add(key);
-    return pressed.length > 0;
+  consumeEnter(): boolean { return this.enterKeys.filter((key) => this.consumeForScreen(key)).length > 0; }
+
+  /** The same for a player's own key, on a screen that a fight may follow. */
+  consumeForScreen(code: string): boolean {
+    const pressed = this.consume(code);
+    if (pressed && this.down.delete(code)) this.spent.add(code);
+    return pressed;
   }
 
   /** Does this key do what Enter does on the screens? */

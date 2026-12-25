@@ -110,4 +110,15 @@ test('the map shows its ships and places, and fits beside its panel on a compute
     expect(tip.x >= 0 && tip.y >= 0 && (tip.x + tip.width <= panel.x || tip.y + tip.height <= panel.y), `${width}: the card`).toBe(true);
     await page.mouse.move(1, 1);
   }
+  // Also those of the ships to build, in small windows: shorter or narrower ones.
+  for (const [width, height] of [[1280, 720], [700, 500], [650, 700]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.blueprints = ['iron_swarm', 'psion_arbiter', 'nova_ascendant']; g.showBuildList(true); });
+    for (const i of [0, 1, 2]) {
+      await page.locator('#map-panel [data-tip-ship]').nth(i).hover();
+      const [tip, panel] = await Promise.all(['#ship-tip', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
+      expect(tip.x >= 0 && tip.y >= 0 && tip.y + tip.height <= height && (tip.x + tip.width <= panel.x || tip.y + tip.height <= panel.y), `${width}: ship ${i}`).toBe(true);
+      await page.mouse.move(1, 1);
+    }
+  }
 });

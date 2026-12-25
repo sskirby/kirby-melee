@@ -361,6 +361,10 @@ test('the panel says where ships of the Dominion are headed, and which places th
   Object.assign(mine, { row: at.row, col: at.col });
   assert.match(headed(patrol), new RegExp(`Headed for ?${mine.name}, `));
   Object.assign(mine, { row, col });
+  const was = { row: other.row, col: other.col };
+  Object.assign(other, at);
+  assert.match(headed(patrol), /Headed for ?empty space/, 'ships that are there now go on');
+  Object.assign(other, was);
   patrol.goal = { ...ark };
   assert.match(headed(patrol), /Headed for ?the ark, \d+ turns? away/);
   c.state.trail = patrol.goal = at;

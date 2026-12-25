@@ -35,8 +35,8 @@ export const HEADED = 'Headed for';
 export function headingText(c: Campaign, patrol: Place): string {
   const { goal } = patrol, turns = c.turnsOf(patrol);
   if (!goal || !c.patrols.includes(patrol)) return '';
-  const { ark, trail } = c.state, there = c.placeAt(goal);
-  const to = patrol.raid ? there!.name : sameHex(goal, ark) ? 'the ark' : trail && sameHex(goal, trail) ? 'where it last saw the ark' : c.isSeen(goal) ? there?.name ?? 'empty space' : 'unexplored space';
+  const { ark, trail } = c.state, there = c.placeAt(goal), stays = there && !c.kindOf(there).moves;
+  const to = patrol.raid ? there!.name : sameHex(goal, ark) ? 'the ark' : trail && sameHex(goal, trail) ? 'where it last saw the ark' : c.isSeen(goal) ? stays ? there.name : 'empty space' : 'unexplored space';
   return turns ? `${to}, ${turnsText(turns)} away` : patrol.raid ? to : '';
 }
 

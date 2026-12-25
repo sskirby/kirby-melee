@@ -7,9 +7,10 @@
 // main.ts, called through one of the abstract methods if it can't wait for the next frame.
 
 import { AIPilot } from './ai.ts';
-import { loadBestRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen, type SeatChoice } from './choices.ts';
+import { loadBestRuns, loadCoopRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveCoopRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen, type SeatChoice } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
 import { Campaign, crewLeft as crewLeftIn, type DominionNews, type Outcome } from './campaign.ts';
+import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
 import { CampaignStore } from './saved-campaign.ts';
 import { Daily } from './daily.ts';
@@ -149,6 +150,8 @@ export abstract class MatchFlow {
   teamSeed?: number;
   /** The gauntlet being flown, or whose result is on screen. */
   gauntlet: GauntletRun | null = null;
+  /** The gauntlet that two are flying side by side, or whose result is on screen (`gauntlet` is null then). */
+  coopRun: CoopRun | null = null;
   /** The campaign being played: its map is on screen (`choosing`), or a battle of it or that one's result. */
   campaign: Campaign | null = null;
   /** The campaign to go on with, played or not: the one this browser keeps. */
@@ -160,8 +163,9 @@ export abstract class MatchFlow {
   campaignNews: Outcome | DominionNews | null = null;
   /** The ark's crew flies the battles, and the player only watches. */
   crewFlies = false;
-  /** In the gauntlet, today's run is picked rather than a ship of the player's own. */
-  today = false;
+  /** In the gauntlet: today's run was picked rather than a ship of the player's own, and two players rather than one. */
+  private todayPicked = false;
+  together = false;
   /** The day of the run being flown, if it is a daily run, and a number that tells this try from others. */
   runOf: { day: number; attempt: number } | null = null;
   /** When it began: which run it is in the list of best runs. */
@@ -170,6 +174,8 @@ export abstract class MatchFlow {
   private runKeys = new KeyLog();
   /** This browser's best runs, best first. */
   bestRuns: RunRecord[] = loadBestRuns();
+  /** The same for the runs of two players. */
+  coopRuns: CoopRecord[] = loadCoopRuns();
   /** The same for the daily runs of the last days. */
   dayRuns: DayRuns[] = loadDayRuns();
   /** The finished run on screen, as the shared leaderboard takes it, or null if it can't (sendable). */
@@ -183,6 +189,8 @@ export abstract class MatchFlow {
   });
   /** The highlighted choice between two fights of a gauntlet. */
   gauntletChoice = 0;
+  /** The same for each of two players. */
+  readonly coopChoice = [0, 0];
   /** The screen that is up. */
   overlay: Overlay = 'menu';
   /** The How to play screen is up, in place of the menu or the pause screen (`overlay` stays as it was). */
@@ -241,8 +249,8 @@ export abstract class MatchFlow {
   abstract readonly lobby: Pick<OnlineLobby, 'open' | 'seated' | 'comeBack' | 'cancel' | 'reopen' | 'askReload' | 'waitForHost'>;
   /** The keys held down, and those pressed since the last frame. */
   abstract readonly keys: Pick<Keyboard, 'player' | 'consume' | 'consumeRepeating' | 'clearPressed'>;
-  /** The config editor: whether what it saved is still loading. */
-  abstract readonly editor: { readonly saving: boolean };
+  /** The config editor, if it has been opened: whether what it saved is still loading. */
+  abstract readonly editor: { readonly saving: boolean } | undefined;
   /** The page is out of sight: another tab or app is in front, or the phone sleeps. */
   abstract readonly hidden: boolean;
   /** Something a screen shows has changed: draw the menus and overlays again. */
@@ -293,6 +301,12 @@ export abstract class MatchFlow {
 
   /** What is on the menu is a melee between two teams. */
   get inTeams(): boolean { return this.mode === 'melee' && this.twoTeams; }
+
+  /** What is on the menu is a gauntlet for two. */
+  get inCoop(): boolean { return this.mode === 'gauntlet' && this.together; }
+
+  /** What is on the menu is today's run of the gauntlet, which is for one. */
+  get today(): boolean { return this.todayPicked && !this.together; }
 
   /** The ships that player i brings to the next match, with their partners if they have any. */
   fleetOf(i: number): Fleet {
@@ -381,20 +395,21 @@ export abstract class MatchFlow {
     const { crowd, localChoices: { crowd: before, extras: handicaps } } = this;
     const seats = crowd.length ? crowd.map(({ human, skill, chosen, side }) => ({ human, skill, ...(chosen !== undefined && { budget: chosen }), ...(side !== undefined && { side }) })) : before;
     const extras = this.fleets.length ? this.fleets.map((f) => f.extra) : handicaps;
-    this.localChoices = { mode: this.mode, ...(this.twoTeams && { twoTeams: true }), ...(extras?.some(Boolean) && { extras }), ...(this.today && { today: true }), ...(seats && { crowd: seats }), players: this.pair.map(({ ship, human, target, skill, chosen, sort }) => ({ ship, human, ...(target ? { target } : {}), skill, sort, ...(chosen !== undefined && { budget: chosen }) })) };
+    this.localChoices = { mode: this.mode, ...(this.twoTeams && { twoTeams: true }), ...(extras?.some(Boolean) && { extras }), ...(this.todayPicked && { today: true }), ...(this.together && { together: true }), ...(seats && { crowd: seats }), players: this.pair.map(({ ship, human, target, skill, chosen, sort }) => ({ ship, human, ...(target ? { target } : {}), skill, sort, ...(chosen !== undefined && { budget: chosen }) })) };
     // With the player's tweaks off for this visit, a ship of theirs may be missing from the menu: that is no reason to forget it.
     if (!(this.tweaks.tweaksOff && this.tweaks.saved)) saveLocalChoices(this.localChoices);
   }
 
   /** Put the menu back to what it was last set to for local play. What was never chosen, or isn't in this config, is as on a first visit. */
   restoreChoices(): void {
-    const { mode, today = false, players, twoTeams = false } = this.localChoices, { ships, teams } = this.config;
+    const { mode, today = false, together = false, players, twoTeams = false } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
     this.twoTeams = twoTeams;
     if (this.mode === 'melee' && !this.crowd.length) this.sitDown();
     this.crowd.forEach((p) => this.refit(p, p.chosen ?? this.meleeBudget)); // (they may be from before other tweaks)
     this.settleTeams();
-    this.today = today;
+    this.todayPicked = today;
+    this.together = together;
     this.pair.forEach((pick, i) => {
       const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen, target } = players[i] ?? {};
       const budget = this.withinBudgets(chosen ?? first.budget);
@@ -406,9 +421,10 @@ export abstract class MatchFlow {
     this.oneHumanByTouch();
   }
 
-  /** Two people were remembered where only one can fly: the computer takes player 2. */
+  /** Two people were remembered where only one can fly: the computer takes player 2, and the gauntlet is for one. */
   protected oneHumanByTouch(): void {
     if (!this.touchOnly) return;
+    this.together = false;
     if (this.pair.every((p) => p.human)) this.pair[1].human = false;
     if (!this.online && this.crowd[1]) this.crowd[1].human = false;
   }
@@ -432,7 +448,14 @@ export abstract class MatchFlow {
 
   /** In the gauntlet: today's run, the same for everyone, or a ship of the player's own. */
   setToday(on: boolean): void {
-    this.today = on;
+    this.todayPicked = on;
+    this.rememberChoices();
+    this.render();
+  }
+
+  /** In the gauntlet: two players side by side, or one. */
+  setTogether(on: boolean): void {
+    this.together = on && !this.touchOnly;
     this.rememberChoices();
     this.render();
   }
@@ -777,15 +800,18 @@ export abstract class MatchFlow {
     const { controls } = this.config;
     let changed = false;
     this.picks.forEach((pick, i) => {
-      if (this.mode === 'gauntlet' && i) return; // one player's
+      if (this.mode === 'gauntlet' && i) { // (the other player's key brings them in, or sends them off again)
+        if (this.keys.consume(controls.players[i].secondary)) { this.together = !this.together; changed = true; }
+        if (!this.inCoop) return;
+      }
       // Online, this browser drives only its own column, with either set of keys.
       if (this.online) { if (i === this.online.me) changed = this.online.menuKeys(pick); return; }
       if (this.mode === 'melee' && !pick.human) return; // (its team is drawn with the mouse)
       const k = controls.players[i];
       if (!(this.mode === 'gauntlet' && this.today)) changed = this.pickKeys(pick, k) || changed;
       if (this.inTeams) { if (this.keys.consume(k.secondary)) this.switchSide(i); }
-      else if (this.mode !== 'melee' && this.keys.consume(k.secondary)) {
-        if (this.mode === 'gauntlet') this.today = !this.today; else this.nextPilot(i);
+      else if (this.mode !== 'melee' && !this.inCoop && this.keys.consume(k.secondary)) {
+        if (this.mode === 'gauntlet') this.todayPicked = !this.todayPicked; else this.nextPilot(i);
         changed = true;
       }
     });
@@ -845,7 +871,7 @@ export abstract class MatchFlow {
     this.parted = null;
     this.waitMenu = false;
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during a match (applyTweaks)
-    this.teamMatch = this.gauntlet = this.campaign = null;
+    this.teamMatch = this.gauntlet = this.coopRun = this.campaign = null;
     // Online, only this player goes back to the picker: the other may be ready already, and still is.
     this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
     if (this.online) this.online.lock = this.online.ahead = null;
@@ -879,7 +905,7 @@ export abstract class MatchFlow {
     this.rulesChanged();
     this.world = null;
     this.recording = this.replay = this.resultWorld = null;
-    this.teamMatch = this.gauntlet = this.campaign = null; // its ships may not exist in this config
+    this.teamMatch = this.gauntlet = this.coopRun = this.campaign = null; // its ships may not exist in this config
     if (!this.online) this.readCampaign();
     for (const p of [...this.pair, ...this.crowd]) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
@@ -947,9 +973,10 @@ export abstract class MatchFlow {
       return;
     }
     for (const p of this.picks) p.ready = false;
-    this.teamMatch = this.gauntlet = this.campaign = null;
+    this.teamMatch = this.gauntlet = this.coopRun = this.campaign = null;
     if (!this.online) this.fightNames = NO_NAMES;
     if (this.mode === 'campaign') { this.openCampaign(seed); return; }
+    if (this.inCoop) { this.startCoop(seed); return; }
     if (this.mode === 'gauntlet') { this.startGauntlet(seed); return; }
     if (this.practising) { this.startPractice(seed); return; }
     if (this.mode === 'melee') { this.startMelee(seed); return; }
@@ -1085,6 +1112,54 @@ export abstract class MatchFlow {
     this.playResult(resultCue([], [], true));
   }
 
+  /** One run for two, each with the ship of their column. The same seed brings the same pairs and offers. */
+  private startCoop(seed = Math.floor(Math.random() * 2 ** 32)): void {
+    this.trackMatch();
+    this.gauntletStart = Date.now();
+    this.runOf = this.runToSend = null; // (there is no leaderboard for two)
+    this.nameGiven();
+    this.coopRun = new CoopRun(this.resolveShips().map((id) => this.ship(id)), this.config.ships, this.config.gauntlet, seed);
+    this.startCoopFight(this.coopRun);
+  }
+
+  private startCoopFight(run: CoopRun): void {
+    const { ships, seed, ...start } = run.start, places = placesInTeam(COOP_SIDES);
+    this.newWorld(ships, COOP_SIDES.map((side) => !side), seed, start);
+    this.fightNames = COOP_SIDES.map((side, i) => (side ? `Computer ${places[i] + 1}` : ''));
+    this.fightCrowd = COOP_SIDES.map((side, i) => ({ ...this.firstChoice(1), side, human: !side, skill: start.skills[i], team: [ships[i].id], filter: '' }));
+    this.beginPlaying();
+  }
+
+  /** A fight of a run for two ended: offer both something for a win, or show how the run went. */
+  private endCoopFight(run: CoopRun, { crew }: DuelResult): void {
+    run.record(crew);
+    this.saveCoop(run);
+    if (run.over) {
+      countEvent(`gauntlet/coop-won-${run.won}`);
+      this.showResult();
+      return;
+    }
+    this.state = 'between';
+    this.coopChoice.fill(0);
+    this.dialogGrace = DIALOG_GRACE_SECONDS;
+    this.setOverlay('gauntlet');
+    this.playResult(resultCue([], [], true));
+  }
+
+  private saveCoop(run: CoopRun): void {
+    if (run.won && this.keepsRuns) this.coopRuns = saveCoopRun(coopRecord(run, this.gauntletStart), this.coopRuns);
+  }
+
+  /** Player i picks one of the things a win offered, or takes that back. Once both have, on to the next fight. */
+  chooseCoop(i: number, index: number): void {
+    const run = this.coopRun;
+    if (this.state !== 'between' || !run || !run.offers(i)[index]) return;
+    this.coopChoice[i] = index;
+    if (!run.pick(i, index)) { this.render(); return; }
+    this.saveCoop(run);
+    this.startCoopFight(run);
+  }
+
   /** Are runs kept in the list of best runs? Not with tweaked rules or ships: they could be made as easy as you like. */
   get keepsRuns(): boolean { return !this.tweaksInUse; }
 
@@ -1098,7 +1173,7 @@ export abstract class MatchFlow {
   bestOf(day: number): readonly RunRecord[] { return this.dayRuns.find((d) => d.day === day)?.runs ?? []; }
 
   /** The list of best runs that the run on screen may be in. */
-  get itsBestRuns(): readonly RunRecord[] { return this.runOf ? this.bestOf(this.runOf.day) : this.bestRuns; }
+  get itsBestRuns(): readonly RunRecord[] { return this.coopRun ? this.coopRuns : this.runOf ? this.bestOf(this.runOf.day) : this.bestRuns; }
 
   /** Where the run on screen stands in that list: 0 is the best, -1 not in it. */
   get runRank(): number { return this.itsBestRuns.findIndex((r) => r.at === this.gauntletStart); }
@@ -1139,7 +1214,7 @@ export abstract class MatchFlow {
   }
 
   /** The player is choosing between two fights of a gauntlet, or on the map of a campaign, for as long as they like: the last fight stands still behind it. */
-  get choosing(): boolean { return !!(this.gauntlet || this.campaign) && this.state === 'between'; }
+  get choosing(): boolean { return !!(this.gauntlet || this.coopRun || this.campaign) && this.state === 'between'; }
 
   // ---------------------------------------------------------------- campaign
 
@@ -1254,8 +1329,8 @@ export abstract class MatchFlow {
   showResult() {
     this.endTracking('finished');
     this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
-    const { gauntlet, teamMatch, world } = this, winner = teamMatch?.winner ?? -1;
-    const winners = gauntlet ? [gauntlet.cleared ? 0 : 1] : this.campaign?.state.over ? [this.campaign.state.over === 'won' ? 0 : 1] : !teamMatch ? world?.winners() ?? [] : winner < 0 ? [] : [winner];
+    const { gauntlet, coopRun, teamMatch, world } = this, winner = teamMatch?.winner ?? -1;
+    const winners = gauntlet ? [gauntlet.cleared ? 0 : 1] : coopRun ? (coopRun.cleared ? [0, 1] : [2, 3]) : this.campaign?.state.over ? [this.campaign.state.over === 'won' ? 0 : 1] : !teamMatch ? world?.winners() ?? [] : winner < 0 ? [] : [winner];
     if (!gauntlet && !this.fightCrowd && (teamMatch ?? world)?.winner != null) this.tally = withResult(this.tally, winners[0] ?? -1);
     this.state = 'over';
     this.setOverlay('over');
@@ -1303,6 +1378,7 @@ export abstract class MatchFlow {
     else play();
     if (this.world!.over && this.state === 'playing') {
       if (this.campaign) this.endBattle(this.campaign, this.world!);
+      else if (this.coopRun) this.endCoopFight(this.coopRun, TeamMatch.resultOf(this.world!));
       else if (this.gauntlet) this.endGauntletFight(this.gauntlet, TeamMatch.resultOf(this.world!));
       else if (this.teamMatch) this.endDuel(TeamMatch.resultOf(this.world!));
       else this.showResult();

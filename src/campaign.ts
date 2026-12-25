@@ -467,7 +467,7 @@ export class Campaign {
     this.sendRaiders();
     this.aim();
     news.caught = !!state.battle;
-    for (const p of this.patrols) if (p.raid && this.isSeen(p) && !known.includes(p)) news.raids.push({ place: this.placeAt(p.goal!)!.name, turns: this.turnsOf(p) });
+    for (const p of this.patrols) if (p.raid && this.isSeen(p) && !known.includes(p) && this.turnsOf(p)) news.raids.push({ place: this.placeAt(p.goal!)!.name, turns: this.turnsOf(p) });
     return news;
   }
 

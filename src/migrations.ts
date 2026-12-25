@@ -269,6 +269,7 @@ export const MIGRATIONS: Migration[] = [
         ...places.map((p) => (isObj(p) && p.id === 'patrol' ? { moves: 1, ...p } : p)),
         ...(places.some((p) => isObj(p) && p.id === 'raiders') ? [] : [{
           id: 'raiders', look: 'patrol', names: ['Raiders'], count: 0, where: [0, 1], alarm: 0, moves: 1,
+          fromAfar: 'Dominion ships on their way to take back a place you hold.',
           description: 'Dominion ships on their way to take back a place you hold. Beat them for their metal, and the plans of one of their ships.',
           options: [{ name: 'Attack the raiders', guards, gives: { metal: 20, blueprints: 1 } }],
         }]),

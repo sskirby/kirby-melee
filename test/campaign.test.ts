@@ -539,6 +539,10 @@ test('raiders that have no way to a place are not said to get there', () => {
   const mine = { kind: 'mine', name: 'Mine', held: true, guards: [[]] }, c = galaxy([{ ...mine, row: 0, col: 0 }, { ...mine, row: 0, col: 1 }, { ...mine, row: 1, col: 0 }, { kind: 'raiders', row: 4, col: 6, goal: { row: 0, col: 0 }, raid: true }]);
   c.state.seen = hexesOf(shipped.map).map((_, i) => i);
   assert.deepEqual([c.turnsOf(c.state.places[3]), c.raidersOf(c.state.places[0])], [0, []]);
+  c.state.places.splice(3);
+  Object.assign(c.state, { alarm: 8, turn: 3 });
+  c.state.places[1].held = c.state.places[2].held = false;
+  assert.deepEqual([(c.endTurn() as DominionNews).raids, c.patrols.length], [[], 1]);
 });
 
 test('a campaign kept before patrols moved goes on, and they set out', () => {

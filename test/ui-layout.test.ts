@@ -23,10 +23,13 @@ test('it stays on screen: over its own column when there is no room beside it, a
 });
 
 test('on the campaign\'s map the card stands left of the panel, or above one as wide as the screen', () => {
-  const column = { left: 1060, top: 50, width: 340, height: 850 };
-  assert.deepEqual(placeTipLeft({ card, row: row(300), column, screen }), { left: 748, top: 140 });
-  assert.deepEqual(placeTipLeft({ card, row: row(880), column, screen }), { left: 748, top: 488 }); // up from the bottom
-  assert.deepEqual(placeTipLeft({ card: { width: 300, height: 320 }, row: row(500), column: { left: 0, top: 400, width: 640, height: 400 }, screen: { width: 640, height: 800 } }), { left: 170, top: 68 });
+  const column = { left: 1060, top: 50, width: 340, height: 850 }, size = { width: 300, maxHeight: 876 };
+  assert.deepEqual(placeTipLeft({ card, row: row(300), column, screen }), { left: 748, top: 140, ...size });
+  assert.deepEqual(placeTipLeft({ card, row: row(880), column, screen }), { left: 748, top: 488, ...size }); // up from the bottom
+  const upright = { row: row(500), column: { left: 0, top: 400, width: 640, height: 400 }, screen: { width: 640, height: 800 } };
+  assert.deepEqual(placeTipLeft({ card: { width: 300, height: 320 }, ...upright }), { left: 170, top: 68, width: 300, maxHeight: 376 });
+  // A small phone on its side: narrower.
+  assert.deepEqual(placeTipLeft({ card, row: row(100), column: { left: 298, top: 0, width: 270, height: 320 }, screen: { width: 568, height: 320 } }), { left: 12, top: 12, width: 274, maxHeight: 296 });
 });
 
 test('a list scrolls just far enough to show a row, and not at all for one it shows already', () => {
