@@ -10,6 +10,7 @@
     { "score": [27, 28], "skill": "hard", "hazards": "high" }
   ],
   "crewBackPerWin": 0.2,
+  "towedCrew": 0.05,
   "repair": 0.5,
   "choices": 3,
   "points": {

@@ -1,5 +1,5 @@
 // The Settings page: that its controls are connected, and that it fits. (What each setting does: test/settings.test.ts and test/scene.test.ts.)
-import { test, expect, openGame, waitForGame } from './fixtures.ts';
+import { test, expect, noPixels, openGame, waitForGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 
@@ -133,4 +133,28 @@ test.describe('on a phone', () => {
     expect(last.y).toBe(first.y);
     expect(last.x + last.width).toBeLessThan((await gear.boundingBox())!.x);
   });
+});
+
+test('the online status line leaves the controls of a replay free in a narrow window', async ({ page }) => {
+  await noPixels(page);
+  await page.setViewportSize({ width: 500, height: 700 });
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'ABCDE');
+    const online = k.online!;
+    k.online = null;
+    k.startMatch({ seed: 1 });
+    for (let i = 0; i < 60; i++) k.tick(1 / 60);
+    k.world!.damageShip(k.world!.ships[1], 999);
+    for (let i = 0; i < 600 && k.state === 'playing'; i++) k.tick(1 / 60);
+    k.watchReplay();
+    for (let i = 0; i < 600 && k.overlay !== 'replay'; i++) k.tick(1 / 60);
+    k.online = online;
+    online.rtt = 45;
+    k.render();
+  });
+  await expect(page.locator('#net-info')).toContainText('45 ms ping');
+  const line = (await page.locator('#net-info').boundingBox())!, back = (await page.locator('#btn-replay-back').boundingBox())!;
+  expect(back.y + back.height).toBeLessThanOrEqual(line.y);
 });

@@ -1,4 +1,4 @@
-// A page to read or set something on, in place of the menu or the pause screen it was opened from: How to play and Settings.
+// A page to read or set something on, in place of the screen it was opened from: How to play and Settings.
 // Game.sidePage says which is up. Its title, the way back, and what the keys do there are here.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';

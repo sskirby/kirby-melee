@@ -35,6 +35,21 @@ async function saveAndReload(page: Page) {
   await waitForGame(page);
 }
 
+test('the first time, the editor is fetched: Close goes back to the menu meanwhile', async ({ page }) => {
+  let come = () => {};
+  const held = new Promise<void>((resolve) => { come = resolve; });
+  await page.route('**/assets/editor-*.js', async (route) => { await held; await route.continue(); });
+  await openGame(page);
+  await page.click('#btn-tweaks');
+  await expect(page.locator('#tweaks-loading')).toContainText('Loading the config editor');
+  await page.click('#tweaks-loading button');
+  await expect(page.locator('#menu')).toBeVisible();
+  await page.click('#btn-tweaks');
+  come();
+  await expect(page.locator('#tweaks .path')).toHaveText('config/game.json');
+  await expect(page.locator('#tweaks-loading')).toHaveCount(0);
+});
+
 test('a saved edit changes the game, survives a reload and is highlighted', async ({ page }) => {
   await openGame(page);
   await openEditor(page, TALON);
@@ -152,7 +167,7 @@ async function holdConfig(page: Page): Promise<() => Promise<void>> {
   let release!: () => void;
   const released = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/config/**', async (route) => { await released; await route.continue(); });
-  return async () => { release(); await page.waitForFunction(() => window.kirbyMelee?.editor.saving === false); }; // (which, unlike evaluate, outlives the page: a save can load it afresh)
+  return async () => { release(); await page.waitForFunction(() => window.kirbyMelee?.editor?.saving === false); }; // (which, unlike evaluate, outlives the page: a save can load it afresh)
 }
 const withCrew = (text: string, crew: number) => text.replace(/"crew": \d+/, `"crew": ${crew}`);
 const tweaksFile = (files: object, configVersion = CONFIG_VERSION) => ({ name: 'tweaks.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion, files })) });
@@ -187,7 +202,7 @@ test('Save anyway is there while it is offered, and pressing it leaves the keybo
   await expect(anyway).toBeHidden();
   await page.click('#tweaks .btn-save');
   await expect(anyway).toBeVisible();
-  await page.evaluate(() => { window.kirbyMelee.editor.edits.mayReload = () => false; });
+  await page.evaluate(() => { window.kirbyMelee.editor!.edits.mayReload = () => false; });
   await anyway.focus();
   await page.keyboard.press('Enter');
   await expect(status).toHaveText(/^Saved\./);
@@ -344,7 +359,7 @@ test('Ctrl+S saves, also after picking another file', async ({ page }) => {
   await selectFile(page, 'config/teams.json');
   await expect(page.locator('#tweaks .files button.sel')).toBeFocused();
   const browserSaves = await page.evaluate(() => {
-    window.kirbyMelee.editor.edits.reload = () => {};
+    window.kirbyMelee.editor!.edits.reload = () => {};
     const e = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
     return document.activeElement!.dispatchEvent(e);
   });

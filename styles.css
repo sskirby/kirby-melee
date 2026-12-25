@@ -9,6 +9,7 @@
 @source "./src/side-page.tsx";
 @source "./src/settings-ui.tsx";
 @source "./src/gauntlet-ui.tsx";
+@source "./src/coop-ui.tsx";
 @source "./src/campaign-ui.tsx";
 @source "./src/melee-ui.tsx";
 @source "./src/player-name-box.tsx";

@@ -601,6 +601,11 @@ export interface GauntletConfig {
    * @minimum 0
    * @maximum 1
    */
+  towedCrew: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
   repair: number;
   /**
    * How many choices there are after a win: a repair and upgrades.
@@ -657,6 +662,8 @@ export interface CampaignPlace {
   planet?: string;
   /** @minItems 1 */
   names: string[];
+  /** What is read about it until the ark has been there. */
+  fromAfar?: string;
   description: string;
   count: Count;
   /**

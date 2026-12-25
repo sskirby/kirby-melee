@@ -639,15 +639,16 @@ Team battles: each player gets a random team of ships whose balance scores add u
 
 ## `config/gauntlet.json`
 
-The gauntlet: one player flies one ship against a line of ever stronger computer ships. Crew carries over from fight to fight, and after each win the player picks a repair or an upgrade.
+The gauntlet: one player flies one ship against a line of ever stronger computer ships, or two players fly side by side against pairs of them. Crew carries over from fight to fight, and after each win each player picks a repair or an upgrade.
 
 | Field | What it does |
 |---|---|
 | `fights` | The fights of a run, first to last. Winning them all clears the gauntlet. |
-| `fights[].score` | [min, max] balance score of the ship that comes. One is drawn at random from those that have not come yet in this run. If none is left in this range, the nearest score comes. |
+| `fights[].score` | [min, max] balance score of the ship that comes, or for two players of both ships. One is drawn at random from those that have not come yet in this run. If none is left in this range, the nearest score comes. |
 | `fights[].skill` | How well the computer flies it: "easy", "normal" or "hard" (game.json ai.skillLevels). |
 | `fights[].hazards` | How many hazards the arena has: "low", "normal" or "high" (game.json hazardMultipliers). The menu's Hazards switch does not apply to a gauntlet. |
 | `crewBackPerWin` | Share of the ship's full crew that comes back after every win, whatever is picked (0 to 1). |
+| `towedCrew` | For two players: a ship that is lost in a fight its partner wins is towed home with this share of its full crew (0 to 1), and at least one. What every win brings (crewBackPerWin) comes on top. For the points of that fight, this is its crew left. |
 | `repair` | Share of the ship's full crew that picking the repair brings back, on top of crewBackPerWin (0 to 1). |
 | `choices` | How many choices there are after a win: the repair and upgrades drawn at random. A ship with all its crew is offered an upgrade in place of the repair. |
 | `points` | What a win is worth: win × skill × (the opponent's balance score / your ship's) × (1 + crewLeft × the share of your crew left). |
@@ -735,7 +736,8 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks" or "patrol". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
-| `places[].description` | What the player reads about it. |
+| `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
+| `places[].description` | What the player reads about it once the ark has been there. |
 | `places[].count` | How many of them a map has. |
 | `places[].where` | [nearest, furthest] they can be, as a share of the way from where the ark starts (0) to the flagship (1). |
 | `places[].options` | What the ark can do there. Doing one of them uses up the place, or holds it. |

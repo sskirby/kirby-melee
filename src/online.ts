@@ -1985,7 +1985,7 @@ export class OnlineSession {
     }
     if (this.me !== 0 || (this.melee ? !this.melee.allReady : !g.picks.every((p) => p.ready) || this.guestConfig !== this.configHash)) return;
     // The host is changing the config (see Game.openEditor), or what it saved is still loading: ConfigEditor.onSettled asks again.
-    if (g.overlay === 'tweaks' || g.editor.saving) return;
+    if (g.overlay === 'tweaks' || g.editor?.saving) return;
     // Both teams must fit their budgets (the guest's was checked as it arrived; this catches a config change since).
     if (g.mode === 'team' && !g.picks.every((p) => p.team && teamFits(p.team, p.budget, g.config.ships, g.config.teams))) return;
     const sides = g.inTeams ? g.crowd.map((p) => p.side!) : undefined;

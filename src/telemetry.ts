@@ -55,7 +55,7 @@ export const reportedShip = (id: string): string => (id === RANDOM_SHIP || ownSh
 
 const on = typeof location !== 'undefined' && telemetryOn();
 
-type Sentry = typeof import('@sentry/browser');
+type Sentry = typeof import('./sentry.ts');
 let sentry: Sentry | null = null;
 /** Errors thrown before Sentry loaded, sent once it has. */
 const early: { err: unknown; tags?: Record<string, string> }[] = [];
@@ -89,7 +89,7 @@ export function loadErrorReporting(): Promise<void> {
 
 async function loadSentry(): Promise<void> {
   try {
-    const s = await import('@sentry/browser');
+    const s = await import('./sentry.ts');
     s.init({
       dsn: SENTRY_DSN,
       release: RELEASE.id,
