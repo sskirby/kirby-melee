@@ -15,6 +15,11 @@
    "minimum": 0,
    "maximum": 1
   },
+  "towedCrew": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 1
+  },
   "repair": {
    "type": "number",
    "minimum": 0,
@@ -79,6 +84,7 @@
  "required": [
   "fights",
   "crewBackPerWin",
+  "towedCrew",
   "repair",
   "choices",
   "points",

@@ -27,6 +27,7 @@ import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
 import { MatchFlow, percent, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
+import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
 import { isSolo } from './modes.ts';
 import { actionsAt, END_TURN } from './campaign-words.ts';
@@ -73,6 +74,7 @@ export class Game extends MatchFlow {
   get colors(): readonly Color[] {
     const { render } = this.config.game;
     if (this.fightCrowd && this.world) return fightColors(this.world);
+    if (this.inCoop) return teamColors(render, COOP_SIDES);
     return this.inTeams && this.fleets.length ? teamColors(render, this.crowd.map((p) => p.side!)) : render.playerColors;
   }
   renderer: Renderer;
@@ -186,8 +188,10 @@ export class Game extends MatchFlow {
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
   nextShips(): ShipConfig[] {
     if (this.gauntlet && this.state === 'between') return [this.gauntlet.ship, this.gauntlet.fight.ship];
+    if (this.coopRun && this.state === 'between') return this.coopRun.start.ships;
     if (this.mode === 'campaign') return this.keptCampaign?.wing ?? [];
     if (this.mode === 'gauntlet' && this.today) return this.todaysShips ? [this.todaysShips.ship, this.todaysShips.opponents[0]] : [];
+    if (this.inCoop) return [0, 1].map((i) => this.ship(this.upcoming(i)));
     if (this.mode === 'gauntlet') return [this.ship(this.upcoming(0))]; // (who comes is drawn as the run starts)
     // (On the way back to the menu, the battle is gone before the state changes.)
     if (this.state === 'between' && this.teamMatch) return this.teamMatch.nextDuel().ids.map((id) => this.ship(id));
@@ -336,7 +340,7 @@ export class Game extends MatchFlow {
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
-    const humans = isSolo(this.mode) ? Number(!this.campaign || !this.crewFlies) : this.picks.filter((p) => p.human).length;
+    const humans = this.inCoop ? 2 : isSolo(this.mode) ? Number(!this.campaign || !this.crewFlies) : this.picks.filter((p) => p.human).length;
     const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
     countEvent(`match/${this.mode}${this.inTeams ? '-teams' : ''}/${who}`);
@@ -507,6 +511,21 @@ export class Game extends MatchFlow {
     }
     if (choice !== this.gauntletChoice) { this.gauntletChoice = choice; this.render(); }
     if (enter) this.chooseOffer(choice);
+  }
+
+  /**
+   * Two players choose at once, each with their own keys, and their fire key settles it. A fight may have ended under a finger
+   * on that, so it only counts once the screen has been up for a moment, and the same key takes a pick back as long as the other hasn't made theirs.
+   */
+  coopKeys(run: CoopRun): void {
+    this.config.controls.players.forEach((k, i) => {
+      const { [i]: was } = this.coopChoice, fire = this.keys.consumeForScreen(k.primary) && this.dialogGrace <= 0;
+      let choice = was;
+      if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
+      if (this.keys.consume(k.right) || (k.down && this.keys.consume(k.down))) choice = Math.min(run.offers(i).length - 1, choice + 1);
+      if (run.picked[i] === null && choice !== was) { this.coopChoice[i] = choice; this.render(); }
+      if (fire) this.chooseCoop(i, this.coopChoice[i]);
+    });
   }
 
   /** On the practice range a key changes ships. */
@@ -917,6 +936,7 @@ export class Game extends MatchFlow {
     }
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
     if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
+    if (this.coopRun && this.choosing) { this.dialogGrace -= dt; this.coopKeys(this.coopRun); }
     if (this.campaign && this.choosing) this.campaignKeys(this.campaign);
     if (this.state === 'menu' || this.state === 'over') { if (this.keys.consumeEnter()) this.startMatch(); }
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
