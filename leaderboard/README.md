@@ -92,6 +92,19 @@ whenever a run doesn't pass. If that one doesn't pass either, the check itself h
 
 Sentry keeps each kind in one issue. Resolve it when it is dealt with, and it comes back when it happens again.
 
+## How it is doing
+
+`GET /runs/health` answers in numbers, and names nobody. The nightly health check reads it, as Sentry says nothing about a run that only waits,
+fails for another reason than those above, or should have been deleted.
+
+| Part | What it says | Normal |
+|---|---|---|
+| `waiting` | Runs not checked yet, the seconds the oldest has waited, and how many had a replay that broke down | None, or a few minutes. Up to three hours for one that broke down |
+| `live` | Runs that went live in the last 24 hours, and the seconds that took: the middle one and the slowest | About a minute |
+| `failed` | Runs that failed their check in the last 24 hours, by reason | None |
+| `stored` | All runs by status, how many of them are daily ones, and the size of their keys in bytes | At most about 1,000 `failed`, and 500 `unchecked` |
+| `overdue` | Daily runs, days, and runs on no list that should have been deleted | All 0 |
+
 ## A new list
 
 Raise `SEASON` in `src/sent-run.ts` when a change to the balance or the points makes new runs unfair to compare with

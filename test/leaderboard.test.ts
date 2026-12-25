@@ -5,11 +5,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import worker, * as exported from '../leaderboard/worker.ts';
+import worker, { type Health } from '../leaderboard/worker.ts';
+import * as exported from '../leaderboard/worker.ts';
 import { senderOf } from '../leaderboard/sender.ts';
 import { nameToShow } from '../leaderboard/names.ts';
 import { check, prepare, readVerdicts, releaseProblem, remove, reportRuns, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
+import { dayAt } from '../src/day.ts';
 import { goodRun } from './gauntlet-player.ts';
 import { SEASON, type SentRun, type ShownRun, hashOf, MARK_LENGTH } from '../src/sent-run.ts';
 
@@ -416,6 +418,45 @@ test('the owner hears of runs whose replay breaks down or comes to other points,
   await reportRuns(verdicts, other);
 });
 
+test('the health of the leaderboard: how long runs wait and take, why some failed, what is stored, and what should be gone', async (t) => {
+  const HOUR = 60 * 60_000, now = NOW + 12 * HOUR, today = dayAt(now);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const s = service();
+  const health = async () => { const { status, body } = await s.ask('/runs/health'); assert.equal(status, 200); t.mock.timers.tick(60_000); return body as unknown as Health; };
+  const nothing = { waiting: { runs: 0, oldest: null, broken: 0 }, live: { runs: 0, median: null, slowest: null }, failed: [], stored: [], overdue: { daily: 0, days: 0, unlisted: 0 } };
+  assert.deepEqual(await health(), nothing);
+  // Runs 1 to 3 take 61, 121 and 361 s, 4 and 5 fail, 6 breaks down and 7 is new.
+  for (let seed = 1; seed <= 6; seed++) await s.post({ ...RUN, seed, name: 'Pilot' });
+  const sent = Date.now();
+  await save(s.query, [passes(1)], sent + 61_000);
+  await save(s.query, [passes(2)], sent + 121_000);
+  await save(s.query, [passes(3), passes(4, 5), { id: 5, problem: 'not a run' }, { id: 6, problem: 'its replay breaks down', broken: true }], sent + 361_000);
+  await take(s.query, sent);
+  await save(s.query, [{ id: 6, problem: 'its replay breaks down', broken: true }], sent + 361_000);
+  t.mock.timers.tick(10 * 60_000);
+  await s.post({ ...RUN, seed: 7, name: 'Pilot' });
+  assert.deepEqual(await health(), {
+    ...nothing, waiting: { runs: 2, oldest: 600, broken: 1 }, live: { runs: 3, median: 121, slowest: 361 },
+    failed: [{ problem: 'not a run', runs: 1 }, { problem: 'other points', runs: 1 }],
+    stored: [{ status: 'failed', runs: 2, daily: 0, bytes: 8 }, { status: 'shown', runs: 3, daily: 0, bytes: 12 }, { status: 'unchecked', runs: 2, daily: 0, bytes: 8 }],
+  });
+  // A day later only what still waits, and what is stored, is left to tell.
+  t.mock.timers.tick(DAY);
+  const later = await health();
+  assert.deepEqual([later.live, later.failed, later.waiting.runs, later.stored.length], [nothing.live, [], 2, 3]);
+  // What the timer should have deleted, and what it still keeps.
+  const add = (from: number, count: number, sentAt: number, day: number | null) => s.query(`WITH RECURSIVE n(i) AS (SELECT ${from} UNION ALL SELECT i + 1 FROM n WHERE i < ${from + count - 1})
+    INSERT INTO runs (status, name, release, ship, seed, picks, keys, points, sent_at, season, balance, day) SELECT 'shown', 'x', '', 's', i, '[]', '', i, ${sentAt}, ${SEASON}, 1, ${day} FROM n`);
+  await add(1000, 503, now - 40 * DAY, null);
+  await add(2000, 2, now - 8 * DAY, today - 8);
+  await add(3000, 1, now, today);
+  for (const day of [today - 8, today]) await s.query('INSERT INTO days (day, seed, ship, opponents) VALUES (?, 1, ?, ?)', day, 's', '[]');
+  const behind = await health();
+  assert.deepEqual([behind.overdue, behind.stored.find((r) => r.status === 'shown')!.daily], [{ daily: 2, days: 1, unlisted: 3 }, 3]);
+  await s.timer(Math.ceil(Date.now() / DAY) * DAY);
+  assert.deepEqual((await health()).overdue, nothing.overdue);
+});
+
 test('Cloudflare has a timer that goes off as often as the service expects', () => {
   assert.deepEqual(JSON.parse(readFileSync(new URL('../leaderboard/wrangler.json', import.meta.url), 'utf8')).triggers, { crons: ['*/5 * * * *'] });
 });
@@ -442,6 +483,7 @@ test('the service answers nothing else, and exports nothing else, or Cloudflare 
   assert.equal((await ask('/runs')).status, 400);
   assert.equal((await ask('/runs?season=1.5')).status, 400);
   assert.equal((await ask('/runs', { method: 'DELETE' })).status, 405);
+  assert.equal((await ask('/runs/health', { method: 'POST' })).status, 405);
 });
 
 test('names are made fit to show, and rude ones are refused', () => {

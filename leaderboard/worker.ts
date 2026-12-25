@@ -2,6 +2,7 @@
 //
 //   GET  /runs?season=1   the best runs of a season that have been checked, and the best on its newest balance version
 //   GET  /runs/daily      what everyone flies today, and the best run of each player who has. ?day=20811 for one of the days before
+//   GET  /runs/health     whether runs get through and old ones are deleted, in numbers (Health below), for whoever looks after the game
 //   POST /runs            a finished run ({ name, secret, ...SentRun }), which nobody sees until its replay came to the same points
 //   POST /runs/delete     { secrets }: erases the runs that were sent with these, and says which those were ({ deleted: ids })
 //
@@ -56,15 +57,15 @@ const refuse = (status: number, error: Refusal) => answer(status, { error });
 
 /** How long a list is given out again without asking the database, which may read only so many rows a day. */
 const LIST_MS = 60_000;
-/** The lists asked for lately, for as long as Cloudflare keeps this Worker running. */
-const lists = new WeakMap<Database, Map<string, { at: number; runs: ShownRun[] }>>();
+/** What was asked for lately, for as long as Cloudflare keeps this Worker running. */
+const lately = new WeakMap<Database, Map<string, { at: number; said: unknown }>>();
 
-async function known(env: Env, key: string, ask: () => Promise<ShownRun[]>): Promise<ShownRun[]> {
-  let all = lists.get(env.DB);
-  if (!all) lists.set(env.DB, all = new Map());
+async function known<T>(env: Env, key: string, ask: () => Promise<T>): Promise<T> {
+  let all = lately.get(env.DB);
+  if (!all) lately.set(env.DB, all = new Map());
   let latest = all.get(key);
-  if (!latest || Date.now() - latest.at >= LIST_MS) all.set(key, latest = { at: Date.now(), runs: await ask() });
-  return latest.runs;
+  if (!latest || Date.now() - latest.at >= LIST_MS) all.set(key, latest = { at: Date.now(), said: await ask() });
+  return latest.said as T;
 }
 
 const list = async (env: Env, season: number): Promise<Response> => answer(200, { runs: await known(env, `season ${season}`, () => best(env, season)) }, 'public, max-age=60');
@@ -143,15 +144,47 @@ const KEPT = 500;
 /** The others go so many days after they were sent. */
 const KEPT_DAYS = 30;
 
-/** Delete the runs that no list has any more. (Runs that wait, failed or were erased are none of this one's business.) */
-const tidy = async (env: Env, now: number) => env.DB.prepare(
-  `DELETE FROM runs WHERE id IN (SELECT id FROM (
+/** The runs sent before a moment (its one value) that no list has any more. (Runs that wait, failed or were erased are none of this one's business.) */
+const UNLISTED = `SELECT id FROM (
      SELECT id, sent_at, balance, MAX(balance) OVER (PARTITION BY season) AS newest,
        ROW_NUMBER() OVER (PARTITION BY season ORDER BY points DESC, id) AS place,
        ROW_NUMBER() OVER (PARTITION BY season, balance ORDER BY points DESC, id) AS place_on_version
      FROM runs WHERE status = 'shown' AND day IS NULL
-   ) WHERE sent_at < ? AND place > ${KEPT} AND NOT (balance IS newest AND place_on_version <= ${KEPT}))`,
-).bind(now - KEPT_DAYS * DAY_MS).all();
+   ) WHERE sent_at < ? AND place > ${KEPT} AND NOT (balance IS newest AND place_on_version <= ${KEPT})`;
+
+const tidy = async (env: Env, now: number) => env.DB.prepare(`DELETE FROM runs WHERE id IN (${UNLISTED})`).bind(now - KEPT_DAYS * DAY_MS).all();
+
+/** What `GET /runs/health` says. Times are in seconds. */
+export interface Health {
+  /** The runs not checked yet. `oldest`: how long that one has waited. `broken`: how many had a replay that broke down, and wait to be tried again. */
+  waiting: { runs: number; oldest: number | null; broken: number };
+  /** The runs that went live in the last 24 hours, and how long after they were sent. */
+  live: { runs: number; median: number | null; slowest: number | null };
+  /** The runs that failed their check in the last 24 hours, by why. */
+  failed: { problem: string; runs: number }[];
+  /** All that is stored, by status (leaderboard/migrations/0001_runs.sql), how many of those are daily runs, and the size of their keys. */
+  stored: { status: string; runs: number; daily: number; bytes: number }[];
+  /** What should have been deleted by now: all 0, unless the deleting has stopped. */
+  overdue: { daily: number; days: number; unlisted: number };
+}
+
+async function healthOf(env: Env): Promise<Health> {
+  const now = Date.now(), since = now - DAY_MS, seconds = (ms: number) => Math.round(ms / 1000);
+  const all = async <T>(sql: string, ...values: number[]) => (await env.DB.prepare(sql).bind(...values).all<T>()).results;
+  const [waiting] = await all<{ runs: number; first: number | null; broken: number }>(`SELECT COUNT(*) AS runs, MIN(sent_at) AS first, COUNT(CASE WHEN breakdowns > 0 THEN 1 END) AS broken FROM runs WHERE status = 'unchecked'`);
+  const took = (await all<{ ms: number }>(`SELECT checked_at - sent_at AS ms FROM runs WHERE status = 'shown' AND checked_at >= ? ORDER BY ms`, since)).map((r) => seconds(r.ms));
+  // (Later than the deleting itself, which goes by the hour for days and once a day for the others.)
+  const kept = firstKept(dayAt(now - 2 * HOUR_MS));
+  const [overdue] = await all<{ daily: number; days: number }>('SELECT (SELECT COUNT(*) FROM runs WHERE day < ?1) AS daily, (SELECT COUNT(*) FROM days WHERE day < ?1) AS days', kept);
+  const unlisted = await all(UNLISTED, now - (KEPT_DAYS + 2) * DAY_MS);
+  return {
+    waiting: { runs: waiting.runs, oldest: waiting.first === null ? null : seconds(now - waiting.first), broken: waiting.broken },
+    live: { runs: took.length, median: took[took.length >> 1] ?? null, slowest: took.at(-1) ?? null },
+    failed: await all<Health['failed'][number]>(`SELECT CASE WHEN problem LIKE 'said %' THEN 'other points' ELSE substr(problem, 1, 100) END AS problem, COUNT(*) AS runs FROM runs WHERE status = 'failed' AND checked_at >= ? GROUP BY 1 ORDER BY runs DESC, 1 LIMIT 20`, since),
+    stored: await all<Health['stored'][number]>('SELECT status, COUNT(*) AS runs, COUNT(day) AS daily, SUM(LENGTH(keys)) AS bytes FROM runs GROUP BY status ORDER BY status'),
+    overdue: { ...overdue, unlisted: unlisted.length },
+  };
+}
 
 /** The workflow that checks runs. */
 const CHECK = 'https://api.github.com/repos/sskirby/star-melee/actions/workflows/leaderboard-check.yml';
@@ -225,7 +258,7 @@ async function erase(request: Request, env: Env): Promise<Response> {
   if (!Array.isArray(secrets) || secrets.length > MAX_DELETED || !secrets.every(isSecret)) return answer(400, { error: 'secrets' });
   const { results } = await env.DB.prepare(`UPDATE runs SET status = 'deleted', ${ERASE} WHERE secret_hash IN (SELECT value FROM json_each(?)) RETURNING id`)
     .bind(JSON.stringify(await Promise.all(secrets.map(hashOf)))).all<{ id: number }>();
-  lists.delete(env.DB); // (Other copies of this Worker may give them out for up to a minute more.)
+  lately.delete(env.DB); // (Other copies of this Worker may give them out for up to a minute more.)
   return answer(200, { deleted: results.map((r) => r.id) });
 }
 
@@ -234,6 +267,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/runs/delete') return request.method === 'POST' ? erase(request, env) : answer(405, { error: 'method' });
     if (url.pathname === '/runs/daily') return request.method === 'GET' ? daily(env, url.searchParams.get('day')) : answer(405, { error: 'method' });
+    if (url.pathname === '/runs/health') return request.method === 'GET' ? answer(200, await known(env, 'health', () => healthOf(env)), 'public, max-age=60') : answer(405, { error: 'method' });
     if (url.pathname !== '/runs') return answer(404, { error: 'not-found' });
     if (request.method === 'GET') {
       const season = Number(url.searchParams.get('season'));
