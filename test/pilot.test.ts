@@ -140,6 +140,7 @@ const rows: Row[] = [
   { ship: withAbility('nova_ascendant', 'secondary', { inheritVelocity: false }), slot: 'secondary', type: 'projectile', decision: 'counts how it moves itself: following its nova, it is nearer when that goes off', press: both(enemyAt(420), rockAt(400), movingAt(-60)), leave: both(enemyAt(420), rockAt(400), movingAt(100)) },
   { ship: withAbility('nova_ascendant', 'secondary', { fuse: true }), slot: 'secondary', type: 'projectile', decision: 'lets a nova on a timer fly on through a rock, not into a shot', press: both(enemyAt(420), rockAt(200)), leave: both(enemyAt(420), shotAhead(300)) },
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'holds a nova that cannot be shot down only for a shot that destroys others', press: both(enemyAt(420), shotAhead(300)), leave: both(enemyAt(420), shotAhead(300), shredding) },
+  { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'holds a nova that cannot be shot down for a needle, which sets it off', press: both(enemyAt(420), shotAhead(300)), leave: both(enemyAt(420), shotAhead(300), shotDown) },
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'throws a nova that cannot be shot down at an enemy that faces it, but not at one too close', press: both(enemyAt(420), turnedFromUs(0)), leave: both(enemyAt(300), turnedFromUs(0)) },
   { ship: 'shard_lattice', slot: 'primary', type: 'projectile', decision: 'holds its crystal in flight, and bursts it beside the enemy', press: both(enemyAt(600), crystalShortOfEnemyBy(300)), leave: both(enemyAt(600), crystalShortOfEnemyBy(80)) },
   { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'holds its storm in flight, and opens it over the enemy', press: both(enemyAt(600), stormShortOfEnemyBy(200)), leave: both(enemyAt(600), stormShortOfEnemyBy(110)) },
@@ -436,6 +437,7 @@ function shotAhead(distance: number, speed = 400, left = 5): Setup {
   return (at) => { shotAt(0, { vx: -speed, vy: 0, age: 0, lifetime: left })(at); at.w.arena.placeFrom(at.w.projectiles[0], at.s, radians(0), distance); };
 }
 function shredding({ w }: Scene): void { w.projectiles[0].destroysProjectiles = true; }
+function shotDown({ w }: Scene): void { w.projectiles[0].stoppedByShots = true; }
 /** One of our own shots, hanging this far ahead. */
 function ourShotAt(distance: number): Setup {
   return (at) => { shotAhead(distance, 0)(at); at.w.projectiles[0].owner = at.s; };

@@ -194,6 +194,15 @@ function dronesLatchOn(world: World, ships: Ship[]): void {
   }
 }
 
+/** How near two shots have to pass to hit each other, on top of their sizes. */
+const SHOT_ROOM = 2;
+
+/** Whether two shots touched, or came within `slack` of it, at any time in this step: fast ones fly past each other within one. */
+function metInStep(world: World, a: Projectile, b: Projectile, slack: number): boolean {
+  const t = Math.min(world.dt, a.age, b.age); // (no further back than when the newer was fired)
+  return world.arena.distanceToSegment(b, a, (b.vx - a.vx) * t, (b.vy - a.vy) * t) < a.r + b.r + slack;
+}
+
 /** Shots against shots: flak, and those that can be shot down (missiles, mines, the Teardrop's needles), which uses up the shot that did it. */
 function shotsHitShots(world: World): void {
   const shots = world.projectiles;
@@ -205,7 +214,7 @@ function shotsHitShots(world: World): void {
       if (!isLoose(b) || b.tether || a.owner.side === b.owner.side) continue;
       const killB = a.destroysProjectiles || b.shootable || b.stoppedByShots, killA = b.destroysProjectiles || a.shootable || a.stoppedByShots;
       if (!killA && !killB) continue;
-      if (world.arena.touching(a, b, 2)) {
+      if (metInStep(world, a, b, SHOT_ROOM)) {
         world.emit({ type: 'impact', x: a.x, y: a.y, color: '#ffffff' });
         if (killB) shootDown(world, b);
         if (killA) shootDown(world, a);
