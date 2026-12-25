@@ -35,6 +35,7 @@ test('after a jump the picture is of that moment alone, even paused', async () =
     view.obj.traverseVisible(() => { parts++; });
     return { shield: !!ship.shield, lit: [...aura.layers].filter(([, l]) => l.obj.visible && l.level > 0.5).map(([key]) => key as string), parts, bank: Math.round(view.bank * 1000), shake: r.shake, blasts: r.explosions.sprites.length + r.explosions.debris.length, flash: view.hitFlash.glow.level, sees: r.view.x };
   };
+  assert.equal(r.foot, 'timeline');
   const start = look(0), plain = look(1), shielded = look(3.4);
   assert.deepEqual([plain.shield, plain.lit], [false, []]);
   assert.deepEqual([shielded.shield, shielded.lit], [true, ['shield']], 'drawn at once, though time stands still');

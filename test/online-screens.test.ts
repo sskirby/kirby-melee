@@ -622,6 +622,8 @@ for (const me of [0, 1, SPECTATOR]) test(`a team battle on the screen of ${['the
   }
   r.ready();
   r.run(5);
+  game.show(1 / 60, true);
+  assert.equal(game.renderer.foot, me === SPECTATOR ? 'status' : 'free', 'Leave is at the foot for whoever watches');
   /** The guest's ship is destroyed on every screen, and the host's is left with this much crew. */
   const win = (crew: number, then: string) => {
     assert.deepEqual(all.map((g) => g.state), ['playing', 'playing', 'playing']);

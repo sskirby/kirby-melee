@@ -37,7 +37,7 @@ import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { aboveFoot, apart, crowdRoom, duelRoom, edgeSpot, follow, followWorld, heldBy, isCrowd, maxViewHeight, OwnView, screenSpots, type EdgeRoom, type Spot, type View } from './framing.ts';
+import { apart, crowdRoom, duelRoom, edgeSpot, follow, followWorld, heldBy, isCrowd, maxViewHeight, OwnView, phoneRoom, screenSpots, type EdgeRoom, type Foot, type Spot, type View } from './framing.ts';
 import { FULL_TURN, fromDegrees, type Radians } from './angles.ts';
 import { fightColors } from './sides.ts';
 import type { PowerUp, Ship, SimEvent, World } from './sim.ts';
@@ -128,6 +128,8 @@ export class Renderer {
   private fight?: World;
   colors: readonly Color[] = [];
   get teamed(): boolean { return !!this.fight?.teamed; }
+  /** What a phone has at the foot of the screen. */
+  foot: Foot = 'free';
   /** Those of them being steered (see ViewHost). */
   steered: ReadonlySet<number> = new Set();
   /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
@@ -348,7 +350,7 @@ export class Renderer {
 
   private edgeRoom(world: World, to: 'ship' | 'power-up'): EdgeRoom {
     const phone = smallTouchScreen(), room = isCrowd(world) ? crowdRoom(phone, to, this.ownSeats.size, world.teamed) : duelRoom(phone, world.endless);
-    return this.steered.size ? room : aboveFoot(room);
+    return phone ? phoneRoom(room, this.foot, world.ships.some((s) => s.boost)) : room;
   }
 
   /** Where to point from the edge of the screen to each ship of a crowd that is out of view (unless it is cloaked, or lost), clear of one another and of the `taken` spot. */
