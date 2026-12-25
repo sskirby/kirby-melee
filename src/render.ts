@@ -345,6 +345,12 @@ export class Renderer {
     return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);
   }
 
+  /** Where the ship is on the screen as last drawn. Null before it has been, and when it is out of view. */
+  spotOf(ship: Ship): Spot | null {
+    const view = this.shipView(ship.id);
+    return (view && screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, [{ x: view.obj.position.x, y: view.obj.position.y, r: view.reach }])[0]) ?? null;
+  }
+
   /** What is out of view and pointed to from the edge of the screen, and which way it is: the power-up, and each ship of a crowd (`player`), unless it is cloaked, or lost. */
   outOfView(world: World): { player?: number; way: Point }[] {
     const pointed: { player?: number; thing: Point & { r: number } }[] = world.powerUps.slice(0, 1).map((thing) => ({ thing }));

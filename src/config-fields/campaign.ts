@@ -184,7 +184,7 @@ export const CAMPAIGN_DOCS: FileDocs = {
     'places[].eachTurn.metal': 'Metal.',
     'places[].eachTurn.crew': 'People who come aboard the ark.',
     'places[].alarm': 'How much the alarm rises when something is done there.',
-    'places[].moves': 'How many hexes it goes each turn, for ships that go about. It stays where it is if left out.',
+    'places[].moves': 'How many hexes it goes each turn, for ships that go about. It stays where it is if left out. The ark can\'t go past them: moving onto them starts the battle of the first of their options that has guards.',
     'places[].gate': 'It is one end of a gate. The Dominion\'s ships go in at one end and come out at the other, until you hold one of them: then only the ark does, from the end that you hold. There should be two of these.',
     'places[].weakens': 'What the flagship\'s stats are multiplied by while you hold the place. Below 1 makes it weaker.',
     'places[].weakens.*': 'Multiplies this stat of the flagship.',

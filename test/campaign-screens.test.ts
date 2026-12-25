@@ -182,6 +182,124 @@ test('Enter ends the turn whatever there is to do, and Space never does', async 
   assert.deepEqual([c.state.turn, c.state.ark.col], [2, ark.col + 2], 'however often it is pressed');
 });
 
+test('while the ark could still do something where it is, only holding Enter ends the turn', async () => {
+  const { p, c } = await campaign(), planet = arkAt(p, c, 'planet');
+  c.state.places = [planet]; // (nobody comes by)
+  p.game.render();
+  assert.equal(p.text('map-end'), 'End turn (hold Enter)');
+  p.press('Enter');
+  assert.match(p.html('id="map-end"'), /linear-gradient/, 'a tap shows the start of the bar');
+  p.tick(90);
+  assert.deepEqual([c.state.turn, p.game.hold], [1, null]);
+  p.press('KeyA');
+  assert.equal(p.text('map-end'), 'End turn (hold Enter)', 'wherever the cursor is');
+  p.down('Enter');
+  p.tick(50);
+  p.down('Enter'); // (the system repeats it)
+  assert.equal(c.state.turn, 1);
+  p.tick(15);
+  assert.equal(c.state.turn, 2);
+  p.tick(120);
+  assert.equal(c.state.turn, 2, 'one turn, however long it is held');
+  p.up('Enter');
+
+  p.down('Enter');
+  p.tick(30);
+  p.blur();
+  p.tick(60);
+  assert.equal(c.state.turn, 2, 'not while the player looks at another window');
+  p.up('Enter');
+
+  p.down('NumpadEnter');
+  p.tick(30);
+  p.game.showList('ships');
+  p.tick(60);
+  p.up('NumpadEnter');
+  p.game.showList(null);
+  assert.equal(c.state.turn, 2, 'nor once the ships to build are listed');
+
+  assert.ok(p.game.holdButton('endTurn'));
+  p.tick(70);
+  assert.equal(c.state.turn, 3, 'the button too');
+
+  c.state.acted = true;
+  p.game.render();
+  assert.equal(p.text('map-end'), 'End turn (Enter)', 'its work is done');
+  p.press('Enter');
+  assert.equal(c.state.turn, 4);
+  assert.equal(p.game.holdButton('endTurn'), true, 'a new turn, and there is work again');
+});
+
+test('a hold on Enter ends the turn only while Enter is held, on the map as it was', async () => {
+  const { p, c } = await campaign(), planet = arkAt(p, c, 'planet'), { game } = p;
+  const mine = { ...c.state.places.find((x) => x.kind === 'mine')!, row: planet.row, col: planet.col + (planet.col ? -1 : 1) };
+  c.state.places = [planet, mine];
+  const hold = (key: string, then: () => void) => { const { turn } = c.state; p.down(key); p.tick(30); then(); p.tick(60); p.up(key); p.tick(30); return c.state.turn - turn; };
+  assert.equal(hold('Enter', () => p.up('Enter')), 0);
+  assert.equal(hold('NumpadEnter', () => {}), 1, 'the numpad\'s too');
+  assert.equal(hold('Enter', () => game.openSidePage('settings')), 0);
+  game.openSidePage(null);
+  assert.equal(hold('Enter', () => game.aimProbe(true)), 0);
+  game.aimProbe(false);
+  assert.equal(hold('Enter', () => game.showImprovements('')), 0);
+  game.showImprovements(null);
+
+  p.down('Enter');
+  p.tick(20);
+  p.blur();
+  p.held.clear(); // let go where the game doesn't see it
+  p.press('NumpadEnter');
+  p.tick(90);
+  assert.equal(c.state.turn, 2, 'another Enter, only tapped');
+
+  p.down('Enter');
+  p.tick(10);
+  p.down('MetaLeft');
+  p.held.delete('Enter'); // (as on a Mac)
+  p.tick(90);
+  p.up('MetaLeft');
+  assert.equal(c.state.turn, 2, 'let go under Cmd');
+
+  p.game.pointAt(mine);
+  p.down('Enter');
+  p.tick(40);
+  p.press('Space');
+  p.tick(60);
+  assert.deepEqual([c.state.ark.col, c.state.turn], [mine.col, 2], 'the ark has gone on to a place with work of its own');
+  p.up('Enter');
+});
+
+test('End turn takes holding for no battle, and can be held soon after coming to the map', async () => {
+  const { p, c } = await campaign();
+  arkAt(p, c, 'planet');
+  p.game.dialogGrace = 0.5;
+  p.tick(40);
+  assert.ok(p.game.holdButton('endTurn'));
+  p.press('Space');
+  p.press('Escape');
+  p.game.quitMatch();
+  p.press('Enter');
+  p.tick(60);
+  assert.ok(p.game.choosing && c.state.battle);
+  assert.equal(p.all('id="map-end"').length, 0);
+  assert.equal(p.game.holdButton('endTurn'), false);
+  c.state.battle = null;
+  c.state.alarm = c.rules.alarm.max;
+  p.game.render();
+  assert.equal(p.all('id="map-end"').length, 0);
+  assert.equal(p.game.holdButton('endTurn'), false, 'nor with the flagship here');
+});
+
+test('a way through a black hole is no work that is left to do', async () => {
+  const { p, c } = await campaign(), hole = c.terrain.find((t) => c.terrainOf(t).leads)!;
+  c.state.ark = { ...hole.hexes[0] };
+  c.state.places = [];
+  p.game.mapCursor = null;
+  p.game.render();
+  assert.match(p.text('map-through'), /^Go back through/);
+  assert.equal(p.text('map-end'), 'End turn (Enter)');
+});
+
 test('Space does what its button says, whoever flies, fires or pauses with it', async () => {
   const [one, two] = (await openGame()).game.config.controls.players;
   const withSpace = (controls: object) => campaign({ tweaks: { 'config/controls.json': controls } });
@@ -286,6 +404,8 @@ test('a ship is built once each time its button is held, not by a click', async 
   game.dialogGrace = 0.2; // (left over from another screen)
   p.tick(20);
   game.showList('ships');
+  let sounds = 0;
+  game.sound.built = () => { sounds++; };
   const press = (ship: string, frames: number) => { assert.ok(game.holdButton(`build ${ship}`)); p.tick(frames); game.releaseButton(`build ${ship}`); p.tick(30); };
   for (let i = 0; i < 3; i++) press('iron_swarm', 6);
   press('iron_swarm', 50);
@@ -310,7 +430,10 @@ test('a ship is built once each time its button is held, not by a click', async 
   p.press('Escape');
   p.tick(60);
   assert.deepEqual([game.list, built()], [null, 3], 'closing the list stops it');
+  assert.equal(sounds, 3, 'heard each time');
   game.showList('ships');
+  const docks = p.html('id="docks"');
+  assert.deepEqual([...docks.matchAll(/title="([^"]*)"/g)].map(([, name]) => name).slice(3), ['Iron Swarm', 'Iron Swarm', 'Iron Swarm'], 'and seen in the docks');
   c.state.metal = 0;
   assert.equal(game.holdButton('build iron_swarm'), false);
 });
@@ -748,6 +871,48 @@ test('without a ship nothing is offered that may be guarded, and the panel says 
   c.state.ark = { ...c.state.flagship };
   p.game.pointAt(c.state.ark);
   assert.match(p.text('map-panel'), noShips);
+});
+
+test('the button on ships of the Dominion attacks them from beside them, and without a ship the panel says why there is none', async () => {
+  const { p, c } = await campaign(), [patrol] = c.patrols, { row, col } = c.state.ark;
+  Object.assign(patrol, { row, col: col + 1 });
+  Object.assign(c.state, { places: [patrol], terrain: [] });
+  const { fleet } = c.state;
+  c.state.fleet = [];
+  p.game.pointAt(patrol);
+  assert.match(p.text('map-panel'), /You have no ships to fight them with, and the ark can't get past them\./);
+  assert.equal(p.buttons('map-panel').some((b) => /^(Move|Attack)/.test(b)), false);
+  c.state.fleet = fleet;
+  p.game.render();
+  assert.match(p.buttons('map-panel')[0], /^Attack the patrol/);
+  p.press('Space');
+  assert.equal(p.game.state, 'playing');
+});
+
+test('the flagship can be attacked from beside it, and without a ship the panel says why not', async () => {
+  const { p, c } = await campaign(), { row, col } = c.state.ark, { fleet } = c.state;
+  Object.assign(c.state, { places: [], terrain: [], flagship: { row, col: col + 1 }, seen: [], fleet: [] });
+  p.game.pointAt(c.state.flagship);
+  assert.match(p.text('map-panel'), /You have no ships to fight them with/);
+  c.state.fleet = fleet;
+  p.game.render();
+  assert.match(p.buttons('map-panel')[0], /^Attack the flagship/);
+  p.press('Space');
+  assert.deepEqual([p.game.state, c.state.battle], ['playing', 'flagship']);
+});
+
+test('ships that the ark runs into are shown on the map first, and fought from there', async () => {
+  const { p, c } = await campaign(), [patrol] = c.patrols, { row, col } = c.state.ark;
+  Object.assign(patrol, { row, col: col + 1 });
+  Object.assign(c.state, { places: [patrol], terrain: [], seen: [] });
+  p.game.pointAt(patrol);
+  assert.match(p.buttons('map-panel')[0], /^Move here/);
+  p.press('Space');
+  assert.deepEqual([p.game.overlay, p.game.state], ['campaign', 'between']);
+  assert.match(p.text('map-panel'), /Ships of the Dominion are in the ark's way!/);
+  assert.match(p.buttons('map-panel')[0], /^Fly the battle/);
+  p.press('Space');
+  assert.equal(p.game.state, 'playing');
 });
 
 test('the flagship has no stat card, which would be of an ordinary ship of its kind', async () => {
