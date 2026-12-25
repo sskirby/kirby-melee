@@ -77,39 +77,34 @@ test('in a melee, a player\'s ship out of view is pointed to by name, in their c
   await expect(pointer).toBeHidden();
 });
 
-test.describe('on a phone', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 667, height: 375 } });
+for (const [where, phone, viewport] of [['a computer', false, { width: 1280, height: 720 }], ['a phone', true, { width: 667, height: 375 }]] as const) test.describe(`on ${where}`, () => {
+  test.use({ hasTouch: phone, isMobile: phone, viewport });
 
-  test('the pointer to a power-up touches the edge of the screen, all of it in view however long its name', async ({ page }) => {
+  test('the pointer to a power-up is at the edge of the screen, or up against what is there, all the way round', async ({ page }) => {
     await openGame(page);
-    const { width, height } = page.viewportSize()!, pointer = page.locator('#power-up-pointer');
-    await page.evaluate(() => {
+    const found = await page.evaluate(() => {
       const k = window.kirbyMelee;
       k.setRendering(false);
       k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
       k.world!.powerUpTimer = 0;
-      k.tick(1 / 60);
-    });
-    /** The pointer's box with the power-up `x`, `y` off the ships. */
-    const box = async (name: string, x: number, y: number) => {
-      await page.evaluate(([name, x, y]) => {
-        const k = window.kirbyMelee, w = k.world!;
-        w.ships.forEach((s, i) => Object.assign(s, { x: i * 300 - 150, y: 700, vx: 0, vy: 0 }));
-        Object.assign(w.powerUps[0], { x, y: 700 + y, vx: 0, vy: 0, what: w.game.powerUps.kinds.find((q) => q.name === name) });
-        k.renderer.updateCamera(w, 0, true);
-        k.tick(0);
-      }, [name, x, y] as const);
-      await expect(pointer).toContainText(name);
-      return (await pointer.boundingBox())!;
-    };
-    for (const name of ['Shield', 'Double damage']) {
-      const left = await box(name, -1800, 0), right = await box(name, 1800, 0), bottom = await box(name, 0, -1000);
-      for (const gap of [left.x, width - right.x - right.width]) {
-        expect(gap, name).toBeGreaterThan(4);
-        expect(gap, name).toBeLessThan(15);
+      for (let i = 0; i < 3; i++) k.tick(1 / 60);
+      const w = k.world!, r = k.renderer, [p] = w.powerUps, pointer = document.getElementById('power-up-pointer')!;
+      pointer.style.transition = 'none';
+      const wrong: string[] = [], sides = new Set<string>(), panels = ['.p0', '.p1', '#touch-pause', '#sound-toggle'].flatMap((s) => document.querySelector(s) ?? []);
+      for (const name of ['Shield', 'Double damage']) for (let turn = 0; turn < 360; turn += 5) {
+        const a = turn / 180 * Math.PI;
+        p.what = w.game.powerUps.kinds.find((q) => q.name === name)!;
+        Object.assign(r.view, { x: 0, y: 0, h: 700 });
+        Object.assign(p, { x: 1340 * Math.cos(a), y: 1340 * Math.sin(a) });
+        k.updateEdgePointers();
+        const b = pointer.getBoundingClientRect(), gaps = { left: b.left, right: innerWidth - b.right, top: b.top, bottom: innerHeight - b.bottom };
+        const toPanel = panels.map((el) => { const q = el.getBoundingClientRect(); return Math.max(q.left - b.right, b.left - q.right, q.top - b.bottom, b.top - q.bottom); });
+        const edge = Math.min(...Object.values(gaps)), nearest = Math.min(...toPanel);
+        if (edge < 11) for (const [side, gap] of Object.entries(gaps)) if (gap < 11) sides.add(side);
+        if (pointer.hidden || pointer.textContent !== `${name}➤` || edge < 9 || nearest < 3 || (edge > 11 && nearest > 6)) wrong.push(`${name} at ${turn}: ${edge} from the edge, ${nearest} from a panel`);
       }
-      expect(height - bottom.y - bottom.height).toBeGreaterThan(8);
-      expect(height - bottom.y - bottom.height).toBeLessThan(20);
-    }
+      return { wrong, sides: [...sides].sort(), panels: panels.length };
+    });
+    expect(found).toEqual({ wrong: [], sides: ['bottom', 'left', 'right', 'top'], panels: phone ? 4 : 3 });
   });
 });
