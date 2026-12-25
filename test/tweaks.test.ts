@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks, countFightFiles, applyTweak, tweakFor } from '../src/tweaks.ts';
+import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, TWEAKS_KEY, exportTweaks, parseTweaks, countFightFiles, applyTweak, tweakFor } from '../src/tweaks.ts';
 import { browserReadJson, DownloadError, loadConfig, readJsonWithin } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
@@ -169,9 +169,10 @@ test('migration 10: a setting removed to turn something off stays off', () => {
     'config/sound.json': { vary: null, master: { reverb: null, lowpass: null, bassBoost: null }, events: null },
   }, 9);
   assert.deepEqual(r.files, {
-    'config/game.json': { combat: { friendlyFire: false }, match: { startOrbiting: false, endDelay: null }, render: { showGravityRings: false, quality: { high: { multisample: false }, low: { bloom: false } }, showPlayerRings: null }, asteroids: { layouts: { shower: { spread: 0 } } } },
+    'config/game.json': { combat: { friendlyFire: false }, match: { startOrbiting: false, endDelay: null }, render: { quality: { high: { multisample: false }, low: { bloom: false } }, showPlayerRings: null }, asteroids: { layouts: { shower: { spread: 0 } } } },
     'config/sound.json': { vary: false, master: { reverb: false, lowpass: 0, bassBoost: 0 }, events: null, enabled: false },
   });
+  assert.deepEqual(r.settings, { gravityRings: false }); // (migration 13 then takes it out of the config)
   assert.match(r.warnings.join(), /all sound is switched off/);
   const sound = migrateTweaks({ 'config/sound.json': { master: null } }, 9);
   assert.deepEqual([sound.files, sound.warnings], [{ 'config/sound.json': { master: { reverb: false } } }, []]);
@@ -188,6 +189,29 @@ test('migration 10: removed asteroid layouts and central body types stay as they
   assert.deepEqual(look(await game({ variety: null })), [[], [1, 1]]);
   assert.deepEqual(look(await game({ variety: { centralBodyTypes: null } })), [[], shipped.variety.centralBodyRadiusMultiplier]);
   assert.deepEqual(look(await game({ variety: { centralBodyRadiusMultiplier: null } })), [shipped.variety.centralBodyTypes, [1, 1]]);
+});
+
+test('migration 13: what each player now sets for themselves leaves the tweaks for their settings', () => {
+  const r = migrateTweaks({ 'config/game.json': { render: { showShipGauges: false, showGravityRings: false, showWayOut: false, cameraFov: 40 }, roasts: { enabled: false } } }, 12);
+  assert.deepEqual(r.files, { 'config/game.json': { render: { cameraFov: 40 } } });
+  assert.deepEqual(r.settings, { shipGauges: false, gravityRings: false, wayOut: false, roasts: false });
+  assert.deepEqual(r.warnings, [], 'nothing is lost');
+  const removed = migrateTweaks({ 'config/game.json': { render: { showWayOut: null } } }, 12);
+  assert.deepEqual([removed.files, removed.settings], [{}, {}], 'one that was removed was as shipped');
+  assert.deepEqual(migrateTweaks({ 'config/game.json': { render: null, roasts: { asteroid: ['x'] } } }, 12).files, { 'config/game.json': { render: null, roasts: { asteroid: ['x'] } } });
+});
+
+test('the settings in old saved tweaks are found once, and those in a file to import only pointed out', () => {
+  const files = { 'config/game.json': { roasts: { enabled: false } } };
+  const storage = memoryStorage(new Map());
+  const old = JSON.stringify(exportTweaks(files, 12));
+  storage.setItem(TWEAKS_KEY, old);
+  const store = new TweakStore(storage);
+  assert.deepEqual([store.load(), store.settings], [{}, { roasts: false }]);
+  assert.deepEqual([store.load(), store.settings], [{}, {}]);
+  const imported = parseTweaks(old);
+  assert.deepEqual(imported.files, {});
+  assert.match(imported.warnings.join(), /Settings page/);
 });
 
 test('a slip in a ship list change written by hand is refused', async () => {
@@ -448,14 +472,14 @@ test('migration 12: tweaks to the shots of the Concord Explorer\'s old beam are 
   assert.deepEqual(migrateTweaks({ [file]: { primary: { damage: 5 } } }, 11).files, {});
 });
 
-test('migration 13: tweaked places of the campaign get patrols that move and raiders', async () => {
+test('migration 14: tweaked places of the campaign get patrols that move and raiders', async () => {
   const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign;
   const old = places.filter((p) => p.id !== 'raiders').map(({ moves, ...p }) => ({ ...p, count: 2 })) as unknown as Json[];
-  const { files } = migrateTweaks({ [file]: { places: old } }, 12), problems: string[] = [];
+  const { files } = migrateTweaks({ [file]: { places: old } }, 13), problems: string[] = [];
   const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
   assert.deepEqual(campaign.places.filter((p) => p.moves).map((p) => [p.id, p.count]), [['patrol', 2], ['raiders', 0]]);
   assert.deepEqual(problems, []);
-  assert.deepEqual(migrateTweaks(files, 12).files, files, 'and those that have them keep their own');
+  assert.deepEqual(migrateTweaks(files, 13).files, files, 'and those that have them keep their own');
 });
 
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {

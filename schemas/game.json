@@ -575,9 +575,6 @@
      "minimum": 0,
      "maximum": 100000
     },
-    "showGravityRings": {
-     "type": "boolean"
-    },
     "playerColors": {
      "type": "array",
      "items": {
@@ -613,12 +610,6 @@
      }
     },
     "showPlayerRings": {
-     "type": "boolean"
-    },
-    "showShipGauges": {
-     "type": "boolean"
-    },
-    "showWayOut": {
      "type": "boolean"
     },
     "startHighlightSeconds": {
@@ -691,12 +682,9 @@
    "required": [
     "cameraFov",
     "starCount",
-    "showGravityRings",
     "playerColors",
     "teamColors",
     "showPlayerRings",
-    "showShipGauges",
-    "showWayOut",
     "startHighlightSeconds",
     "camera",
     "bloom",
@@ -1096,9 +1084,6 @@
   "RoastsConfig": {
    "type": "object",
    "properties": {
-    "enabled": {
-     "type": "boolean"
-    },
     "topSpeedFraction": {
      "type": "number",
      "description": "Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half."
@@ -1118,7 +1103,6 @@
     }
    },
    "required": [
-    "enabled",
     "topSpeedFraction",
     "centralBody",
     "asteroid"

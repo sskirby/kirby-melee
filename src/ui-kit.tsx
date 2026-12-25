@@ -256,6 +256,13 @@ export function Panel({ color, className, children, ...props }: Omit<ComponentPr
     </section>);
 }
 
+/** A box about one subject, under a gold heading. */
+export const Section = ({ title, className, children }: Children & { title: string; className?: string }) => (
+  <section className={cx('rounded-lg border border-line bg-panel/85 px-3.5 py-2.5 phone:px-3', className)}>
+    <h2 className="m-0 mb-1 text-md text-gold phone:mb-0.5">{title}</h2>
+    {children}
+  </section>);
+
 /** A ship's card in a list. Selected cards get the player's colour (--pc, set by the Panel around them). */
 export function Card({ selected, className, ...props }: ComponentProps<'li'> & { selected?: boolean }) {
   const look = selected ? 'sel border-(--pc) bg-white/6 shadow-[inset_3px_0_0_var(--pc)]' : 'border-line hover:border-card-hover';

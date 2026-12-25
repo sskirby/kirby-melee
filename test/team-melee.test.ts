@@ -144,17 +144,17 @@ test('How to play shows player 2\'s keys in a colour of their own, though a comp
   const { p, game } = await teams(), { playerColors, teamColors } = game.config.game.render;
   game.addSeat('computer');
   game.switchSide(1);
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   const keys = () => [...p.html('id="how-to-play"').matchAll(/<tr[^>]*--pc:([^";]+)[^>]*>(?=<th[^>]*>Player)/g)].map(([, c]) => c);
   assert.deepEqual(keys(), [teamColors.blue[0], playerColors[1]]);
   game.switchSide(0);
   assert.deepEqual(keys(), [teamColors.orange[0], playerColors[0]], 'player 1 is there, and orange');
   game.switchSide(0);
-  game.showHowToPlay(false);
+  game.openSidePage(null);
   game.addSeat('player 2');
   game.removeSeat(3);
   game.addSeat('player 2');
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   assert.ok(p.html('id="how-to-play"').includes(teamColors.blue[1]), 'their team\'s, once they are there');
 });
 

@@ -137,12 +137,12 @@ test('the icons of the power-ups are those they have in a fight', async ({ page 
   await noReflections(page);
   await page.setViewportSize({ width: 400, height: 300 });
   await openGame(page, { query: '?quality=low' });
-  await page.evaluate(() => window.kirbyMelee.showHowToPlay(true));
+  await page.evaluate(() => window.kirbyMelee.openSidePage('howToPlay'));
   const icons = await screen(page).locator('svg[data-emblem]').evaluateAll((all) => all.map((svg) => [svg.getAttribute('data-emblem')!, svg.querySelector('path')!.getAttribute('d')!] as const));
   expect(new Set(icons.map(([name]) => name)).size).toBe(5);
   const wrong = await page.evaluate(async (icons) => {
     const k = window.kirbyMelee, { powerUps } = k.config.game;
-    k.showHowToPlay(false);
+    k.openSidePage(null);
     k.startMatch({ humans: [true, true], seed: 5 });
     const w = k.world!, copy = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!, out: string[] = [];
     // One by one in the middle of the screen, and 60 units of the arena from top to bottom.
@@ -223,10 +223,10 @@ const inStrip = (page: Page) => page.evaluate(() => {
 
 test('where it scrolls, no text shows under or around the way back, nor does the online status bar cover it', async ({ page }) => {
   await openGame(page);
-  await page.evaluate(() => window.kirbyMelee.showHowToPlay(true));
+  await page.evaluate(() => window.kirbyMelee.openSidePage('howToPlay'));
   expect((await inStrip(page)).filled, 'nothing to hide').toBe(false);
   for (const online of [false, true]) {
-    if (online) await page.evaluate(() => { const k = window.kirbyMelee; k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'); k.showHowToPlay(true); });
+    if (online) await page.evaluate(() => { const k = window.kirbyMelee; k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'); k.openSidePage('howToPlay'); });
     for (const [width, height] of [[1000, 500], [800, 600], [640, 400]]) {
       await page.setViewportSize({ width, height });
       for (const top of [0, 9999]) {

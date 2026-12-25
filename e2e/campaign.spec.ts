@@ -121,4 +121,13 @@ test('the map shows its ships and places, and fits beside its panel on a compute
       await page.mouse.move(1, 1);
     }
   }
+  // One that is too tall for a low window keeps to the numbers, and is whole again in a higher one.
+  await page.evaluate(() => window.kirbyMelee.showBuildList(false));
+  for (const [height, about] of [[340, false], [720, true]] as const) {
+    await page.setViewportSize({ width: 844, height });
+    await page.locator('#fleet li').first().hover();
+    await expect(page.locator('#ship-tip .about')).toBeVisible({ visible: about });
+    expect(await page.locator('#ship-tip').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    await page.mouse.move(1, 1);
+  }
 });
