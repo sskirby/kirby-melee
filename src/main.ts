@@ -9,6 +9,7 @@ import type { ConfigEditor, ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
 import { Renderer, type Gpu } from './render.ts';
+import { lowDetail, setSetting, settings, type Settings } from './settings.ts';
 import { Miniature, type MiniatureHazard } from './miniature.ts';
 import { HOLD_SECONDS, Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
@@ -22,7 +23,7 @@ import { isPowered } from './sim/abilities.ts';
 import { times, turnIn, type Radians } from './angles.ts';
 import { Sound } from './audio.ts';
 import { forgetInvite, OnlineLobby } from './online.ts';
-import { MatchStats, NetStats, countEvent, reportDuel, reportedShip, reportError, reportMatch, reportPlayerProblem } from './telemetry.ts';
+import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedShip, reportError, reportMatch, reportPlayerProblem } from './telemetry.ts';
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
@@ -129,8 +130,8 @@ export class Game extends MatchFlow {
   homeHint = needsHomeScreen() && !homeHintClosed();
   /** Keeps the screen lit for a host who waits and for spectators, who touch nothing. (Players do.) */
   screenLight = new ScreenLight();
-  /** ?fps in the address: show the frame rate (frames drawn in the last half second, per second). */
-  fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
+  /** The frame rate, for whoever has that on: frames drawn in the last half second, per second. */
+  fps = { frames: 0, since: 0, text: '' };
 
   /** `standIns`: for the unit tests, which have neither a GPU nor a page to draw on (test/bare-game.ts). */
   constructor(config: Config, tweaks: TweakInfo = {}, standIns?: { gpu: Gpu; ui: Ui; editor: (options: ConfigEditorOptions) => ConfigEditor }) {
@@ -242,9 +243,24 @@ export class Game extends MatchFlow {
     this.render();
   }
 
-  showHowToPlay(on: boolean): void {
-    if (on) this.newHere = false;
-    super.showHowToPlay(on);
+  openSidePage(page: Game['sidePage']): void {
+    if (page === 'howToPlay') this.newHere = false;
+    super.openSidePage(page);
+  }
+
+  /** The player sets something on the Settings page. It counts at once. */
+  changeSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
+    setSetting(key, value);
+    // How finely to draw is settled as a renderer is made.
+    if (lowDetail() !== this.renderer.lowPower) {
+      const rocks = this.renderer.brokenRocks(), world = this.shown;
+      this.renewRenderer();
+      this.renderer.rockPieces = rocks;
+      if (world) this.dressArena(world);
+      this.matchStats?.changeQuality(this.renderer.lowPower ? 'low' : 'high');
+      describeDevice();
+    }
+    this.render();
   }
 
   setOverlay(name: Overlay): void {
@@ -352,18 +368,27 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  /** The renderer is rebuilt because arena, central body and backdrop come from the game config; it keeps the GPU context. */
+  /** The renderer is rebuilt because arena, central body and backdrop come from the game config. */
   rulesChanged(): void {
-    const { game } = this.config;
     this.portraits.clear();
-    this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
+    this.renewRenderer();
+  }
+
+  /** A new renderer in place of this one, whose GPU context it keeps. */
+  private renewRenderer(): void {
+    this.renderer = new Renderer(this.renderer.canvas, this.config.game, this.renderer.handOver());
   }
 
   fightReady(world: World): void {
     this.renderer.reset();
+    this.dressArena(world);
+    this.sound.newFight(this.renderer.ownSeats);
+  }
+
+  /** Have the renderer show this world, with the camera on its ships. */
+  private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
     this.renderer.ownSeats = new Set(this.playersHere());
-    this.sound.newFight(this.renderer.ownSeats);
     this.renderer.updateCamera(world, 0, true);
   }
 
@@ -473,7 +498,7 @@ export class Game extends MatchFlow {
   }
 
   /** Sounds stop where they are while the fight, or its replay, stands still, and go on with it. */
-  holdSound(): void { this.sound.hold(this.state === 'paused' || this.onlinePaused || !!this.replay?.still); }
+  holdSound(): void { this.sound.hold(this.state === 'paused' || this.onlinePaused || !!this.replay && (this.replay.still || !!this.sidePage)); }
 
   /** Whoever plays here can't just now (see watchLookAway): a local match, or a replay, waits until they say to go on. */
   lookedAway(): void {
@@ -593,7 +618,7 @@ export class Game extends MatchFlow {
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
     const at = this.campaign?.state.ark;
     super.onMap(what, crewFlies);
-    if (this.campaign && this.campaign.state.ark !== at) this.mapCursor = null; // on to where the ark is now
+    if (this.campaign && (this.campaign.state.ark !== at || this.campaign.caughtBy)) this.mapCursor = null; // on to where the ark is now, or who caught it
   }
 
   /** On the campaign's map: either player's keys move the cursor, and Enter does what the panel's main button does. */
@@ -703,7 +728,7 @@ export class Game extends MatchFlow {
   // ---------------------------------------------------------------- HUD
 
   updateHud() {
-    if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
+    if (settings().frameRate) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
     this.updateTouchControls(); // (first: it measures the page, which is slow after a change to it)
     this.updateAbilityLabels();
@@ -791,8 +816,8 @@ export class Game extends MatchFlow {
     if (this.online) this.online.asleep += passed - dt;
     this.last = now;
     const f = this.fps;
-    if (f.on) f.frames++;
-    if (f.on && now - f.since >= 500) {
+    f.frames++;
+    if (now - f.since >= 500) {
       f.text = `${Math.round((f.frames * 1000) / (now - f.since))} fps`;
       f.frames = 0;
       f.since = now;
@@ -944,7 +969,7 @@ export class Game extends MatchFlow {
       if (this.pausePressed()) this.closeEditor();
       this.keys.clearPressed();
     }
-    if (this.overlay === 'online') {
+    if (this.overlay === 'online' && !this.sidePage) {
       // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
       // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
       this.dialogGrace -= dt;
@@ -952,9 +977,9 @@ export class Game extends MatchFlow {
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
-    if (this.howToPlay) {
+    if (this.sidePage) {
       // Nor does anything here reach the picker or the pause behind it: Esc and Enter go back, and the mute key still mutes.
-      if (this.pausePressed() || this.keys.consumeEnter()) this.showHowToPlay(false);
+      if (this.pausePressed() || this.keys.consumeEnter()) this.openSidePage(null);
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
@@ -994,7 +1019,7 @@ export class Game extends MatchFlow {
     this.keys.clearPressed();
 
     if (this.replay?.slow) dt *= SLOW_MOTION;
-    const running = !this.replay?.still && this.running;
+    const running = !(this.replay && (this.replay.still || this.sidePage)) && this.running;
     this.advance(dt);
 
     if (this.online) this.online.playable(() => this.show(dt, running));
@@ -1002,7 +1027,7 @@ export class Game extends MatchFlow {
   }
 
   playWorld(dt: number): void {
-    if (this.replay) this.playReplay(this.replay, dt);
+    if (this.replay) { if (!this.sidePage) this.playReplay(this.replay, dt); }
     else super.playWorld(dt);
   }
 

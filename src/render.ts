@@ -12,7 +12,7 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { cameraShakes } from './camera-shake.ts';
+import { lowDetail, settings } from './settings.ts';
 import { prepareSurfaces, type ShipModel } from './models.ts';
 import { prepareRocks, type Rock } from './rocks.ts';
 import { jobsInFlight } from './texture-jobs.ts';
@@ -29,7 +29,7 @@ import { instantBeam, type FxHost } from './fx/beams.ts';
 import { hullAlong } from './fx/hull-line.ts';
 import { ShipYard } from './ship-yard.ts';
 import type { RockLook } from './views/view.ts';
-import { builtFrom, drawables, makeView, rockLook, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type ShipView } from './views/index.ts';
+import { builtFrom, drawables, makeView, rockLook, hot, STATUS_COLORS, type Drawable, type EntityView, AsteroidView, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
 import { EMPTY_SPACE } from './skygen.ts';
 import { skyDrift, SkyView } from './views/sky.ts';
@@ -86,12 +86,11 @@ const PARTICLE_REACH = 9;
 /**
  * How to draw on this device: game.json render.quality.low on phones and
  * tablets, whose GPUs can't fill a high-density screen through bloom and
- * multisampling at a steady frame rate, and .high elsewhere (or whichever one there is). ?quality=low or
- * ?quality=high in the address forces either.
+ * multisampling at a steady frame rate, and .high elsewhere (or whichever one there is), unless the player's
+ * settings say which (src/settings.ts).
  */
 function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
-  const q = new URLSearchParams(location.search).get('quality');
-  const lowPower = q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
+  const lowPower = lowDetail();
   const { low, high } = game.render.quality;
   return { lowPower, ...(lowPower ? low ?? high : high ?? low)! };
 }
@@ -155,7 +154,7 @@ export class Renderer {
   /** Builds new shaders ahead of the frame that draws them. */
   shaders: ShaderGate;
   bloomPass: UnrealBloomPass;
-  /** Drawing with game.json render.quality.low (a phone or tablet). */
+  /** Drawing with game.json render.quality.low (a phone or tablet, or by the player's settings). */
   lowPower: boolean;
   /** What sparks and wreckage bounce off: the central body. */
   ground: Ground;
@@ -458,7 +457,7 @@ export class Renderer {
 
   /** Shake the camera this hard, unless it is already shaking harder. It dies away by itself. Not at all for players who have that off. */
   shakeAtLeast(amount: number): void {
-    if (cameraShakes()) this.shake = Math.max(this.shake, amount);
+    if (settings().cameraShake) this.shake = Math.max(this.shake, amount);
   }
 
   /** Something blew up: a ship, a bomb, a mine or a rock. */
@@ -814,6 +813,17 @@ export class Renderer {
     this.rockPieces.clear();
     this.pool.clear();
     this.shake = 0;
+  }
+
+  /** The pieces of broken rocks and what each looks like, as `rockPieces` of a renderer that takes over in the middle of a fight. */
+  brokenRocks(): Map<number, RockLook> {
+    const looks = new Map(this.rockPieces);
+    for (const [id, view] of this.views) {
+      if (!(view instanceof AsteroidView)) continue;
+      const own = rockLook(id, this.theme);
+      if (view.kind !== own.kind || !view.color.equals(own.color)) looks.set(id, { kind: view.kind, color: view.color });
+    }
+    return looks;
   }
 
   /**

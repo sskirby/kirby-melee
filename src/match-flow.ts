@@ -9,7 +9,7 @@
 import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadCoopRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveCoopRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen, type SeatChoice } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
-import { Campaign, crewLeft as crewLeftIn, type Outcome } from './campaign.ts';
+import { Campaign, crewLeft as crewLeftIn, type DominionNews, type Outcome } from './campaign.ts';
 import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
 import { CampaignStore } from './saved-campaign.ts';
@@ -160,7 +160,7 @@ export abstract class MatchFlow {
   campaignUnfit = false;
   private readonly campaigns = new CampaignStore();
   /** What came of the last thing the player did in it, until they do something else. */
-  campaignNews: Outcome | null = null;
+  campaignNews: Outcome | DominionNews | null = null;
   /** The ark's crew flies the battles, and the player only watches. */
   crewFlies = false;
   /** In the gauntlet: today's run was picked rather than a ship of the player's own, and two players rather than one. */
@@ -193,8 +193,8 @@ export abstract class MatchFlow {
   readonly coopChoice = [0, 0];
   /** The screen that is up. */
   overlay: Overlay = 'menu';
-  /** The How to play screen is up, in place of the menu or the pause screen (`overlay` stays as it was). */
-  howToPlay = false;
+  /** This is up in place of whichever screen that is (`overlay` stays as it was). */
+  sidePage: 'howToPlay' | 'settings' | null = null;
   /** The connection to the other browser, while playing online. */
   online: OnlineSession | null = null;
   /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom), nor any key for `parted`. The dialog takes no focus then either. */
@@ -881,16 +881,22 @@ export abstract class MatchFlow {
   }
 
   setOverlay(name: Overlay): void {
-    if (name !== 'menu' || this.overlay !== 'menu') this.howToPlay = false; // (the host's new tweaks, or the other player leaving, close it under no one who reads it)
+    if (name !== 'menu' || this.overlay !== 'menu') this.sidePage = null; // (the host's new tweaks, or the other player leaving, close it under no one who reads it)
     this.overlay = name;
     this.render();
   }
 
-  /** Open the How to play screen from the menu or a pause, or go back. Online no match starts under someone reading it: they are not ready until they say so again. */
-  showHowToPlay(on: boolean): void {
-    if (on && this.overlay !== 'menu' && this.overlay !== 'pause' && !this.onlinePaused) return;
-    this.howToPlay = on;
-    if (on) {
+  /** May How to play or the settings be up? Not over a fight, nor the config editor, nor in the seconds between two duels online, which wait for nobody. */
+  get maySidePage(): boolean {
+    if (!this.overlay) return this.onlinePaused;
+    return this.overlay !== 'tweaks' && !(this.overlay === 'between' && this.online);
+  }
+
+  /** Open How to play or the settings in place of the screen that is up, or go back (null). Online no match starts under someone reading: they are not ready until they say so again. */
+  openSidePage(page: MatchFlow['sidePage']): void {
+    if (page && !this.maySidePage) return;
+    this.sidePage = page;
+    if (page) {
       const mine = this.online && this.picks[this.online.me]; // (a spectator has none)
       if (mine?.ready) { mine.ready = false; this.online!.sendPick(); }
     }
@@ -1263,9 +1269,9 @@ export abstract class MatchFlow {
     const { campaign } = this;
     if (!campaign || !this.choosing) return;
     const came = what(campaign);
-    this.campaignNews = came && typeof came === 'object' ? came as Outcome : null;
+    this.campaignNews = came && typeof came === 'object' ? came as Outcome | DominionNews : null;
     this.campaigns.save(campaign);
-    if (campaign.battle) this.startBattle(crewFlies);
+    if (campaign.battle && !(this.campaignNews && 'caught' in this.campaignNews) /* the player sees first who has caught the ark */) this.startBattle(crewFlies);
     else if (campaign.state.over) this.campaignOver(campaign);
     else this.render();
   }
@@ -1321,7 +1327,7 @@ export abstract class MatchFlow {
   /** The countdown between two duels, unless the other side is gone. */
   countDown(dt: number): void {
     if (this.state !== 'between' || this.parted || this.choosing) return;
-    if (!this.online && (this.countdownPaused || this.hold)) return; // no duel starts by itself under a held Esc or button
+    if (!this.online && (this.countdownPaused || this.hold || this.sidePage)) return; // no duel starts by itself under a held Esc or button, or someone reading
     this.betweenTimer -= dt;
     if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
   }

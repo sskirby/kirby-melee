@@ -18,6 +18,7 @@ import { speedOf } from '../motion.ts';
 import { Emission } from '../emission.ts';
 import { freeTree } from '../dispose.ts';
 import { DIAMONDS } from '../sides.ts';
+import { settings } from '../settings.ts';
 import type { Ship, World } from '../sim.ts';
 import { hot, STATUS_COLORS, type EntityView, type GlowMesh, type ViewHost } from './view.ts';
 
@@ -176,10 +177,8 @@ export class ShipView implements EntityView<Ship> {
         model.root.add(this.highlight.mesh);
       }
     }
-    if (r.showShipGauges) {
-      model.gauges = new Gauges(shape, RING_INSET + RING_WIDTH + GAUGE_GAP, GAUGE_WIDTH);
-      model.root.add(model.gauges.mesh);
-    }
+    model.gauges = new Gauges(shape, RING_INSET + RING_WIDTH + GAUGE_GAP, GAUGE_WIDTH);
+    model.root.add(model.gauges.mesh);
     // The model is scaled up to the ship's size; the hull stays inside the ring.
     const gaugesEnd = RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH;
     this.reach = model.root.scale.x * shape.out(gaugesEnd);
@@ -190,7 +189,7 @@ export class ShipView implements EntityView<Ship> {
       this.ram = new RamWave(toRadians(ram.arc));
       model.root.add(this.ram.mesh);
     }
-    if (r.showWayOut && host.ownSeats.has(e.player)) {
+    if (host.ownSeats.has(e.player)) {
       this.arrow = new WayOutArrow(this.reach, model.root.scale.x);
       model.root.add(this.arrow.mesh);
     }
@@ -243,6 +242,7 @@ export class ShipView implements EntityView<Ship> {
       m.ring.rotation.z = -e.angle; // undo the ship's turn, so a diamond stands on its corner
     }
     // A cloaked ship's gauges fade to no brighter than its ring, and so does a power-up's ring.
+    if (m.gauges) m.gauges.mesh.visible = settings().shipGauges;
     m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
     this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : 1, e.angle);
     this.ram?.update(world.time, speedOf(e), cloaked ? ringOpacity : null);
@@ -281,7 +281,7 @@ export class ShipView implements EntityView<Ship> {
   /** The arrow out of the central body's well. A cloaked ship has none, since it would give the ship away, nor one nobody steers. */
   showWayOut(e: Ship, world: World, cloaked: boolean, frameDt: number): void {
     if (!this.arrow) return;
-    const never = cloaked || !this.host.steered.has(e.player);
+    const never = cloaked || !settings().wayOut || !this.host.steered.has(e.player);
     const way = never ? null : wayOut(world, e, this.lastWay);
     this.lastWay = { side: way?.side ?? this.lastWay.side, shown: !!way };
     if (never) this.arrow.hide(); // (a stopped match's time stands still, so it couldn't fade)

@@ -11,7 +11,7 @@
 // ability labels and dims or hides the touch controls), and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { isTextBox, keyLabel } from './input.ts';
@@ -27,9 +27,10 @@ import { Fleets, meleeResult, OpenSeats, Pilots, rematchCrowdNote, SeatHead, sea
 import { CAMPAIGN_HELP, coopHelp, DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
-import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
+import { pickedCardSide, pickedCardTop, placeShipTip, placeTipLeft, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
-import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.ts';
+import { settings } from './settings.ts';
+import { FrameRate, SettingsGear, SettingsPage, VolumeSlider } from './settings-ui.tsx';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
@@ -114,25 +115,16 @@ export function App({ g }: GameProps) {
   // A button left with the focus as a fight starts (Leave, the sound button) would take Enter and Space from the players, and the volume slider their arrow keys.
   const { fighting } = g;
   useLayoutEffect(() => { const el = document.activeElement; if (fighting && (el instanceof HTMLButtonElement || el instanceof HTMLInputElement)) el.blur(); }, [fighting]);
-  const BetweenFights = g.coopRun ? CoopBetween : GauntletBetween;
   const touchP = g.touchUi ? g.touchPlayer() : null, flying = touchP !== null && !g.onlinePaused;
+  const paused = ov === 'pause' || g.onlinePaused, gear = g.maySidePage;
   return (
     <>
       <Announcer g={g} />
-      <Hud g={g} hidden={!hud} />
+      <Hud g={g} hidden={!hud} low={paused} />
       {g.practice && ov === null && <PracticeBar g={g} />}
       {/* (It would lie over the pause menu and the result.) */}
       {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
-      {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
-      {(ov === 'pause' || g.onlinePaused) && (g.howToPlay ? <HowToPlay g={g} wait={g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Pause g={g} />)}
-      {ov === 'over' && <Over g={g} />}
-      {ov === 'replay' && <ReplayBar g={g} />}
-      {ov === 'stopped' && <Stopped g={g} />}
-      {ov === 'between' && <Between g={g} />}
-      {ov === 'gauntlet' && <BetweenFights g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />}
-      {ov === 'campaign' && <CampaignScreen g={g} />}
-      {ov === 'online' && <Online g={g} />}
-      {ov === 'tweaks' && !g.editor && <LoadingEditor g={g} />}
+      {g.sidePage ? <SidePages g={g} wait={paused && g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Screen g={g} paused={paused} />}
       {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place on that screen.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
@@ -143,13 +135,34 @@ export function App({ g }: GameProps) {
           <span className="whitespace-pre-line">{g.toastText}</span>
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
-      {g.sound.status !== 'off' && <SoundToggle g={g} />}
+      <div className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
+        {gear && <SettingsGear g={g} />}
+        {g.sound.status !== 'off' && <SoundToggle g={g} short={gear} />}
+      </div>
       <ShipCards g={g} />
       {flying && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
-      {g.fps.on && <div id="fps" className="pointer-events-none fixed top-16 left-1/2 z-30 -translate-x-1/2 font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]"></div>}
+      {(ov ? ov === 'replay' : !g.onlinePaused) && <FrameRate className="fixed top-16 left-1/2 z-30 -translate-x-1/2" />}
     </>
   );
+}
+
+/** What is up over the arena, if anything is. */
+function Screen({ g, paused }: GameProps & { paused: boolean }) {
+  const BetweenFights = g.coopRun ? CoopBetween : GauntletBetween;
+  if (paused) return <><Pause g={g} /><HowToPlayButton g={g} /></>;
+  switch (g.overlay) {
+    case 'menu': return <Menu g={g} />;
+    case 'over': return <Over g={g} />;
+    case 'replay': return <ReplayBar g={g} />;
+    case 'stopped': return <Stopped g={g} />;
+    case 'between': return <Between g={g} />;
+    case 'gauntlet': return <BetweenFights g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />;
+    case 'campaign': return <CampaignScreen g={g} />;
+    case 'online': return <Online g={g} />;
+    case 'tweaks': return g.editor ? null : <LoadingEditor g={g} />;
+    default: return null;
+  }
 }
 
 /**
@@ -224,7 +237,7 @@ function waitNews(g: Game): { wait: string; end: string; box: string } {
 /** What the screen that is up says first. */
 function screenNews(g: Game): string {
   if (g.practice && g.overlay === null) return `You fly the ${g.flownBy(0)?.name}.`;
-  if (g.howToPlay) return 'How to play.';
+  if (g.sidePage) return g.sidePage === 'settings' ? 'Settings.' : 'How to play.';
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
   if (g.overlay === 'tweaks' && !g.editor) return LOADING_EDITOR;
@@ -278,7 +291,7 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
     {row && g.online?.theirAway && !g.spectating && <div className="text-base font-normal">You can go on once they are back.</div>}
     <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
       {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
-      {g.online?.mayStopWaiting && <HoldButton g={g} action="stopWaiting" hotkey={g.howToPlay ? undefined /* there Esc goes back */ : 'Esc'} id="btn-stop-waiting" className="pointer-events-auto text-base font-normal">Stop waiting</HoldButton>}
+      {g.online?.mayStopWaiting && <HoldButton g={g} action="stopWaiting" hotkey={g.sidePage ? undefined /* there Esc goes back */ : 'Esc'} id="btn-stop-waiting" className="pointer-events-auto text-base font-normal">Stop waiting</HoldButton>}
       {/* No pause gets through to an opponent gone quiet, so by touch this is the way out. Not at a mere hiccup: a thumb may be coming down there. */}
       {leave && !g.waitMenu /* which has its own */ && g.online?.longStalled && <Button id="btn-wait-leave" className="pointer-events-auto text-base font-normal" onClick={() => g.leaveOnline()}>Leave</Button>}
     </div>
@@ -288,6 +301,9 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
         <Button id="btn-wait-leave" selected={g.pauseChoice === 1} onClick={() => g.quitMatch()}>Leave online game</Button>
       </div>)}
   </div>);
+
+/** What Game.sidePage says. `wait`: as SidePage takes it. */
+const SidePages = ({ g, wait }: GameProps & { wait?: ReactNode }) => (g.sidePage === 'settings' ? <SettingsPage g={g} wait={wait} /> : <HowToPlay g={g} wait={wait} />);
 
 /** Leave online play, or go back to the menu offline: what Quit means on every screen. */
 const offlineOnline = <T,>(g: Game, offline: T, online: T): T => (g.online ? online : offline);
@@ -345,9 +361,9 @@ function Menu({ g }: GameProps) {
         ? <>{g.inTeams ? g.fleets.map((_, side) => <SideColumn key={side} g={g} side={side} />) : g.picks.map((_, i) => <SeatColumn key={i} g={g} i={i} />)}<OpenSeats g={g} /></>
         : campaign ? <CampaignPanel g={g} />
         : g.picks.map((_, i) => (gauntlet && i && !g.inCoop ? <GauntletPanel key="gauntlet" g={g} /> : <PlayerColumn key={i} g={g} i={i} />))}</div>
-      {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the sound button to their right. */}
-      {/* (In a narrow window there is no room beside the sound button, so they stay above it.) */}
-      <div id="menu-bar" className={cx('flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3', !g.touchUi && !g.online && 'max-[860px]:pb-8 phone:pb-0!' /* (a phone with a keyboard) */)}>
+      {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the gear and the sound button to their right. */}
+      {/* (In a narrow window there is no room beside those, so they stay above them.) */}
+      <div id="menu-bar" className={cx('flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3', !g.touchUi && !g.online && 'max-[960px]:pb-8 phone:pb-0!' /* (a phone with a keyboard) */)}>
         <div className="flex items-center gap-3 phone:col-start-2">
           {!g.spectating && <Button id="btn-fight" big className={cx(BAR_BUTTON, 'aria-disabled:opacity-50')} aria-disabled={(gauntlet && g.today && !g.todaysShips) || (campaign && g.campaignUnfit) || undefined} onClick={() => g.startMatch()}>{offlineOnline(g, campaign ? g.campaignUnfit || (g.keptCampaign && !g.keptCampaign.state.over) ? 'Continue' : 'Set off' : 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
           <TakeSeat g={g} className={BAR_BUTTON} />
@@ -387,7 +403,7 @@ const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.sp
 
 /** In the menu's top left corner, and pointed out to someone who has never been here. Where the corner has little room, as on a phone, it is a question mark. */
 const HowToPlayButton = ({ g }: GameProps) => (
-  <Button id="btn-how" className={cx('absolute top-3 left-3 phone:top-1.5 phone:left-2 phone:w-9 phone:px-0', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
+  <Button id="btn-how" className={cx('absolute top-3 left-3 phone:top-1.5 phone:left-2 phone:w-9 phone:px-0', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.openSidePage('howToPlay')}>
     {g.newHere && <span className="max-[860px]:[display:none] phone:[display:none]">New here? </span>}
     <span className="max-[700px]:sr-only phone:sr-only">How to play</span><span aria-hidden="true" className="[display:none] max-[700px]:inline phone:inline">?</span>
   </Button>);
@@ -789,27 +805,14 @@ function PauseMenu({ g }: GameProps) {
         {g.netWaiting() && <NetWait g={g} row className="bottom-0" />}
       </div>
       {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={g.online?.theirAway || !!g.online?.absence /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
-      {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
-      <div className={g.touchUi ? 'grid grid-cols-[1fr_auto_1fr] items-center gap-3' : 'flex gap-3'}>
+      {/* (The full-screen button goes once pressed, and must not bring Quit under the finger.) */}
+      <div className={g.touchUi ? 'grid min-h-9.5 grid-cols-[1fr_auto_1fr] items-center gap-3' : 'flex gap-3'}>
         <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{g.gauntlet || g.coopRun ? 'End the run' : g.campaign ? 'Leave the battle' : offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
-        {/* The keys are there, among the rest. */}
-        <Button id="btn-pause-how" className="col-start-1 row-start-1 whitespace-nowrap" onClick={() => g.showHowToPlay(true)}>How to play</Button>
         <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
       </div>
       <HomeScreenHint g={g} />
-      <ShakeSwitch />
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
     </>);
-}
-
-/** Whether explosions shake the camera. */
-function ShakeSwitch() {
-  const on = useSyncExternalStore(watchCameraShake, cameraShakes, cameraShakes);
-  return (
-    <SwitchRow id="camera-shake" label="Camera shake" className="[&_button]:py-1 [&_button]:text-xs">
-      <SwitchButton pressed={on} onClick={() => setCameraShake(true)}>On</SwitchButton>
-      <SwitchButton pressed={!on} onClick={() => setCameraShake(false)}>Off</SwitchButton>
-    </SwitchRow>);
 }
 
 /** The labels of the keys that do `action` for player i's ship. Online, either set of keys flies your own ship; offline, each player has their own. */
@@ -903,16 +906,16 @@ function ReplayBar({ g }: GameProps) {
   if (!r) return null;
   const note = g.parted ? partedNote(g) : rematchNote(g);
   return (
-    // (Above the online status line, and the sound button in the corner if the window is too narrow for both.)
-    <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[700px]:bottom-3')}>
+    // (Above the online status line, and the buttons in the corner if the window is too narrow for both.)
+    <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[800px]:bottom-3')}>
       {note && <Note>{note}</Note>}
-      {/* (In one row where it fits, to cover little of the arena. Wide enough to drag in, and short of the sound button.) */}
-      <div className="flex w-4xl max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2 min-[700px]:max-w-[calc(100%-9rem)]">
-        <span className="mr-1 font-bold tracking-wide text-gold uppercase max-[800px]:hidden">Replay</span>
+      {/* (In one row where it fits, to cover little of the arena. Wide enough to drag in, and short of those buttons.) */}
+      <div className="flex w-4xl max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2 min-[800px]:max-w-[calc(100%-14.5rem)]">
+        <span className="mr-1 font-bold tracking-wide text-gold uppercase max-[900px]:hidden">Replay</span>
         {/* (As wide with either word, or the timeline would shift under the pointer.) */}
         <Button id="btn-replay-pause" className={g.touchUi ? 'min-w-18' : 'min-w-31'} onClick={() => g.pauseReplay()}>{r.paused ? 'Play' : 'Pause'} <Shortcut g={g}>Space</Shortcut></Button>
         {/* The whole fight, with where the replay is in it. Game.updateHud moves it along. */}
-        <div className="flex min-w-64 flex-1 items-center gap-2 text-sm tabular-nums">
+        <div className="flex min-w-64 flex-1 items-center phone:min-w-56 gap-2 text-sm tabular-nums">
           <span id="replay-time">{clock(r.position * r.length)}</span>
           <Slider id="replay-timeline" aria-label="Moment of the fight" aria-valuetext={`${clock(r.position * r.length)} of ${clock(r.length)}`} className="min-w-0 flex-1 touch-none"
                   value={r.position} max={Math.max(1, Math.round(r.length * 10))} step={1}
@@ -1025,7 +1028,7 @@ function Between({ g }: GameProps) {
 }
 
 /** A joke about each ship of the duel that just ended that crashed itself to death (src/roast.ts). */
-const roastLines = (g: Game): string[] => (g.world ? roasts(g.world, g.config.game.roasts) : []);
+const roastLines = (g: Game): string[] => (g.world && settings().roasts ? roasts(g.world, g.config.game.roasts) : []);
 function Roasts({ g }: GameProps) {
   return <>{roastLines(g).map((line, i) => <Note key={i} className="roast max-w-[560px] text-center italic">{line}</Note>)}</>;
 }
@@ -1157,8 +1160,8 @@ function NetInfo({ g, flying }: GameProps & { flying: boolean }) {
   const { rtt } = g.online;
   if (flying) return rtt == null ? null : <Float id="net-info" at="bottom" className="border-line bg-space/65 px-2.5 py-1 text-xs">{pingText(rtt)}</Float>;
   return (
-    // One line if it fits between the screen's edges and the sound button, so that button and Leave never overlap.
-    <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-16rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
+    // One line if it fits between the screen's edge and the buttons in the corner, so that they and Leave never overlap.
+    <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-22rem)] max-[620px]:max-w-[calc(100vw-15rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
       <span>{netInfoText(g.online)}</span> {!(g.touchUi && g.overlay === 'between' && !g.spectating) && <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>}
     </Float>);
 }
@@ -1196,14 +1199,15 @@ function playerTag(g: Game, i: number) {
  * bars, the dimmed ability labels and the "dead" fade change every frame, so
  * Game.updateHud writes those straight into the page and React leaves them alone.
  */
-function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
+/** `low`: under the How to play button, which the pause screen has in the corner. */
+function Hud({ g, hidden, low }: GameProps & { hidden: boolean; low: boolean }) {
   // New labels come up dimmed if they should be, not a frame later.
   useLayoutEffect(() => g.updateAbilityLabels());
   // Only for whoever flies by keyboard here: the touch buttons have the names on them, and in a replay the keys do nothing.
   const labelled = g.touchUi || g.replay ? [] : g.playersHere();
-  if (g.fightCrowd && g.world) return <CrowdHud g={g} hidden={hidden} labelled={labelled} />;
+  if (g.fightCrowd && g.world) return <CrowdHud g={g} hidden={hidden} low={low} labelled={labelled} />;
   return (
-    <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
+    <div id="hud" className={cx('pointer-events-none absolute inset-x-2.5 flex items-start justify-between', low ? 'top-15 phone:top-13' : 'top-2.5')} hidden={hidden}>
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
         const tag = ship ? playerTag(g, i) : '';
@@ -1222,7 +1226,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
 }
 
 /** The boxes of a melee: those of whoever flies from this screen as in a duel, the others small under one another on the right. A spectator has two small ones on each side. */
-function CrowdHud({ g, hidden, labelled }: GameProps & { hidden: boolean; labelled: number[] }) {
+function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; low: boolean; labelled: number[] }) {
   const { ships } = g.world!, own = g.playersHere(), [left, right] = sidesOfHud(g, own);
   const { teamed } = g.world!, box = (i: number, onRight: boolean, first: boolean) => {
     const ship = ships[i], small = !own.includes(i);
@@ -1239,7 +1243,7 @@ function CrowdHud({ g, hidden, labelled }: GameProps & { hidden: boolean; labell
       </HudPanel>);
   };
   return (
-    <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
+    <div id="hud" className={cx('pointer-events-none absolute inset-x-2.5 flex items-start justify-between', low ? 'top-15 phone:top-13' : 'top-2.5')} hidden={hidden}>
       <div className="flex flex-col items-start gap-1.5 phone:gap-1">{left.map((i, k) => box(i, false, !k))}</div>
       <div className="flex flex-col items-end gap-1.5 phone:gap-1">{right.map((i, k) => box(i, true, !k))}</div>
       <RunLine g={g} />
@@ -1291,16 +1295,6 @@ function AbilityLabel({ g, i, slot, ship, right }: PlayerProps & { slot: Slot; s
     </div>);
 }
 
-/** The volume, from silent to as loud as the config allows, with its percentage. */
-function VolumeSlider({ g }: GameProps) {
-  const volume = g.sound.muted ? 0 : g.sound.volume;
-  return (
-    <span className="flex items-center gap-2">
-      <Slider aria-label="Volume" className="w-32" value={volume} onChange={(v) => g.sound.setVolume(v)} onStart={() => g.sound.startVolume()} onSettle={() => g.sound.settleVolume()} />
-      <span className="volume w-9 text-right text-xs">{Math.round(volume * 100)}%</span>
-    </span>);
-}
-
 /** Milliseconds to wait for the click of a press that has lifted. */
 const CLICK_WAIT = 400;
 
@@ -1309,17 +1303,16 @@ const CLICK_WAIT = 400;
  * while the mouse is over it. By touch, once sound is on, the first tap opens the slider and the next one mutes, except
  * in a fight, where the fire buttons are over that corner: there a tap mutes, and the slider waits for a pause.
  */
-function SoundToggle({ g }: GameProps) {
+function SoundToggle({ g, short }: GameProps & { short: boolean }) {
   const st = g.sound.status;
   const muteKey = g.config.controls.mute && !g.touchUi ? ` (${keyLabel(g.config.controls.mute)})` : '';
-  // A press on the speaker can let sound start before it lifts. The label, and so the button's size, stays until the
-  // press is over, or the click lands on whatever is behind where the button was.
+  // A press can let sound start before it lifts. The label, and so the size of this button and the place of the gear beside
+  // it, stays until the press is over, or a click on either lands on whatever is behind where it was.
   const [pressed, setPressed] = useState(false);
   const shown = pressed && st === 'on' ? 'locked' : st;
   const label = shown === 'muted' ? `Muted${muteKey}` : shown === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
-  const press = ({ pointerId }: ReactPointerEvent) => {
-    unlocking.current = st === 'locked';
-    if (st !== 'locked') return;
+  const press = ({ pointerId, target }: PointerEvent) => {
+    if (g.sound.status !== 'locked' || !box.current!.parentElement!.contains(target as Node)) return;
     setPressed(true);
     // The click comes just after the finger lifts, if it comes at all.
     const lifted = (e: PointerEvent) => {
@@ -1329,6 +1322,10 @@ function SoundToggle({ g }: GameProps) {
     };
     for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, lifted);
   };
+  useEffect(() => {
+    window.addEventListener('pointerdown', press, true); // (first of all, before it lets sound start)
+    return () => window.removeEventListener('pointerdown', press, true);
+  }, []);
   const box = useRef<HTMLDivElement>(null);
   const [tapped, setTapped] = useState(false);
   const inFight = () => g.touchPlayer() !== null && !g.onlinePaused, fighting = inFight();
@@ -1350,18 +1347,19 @@ function SoundToggle({ g }: GameProps) {
     if (g.sound.ready || g.sound.muted) g.sound.toggleMute();
   };
   return (
-    <div ref={box} className="group absolute right-3 bottom-3 z-5">
+    <div ref={box} className="group relative">
       <Button id="sound-toggle" title={st === 'muted' ? `Sound is muted: click to unmute${muteKey}` : `Click to mute${muteKey}`}
               className={cx('flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
                             st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
-              onPointerDown={press} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
+              onPointerDown={() => { unlocking.current = st === 'locked'; }} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
         <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
           <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
           {st === 'muted'
             ? <path d="M16 9l6 6M22 9l-6 6" />
             : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
         </svg>
-        <span>{label}</span>
+        {/* (The smallest phones and windows have no room for the words beside the gear.) */}
+        <span className={cx(short && (shown === 'locked' && !g.touchUi ? 'max-[900px]:sr-only' /* or, online, the gear is over Leave */ : 'max-[620px]:sr-only'))}>{label}</span>
       </Button>
       {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
       {/* (Enter presses nothing on a slider, so on the pause screen it is the menu's: to go on, not to quit.) */}
@@ -1413,8 +1411,10 @@ function ShipCards({ g }: GameProps) {
       hide();
       closed = under ?? null;
     };
+    // After a click or a key press the mouse counts again once it moves: until then, only the page may be changing, under it.
+    let mouse = '', resting = false;
     const tap = (e: MouseEvent) => {
-      if (!touch) return;
+      if (!touch) { resting = true; return; }
       const on = e.target as Element | null;
       const el = on?.closest?.('[data-no-tip]') ? null : on?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
       // But a stylus hovers on its way to a tap, over the card it is opening: on that ship's own row, the tap is the ship's.
@@ -1422,8 +1422,6 @@ function ShipCards({ g }: GameProps) {
       if (!el || (el === shown.current && byTap.current)) { shut(e); return; }
       show(el, true);
     };
-    // After a key press the mouse counts again once it moves: until then, only the list may be moving, under it.
-    let mouse = '', resting = false;
     const over = (e: MouseEvent) => {
       const at = `${e.screenX} ${e.screenY}`;
       if (at !== mouse) resting = false;
@@ -1460,19 +1458,28 @@ function ShipCards({ g }: GameProps) {
   // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.
   useLayoutEffect(() => { if (hover && (!hover.el.isConnected || hover.el.dataset.tipShip !== hover.id)) hide(); });
   const roomy = useRoomForCards();
-  const picking = roomy && !g.touchUi && g.overlay === 'menu' && !g.howToPlay && !g.withTeams && g.mode !== 'campaign';
+  const picking = roomy && !g.touchUi && g.overlay === 'menu' && !g.sidePage && !g.withTeams && g.mode !== 'campaign';
   const hovered = picking && hover ? Number(hover.el.closest<HTMLElement>('.player')?.dataset.player) : null;
   const sheets = picking ? g.picks.slice(0, g.mode === 'gauntlet' && !g.inCoop ? 1 : 2).map((p, i) => ({ i, s: g.shipById(i === hovered && hover ? hover.id : g.mode === 'gauntlet' && g.today ? g.todaysShips?.ship.id ?? '' : p.ship) })) : [];
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.
   useLayoutEffect(() => {
     if (!hover || !tip.current) return;
-    const { left, top } = placeShipTip({
-      card: tip.current.getBoundingClientRect(),
+    const card = tip.current, map = hover.el.closest('#map-panel');
+    const boxes = () => ({
+      card: card.getBoundingClientRect(),
       row: hover.el.getBoundingClientRect(),
-      column: (hover.el.closest('.player, .side') ?? hover.el).getBoundingClientRect(),
+      column: (map ?? hover.el.closest('.player, .side') ?? hover.el).getBoundingClientRect(),
       screen: { width: window.innerWidth, height: window.innerHeight },
     });
-    Object.assign(tip.current.style, { left: `${left}px`, top: `${top}px` });
+    const put = (at: Record<string, number>) => { for (const [k, px] of Object.entries(at)) card.style.setProperty(k === 'maxHeight' ? 'max-height' : k, `${px}px`); };
+    card.removeAttribute('style');
+    delete card.dataset.brief;
+    if (!map) { put(placeShipTip(boxes())); return; }
+    // One that is too tall for the room there is keeps to the numbers. (If they don't fit either, it scrolls.)
+    const { width, maxHeight } = placeTipLeft(boxes());
+    put({ width, maxHeight });
+    if (card.scrollHeight > card.clientHeight) card.dataset.brief = '';
+    put(placeTipLeft(boxes()));
   }, [hover]);
   const s = hover && g.shipById(hover.id);
   if (picking) return sheets.map(({ i, s }) => s && <PickedSheet key={i} g={g} i={i} s={s} hovered={i === hovered} />);

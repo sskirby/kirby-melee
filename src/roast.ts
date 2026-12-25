@@ -13,7 +13,6 @@ import { makeRng } from './util.ts';
  * of an online match read the same one.
  */
 export function roasts(world: World, cfg: RoastsConfig): string[] {
-  if (!cfg.enabled) return [];
   const out: string[] = [];
   world.ships.forEach((s, i) => {
     const crash = s.crashedInto;

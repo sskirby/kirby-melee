@@ -432,7 +432,6 @@
     "asteroidDamagePerImpulse": 0.00046
   },
   "roasts": {
-    "enabled": true,
     "topSpeedFraction": 0.5,
     "centralBody": [
       "{ship} tried to land on {body} at {speed} km/s. {body} said no.",
@@ -547,7 +546,6 @@
   "render": {
     "cameraFov": 32,
     "starCount": 2400,
-    "showGravityRings": true,
     "playerColors": [
       "#4fd1ff",
       "#ff7a59",
@@ -567,8 +565,6 @@
       ]
     },
     "showPlayerRings": true,
-    "showShipGauges": true,
-    "showWayOut": true,
     "startHighlightSeconds": 1.6,
     "camera": {
       "minViewHeight": 700,

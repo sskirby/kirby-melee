@@ -301,7 +301,7 @@ test('phones draw lighter unless asked not to, and ?fps shows the frame rate', a
   await openGame(page, { query: '?fps' });
   expect(await page.evaluate(() => [window.kirbyMelee.renderer.lowPower, window.kirbyMelee.renderer.gl.getPixelRatio() <= 2])).toEqual([true, true]);
   // The loop runs for real, but draws nothing: a frame takes software GL so long that the first count is slow to come.
-  await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.setManual(false); });
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.setManual(false); });
   await expect(page.locator('#fps')).toHaveText(/^\d+ fps$/);
   await page.evaluate(() => window.kirbyMelee.setManual(true));
   await openGame(page, { query: '?quality=high' });
@@ -678,13 +678,13 @@ test('on a phone the menu fits the screen, with Fight! at the bottom and the lis
     for (const [mode, list, least, target] of [['duel', '.ships', 90], ['duel', '.ships', 90, true], ['team', '.team-list', 55]] as const) {
       await page.evaluate(([m, target]) => { const k = window.kirbyMelee; k.setMode(m); if (target) k.setTarget(); else k.setHuman(1, false); }, [mode, target] as const);
       const at = `${mode} at ${width}x${height}`;
-      const fight = await box('#btn-fight'), players = await box('#players'), hazards = await box('#hazard-level'), sound = await box('#sound-toggle'), online = await box('#btn-online');
+      const fight = await box('#btn-fight'), players = await box('#players'), hazards = await box('#hazard-level'), gear = await box('#btn-settings'), online = await box('#btn-online');
       expect(await page.locator('#menu').evaluate((el) => el.scrollHeight - el.clientHeight), `${at}: scrolls`).toBe(0);
       expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), `${at}: scrolls sideways`).toBe(0);
       expect(fight.y + fight.height, at).toBeLessThanOrEqual(height);
       expect(players.y + players.height, at).toBeLessThanOrEqual(fight.y);
       expect(hazards.y + hazards.height, at).toBeLessThanOrEqual(players.y);
-      expect(online.x + online.width, `${at}: clear of the sound button`).toBeLessThanOrEqual(sound.x);
+      expect(online.x + online.width, `${at}: clear of the gear`).toBeLessThanOrEqual(gear.x);
       // Player 2's, whose column has a row for the computer's skill on the smallest.
       expect((await page.locator(`#players ${list}`).nth(1).boundingBox())!.height, `${at}: the list`).toBeGreaterThan(least);
       // (Its first words, the points and the ships: " spent" is left out where there is no room.)
@@ -974,11 +974,11 @@ test('a player who left full screen gets it back with a button, on the menu or t
   await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
   await expect(page.locator('#pause')).toBeVisible();
   await expect(button).toHaveCount(0);
-  const quit = async () => (await page.locator('#btn-quit').boundingBox())!.x;
+  const quit = async () => { const b = (await page.locator('#btn-quit').boundingBox())!; return [Math.round(b.x), Math.round(b.y)]; };
   const before = await quit();
   await page.evaluate(() => document.exitFullscreen());
   await expect(button).toBeVisible();
-  expect(await quit(), 'Quit stays where it is as the button comes and goes').toBe(before);
+  expect(await quit(), 'Quit stays where it is as the button comes and goes').toEqual(before);
   await button.tap();
   await expect.poll(full).toBe(true);
   await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); return document.exitFullscreen(); });
@@ -1012,8 +1012,8 @@ test.describe('on an iPhone', () => {
     await expect(page.locator('#pause .home-hint')).toBeVisible();
     for (const width of [568, 605, 660]) {
       await page.setViewportSize({ width, height: 232 });
-      const close = (await hint.getByRole('button').boundingBox())!, sound = (await page.locator('#sound-toggle').boundingBox())!;
-      expect(close.x + close.width, `its ✕ is clear of the sound button, ${width} px wide`).toBeLessThan(sound.x - 5);
+      const close = (await hint.getByRole('button').boundingBox())!, gear = (await page.locator('#btn-settings').boundingBox())!;
+      expect(close.x + close.width, `its ✕ is clear of the gear, ${width} px wide`).toBeLessThan(gear.x - 5);
     }
     await page.evaluate(() => window.kirbyMelee.quitMatch());
     await hint.getByRole('button').tap();
@@ -1090,7 +1090,7 @@ test('hosting on a phone, the link goes to the share sheet, and the screen stays
   await expect.poll(lit).toBe(0);
 });
 
-test('on the smallest phone the sound button stops short of the rematch button after a team battle', async ({ page }) => {
+test('on the smallest phone the gear and the sound button stop short of the rematch button after a team battle', async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 });
   await openGame(page);
   await page.evaluate(() => {
@@ -1102,9 +1102,9 @@ test('on the smallest phone the sound button stops short of the rematch button a
   });
   await expect(page.locator('#btn-rematch')).toContainText('with the same teams');
   await expect(page.locator('#sound-toggle')).toContainText('Tap for sound'); // the button at its widest
-  const rematch = (await page.locator('#btn-rematch').boundingBox())!, sound = (await page.locator('#sound-toggle').boundingBox())!;
-  const clear = rematch.x + rematch.width <= sound.x || rematch.y + rematch.height <= sound.y || rematch.y >= sound.y + sound.height;
-  expect(clear, JSON.stringify({ rematch, sound })).toBe(true);
+  const rematch = (await page.locator('#btn-rematch').boundingBox())!, gear = (await page.locator('#btn-settings').boundingBox())!;
+  const clear = rematch.x + rematch.width <= gear.x || rematch.y + rematch.height <= gear.y || rematch.y >= gear.y + gear.height;
+  expect(clear, JSON.stringify({ rematch, gear })).toBe(true);
 });
 
 test('typing a room code is not switching to a keyboard', async ({ page }) => {

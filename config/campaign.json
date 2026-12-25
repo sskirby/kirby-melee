@@ -4,6 +4,8 @@
   "start": { "metal": 40, "crew": 60, "ships": ["iron_swarm", "chrome_raider", "starwing_brawler"] },
   "wing": 3,
   "alarm": { "max": 20, "eachTurn": 0.5 },
+  "patrols": { "sight": 3, "huntFrom": 12 },
+  "raids": { "from": 6, "every": 4, "by": "raiders" },
   "dominion": ["iron_swarm", "chrome_raider", "dominion_wedge", "tomb_scythe", "zealot_lantern", "veiled_crescent", "talon_interceptor", "basilica_dreadnought"],
   "flagship": {
     "ship": "dominion_wedge",
@@ -57,11 +59,18 @@
       "alarm": 1
     },
     {
-      "id": "patrol", "look": "patrol", "names": ["Dominion patrol"], "count": 3, "where": [0.3, 1],
+      "id": "patrol", "look": "patrol", "names": ["Patrol"], "count": 3, "where": [0.3, 1],
       "fromAfar": "Dominion ships on watch. What do they carry?",
       "description": "Dominion ships on watch. Beat them for their metal, and the plans of one of their ships.",
       "options": [{ "name": "Attack the patrol", "guards": { "ships": [2, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20, "blueprints": 1 } }],
-      "alarm": 0
+      "alarm": 0, "moves": 1
+    },
+    {
+      "id": "raiders", "look": "patrol", "names": ["Raiders"], "count": 0, "where": [0, 1],
+      "fromAfar": "Dominion ships on their way to take back a place you hold.",
+      "description": "Dominion ships on their way to take back a place you hold. Beat them for their metal, and the plans of one of their ships.",
+      "options": [{ "name": "Attack the raiders", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20, "blueprints": 1 } }],
+      "alarm": 0, "moves": 1
     }
   ]
 }

@@ -130,6 +130,49 @@
     "^_": {}
    }
   },
+  "patrols": {
+   "type": "object",
+   "properties": {
+    "sight": {
+     "$ref": "#/definitions/Count"
+    },
+    "huntFrom": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "sight",
+    "huntFrom"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "raids": {
+   "type": "object",
+   "properties": {
+    "from": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "every": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "by": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "from",
+    "every",
+    "by"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "dominion": {
    "type": "array",
    "items": {
@@ -173,6 +216,8 @@
   "start",
   "wing",
   "alarm",
+  "patrols",
+  "raids",
   "dominion",
   "flagship",
   "places"
@@ -353,6 +398,10 @@
     },
     "weakens": {
      "$ref": "#/definitions/UpgradeStats"
+    },
+    "moves": {
+     "$ref": "#/definitions/Count",
+     "description": "Hexes a turn, for ships that go about."
     }
    },
    "required": [

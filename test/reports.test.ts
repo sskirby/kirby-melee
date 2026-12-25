@@ -1,7 +1,7 @@
 // What the game counts and reports as it is played (src/telemetry.ts): matches, how each duel ended, how a match went
 // and whether it was tweaked. Of the Play online dialog: test/online-dialog.test.ts. That it really reaches GoatCounter
 // and Sentry, and what is kept out of it: e2e/telemetry.spec.ts.
-import { clearReports, counted, logs, sent } from './fakes/reports.ts'; // (first: see there)
+import { clearReports, counted, device, logs, sent } from './fakes/reports.ts'; // (first: see there)
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -140,4 +140,18 @@ test('a campaign is counted as it begins, and once as it ends', async () => {
     assert.equal(game.state, 'over');
   }
   assert.deepEqual(about(), ['campaign/start', 'campaign/won', 'campaign/start', 'campaign/lost']);
+});
+
+test('once a player changes how finely to draw, reports say so, and a match drawn both ways counts as neither', async () => {
+  const { game } = await openGame();
+  game.startMatch({ seed: 1 });
+  game.changeSetting('detail', 'low');
+  assert.equal(game.matchStats!.info.quality, 'low', 'nothing was drawn before');
+  assert.deepEqual([device.tags.quality, device.attributes.quality], ['low', 'low']);
+  game.matchStats!.frame(16);
+  game.changeSetting('detail', 'high');
+  assert.equal(game.matchStats!.info.quality, 'mixed');
+  assert.deepEqual([device.tags.quality, device.attributes.quality], ['high', 'high']);
+  game.startMatch({ seed: 1 });
+  assert.equal(game.matchStats!.info.quality, 'high');
 });

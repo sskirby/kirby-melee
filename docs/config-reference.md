@@ -452,7 +452,6 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `collisions.minDamageSpeed` | Nothing is hurt when the closing speed is under this. |
 | `collisions.asteroidDamagePerImpulse` | Ship against asteroid: crew lost (and rock hit points lost) = closing speed x reduced mass x this, where reduced mass = shipMass x rockMass / (shipMass + rockMass), so light ships and small rocks hurt less. Rounded, so a knock worth under half a crew does nothing. |
 | `roasts` | A joke in the end-of-round caption about a ship that flew itself to death into the central body or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. |
-| `roasts.enabled` | false turns them off. |
 | `roasts.topSpeedFraction` | Only a crash at this share of the ship's own top speed (maxSpeed) or faster gets a roast, counting only the speed straight into what it hit: 0.5 = half. |
 | `roasts.centralBody` | Lines for crashing into the central body. |
 | `roasts.asteroid` | Lines for crashing into an asteroid. |
@@ -508,14 +507,11 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render` | How the arena is drawn: camera, sky, glow and effects. Looks only, but for `camera`. |
 | `render.cameraFov` | The camera's field of view, in degrees (smaller is flatter, more like a map). |
 | `render.starCount` | Background stars. |
-| `render.showGravityRings` | Faint rings round the central body hinting at its pull. |
 | `render.playerColors` | Each player's colour (#hex): their ring, their panel, their name, the lights of their drones, the exhaust of homing shots that have one, and the ring round shots with the look `mine`. |
 | `render.teamColors` | The colours of the players in a melee of two teams, used wherever playerColors are in other fights. The orange team's rings are diamonds, too. |
 | `render.teamColors.blue` | The blue team's colours, one per player. |
 | `render.teamColors.orange` | The orange team's colours, one per player. |
 | `render.showPlayerRings` | The coloured ring under each ship that shows whose it is. |
-| `render.showShipGauges` | Crew (green, left) and energy (blue, right) as thin arcs just outside each ship's ring, so players needn't look at the corner panels. |
-| `render.showWayOut` | An arrow by a player's ship that is too deep in the central body's pull to climb out, pointing the way to burn. It turns green once the ship points near enough that way. |
 | `render.startHighlightSeconds` | At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). Needs showPlayerRings. |
 | `render.camera` | How the camera follows the fight. In a meteor shower, rocks that have crossed the arena leave where no camera sees them, so this can change those fights. |
 | `render.camera.minViewHeight` | The camera never zooms in closer than this much arena showing, top to bottom. |
@@ -526,7 +522,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.bloom.strength` | How strong the glow is (0 = none). |
 | `render.bloom.radius` | How far the glow spreads. |
 | `render.bloom.threshold` | How bright something must be to glow (0 to 1). |
-| `render.quality` | How the arena is drawn on desktops and laptops (high) and on phones and tablets (low), whose GPUs are much slower. Add ?quality=high or ?quality=low to the page address to force either on any device, and ?fps to show the frame rate. |
+| `render.quality` | How the arena is drawn on desktops and laptops (high) and on phones and tablets (low), whose GPUs are much slower. Each player can pick either on the Settings page, whatever the device. |
 | `render.quality.high` | Settings for desktops and laptops. |
 | `render.quality.low` | Settings for phones and tablets (touch screens). |
 | `render.quality.high.maxPixelRatio` | The most screen pixels drawn per page pixel. |
@@ -724,6 +720,13 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
 | `alarm.eachTurn` | How much it rises every turn. |
+| `patrols` | How the Dominion's ships that go about the map (places[].moves) look for the ark. |
+| `patrols.sight` | How many hexes away they see it. |
+| `patrols.huntFrom` | With at least this much alarm they go where the ark was last seen. Before that they go their own ways. |
+| `raids` | How the Dominion takes back what you hold. |
+| `raids.from` | It sends raiders with at least this much alarm. |
+| `raids.every` | How many turns there are from one raid to the next. |
+| `raids.by` | Who comes: the `id` of one of the places, one with `moves`. There are more of them the fuller the alarm is. |
 | `dominion` | The ships the Dominion flies. |
 | `flagship` | The Dominion's flagship. Beating it wins the campaign. |
 | `flagship.ship` | The ship it is a stronger copy of. |
@@ -761,6 +764,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].eachTurn.metal` | Metal. |
 | `places[].eachTurn.crew` | People who come aboard the ark. |
 | `places[].alarm` | How much the alarm rises when something is done there. |
+| `places[].moves` | How many hexes it goes each turn, for ships that go about. It stays where it is if left out. |
 | `places[].weakens` | What the flagship's stats are multiplied by while you hold the place. Below 1 makes it weaker. |
 | `places[].weakens.*` | Multiplies this stat of the flagship. |
 
