@@ -410,11 +410,11 @@ export class World {
     return best;
   }
 
-  /** Things an enemy weapon can damage: ships, platforms, transports and drones not owned by `owner`'s side (bar a drone launched in this same turn, or held by that side's claw). */
+  /** Things an enemy weapon can damage: ships, platforms, transports and drones not owned by `owner`'s side (bar a drone launched in this same turn). */
   hostileTargets(owner: Ship): Target[] {
     const out: Target[] = [];
     for (const s of this.ships) if (s.alive && s.side !== owner.side) out.push(s);
-    for (const d of this.drones) if (d.alive && d.owner.side !== owner.side && d.held?.side !== owner.side && !isNew(this, d)) out.push(d);
+    for (const d of this.drones) if (d.alive && d.owner.side !== owner.side && !isNew(this, d)) out.push(d);
     for (const p of structures(this)) if (p.alive && p.side !== owner.side) out.push(p);
     return out;
   }
@@ -437,7 +437,7 @@ export class World {
 
     takeTurns(this, inputs);
     together(this, () => { for (const p of this.projectiles) if (p.alive) updateProjectile(this, p); });
-    together(this, () => { for (const d of this.drones) if (d.alive && !d.held) updateDrone(this, d); });
+    together(this, () => { for (const d of this.drones) if (d.alive) updateDrone(this, d); });
     together(this, () => updatePlatforms(this));
     updateConvoys(this);
     followSight(this.sight, this.arena, framed(this), this.camera, this.dt);

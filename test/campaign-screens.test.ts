@@ -114,7 +114,7 @@ test('a battle that the player flies counts down from 3 with everything standing
   p.game.quitMatch();
   p.game.setMode('duel');
   p.game.startMatch();
-  assert.ok(!p.shows('countdown'), 'nor in a duel');
+  assert.ok(!p.shows('countdown'), 'nor in a duel against the computer');
 });
 
 test('the countdown lasts as long as the config says, and is no part of the play that is reported', async (t) => {

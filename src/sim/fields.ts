@@ -91,7 +91,7 @@ export function collideWalls(world: World): void {
     }
     if (!w.alive) continue;
     for (const d of world.drones) {
-      if (!d.alive || d.held || d.owner.side === w.owner.side || wallDist(world, w, d) > d.r) continue;
+      if (!d.alive || d.owner.side === w.owner.side || wallDist(world, w, d) > d.r) continue;
       w.alive = false;
       damage(world, d, w.damage, d.x, d.y, w.owner);
       break;

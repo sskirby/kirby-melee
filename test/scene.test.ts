@@ -23,6 +23,7 @@ const NO_KEYS = { thrust: false, left: false, right: false, primary: false, seco
 /** A fight between two players who press nothing, with its scene kept. */
 function fight(k: Game, ships: [string, string], seed = 2): NonNullable<Game['world']> {
   k.startMatch({ ships, humans: [true, true], seed });
+  k.startsIn = 0; // (past the countdown)
   k.setRendering(true);
   return k.world!;
 }
@@ -263,7 +264,7 @@ test('a flak shell is drawn at half the size it hits at, one that a mod makes lo
 });
 
 /** Each ship's start ring after `seconds` of a fresh duel: whether it shows, how far through it is, and the plain ring it ends on. */
-function startRings(k: Game, seconds: number, setup: () => void = () => {}, humans = [false, false]) {
+function startRings(k: Game, seconds: number, setup: () => void = () => {}, humans = [true, true]) {
   k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans, seed: 5 });
   k.setRendering(true);
   setup();
@@ -303,7 +304,20 @@ test('the start ring follows its setting, needs the player rings, and hides a cl
   assert.deepEqual(shown(startRings(k, 0.1, () => { render.showPlayerRings = true; k.world!.ships[0].cloak = 5; })), [false, true], 'a cloaked ship is not given away');
 });
 
-test('in a battle of a campaign only the ship that the player flies is pointed out, or all of them if the crew flies', async () => {
+test('the start ring is on the ships that people fly, not on the computer\'s or a target, nor in the menu\'s demo', async () => {
+  const { game: k } = await openGame(), of = (...humans: boolean[]) => shown(startRings(k, 0.1, undefined, humans));
+  const ringed = () => { k.setRendering(true); play(k, 6); return k.world!.ships.map((s) => !!k.renderer.shipView(s.id)!.highlight); };
+  assert.deepEqual(ringed(), [false, false], 'the demo');
+  assert.deepEqual([of(true, false), of(false, true), of(false, false)], [[true, null], [null, true], [null, null]]);
+  k.quitMatch();
+  k.setHuman(0, true);
+  k.setTarget();
+  k.startMatch();
+  assert.ok(k.practice);
+  assert.deepEqual(ringed(), [true, false], 'a target to practise on');
+});
+
+test('in a battle of a campaign only the ship that the player flies has a start ring, and none if the crew flies', async () => {
   const { game: k } = await openGame();
   k.setMode('campaign');
   /** Which ships of the flagship's battle have a start ring to be seen. */
@@ -321,9 +335,9 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
   assert.deepEqual(k.world!.ships.map((s) => !!k.renderer.shipView(s.id)!.highlight), [true, false, false, false, false, false]);
   k.quitMatch();
   k.setMode('campaign');
-  assert.deepEqual(pointedOut(true), [true, true, true, true, true, true]);
+  assert.deepEqual(pointedOut(true), Array(6).fill(false));
   k.quitMatch();
-  assert.deepEqual(shown(startRings(k, 0.1, undefined, [true, false])), [true, true], 'and both in a duel against the computer after it');
+  assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'and both in a duel of two people after it');
 });
 
 test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
@@ -338,7 +352,7 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   for (let i = 0; i < 48; i++) { play(k, 1); pulses.push(pulse()); }
   assert.ok(Math.max(...pulses) - Math.min(...pulses) > 0.2, 'the bright ring pulses meanwhile');
   assert.ok(ring().shown);
-  assert.deepEqual(k.launchSpot, k.renderer.shipSpots(k.world!)[0], 'the numbers come out of the player\'s ship');
+  assert.deepEqual(k.launchSpot(0), k.renderer.shipSpots(k.world!)[0], 'the numbers come out of the player\'s ship');
   assert.match(p.html('id="countdown"'), /<span class="[^"]* launched [^"]*">3</);
   near(ring().through, 0.5, 0.02);
   k.togglePause();
@@ -374,6 +388,38 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   assert.ok(ring().shown, 'a replay has no countdown');
   k.endReplay();
   assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'nor has a duel after it');
+});
+
+test('the numbers of a countdown for two come out of both ships, while the start rings close in', async () => {
+  const p = await openGame(), { game: k } = p;
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 5 });
+  k.setRendering(true);
+  play(k, 30);
+  const [one, two] = k.renderer.shipSpots(k.world!);
+  assert.deepEqual([k.launchSpot(0), k.launchSpot(1)], [one, two]);
+  assert.ok(Math.hypot(one.x - two.x, one.y - two.y) > 100);
+  /** Whose number is on the left and whose on the right, if each is in the colour of its player. */
+  const sides = () => [35, 65].map((left) => [0, 1].filter((i) => { const html = p.html(`data-launch="${i}"`); return html.includes(`left-[${left}%]`) && html.includes(`--pc:${k.colors[i]}`) && / launched [^"]*">3</.test(html); }));
+  assert.deepEqual(sides(), [[0], [1]]);
+  assert.equal(k.world!.time, 0);
+  assert.deepEqual(k.world!.ships.map((s) => k.renderer.shipView(s.id)!.highlight!.mesh.visible), [true, true]);
+
+  // Player 1 on the orange team, which starts on the right.
+  k.showMenu();
+  k.setMode('melee');
+  k.setTwoTeams(true);
+  k.addSeat('player 2');
+  k.crowd.forEach((s, i) => { s.side = i ? 0 : 1; });
+  for (const [width, height] of [[1400, 900], [3840, 1080], [500, 900]]) {
+    Object.assign(window, { innerWidth: width, innerHeight: height });
+    k.renderer.resize();
+    k.showMenu();
+    play(k, 1);
+    k.startMatch({ seed: 5 });
+    play(k, 2);
+    assert.ok(k.launchSpot(0)!.x > k.launchSpot(1)!.x);
+    assert.deepEqual(sides(), [[1], [0]], `each on the side of their ship at ${width} x ${height}`);
+  }
 });
 
 test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {
@@ -895,6 +941,7 @@ test('a hot exhaust is drawn as fire, which goes out', async () => {
 test('a player\'s next ship: its gate opens in their colour, the ship comes out with its own overlays, and the gate closes', async () => {
   const { game: k } = await openGame(), { ships, game: { match: { gate }, render } } = k.config;
   k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
+  k.startsIn = 0; // (past the countdown)
   k.newWorld([ships[0], ships[1]], [true, true], 2, { reserves: [[ships[2], ships[3]], []] });
   k.setRendering(true);
   const w = k.world!, r = k.renderer;
@@ -938,6 +985,7 @@ test('in a fight with more ships to come, the next ones are built ahead, with th
   k.manual = false;
   k.newWorld([ships[0], ships[1]], [true, true], 2, { reserves: [[ships[2], ships[2]], []] });
   k.beginPlaying();
+  k.startsIn = 0; // (past the countdown)
   assert.deepEqual(have(), ids(0, 1, 2));
   play(k, 1);
   const w = k.world!;
@@ -1041,16 +1089,14 @@ test('a klaw goes out on its chain with its jaws open, shuts them on what it cat
   assert.deepEqual([claw.alive, chain.mesh.visible, onCrane()], [false, false, 0]);
 });
 
-test('a mine turns slowly, but in the jaws of a claw only as that does', async () => {
+test('a mine turns slowly, and a rock that another claw catches does not snap round to it', async () => {
   const { k, w, r } = await fighting(['scrap_krusha', 'mire_leech']);
   use(w, w.ships[1], 'secondary');
   const [mine] = w.projectiles;
-  Object.assign(mine, { held: { by: -1, side: 0, x: 0, y: 0 } });
-  const turnsBy = (move: () => void) => { r.render(w, 0); const { obj } = r.views.get(mine.id)!, was = obj.rotation.z; move(); r.render(w, 0.1); return obj.rotation.z - was; };
-  near(turnsBy(() => {}), 0, 1e-9);
-  near(turnsBy(() => { (mine as { angle: number }).angle += 0.3; }), 0.3, 1e-9);
-  delete mine.held;
-  near(turnsBy(() => {}), 0.2, 1e-9);
+  r.render(w, 0);
+  const { obj } = r.views.get(mine.id)!, before = obj.rotation.z;
+  r.render(w, 0.1);
+  near(obj.rotation.z - before, 0.2, 1e-9);
 
   // A rock that is let go, and caught again by a claw that has turned meanwhile, doesn't snap round to it.
   use(w, w.ships[0], 'secondary');

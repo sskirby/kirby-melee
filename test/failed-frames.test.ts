@@ -38,6 +38,7 @@ function connect({ game }: BareGame, me: 0 | 1): string[] {
 test('a few failed frames do not stop a local match, and each error is reported once', async () => {
   const { p, k, stopped } = await running();
   k.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, true], seed: 1 });
+  k.startsIn = 0; // (past the countdown)
   const world = k.world!, { step } = world;
   let left = 3;
   world.step = function (inputs) { if (left-- > 0) fails()(); step.call(this, inputs); };
@@ -123,4 +124,15 @@ test('a game that stops while the config editor is on its way says so at once, a
   come();
   await new Promise((r) => setImmediate(r));
   assert.deepEqual([k.editor, k.overlay, editor.edits.current], [editor, 'menu', null]);
+});
+
+test('a frame that began before the game last looked at the clock does no harm to the camera', async () => {
+  // (As the first one often does: the browser gives the time the frame began, and the game's clock starts while it runs.)
+  const { p, k } = await running();
+  k.setRendering(true);
+  loop(p, 1, -5);
+  loop(p, 10);
+  const { x, y, h } = k.renderer.view;
+  assert.ok([x, y, h].every(Number.isFinite), `the camera is at ${x}, ${y}, ${h} high`);
+  assert.deepEqual(reports, []);
 });

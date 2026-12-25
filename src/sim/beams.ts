@@ -259,7 +259,7 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   };
   const shots = inReach(world.projectiles.filter(isLoose));
   if (ab.everyShot && shots.length) return shots;
-  for (const list of [shots, inReach(world.drones.filter((d) => d.held?.side !== s.side)), inReach(world.ships), inReach(structures(world))]) if (list.length) return list.slice(0, 1);
+  for (const list of [shots, inReach(world.drones), inReach(world.ships), inReach(structures(world))]) if (list.length) return list.slice(0, 1);
   return [];
 }
 
@@ -283,7 +283,7 @@ export function glowsBurn(world: World): void {
       const reach = glowReach(s), at = world.arena.pointFrom(s, s.angle, GLOW_AT * s.r);
       const burns = (e: Projectile | Drone) => e.owner.side !== s.side && world.arena.distance(at, e) <= reach + e.r;
       for (const p of world.projectiles) if (isLoose(p) && burns(p)) shootDown(world, p);
-      for (const d of world.drones) if (d.alive && d.held?.side !== s.side && burns(d)) killDrone(world, d, true);
+      for (const d of world.drones) if (d.alive && burns(d)) killDrone(world, d, true);
     }
   });
 }
