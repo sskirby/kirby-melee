@@ -33,8 +33,8 @@ test('when the code itself does not arrive, the page says so and offers a reload
 
 test.describe('code that does not run', () => {
   test.use({ allowedErrors: /Invalid or unexpected token/ });
-  // The game's own file, and the one with three.js and React.
-  for (const file of ['index', 'vendor']) {
+  // The game's own file, and those of three.js and React.
+  for (const file of ['index', 'three', 'react']) {
     test(`is said so, not waited for (${file})`, async ({ page }) => {
       await page.route(new RegExp(`/assets/${file}.*\\.js$`), (route) => route.fulfill({ contentType: 'text/javascript', body: 'let a = @;' }));
       await openGame(page, { wait: false });
