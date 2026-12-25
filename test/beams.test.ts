@@ -9,6 +9,7 @@ import { beamReach } from '../src/beam-shape.ts';
 import { attachTether } from '../src/sim/ships.ts';
 import { arcsOnTo, trackedTarget } from '../src/sim/beams.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
+import type { HitBy } from '../src/entities.ts';
 import type { Ability, Input } from '../src/types.ts';
 import { radians, degrees, fromDegrees, toRadians } from '../src/angles.ts';
 
@@ -394,12 +395,35 @@ test('a light wall burns a ship that flies through it and stops shots', () => {
   assert.equal(t.crew, crew - ability(s.cfg, 'secondary', 'channel').trail!.damage);
 });
 
+test('a beam says what it ended on, for drawing it up to that', () => {
+  const { w, s, t } = duel('ragnarok_ark', 'dominion_wedge'), beam = ability(s.cfg, 'primary', 'beam');
+  const on = (ab = beam) => { w.drainEvents(); w.fireBeam(s, ab, s.angle); return w.drainEvents().flatMap((e) => (e.type === 'beam' ? [e.on?.id] : [])); };
+  assert.deepEqual(on(), [t.id]);
+  assert.deepEqual(on({ ...beam, pierces: true }), [undefined], 'it goes on through');
+  const rock = w.spawnAsteroid({ x: (s.x + t.x) / 2, y: s.y, vx: 0, vy: 0, r: 20 });
+  rock.hp = 1e6;
+  assert.deepEqual(on(), [rock.id]);
+  rock.alive = false; t.y += 500;
+  assert.deepEqual(on(), [undefined], 'nothing there');
+});
+
+test('a held beam knows what it ends on', () => {
+  const { w, s, t } = duel('concord_explorer', 'dominion_wedge');
+  w.step([{ primary: true }]);
+  assert.equal(s.channelOn, t.id);
+  t.y += 1000;
+  w.step([{ primary: true }]);
+  assert.equal(s.channelOn, null);
+});
+
 test('a beam hit is marked as a beam, so it can sound like one', () => {
   const { w } = duel('mire_leech', 'dominion_wedge');
-  let by: unknown;
+  let by: HitBy | undefined;
   w.onEvent = (e: SimEvent) => { if (e.type === 'hit') by = e.by; };
   w.step([{ primary: true }]);
-  assert.deepEqual(by, { look: 'beam', kinetic: false });
+  const { beam, ...rest } = by!;
+  assert.deepEqual(rest, { look: 'beam', kinetic: false });
+  assert.equal(beam!.on!.id, w.ships[1].id); // (and where it went, for its sparks)
 });
 
 test('a shield or invulnerability stops a beam stealing crew or draining energy', () => {

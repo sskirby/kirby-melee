@@ -12,11 +12,12 @@ import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility, ChannelAbility } from '../types.ts';
-import type { Asteroid, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
+import type { Asteroid, BeamLine, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
 /** Which enemy shots a beam hits: usually those that can be shot down. */
 type ShotFilter = (p: Projectile) => boolean;
-type OnBounce = (angle: Radians, length: number) => void;
+type OnBounce = (angle: Radians, length: number, on: number | null) => void;
+type OnStop = (on: number | null) => void;
 const canBeShot: ShotFilter = (p) => p.shootable;
 
 /**
@@ -25,27 +26,29 @@ const canBeShot: ShotFilter = (p) => p.shootable;
  * mult (damage multiplier), width, emit (false for held beams, drawn by the renderer),
  * stops (which enemy shots it hits, and so ends on, rather than passing through),
  * dodged (ships that dodge it are added; it passes those already there),
- * onBounce (told which way a bank shot went on, and how far; a held beam bounces only if it is given).
+ * onBounce (told which way a bank shot went on, how far and what it ended on; a held beam bounces only if it is given),
+ * onStop (told the id of what the beam ended on, null for nothing or the central body).
  */
 export function fireBeam(
   world: World,
   s: Ship, ab: BeamSpec, angle: Radians,
-  { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, stops = canBeShot, dodged = new Set(), onBounce }:
-    { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; stops?: ShotFilter; dodged?: Set<number>; onBounce?: OnBounce } = {},
+  { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, stops = canBeShot, dodged = new Set(), onBounce, onStop }:
+    { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; stops?: ShotFilter; dodged?: Set<number>; onBounce?: OnBounce; onStop?: OnStop } = {},
 ): number {
-  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, stops, onBounce }, dodged);
+  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, stops, onBounce, onStop }, dodged);
 }
 
 /** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off`. */
 function shine(
   world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians,
-  { hitSet, visualDuration, mult, width, emit, stops, onBounce }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; stops: ShotFilter; onBounce?: OnBounce },
+  { hitSet, visualDuration, mult, width, emit, stops, onBounce, onStop }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; stops: ShotFilter; onBounce?: OnBounce; onStop?: OnStop },
   dodged: Set<number>, // ships that dodged this beam, or one it goes with, which its arcs can't hit either
   off: Asteroid | CentralBody | null = null,
 ): number {
   let stopped: Asteroid | CentralBody | null = null; // the body it ended on, which a bank shot bounces off
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
+  let on: Exclude<BeamTarget, CentralBody> | null = null; // what it ended on
   let first: ArcSource | null = null; // the first thing the beam hit, where a chain beam arcs on from
   const passes = new Set(dodged);
   const met = hitSet ?? new Set<number>(); // what it has hit or been dodged by, which it doesn't hit again once it has bounced
@@ -62,43 +65,49 @@ function shine(
     const t = h.t;
     if (met.has(t.id)) {
       if (ab.pierces || passes.has(t.id)) continue;
-      stopT = h.at;
+      stopT = h.at; on = t;
       if (t.kind === 'asteroid') stopped = t;
       break;
     }
     const { x: hx, y: hy } = ray.pointAt(h.at);
     // A ship behind a holo-field may not be where the beam thinks it is.
     if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { met.add(h.t.id); dodged.add(h.t.id); continue; }
-    if (!ab.pierces) { stopT = h.at; if (t.kind === 'asteroid') stopped = t; }
+    if (!ab.pierces) { stopT = h.at; on = t; if (t.kind === 'asteroid') stopped = t; }
     met.add(h.t.id);
     // (A held beam does no damage between its ticks.)
-    if (t.kind === 'projectile' || dmg > 0) afterTurns(world, () => beamHit(world, s, ab, t, dmg, mult, hx, hy));
+    const line = { x: ray.x, y: ray.y, angle, length: h.at, on: placeOf(t) };
+    if (t.kind === 'projectile' || dmg > 0) afterTurns(world, () => beamHit(world, s, ab, t, dmg, mult, hx, hy, line));
     first ??= t;
     if (!ab.pierces) break;
   }
-  if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look, ...(off ? { arc: true } : {}) });
+  // Which way a bank shot goes on. (It bounces only once.)
+  const at = ray.pointAt(stopT), way = !off && stopped && (emit || onBounce) && s.cfg.gear?.bankShot ? bankCourse(world, s, at, stopped) : null;
+  // (One that bounces turns at the edge of what it hit, so it isn't drawn any further.)
+  if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look, ...(on && way === null ? { on: placeOf(on) } : {}), ...(off ? { arc: true } : {}) });
+  onStop?.(on?.id ?? null);
   if (off) return stopT;
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, met, dodged);
-  if (stopped && (emit || onBounce) && s.cfg.gear?.bankShot) {
-    const at = ray.pointAt(stopT), way = bankCourse(world, s, at, stopped);
-    if (way !== null) {
-      const missed = new Set(passes);
-      const length = shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops }, missed, stopped);
-      for (const id of missed) dodged.add(id);
-      onBounce?.(way, length);
-    }
+  if (stopped && way !== null) {
+    const missed = new Set(passes);
+    let end: number | null = null;
+    const length = shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops, onStop: (id) => { end = id; } }, missed, stopped);
+    for (const id of missed) dodged.add(id);
+    onBounce?.(way, length, end);
   }
   return stopT;
 }
 
+/** Which thing it is, and where now. */
+const placeOf = ({ id, x, y }: Exclude<BeamTarget, CentralBody>) => ({ id, x, y });
+
 /** The line of a beam that leaves from the ship's nose, turned this way. */
 const fromNose = (world: World, s: Ship, angle: Radians): Ray => new Ray(world.arena, s.x + cos(angle) * s.r, s.y + sin(angle) * s.r, angle);
 
-/** What a beam does to the thing it hit at (x, y). */
-function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, CentralBody>, dmg: number, mult: number, x: number, y: number): void {
+/** What a beam along this `line` does to the thing it hit at (x, y). */
+function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, CentralBody>, dmg: number, mult: number, x: number, y: number, line: BeamLine): void {
   if (t.kind === 'projectile') { shootDown(world, t, x, y); return; }
   if (t.kind === 'asteroid') { damageAsteroid(world, t, dmg); return; }
-  damage(world, t, dmg, x, y, s, BEAM);
+  damage(world, t, dmg, x, y, s, { ...BEAM, beam: line });
   applyStatus(world, t, ab.status, ab.color);
   if (t.kind !== 'ship' || isGuarded(t)) return;
   if (ab.energyDrain) {

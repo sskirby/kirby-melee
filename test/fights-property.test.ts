@@ -115,7 +115,7 @@ test('turns: the ships end up the same whichever of them is player 1', () => {
         for (const p of w.projectiles) { p.x += p.vx * 0.3; p.y += p.vy * 0.3; } // so that they meet the other's next press
       }
       const facts = (e: object) => JSON.stringify(e, (key, v) => {
-        if (['id', 'player', 'side', 'cfg', 'ab', 'hit', 'owner', 'launcher', 'target', 'tether', 'tractorTarget', 'attached'].includes(key)) return undefined;
+        if (['id', 'player', 'side', 'cfg', 'ab', 'hit', 'owner', 'launcher', 'target', 'tether', 'tractorTarget', 'attached', 'channelOn', 'on'].includes(key)) return undefined;
         return typeof v === 'number' ? Math.round(v * 1e4) / 1e4 + 0 : v;
       });
       return [...mine.map((s) => [facts(s), ...[...w.projectiles, ...w.drones, ...w.walls].filter((e) => e.alive && e.owner === s).map(facts).sort()]), w.solidAsteroids().map(facts).sort()];

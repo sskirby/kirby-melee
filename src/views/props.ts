@@ -16,6 +16,7 @@ export class DecoyView implements EntityView<Drone> {
   host: ViewHost;
   obj: THREE.Object3D;
   decoy: ShipModel;
+  hull: THREE.Object3D;
 
   constructor(host: ViewHost, e: Drone) {
     this.host = host;
@@ -30,6 +31,7 @@ export class DecoyView implements EntityView<Drone> {
     host.root.add(model.root);
     this.decoy = model;
     this.obj = model.root;
+    this.hull = model.body;
   }
 
   update(e: Drone, world: World): void {

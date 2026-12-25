@@ -133,6 +133,7 @@ export class ShipView implements EntityView<Ship> {
   host: ViewHost;
   obj: THREE.Object3D;
   model: ShipParts;
+  hull: THREE.Object3D;
   /** A held beam (tractor, web, projector) and the klaw's chain: src/fx/beams.ts. */
   held: HeldBeam;
   chain: KlawChain;
@@ -203,6 +204,7 @@ export class ShipView implements EntityView<Ship> {
     host.root.add(model.root);
     this.model = model;
     this.obj = model.root;
+    this.hull = model.body;
     this.hitFlash = new HitFlash(model);
     this.held = new HeldBeam(host.fxHost);
     this.chain = new KlawChain(host.fxHost);

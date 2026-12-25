@@ -425,6 +425,21 @@ test('bank shot: beams bounce off the central body too, but once', () => {
   assert.deepEqual(twice, { bounced: 1, lost: 0 });
 });
 
+test('bank shot: an instant beam says it ended on a rock unless it bounces off there', () => {
+  const { w, s, t } = pair('ragnarok_ark', ['bank']);
+  s.x = 500; s.y = 800;
+  const first = w.spawnAsteroid(at(750, 800, 40)), second = w.spawnAsteroid(at(660, 990, 40));
+  first.hp = second.hp = 1e6;
+  const on = (x: number, y: number) => {
+    t.x = x; t.y = y;
+    w.drainEvents();
+    w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+    return w.drainEvents().flatMap((e) => (e.type === 'beam' ? [e.on?.id] : []));
+  };
+  assert.deepEqual(on(600, 1200), [undefined, second.id], 'off the first onto the second');
+  assert.deepEqual(on(1200, 800), [first.id], 'the enemy is behind it');
+});
+
 test('bank shot: a held beam bounces for as long as it is held, and burns no more for it', () => {
   const { w, s, t } = pair('zealot_lantern', ['bank'], 'dominion_wedge');
   const burn = ability(s.cfg, 'secondary', 'channel'), { crew } = t;
@@ -435,6 +450,7 @@ test('bank shot: a held beam bounces for as long as it is held, and burns no mor
   assert.ok(Math.abs(nose + w.centralBody.r) < 1, String(nose));
   assert.ok(Math.abs(s.channelBounce!.angle - w.arena.bearing({ x: nose, y: 0 }, t)) < 0.02);
   assert.ok(Math.abs(s.channelBounce!.length - (w.arena.distance({ x: nose, y: 0 }, t) - t.r)) < 1);
+  assert.deepEqual([s.channelOn, s.channelBounce!.on], [null, t.id]);
   // The same one from step to step, so that it is drawn smoothly in between. It goes when the beam meets nothing.
   const bounce = s.channelBounce;
   hold(w, 0.05, SPECIAL, s, t);
