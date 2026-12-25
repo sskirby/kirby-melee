@@ -26,7 +26,7 @@ import { packInput } from './net.ts';
 import { KeyLog } from './run-keys.ts';
 import { asSentRun, MAX_RUN_STEPS, type SentRun } from './sent-run.ts';
 import { forSeats, NO_TALLY, withResult, type Tally } from './tally.ts';
-import { drawFleet, fitFleets, keptOf, sideBudget, sideSizes, takeSides, toggleKept, usualBudget, wholeCents, type Fleet, type SideFleet } from './fleets.ts';
+import { drawFleet, fitFleets, keptOf, pressStep, sideBudget, sideSizes, takeSides, toggleKept, usualBudget, wholeCents, type Fleet, type SideFleet } from './fleets.ts';
 import { starters } from './sides.ts';
 import { teamFits, TeamMatch, type DuelResult } from './teams.ts';
 import { countEvent, type MatchStats } from './telemetry.ts';
@@ -577,7 +577,7 @@ export abstract class MatchFlow {
   stepSideBudget(side: number, dir: number): void {
     const { crowd, config: { teams } } = this, fleet = this.fleets[side];
     if (!this.inTeams || !this.mayBudgetTeams) return;
-    const usual = usualBudget(crowd, teams), budget = sideBudget(crowd, side, fleet.budget + dir * teams.budgetStep - usual, teams);
+    const usual = usualBudget(crowd, teams), budget = sideBudget(crowd, side, fleet.budget + dir * pressStep(teams) - usual, teams);
     if (budget === fleet.budget) return;
     fleet.extra = budget === sideBudget(crowd, side, 0, teams) ? 0 : wholeCents(budget - usual);
     this.settleTeams();
@@ -739,7 +739,7 @@ export abstract class MatchFlow {
 
   /** Whether there was room for a step: at the limit nothing changes. */
   changeBudget(pick: PlayerPick, dir: number): boolean {
-    const b = this.withinBudgets(pick.budget + dir * this.config.teams.budgetStep);
+    const b = this.withinBudgets(pick.budget + dir * pressStep(this.config.teams));
     if (b === pick.budget) return false;
     pick.budget = b;
     pick.chosen = b === this.usualBudget(pick) ? undefined : b;

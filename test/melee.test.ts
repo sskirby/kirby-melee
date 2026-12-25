@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, browser, sleepThrough, wait, type Room, type RoomLink } from './room.ts';
 import { SPECTATOR } from '../src/net.ts';
+import type { NetMessage } from '../src/protocol.ts';
 import { hashWorld } from '../src/netstate.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { TweakFiles } from '../src/types.ts';
@@ -70,15 +71,34 @@ test('budgets with a fraction are the same for everyone, who can all get ready',
 });
 
 test('steps of a fraction leave a budget as short as it was, and one back where it began is the usual one', async () => {
-  const r = await melee(2, { host: { 'config/teams.json': { budgetStep: 0.1 } } }), { host } = r;
-  const steps = (dir: number, step: () => void) => { for (let i = 0; i < 3; i++) step(); r.settle(); return r.all((g) => [g.crowd[0].budget, g.fleets[0]?.budget, dir]); };
-  assert.deepEqual(steps(1, () => host.stepBudget(0, 1)), [[60.3, undefined, 1], [60.3, undefined, 1]]);
-  steps(-1, () => host.stepBudget(0, -1));
-  assert.equal(host.crowd[0].chosen, undefined);
+  for (const [budgetStep, up] of [[0.1, 60.3], [0.125, 60.39], [0.001, 60.03]] as const) {
+    const r = await melee(2, { host: { 'config/teams.json': { budgetStep } } }), { host } = r;
+    const budgets = (of: (g: FakeGame) => number) => { r.settle(); return r.all(of); };
+    const thrice = (step: () => void) => { for (let i = 0; i < 3; i++) step(); };
+    thrice(() => host.stepBudget(0, 1));
+    assert.deepEqual(budgets((g) => g.crowd[0].budget), [up, up]);
+    thrice(() => host.stepBudget(0, -1));
+    assert.deepEqual([host.crowd[0].budget, host.crowd[0].chosen], [60, undefined]);
+    host.setTwoTeams(true);
+    thrice(() => host.stepSideBudget(0, 1));
+    assert.deepEqual(budgets((g) => g.fleets[0].budget), [up, up]);
+    assert.equal(host.fleets[0].extra, Number((up - 60).toFixed(2)));
+    thrice(() => host.stepSideBudget(0, -1));
+    assert.deepEqual([host.fleets[0].budget, host.fleets[0].extra], [60, 0]);
+  }
+});
+
+test('the budgets of two teams are shown to the hundredth, also as a hostile host sends them', async () => {
+  const r = await melee(4, { host: { 'config/teams.json': { meleeBudget: 20.1 } } }), { host, guest } = r;
   host.setTwoTeams(true);
-  assert.deepEqual(steps(1, () => host.stepSideBudget(0, 1)).map((x) => x[1]), [60.3, 60.3]);
-  steps(-1, () => host.stepSideBudget(0, -1));
-  assert.deepEqual([host.fleets[0].budget, host.fleets[0].extra], [60, 0]);
+  host.changeSide(host.crowd.findIndex((p) => p.side === 1)); // three against one: 20.1 each is 60.300000000000004
+  r.settle();
+  for (const g of r.all((g) => g)) assert.deepEqual(g.fleets.map((f) => f.budget), [60.3, 60.3]);
+  const { view } = host.online!;
+  host.online!.view = function (...to) { const said = view.apply(this, to) as Extract<NetMessage, { type: 'view' }>; said.fleets![0].budget = 60.12345678901234; return said; };
+  host.online!.syncView();
+  r.settle();
+  assert.equal(guest.fleets[0].budget, 60.12);
 });
 
 test('a "ready" that crosses a small step of the other team\'s budget does not count', async () => {
