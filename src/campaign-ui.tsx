@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
 import { cardOf, questsOf, questText, stepOf } from './quests.ts';
@@ -156,6 +156,13 @@ function GalaxyMap({ g, c }: MapProps) {
 const ActionButton = ({ g, a, main, hotkey }: GameProps & { a: MapAction; main: boolean; hotkey?: 'Space' | 'Enter' }) => (
   <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.onMap(a.run)}>{a.label}{hotkey && !g.touchUi && <small> ({hotkey})</small>}</Button>);
 
+const EndTurn = ({ g, c, main }: MapProps & { main: boolean }) => {
+  const work = hasWorkLeft(c), big = main && !work;
+  return (
+    <HoldButton g={g} action="endTurn" hotkey="Enter" atOnce={work ? undefined : () => g.onMap(END_TURN.run)} id="map-end" big={big} className={cx(big && 'px-4! text-md!')}
+                title={work ? 'The ark can still do something here this turn' : undefined}>{END_TURN.label}</HoldButton>);
+};
+
 /** The keys that move over the map: player 1's, or the arrows or player 2's for a direction where that is Space, which has other work here. */
 const mapKeys = ({ steering: [one, ...rest] }: Game): KeyCode[] =>
   (['left', 'right', 'thrust', 'down'] as const).map((k) => [one, ...[...rest].reverse()].map((keys) => keys[k]).find((key) => key && key !== 'Space')).filter((k) => k !== undefined);
@@ -182,7 +189,7 @@ function HexPanel({ g, c }: MapProps) {
       {c.choices.length > 0 && !c.state.battle && <Button id="map-improve" className="self-start border-gold! text-gold" onClick={() => g.showImprovements('')}>Choose an improvement</Button>}
       <div className="flex flex-wrap gap-2 phone:gap-1.5">
         {actions.map((a, i) => <ActionButton key={a.id} g={g} a={a} main={!i} hotkey={i ? undefined : 'Space'} />)}
-        {mayEndTurn(c) && <ActionButton g={g} a={END_TURN} main={!actions.length} hotkey="Enter" />}
+        {mayEndTurn(c) && <EndTurn g={g} c={c} main={!actions.length} />}
         {c.canProbe && <Button id="map-aim" title="A probe flies straight and uncovers every hex it crosses" onClick={() => g.aimProbe(true)}>Send a probe <small>({c.probes.left} left)</small></Button>}
         {!c.state.battle && <Button id="map-build" onClick={() => g.showList('ships')}>Build ships</Button>}
         {!c.state.battle && c.rules.refits.length > 0 && <Button id="map-ark" onClick={() => g.showList('ark')}>Improve the ark</Button>}
@@ -278,6 +285,44 @@ function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: st
 
 const buildText = ({ ark: { docks }, state: { fleet, metal, crew } }: Campaign) => `${fleet.length >= docks ? 'All docks are taken.' : `${docks - fleet.length} of ${docks} docks are free.`} You have ${goodsText({ metal, crew }) || 'nothing left'}.`;
 
+/** How long a new ship takes to its dock, in ms: until the clunk of its sound (dockShip in config/sound.json). */
+const DOCKING_MS = 500;
+/** The docks stay in sight while the list scrolls under them, unless there are more than this: they would take too much of the panel. */
+const MOST_IN_SIGHT = 12;
+
+/** The ark's docks with the ships in them, over the list of ships to build. One just built flies there from its row of the list. */
+function Docks({ g, c }: MapProps) {
+  const { fleet } = c.state, list = useRef<HTMLUListElement>(null), had = useRef(fleet.length), last = fleet.at(-1), slots = Math.max(c.ark.docks, fleet.length), sticky = slots <= MOST_IN_SIGHT;
+  useLayoutEffect(() => { // A button that Tab goes back to comes out from under them.
+    if (!sticky) return;
+    const docks = list.current!, panel = docks.closest<HTMLElement>('#map-panel')!;
+    const watch = new ResizeObserver(() => { panel.style.scrollPaddingTop = `${docks.offsetHeight + 4}px`; });
+    watch.observe(docks);
+    return () => { watch.disconnect(); panel.style.scrollPaddingTop = ''; };
+  }, [sticky]);
+  useLayoutEffect(() => {
+    const built = fleet.length > had.current;
+    had.current = fleet.length;
+    const dock = list.current?.children[fleet.length - 1], ship = dock?.firstElementChild;
+    if (!built || !dock || !ship) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const from = document.querySelector(`[data-builds="${CSS.escape(last!.id)}"]`)?.firstElementChild?.getBoundingClientRect(), to = ship.getBoundingClientRect();
+    if (from && !still && ship.tagName === 'IMG' /* drawn by now */) {
+      const x = from.x + from.width / 2 - to.x - to.width / 2, y = from.y + from.height / 2 - to.y - to.height / 2, k = from.width / to.width;
+      ship.animate([{ transform: `translate(${x}px, ${y}px) scale(${k})` }, { transform: `translate(${x * 0.6}px, ${y * 0.45}px) scale(${k * 1.35})` }, { transform: 'none' }], { duration: DOCKING_MS, easing: 'ease-in-out' });
+    }
+    dock.animate([{ boxShadow: '0 0 0 2px var(--color-gold), 0 0 20px var(--color-gold)' }, { boxShadow: '0 0 0 0 transparent, 0 0 0 transparent' }], { duration: 900, delay: still ? 0 : DOCKING_MS, easing: 'ease-out' });
+  }, [fleet.length]);
+  return (
+    <ul ref={list} id="docks" aria-label="Your ships" className={cx('-mx-1 m-0 flex list-none flex-wrap gap-1.5 bg-panel p-1', sticky && 'sticky -top-3 z-1 phone:-top-2')}>
+      {Array.from({ length: slots }, (_, i) => {
+        const s = fleet[i] && g.shipById(fleet[i].id);
+        return s ? <li key={i} title={fleet[i].name ?? s.name} className="size-11 rounded-md border border-card-hover bg-field p-0.5 phone:size-8"><ShipPicture g={g} s={s} className="block size-full" /></li>
+          : <li key={i} aria-hidden="true" className="size-11 rounded-md border border-dashed border-edge phone:size-8" />;
+      })}
+    </ul>);
+}
+
 /** The ships the ark has blueprints of, and what each takes. */
 function BuildList({ g, c }: MapProps) {
   const { blueprints, metal, crew } = c.state;
@@ -287,15 +332,17 @@ function BuildList({ g, c }: MapProps) {
   return (
     <>
       <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Build ships</h2><Button id="map-build-done" onClick={() => g.showList(null)}>Done</Button></div>
-      <p className="m-0 text-sm opacity-75 phone:text-2xs">{buildText(c)}</p>
+      {/* (Two lines high whatever it says, and the rows and buttons below as large as they get: what is under the mouse stays there as the ark runs out.) */}
+      <p className="m-0 min-h-[2.8em] text-sm opacity-75 phone:text-2xs">{buildText(c)}</p>
+      <Docks g={g} c={c} />
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {ships.map((s) => {
-          const need = c.costOf(s.id);
+          const need = c.costOf(s.id), { aboard } = c.crewFor(s.id), all = c.builtOf(s.id).crew;
           return (
-            <Card key={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
+            <Card key={s.id} data-builds={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
               <ShipPicture g={g} s={s} className="size-11 phone:size-8" />
-              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge> <Improvements c={c} id={s.id} /></div><Detail>{cost(need.metal, metal, 'metal')}, {cost(need.crew, crew, 'crew')}</Detail></div>
-              <span data-no-tip><Button disabled={!c.canBuild(s.id)} className="px-2.5 py-1 disabled:opacity-45" aria-label={`Build the ${s.name}`} onClick={() => g.onMap((x) => x.build(s.id))}>Build</Button></span>
+              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge> <Improvements c={c} id={s.id} /></div><Detail><span data-longest={`${need.metal} metal, ${all} of ${all} crew`} className="grid *:[grid-area:1/1] before:invisible before:[grid-area:1/1] before:content-[attr(data-longest)]"><span>{cost(need.metal, metal, 'metal')}, {aboard > 0 && aboard < all ? <span className="text-gold" title="It takes everyone the ark has left, and flies without a full crew until you send more">{aboard} of {all} crew</span> : cost(need.crew, crew, 'crew')}</span></span></Detail></div>
+              <span data-no-tip><HoldButton g={g} action={`build ${s.id}`} aria-disabled={!c.canBuild(s.id)} steady className="px-2.5 py-1 whitespace-nowrap aria-disabled:opacity-45" aria-label={`Build the ${s.name} (hold)`}>Build</HoldButton></span>
             </Card>);
         })}
       </CardList>

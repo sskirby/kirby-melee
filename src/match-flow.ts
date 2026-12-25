@@ -42,10 +42,13 @@ import { cleanName } from './player-name.ts';
 import type { Config, FittedShip, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /**
- * What takes holding a button (HoldButton) or its key, as it can't be undone: leave a team battle or a gauntlet run, between its
- * duels, give up on a silent opponent, as the host of a match that stands still, delete this browser's runs from the leaderboard, or give up a campaign for a new one.
+ * What takes holding a button (HoldButton) or its key, as it can't be undone: build a ship (its id) in a campaign, leave a team battle or a gauntlet run, between its
+ * duels, give up on a silent opponent, as the host of a match that stands still, delete this browser's runs from the leaderboard, give up a campaign for a new one, or end a
+ * campaign's turn while the ark could still do something where it is.
  */
-export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns' | 'newCampaign';
+export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns' | 'newCampaign' | 'endTurn' | `build ${string}`;
+export const isBuild = (action: HeldAction): action is `build ${string}` => action.startsWith('build ');
+export const shipToBuild = (action: `build ${string}`): string => action.slice('build '.length);
 
 /** 'stopped': an online fight that stands still for good, as the other side has gone. */
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over' | 'stopped';
@@ -221,8 +224,10 @@ export abstract class MatchFlow {
   countdownPaused = false;
   /** Seconds until the fight on screen begins. The ships stand still until then. For GO_SECONDS after that it goes on below 0, for the "Go!". */
   startsIn = -GO_SECONDS;
-  /** What Esc, or a button, is being held for, and for how many seconds so far. `letGo`: a button was let go too early, so many seconds ago. */
-  hold: { action: HeldAction; by: 'Esc' | 'button'; seconds: number; letGo?: number } | null = null;
+  /** Seconds counted down so far before the fight on screen. */
+  waited = 0;
+  /** What Esc, Enter or a button is being held for, and for how many seconds so far. `letGo`: Enter or a button was let go too early, so many seconds ago. */
+  hold: { action: HeldAction; by: 'Esc' | 'Enter' | 'button'; seconds: number; letGo?: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
   leaveHint = false;
   /** How smoothly the match being played draws, reported when it ends (src/telemetry.ts). Null in the menu's demo. */
@@ -1053,6 +1058,7 @@ export abstract class MatchFlow {
   /** On to the fight, after a countdown of so many seconds. */
   beginPlaying(countdown = 0) {
     this.startsIn = countdown || -GO_SECONDS;
+    this.waited = 0;
     this.state = 'playing';
     this.setOverlay(null);
     this.keys.clearPressed();
@@ -1375,6 +1381,7 @@ export abstract class MatchFlow {
     const world = this.world;
     if (!this.running || !world) return;
     if (this.state === 'playing' && this.startsIn > -GO_SECONDS) {
+      if (this.startsIn > 0) this.waited += Math.min(dt, this.startsIn);
       this.startsIn -= dt;
       if (this.startsIn > 0) return;
     }
@@ -1428,7 +1435,10 @@ export abstract class MatchFlow {
       this.setOverlay('pause');
     }
     else if (this.state === 'paused') {
-      if (this.startsIn > 0) this.startsIn = this.config.campaign.countdown; // all of it again: the fingers have left the keys
+      if (this.startsIn > 0) { // all of it again: the fingers have left the keys
+        this.startsIn = this.config.campaign.countdown;
+        this.waited = 0;
+      }
       this.state = 'playing';
       this.holdSound();
       this.setOverlay(null);

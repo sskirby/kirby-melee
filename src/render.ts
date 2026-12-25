@@ -135,6 +135,8 @@ export class Renderer {
   ownSeats: ReadonlySet<number> = new Set();
   /** The players whose ships are pointed out among the others, if any (see ViewHost). */
   pointedOut: ReadonlySet<number> | null = null;
+  /** Seconds counted down before the fight (see ViewHost). */
+  waited = 0;
   /** The fight being drawn, and each player's colour in it. */
   private fight?: World;
   colors: readonly Color[] = [];
@@ -341,6 +343,12 @@ export class Renderer {
       return s.alive && seen && view ? [{ x: view.obj.position.x, y: view.obj.position.y, r: view.reach }] : [];
     });
     return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);
+  }
+
+  /** Where the ship is on the screen as last drawn. Null before it has been, and when it is out of view. */
+  spotOf(ship: Ship): Spot | null {
+    const view = this.shipView(ship.id);
+    return (view && screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, [{ x: view.obj.position.x, y: view.obj.position.y, r: view.reach }])[0]) ?? null;
   }
 
   /** What is out of view and pointed to from the edge of the screen, and which way it is: the power-up, and each ship of a crowd (`player`), unless it is cloaked, or lost. */

@@ -101,7 +101,8 @@
     "powerUp.taken": "powerUpTake",
     "powerUp.gone": "fizzle",
     "gate.opening": "gateOpen",
-    "gate.arrived": "gateArrive"
+    "gate.arrived": "gateArrive",
+    "built": "dockShip"
   },
   "sounds": {
     "blaster": {
@@ -733,6 +734,96 @@
       ],
       "reverb": 0.2,
       "minInterval": 0.15
+    },
+    "dockShip": {
+      "layers": [
+        {
+          "wave": "pink",
+          "duration": 0.5,
+          "attack": 0.2,
+          "volume": 0.036,
+          "unison": 3,
+          "width": 0.9,
+          "filter": {
+            "type": "bandpass",
+            "freq": [
+              350,
+              2200
+            ],
+            "q": 1
+          }
+        },
+        {
+          "wave": "sawtooth",
+          "freq": [
+            55,
+            110
+          ],
+          "duration": 0.5,
+          "attack": 0.2,
+          "volume": 0.016,
+          "unison": 3,
+          "spread": 18,
+          "width": 0.7,
+          "filter": {
+            "type": "lowpass",
+            "freq": [
+              250,
+              900
+            ],
+            "q": 2
+          }
+        },
+        {
+          "wave": "sine",
+          "freq": [
+            140,
+            48
+          ],
+          "delay": 0.5,
+          "duration": 0.24,
+          "attack": 0.002,
+          "volume": 0.128
+        },
+        {
+          "wave": "noise",
+          "delay": 0.5,
+          "duration": 0.3,
+          "volume": 0.036,
+          "resonate": {
+            "freqs": [
+              480,
+              1260
+            ],
+            "q": 45
+          }
+        },
+        {
+          "wave": "triangle",
+          "freq": 392,
+          "delay": 0.58,
+          "duration": 0.8,
+          "attack": 0.03,
+          "volume": 0.014,
+          "unison": 3,
+          "spread": 10,
+          "width": 0.8
+        },
+        {
+          "wave": "triangle",
+          "freq": 587,
+          "delay": 0.66,
+          "duration": 0.9,
+          "attack": 0.03,
+          "volume": 0.014,
+          "unison": 3,
+          "spread": 10,
+          "width": 0.8
+        }
+      ],
+      "vary": false,
+      "positional": false,
+      "reverb": 0.45
     }
   }
 }
