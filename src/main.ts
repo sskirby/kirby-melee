@@ -1149,6 +1149,7 @@ export class Game extends MatchFlow {
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownSeats : NOBODY;
+    this.renderer.waited = this.state === 'playing' || this.state === 'paused' ? this.waited : 0; // (a replay has no countdown)
     this.renderer.foot = this.replay ? 'timeline' : this.online && !this.playersHere().length ? 'status' : 'free';
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
     const world = this.shown, ahead = world !== this.world ? this.online!.ahead! : null;

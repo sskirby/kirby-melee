@@ -296,6 +296,35 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
   assert.deepEqual(shown(startRings(k, 0.1, undefined, [true, false])), [true, true], 'and both in a duel against the computer after it');
 });
 
+test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async () => {
+  const { game: k } = await openGame();
+  k.setMode('campaign');
+  k.newCampaign(7);
+  k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+  k.onMap((c) => c.attackFlagship(), false);
+  k.setRendering(true);
+  const ring = () => { const { mesh } = k.renderer.shipView(k.world!.ships[0].id)!.highlight!; return { shown: mesh.visible, through: mesh.material.uniforms.uK.value as number }; };
+  play(k, 48);
+  assert.ok(ring().shown);
+  near(ring().through, 0.5, 0.02);
+  k.togglePause();
+  play(k, 60);
+  near(ring().through, 0.5, 0.02);
+  k.togglePause();
+  play(k, 24);
+  near(ring().through, 0.25, 0.02);
+  play(k, 100);
+  assert.deepEqual([ring().shown, k.countdown, k.world!.time], [false, '1', 0], 'gone before the fight begins');
+  play(k, 90);
+  assert.ok(k.world!.time > 0 && !ring().shown, 'and it does not come again');
+  k.world!.ships.forEach((s, i) => { if (i > 2) k.world!.damageShip(s, 999); });
+  for (let i = 0; i < 400 && k.state !== 'over'; i++) play(k, 1);
+  k.watchReplay();
+  for (let i = 0; i < 400 && k.overlay !== 'replay'; i++) { play(k, 1); await new Promise((done) => { setImmediate(done); }); }
+  play(k, 6);
+  assert.ok(ring().shown, 'a replay has no countdown');
+});
+
 test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {
   const { game: k } = await openGame(), { render } = k.config.game;
   const battle = (crewFlies = false) => {

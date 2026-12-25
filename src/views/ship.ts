@@ -263,8 +263,9 @@ export class ShipView implements EntityView<Ship> {
     m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : others ? OTHERS_DIMMED : 1, e.angle, frameDt);
     this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : others ? OTHERS_DIMMED : 1, e.angle);
     this.ram?.update(world.time, speedOf(e), cloaked ? ringOpacity : null);
-    this.ownRing?.update(world.time, cloaked ? ringOpacity / RING_OPACITY : 1, e.angle);
-    this.highlight?.update(world.time, !cloaked, e.angle);
+    const onScreen = this.host.waited + world.time;
+    this.ownRing?.update(onScreen, cloaked ? ringOpacity / RING_OPACITY : 1, e.angle);
+    this.highlight?.update(onScreen, !cloaked, e.angle);
     this.showCharge(e, world.time);
     this.showWayOut(e, world, cloaked, frameDt);
 

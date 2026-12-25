@@ -59,7 +59,7 @@ export class StartHighlight {
     this.mesh.position.z = -0.4;
   }
 
-  /** Pose it for `time` seconds into the duel; it is hidden once it is over, and while `shown` is false (a cloaked ship). `angle` is the ship's. */
+  /** Pose it for `time` seconds after the ships came up; it is hidden once it is over, and while `shown` is false (a cloaked ship). `angle` is the ship's. */
   update(time: number, shown: boolean, angle: number): void {
     const k = time / this.seconds;
     this.mesh.visible = shown && k < 1;

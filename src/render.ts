@@ -138,6 +138,8 @@ export class Renderer {
   ownSeats: ReadonlySet<number> = new Set();
   /** The players whose ships are pointed out among the others, if any (see ViewHost). */
   pointedOut: ReadonlySet<number> | null = null;
+  /** Seconds counted down before the fight (see ViewHost). */
+  waited = 0;
   /** The fight being drawn, and each player's colour in it. */
   private fight?: World;
   colors: readonly Color[] = [];
