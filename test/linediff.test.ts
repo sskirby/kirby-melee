@@ -52,3 +52,10 @@ test('a pure removal is a hunk of its own', async () => {
   assert.deepEqual(h, { start: 1, end: 1, old: ['b'] });
   assert.equal(revertHunk(after, h), before);
 });
+
+test('a deleted block of lines is one hunk, even where lines around it look like lines in it', async () => {
+  const { diffHunks } = await import('../src/linediff.ts');
+  const before = lines('{', '  "physics": {', '    "timestep": 1,', '    "gravity": 2', '  },', '  "arena": {', '    "width": 3,', '    "height": 4', '  },', '  "camera": 5', '}');
+  const after = lines('{', '  "physics": {', '  },', '  "camera": 5', '}');
+  assert.equal(diffHunks(diffLines(before, after)).length, 1);
+});

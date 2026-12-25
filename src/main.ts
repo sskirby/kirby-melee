@@ -816,7 +816,7 @@ export class Game extends MatchFlow {
     const stop = () => { this.online?.close(); this.onStopped?.(err); };
     if (this.overlay === 'tweaks' && this.editor) this.stoppedBehindEditor = stop; // there may be unsaved edits in it
     else {
-      if (this.overlay === 'tweaks') this.setOverlay('menu'); // or it would still open once it has come
+      if (this.overlay === 'tweaks') this.overlay = 'menu'; // or it would still open once it has come (not drawn: that may be what fails)
       stop();
     }
     return false;

@@ -72,6 +72,12 @@ test('an editor that comes with a bug is reported as an error, and the player is
   assert.match(p.text('toast'), /Something went wrong in the config editor/);
   assert.doesNotMatch(p.text('toast'), /connection|Reload/);
   assert.deepEqual([errors.map((e) => e.err), logs.length], [[bug], 0]);
+  // The same for one that fails as it is built.
+  clearReports();
+  game.loadEditor = async () => ({ ConfigEditor: function () { throw bug; } }) as never;
+  game.openEditor();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([game.overlay, errors.map((e) => e.err)], ['menu', [bug]]);
 });
 
 test('an editor that fails to come after the player went on to a fight leaves the fight alone', async () => {
@@ -105,6 +111,6 @@ test('an editor that comes once the player is in another host\'s game lists the 
 });
 
 test('a file that did not come is told apart from a bug in it, in each browser', () => {
-  for (const words of [OFFLINE.message, 'error loading dynamically imported module: https://example.com/a.js', 'Importing a module script failed.']) assert.ok(notDownloaded(new TypeError(words)), words);
+  for (const words of [OFFLINE.message, 'error loading dynamically imported module: https://example.com/a.js', 'Importing a module script failed.', "'text/html' is not a valid JavaScript MIME type."]) assert.ok(notDownloaded(new TypeError(words)), words);
   for (const err of [new TypeError('x is not a function'), new Error('Failed to fetch'), undefined]) assert.ok(!notDownloaded(err));
 });

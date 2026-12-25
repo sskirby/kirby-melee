@@ -117,9 +117,9 @@ test('a game that stops while the config editor is on its way says so at once, a
   k.editor = undefined;
   k.loadEditor = () => new Promise((resolve) => { come = () => resolve({ ConfigEditor: function () { return editor; } } as never); });
   k.openEditor();
-  k.tick = fails();
+  k.tick = k.ui.render = fails(); // (drawing the UI, too)
   loop(p, 1000);
-  assert.deepEqual([goesOn, stopped, p.shows('tweaks-loading')], [false, ['frame test error'], false]);
+  assert.deepEqual([goesOn, stopped], [false, ['frame test error']]);
   come();
   await new Promise((r) => setImmediate(r));
   assert.deepEqual([k.editor, k.overlay, editor.edits.current], [editor, 'menu', null]);
