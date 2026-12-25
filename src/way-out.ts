@@ -68,6 +68,7 @@ export function wayOut(world: World, s: Ship, last?: LastWay): WayOut | null {
 function whereEngineWins(world: World, s: Ship, surface: number): number {
   let near = surface, far = Math.max(surface, Math.sqrt(world.GM / engineThrust(world, s, Infinity)));
   if (!world.inSlingshotZone(world.arena.pointFrom(world.centralBody, radians(0), far))) return far;
+  if (engineThrust(world, s, surface) >= world.GM / (surface * surface)) return 0; // from anywhere
   for (let i = 0; i < HALVINGS; i++) {
     const middle = (near + far) / 2;
     if (world.GM / (middle * middle) > engineThrust(world, s, middle)) near = middle; else far = middle;

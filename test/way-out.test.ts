@@ -166,6 +166,17 @@ test('round a body so heavy that a slow engine beats gravity only in the middle 
   }
 });
 
+test('no arrow for a ship on the surface whose engine beats gravity even there', () => {
+  for (const id of ['chrome_raider', 'torch_corvette', 'iron_swarm']) {
+    const w = new World(still, [byId(id)], { seed: 1 }), [s] = w.ships, surface = w.centralBody.r + s.r;
+    assert.ok(engineThrust(w, s, surface) > w.GM / surface ** 2, `${id}: the case this is about`);
+    for (const [gap, vx] of [[0, 0], [1, 0], [1, -40], [-0.5, 0]]) {
+      Object.assign(s, { x: surface + gap, y: 0, vx, vy: 0 });
+      assert.equal(wayOut(w, s), null, `${id} ${gap} up at ${vx}`);
+    }
+  }
+});
+
 test('the arrow points the way the ship circles, and keeps its side when it slows', () => {
   const { w, s } = wedge(250, 0, 100);
   assert.equal(wayOut(w, s)!.side, 1);
