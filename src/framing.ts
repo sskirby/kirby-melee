@@ -194,7 +194,7 @@ export function followWorld(view: View, world: FramedWorld & Pick<World, 'arena'
   follow(view, world.arena, framed(world), cam, aspect, dt, snap);
 }
 
-/** How much faster than cam.swingSpeed a player's view in a duel catches up with the view of everyone, which has swung at that speed already: slower, and the enemy would be out of view more. */
+/** How much faster than cam.swingSpeed a player's view in a duel is shifted off the view of everyone to keep their ship in it, on a window too small for both ships. */
 const DUEL_SWING = 3;
 
 /**
@@ -202,34 +202,43 @@ const DUEL_SWING = 3;
  * ship is. It lies inside the view of everyone, or no further out than room round that ship, but for the seconds it can trail
  * them by: the simulation allows for most of that (outOfSight, CROWD_SLACK).
  *
- * It moves along with that ship, and past it no faster than cam.swingSpeed, so the ship never darts across the screen when the
- * others are suddenly on its other side.
+ * In a crowd it moves along with that ship, and past it no faster than cam.swingSpeed, so the ship never darts across the
+ * screen when the others are suddenly on its other side.
  */
 export class OwnView implements View {
   x = 0; y = 0; h = 0;
-  /** What it moved along with in the last frame (nothing: with the view of everyone), and where that was. */
+  /** The ship it moved along with in the last frame (nothing: it did with the view of everyone), and where that was. */
   private held: number | undefined;
   private was: View = { x: 0, y: 0, h: 0 };
 
-  /** Look at `all`, staying with `own` (nothing, for one who only watches: then it is all of it). In a duel (no `crowd`) it is all of it too, except where the window is too small for both. */
+  /**
+   * Look at `all`, staying with `own` (nothing, for one who only watches: then it is all of it). In a duel (no `crowd`) it is
+   * all of it too, but shifted as far as it takes to have `own` in it, where the window is too small for both.
+   */
   update(all: View, arena: Arena, own: (Point & { id: number; r: number }) | undefined, cam: CameraConfig, aspect: number, dt: number, snap = false, crowd = true): void {
     if (Number.isNaN(aspect)) return; // (as in `follow`)
-    const k = snap ? 1 : shareClosed(cam.followSpeed, dt), limited = own && crowd, height = limited ? Math.min(all.h, cam.maxViewHeight) : all.h;
-    const same = !snap && own?.id === this.held;
+    const ship = crowd ? own : undefined, k = snap ? 1 : shareClosed(cam.followSpeed, dt), height = ship ? Math.min(all.h, cam.maxViewHeight) : all.h;
+    const same = !snap && ship?.id === this.held;
     if (snap || !this.h) this.h = height;
     // The view of everyone zooms as it should already: whoever sees that keeps up with it.
-    else this.h = Math.min(maxViewHeight(arena, aspect), zoomed(!limited && same ? this.h * height / this.was.h : this.h, height, k, cam, dt));
+    else this.h = Math.min(maxViewHeight(arena, aspect), zoomed(!ship && same ? this.h * height / this.was.h : this.h, height, k, cam, dt));
     // How far off the middle of its own view the ship may be. Within that, the view is the middle of `all`.
-    const roomX = Math.max(0, this.h * aspect / 2 - cam.margin - (own?.r ?? 0)), roomY = Math.max(0, this.h / 2 - cam.margin - (own?.r ?? 0));
-    const from = own ?? all, to = { x: clamp(arena.dx(from, all), -roomX, roomX), y: clamp(arena.dy(from, all), -roomY, roomY) };
-    const along = same && (!own || flew(arena, this.was, own, dt)) ? this.was : from;
-    let at = { x: arena.dx(along, this), y: arena.dy(along, this) };
-    // A ship that has jumped out of that room is soon back in it.
-    if (own) at = { x: at.x + (clamp(at.x, -roomX, roomX) - at.x) * k, y: at.y + (clamp(at.y, -roomY, roomY) - at.y) * k };
-    const past = { x: to.x - at.x, y: to.y - at.y }, step = snap ? past : atMost((crowd ? 1 : DUEL_SWING) * cam.swingSpeed * dt, past);
+    const kept = (own?.r ?? 0) + (crowd ? cam.margin : 0), roomX = Math.max(0, this.h * aspect / 2 - kept), roomY = Math.max(0, this.h / 2 - kept);
+    const from = ship ?? all, along = same && (!ship || flew(arena, this.was, ship, dt)) ? this.was : from;
+    let at = { x: arena.dx(along, this), y: arena.dy(along, this) }, to = { x: 0, y: 0 }, fastest = cam.swingSpeed;
+    if (ship) {
+      to = { x: clamp(arena.dx(from, all), -roomX, roomX), y: clamp(arena.dy(from, all), -roomY, roomY) };
+      // A ship that has jumped out of that room is soon back in it.
+      at = { x: at.x + (clamp(at.x, -roomX, roomX) - at.x) * k, y: at.y + (clamp(at.y, -roomY, roomY) - at.y) * k };
+    } else if (own) {
+      const x = arena.dx(all, own), y = arena.dy(all, own);
+      to = { x: x - clamp(x, -roomX, roomX), y: y - clamp(y, -roomY, roomY) };
+      fastest *= DUEL_SWING;
+    }
+    const past = { x: to.x - at.x, y: to.y - at.y }, step = snap ? past : atMost(fastest * dt, past);
     this.x = arena.shortX(from.x + at.x + step.x);
     this.y = arena.shortY(from.y + at.y + step.y);
-    this.held = own?.id;
+    this.held = ship?.id;
     this.was = { x: from.x, y: from.y, h: height };
   }
 }

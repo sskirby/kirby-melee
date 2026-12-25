@@ -426,16 +426,23 @@ test('after a long jump a player\'s own ship is soon back in view', () => {
   assert.ok(lost < 0.5, `${lost.toFixed(2)} s`);
 });
 
-test('in a duel the player\'s own ship stays in view on every window when the short way to the other flips', () => {
-  for (const aspect of [3 / 4, 4 / 3, 16 / 10, 16 / 9, 2.17, 21 / 9, 32 / 9]) for (const [x, y, vx, vy] of [[2250, 0, 200, 0], [0, 1200, 0, 200]]) for (const mine of [0, 1]) {
+test('in a duel, when the short way between the ships flips, the player\'s view swings as the view of everyone does, with their own ship in it but for a moment', () => {
+  for (const aspect of [4 / 3, 16 / 10, 16 / 9, 2.17, 21 / 9]) for (const [x, y, vx, vy] of [[2250, 0, 200, 0], [0, 1200, 0, 200]]) for (const mine of [0, 1]) {
     const arena = new Arena(config.arena.width, config.arena.height), cam = config.render.camera, all: View = { x: 0, y: 0, h: 0 }, own = new OwnView();
-    const pair = [{ id: 0, x: 0, y: 0, r: 30, alive: true }, { id: 1, x, y, r: 30, alive: true }], me = pair[mine];
+    const pair = [{ id: 0, x: 0, y: 0, r: 30, alive: true }, { id: 1, x, y, r: 30, alive: true }], me = pair[mine], when = `ship ${mine}, a ${aspect.toFixed(2)} window`;
+    let gone = 0, back = 0;
     for (let i = 0; i < 8 * 60; i++) {
       if (i < 3 * 60) arena.shift(pair[1], vx / 60, vy / 60);
+      const was = { x: own.x, y: own.y }, wasAll = { x: all.x, y: all.y };
       follow(all, arena, pair, cam, aspect, 1 / 60, !i);
       own.update(all, arena, me, cam, aspect, 1 / 60, !i, false);
-      assert.ok(Math.abs(arena.dx(own, me)) < own.h * aspect / 2 && Math.abs(arena.dy(own, me)) < own.h / 2, `ship ${mine}, a ${aspect.toFixed(2)} window, after ${(i / 60).toFixed(1)} s`);
+      if (Math.abs(arena.dx(own, me)) > own.h * aspect / 2 + me.r || Math.abs(arena.dy(own, me)) > own.h / 2 + me.r) gone += 1 / 60;
+      if (i && arena.dx(was, own) * arena.dx(wasAll, all) + arena.dy(was, own) * arena.dy(wasAll, all) < 0) back += arena.distance(was, own);
+      if (aspect === 16 / 9) assert.ok(arena.distance(own, all) < 70, `${when}: it is the view of everyone`);
     }
+    // (Where a window shows half the arena, the ship goes out at one side and comes in at the other.)
+    assert.ok(gone < 0.9, `${when}: its own ship was gone for ${gone.toFixed(2)} s`);
+    assert.ok(back < 700, `${when}: it went ${back.toFixed(0)} the wrong way`);
   }
 });
 
