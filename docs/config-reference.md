@@ -788,7 +788,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `aces.wins` | How many battles a ship has to win, and to come home from. |
 | `aces.choices` | How many perks there are to choose from. |
 | `aces.names` | The names that they get. |
-| `aces.perks` | The gauntlet's upgrades that can be a perk: the `id` of each (gauntlet.json upgrades[]). One that isn't there is never offered. |
+| `aces.perks` | The gauntlet's upgrades that can be a perk: the `id` of each (gauntlet.json upgrades[]). One that isn't there is never offered. A perk comes on top of what the ship's blueprint has, beyond an upgrade's `limit` too. |
 | `quests` | Short jobs for the ark, which calls on the map lead to (places[].options[].quest). |
 | `quests.carried` | How many the player can have at once. |
 | `quests.list` | The quests. Each comes up once in a campaign at most. |
@@ -835,7 +835,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `flagship.escorts.hazards` | How many hazards the last battle has: "low", "normal" or "high". |
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
-| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol" or "gate". |
+| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol", "gate" or "shipyard". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |

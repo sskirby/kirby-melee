@@ -1494,6 +1494,7 @@ function ShipCards({ g }: GameProps) {
   const ark = hover?.el.dataset.tipOwn !== undefined ? g.campaign ?? g.keptCampaign : null;
   const own = ark?.state.fleet[Number(hover?.el.dataset.tipOwn || NaN)], perk = own && own.id === hover?.id ? ark?.perkOf(own) : undefined;
   const s = hover && (g.shipById(hover.id) && (own?.id === hover.id ? ark?.builtAs(own) : ark?.builtOf(hover.id)) || g.shipById(hover.id));
+  const top = !ark || !s ? [] : [own?.id === s.id && own.name && g.shipById(s.id)!.name, perk?.name, ...ark.improvementsOf(s.id).map((one) => one.name)].filter(Boolean);
   if (picking) return sheets.map(({ i, s }) => s && <PickedSheet key={i} g={g} i={i} s={s} hovered={i === hovered} />);
   if (!s) return null;
   return (
@@ -1503,7 +1504,7 @@ function ShipCards({ g }: GameProps) {
            // on a touch screen too: a card that took the pointer would close, open again and eat the click.
            !hover.tapped && 'pointer-events-none')}>
       {hover.tapped && <div className="-mt-1 mb-0.5 text-right text-2xs opacity-60">Tap to close ✕</div>}
-      {ark && (perk || ark.improvementsOf(s.id).length > 0) && <p className="m-0 mb-1 text-gold">{[...perk ? [perk] : [], ...ark.improvementsOf(s.id)].map((one) => one.name).join(', ')}</p>}
+      {top.length > 0 && <p className="m-0 mb-1 text-gold">{top.join(', ')}</p>}
       <ShipSheet s={s} />
     </SheetBox>);
 }

@@ -711,6 +711,12 @@ export class Game extends MatchFlow {
     this.onMap((c) => { this.improvedNow = news; c.improve(ship, improving); this.improving = c.choices.length ? '' : null; });
   }
 
+  /** Buy a part of the ark. */
+  buyPart(id: string): void {
+    const one = this.campaign?.knownRefits.find((r) => r.id === id);
+    if (one && this.campaign!.canRefit(id)) this.onMap((c) => { this.improvedNow = `The ark has this now: ${one.name}.`; return c.refit(id); });
+  }
+
   /** Give the new ace this perk (id), and go on to the next ace if there is one. */
   choosePerk(perk: string): void {
     const { ship, perks } = this.campaign?.newAce ?? {}, one = perks?.find((p) => p.id === perk);

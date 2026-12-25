@@ -176,10 +176,15 @@ export function nextTurn(c: Campaign): Outcome | null {
 /** Can a ship be lent? Not the last one. */
 export const mayLend = (c: Campaign): boolean => c.state.fleet.length > 1;
 
+/** The ship of a kind that goes when one is lent: an ace only if there is no other. */
+export function toLend(c: Campaign, id: string): FleetShip | undefined {
+  const those = c.state.fleet.filter((s) => s.id === id).reverse();
+  return those.find((s) => !s.name) ?? those[0];
+}
+
 /** Lend a ship of this kind (id) to a quest that is where the ark is. */
 export function lend(c: Campaign, q: QuestState, id: string): boolean {
-  // (An ace only if there is no other of its kind.)
-  const { lend: turns } = stepOf(c, q), { state } = c, those = [...state.fleet].reverse().filter((s) => s.id === id), ship = those.find((s) => !s.name) ?? those[0];
+  const { lend: turns } = stepOf(c, q), { state } = c, ship = toLend(c, id);
   if (!c.canDoQuests || !questsHere(c).includes(q) || !turns || !ship || !mayLend(c)) return false;
   state.fleet = state.fleet.filter((s) => s !== ship);
   state.busy = true;

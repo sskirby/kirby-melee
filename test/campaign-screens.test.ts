@@ -831,10 +831,14 @@ test('the list of what makes the ark better: bought with metal, rare parts once 
   const { p, c } = await campaign();
   c.state.metal = 20;
   p.game.showList('ark');
+  assert.match(p.text('announcer'), /Each works at once, and for good\. You have 20 metal\..* Bigger docks, 15 metal: Room for two more ships in the fleet\./);
   assert.match(p.text('map-panel'), /^Improve the ark ?Done.*You have 20 metal\. Rare parts are out there to be found\. ?Longer sensors/);
   assert.doesNotMatch(p.text('map-panel'), /Smelter/);
   c.state.plans = ['smelter'];
-  p.game.onMap((x) => x.refit('docks'));
+  p.game.buyPart('docks');
+  p.game.buyPart('drive');
+  assert.match(p.text('announcer'), /^The ark has this now: Bigger docks\. .*You have 5 metal/);
+  assert.doesNotMatch(p.text('announcer'), /Bigger docks, 15/);
   assert.equal(p.game.list, 'ark', 'the list stays open');
   assert.match(p.text('map-panel'), /You have 5 metal.*Bigger docks ?Room for two more ships in the fleet ?Aboard.*Smelter Rare/);
   p.press('Enter');
@@ -873,4 +877,13 @@ test('a new ace: its perks are shown after the battle, one is picked, and its ca
   assert.equal(p.game.list, null);
   assert.match(p.text('fleet'), new RegExp(`★ Ace, Iron Swarm: ${ship.name}`));
   assert.doesNotMatch(p.text('fleet'), /of 3 wins/);
+});
+
+test('nothing is said of rare parts where none can be found, and the list of ships to build is read out', async () => {
+  const { p, c } = await campaign();
+  c.state.places = c.state.places.filter((x) => c.kindOf(x).look !== 'shipyard');
+  p.game.showList('ark');
+  assert.doesNotMatch(p.text('map-panel'), /Rare parts/);
+  p.game.showList('ships');
+  assert.match(p.text('announcer'), /^Build ships\. 3 of 6 docks are free\. You have \d+ metal/);
 });

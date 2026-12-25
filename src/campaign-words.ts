@@ -2,7 +2,7 @@
 // (src/campaign-ui.tsx draws them, Space presses the first of them, and Enter ends the turn). No page here, so the tests read it as it is.
 
 import { hexDistance, sameHex, type Hex } from './hex.ts';
-import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, withNames, type QuestState } from './quests.ts';
+import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
 import { listed } from './util.ts';
 import type { Campaign, DominionNews, Outcome, Place, Scanned } from './campaign.ts';
 import type { CampaignGift, CampaignOption, CampaignQuest, ShipConfig } from './types.ts';
@@ -170,7 +170,7 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
 function questActions(c: Campaign, q: QuestState): MapAction[] {
   const { fight, lend: turns, choose: endings } = stepOf(c, q), names = (id: string) => c.ships.find((s) => s.id === id)!.name;
   if (fight) return mayFight(c, q) ? [{ id: `quest-${q.id}`, label: questText(c, q, fight.name), fights: hasFoes(c, q), run: (x) => x.fightFor(q) }] : [];
-  if (turns) return mayLend(c) ? [...new Set(c.state.fleet.map((s) => s.id))].reverse().map((id) => ({ id: `lend-${id}`, label: `Lend the ${names(id)}`, run: (x) => lend(x, q, id) })) : [];
+  if (turns) return mayLend(c) ? [...new Set(c.state.fleet.map((s) => s.id))].reverse().map((id) => ({ id: `lend-${id}`, label: `Lend ${toLend(c, id)?.name ? `${toLend(c, id)!.name}, the ` : 'the '}${names(id)}`, run: (x) => lend(x, q, id) })) : [];
   return (endings ?? []).map((e, i) => ({ id: `quest-${q.id}-${i}`, label: questText(c, q, e.name), run: (x) => choose(x, q, i) }));
 }
 

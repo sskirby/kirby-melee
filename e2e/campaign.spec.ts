@@ -197,4 +197,30 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await page.locator('#fleet li').first().hover();
   await expect(page.locator('#ship-tip')).toContainText('Bigger engine, Gyros, Efficient weapons');
   await expect(page.locator('#ship-tip')).toContainText(/Turn\s*300/);
+  // An ace's card says what kind of ship it is, on the map and in the menu.
+  await page.evaluate(() => { const g = window.kirbyMelee, s = g.campaign!.state; s.improved = {}; s.offers = []; Object.assign(s.fleet[0], { name: 'Old Grudge', perk: 'reactor' }); g.showImprovements(null); });
+  await page.mouse.move(1, 1);
+  await page.locator('#fleet li').first().hover();
+  await expect(page.locator('#ship-tip')).toContainText('Iron Swarm, Tuned reactor');
+  await expect(page.locator('#ship-tip')).toContainText('Old Grudge');
+  // With many wins to an ace, how many there are is a number: stars would run over the crew.
+  const wide = () => page.locator('#fleet li [title$="then it is an ace"]').first().evaluate((el) => el.scrollWidth - el.clientWidth);
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.fleet[1].wins = 2; g.render(); });
+  expect(await wide()).toBeLessThanOrEqual(0);
+  await page.evaluate(() => { const g = window.kirbyMelee; (g.campaign!.rules.aces as { wins: number }).wins = 12; g.campaign!.state.fleet[1].wins = 11; g.render(); });
+  await expect(page.locator('#fleet')).toContainText('★ 11/12');
+  expect(await wide()).toBeLessThanOrEqual(0);
+  // Buying a part with the keyboard leaves the focus where it is.
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.metal = 99; g.showList('ark'); });
+  await page.locator('#refit-docks').press('Enter');
+  await expect(page.locator('#refit-docks')).toHaveText('Aboard');
+  await expect(page.locator('#refit-docks')).toBeFocused();
+  // A double click on a perk is for one ace, not also for the next.
+  await page.evaluate(() => { const g = window.kirbyMelee; for (const s of g.campaign!.state.fleet) Object.assign(s, { name: s.id, perk: undefined, perks: ['gyros', 'engine', 'bunks'] }); g.showList('ace'); });
+  await page.waitForTimeout(500); // (as long as it takes to look at the list)
+  await page.locator('#perk-gyros').dblclick();
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.map((s) => s.perk))).toEqual(['gyros', undefined, undefined]);
+  await page.evaluate(() => window.kirbyMelee.showMenu());
+  await page.locator('#campaign-panel li').first().hover();
+  await expect(page.locator('#ship-tip')).toContainText('Iron Swarm, Gyros');
 });

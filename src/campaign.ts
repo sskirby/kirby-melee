@@ -268,10 +268,14 @@ export class Campaign {
     for (const { adds = {} } of this.refits) for (const k of Object.keys(all) as (keyof typeof all)[]) all[k] += adds[k] ?? 0;
     return all;
   }
+  /** Every part there is. (Of those with the same id, only the first.) */
+  private get parts(): CampaignRefit[] { return this.rules.refits.filter(({ id }, i, all) => all.findIndex((r) => r.id === id) === i); }
   /** What the ark has that makes it better. */
-  get refits(): CampaignRefit[] { return this.rules.refits.filter((r) => this.state.refits?.includes(r.id)); }
+  get refits(): CampaignRefit[] { return this.parts.filter((r) => this.state.refits?.includes(r.id)); }
   /** What the player can see in the list: all but rare ones that nobody has found. */
-  get knownRefits(): CampaignRefit[] { return this.rules.refits.filter((r) => !r.rare || this.refits.includes(r) || this.state.plans?.includes(r.id)); }
+  get knownRefits(): CampaignRefit[] { return this.parts.filter((r) => !r.rare || this.refits.includes(r) || this.state.plans?.includes(r.id)); }
+  /** Is there a place on the map that has rare parts? */
+  get hasRareParts(): boolean { return this.parts.some((r) => !this.knownRefits.includes(r)) && this.state.places.some((p) => !p.held && this.kindOf(p).options.some(({ gives }) => gives?.refits || gives?.plans)); }
   canRefit(id: string): boolean {
     const one = this.knownRefits.find((r) => r.id === id);
     return this.free && !!one && !this.refits.includes(one) && this.state.metal >= one.metal;
@@ -279,7 +283,7 @@ export class Campaign {
   /** Buy a part that makes the ark better. Returns whether it could, or what came of it: with longer sensors it sees more from where it is. */
   refit(id: string): boolean | Outcome {
     if (!this.canRefit(id)) return false;
-    const one = this.rules.refits.find((r) => r.id === id)!;
+    const one = this.parts.find((r) => r.id === id)!;
     this.state.metal -= one.metal;
     return both(this.fit(one), this.look()) ?? true;
   }
@@ -289,13 +293,13 @@ export class Campaign {
     const { state } = this;
     (state.refits ??= []).push(id);
     if (state.probes && adds?.probes) state.probes = { ...state.probes, left: state.probes.left + adds.probes };
-    const aces = this.honourAll(state.fleet);
+    const aces = this.honourAll();
     return aces.length ? { ...nothing(), aces } : null;
   }
 
   /** Rare parts that the ark hasn't, drawn anew each time: first those that it has no plans of. */
   private rareParts(count: number): CampaignRefit[] {
-    const { plans = [] } = this.state, open = shuffled(this.rules.refits.filter((r) => r.rare && !this.refits.includes(r)), this.rngFor(REFIT_SEED));
+    const { plans = [] } = this.state, open = shuffled(this.parts.filter((r) => r.rare && !this.refits.includes(r)), this.rngFor(REFIT_SEED));
     return open.sort((a, b) => Number(plans.includes(a.id)) - Number(plans.includes(b.id))).slice(0, count);
   }
 
@@ -304,7 +308,8 @@ export class Campaign {
     const fitted = this.rareParts(refits), came = fitted.map((one) => this.fit(one)).reduce(both, null), known = this.state.plans ?? [];
     const found = this.rareParts(plans).filter((r) => !known.includes(r.id));
     if (found.length) this.state.plans = [...known, ...found.map((r) => r.id)];
-    return fitted.length || found.length ? both({ ...nothing(), ...(fitted.length ? { fitted } : {}), ...(found.length ? { plans: found } : {}) }, came) : null;
+    if (!fitted.length && !found.length) return null;
+    return both({ ...nothing(), ...(fitted.length ? { fitted } : {}), ...(found.length ? { plans: found } : {}) }, fitted.length ? both(came, this.look()) : came);
   }
 
   /** What the config says of a place. */
@@ -688,14 +693,14 @@ export class Campaign {
     return typeof cause === 'object' && 'quest' in cause ? questsOf(this).find((q) => q.id === cause.quest)! : null;
   }
 
-  /** The battle is over, with this much crew left in each ship of both sides (`crewLeft`). Returns what came of it. */
-  settle([ours, theirs]: readonly (readonly number[])[]): Outcome {
+  /** The battle is over, with this much crew left in each ship of both sides (`crewLeft`), after this many of ours came in (`flewIn`). Returns what came of it. */
+  settle([ours, theirs]: readonly (readonly number[])[], flew = this.rules.wing): Outcome {
     const { state } = this, cause = state.battle;
     if (!cause) throw new Error('There is no battle to settle.');
     const quest = this.questOf(cause);
-    if (quest) return this.settleQuest(quest, ours, theirs);
+    if (quest) return this.settleQuest(quest, ours, theirs, flew);
     state.battle = null;
-    const at = this.foughtAt(cause), { lost, rescued, ...home } = this.comeHome(ours, theirs.every((n) => !(n > 0)));
+    const at = this.foughtAt(cause), { lost, rescued, ...home } = this.comeHome(ours, flew, theirs.every((n) => !(n > 0)));
     const beaten = (at ? at.place.guards[at.option] : state.escorts).filter((_, i) => !(theirs[at ? i : i + 1] > 0));
     /** Nothing is won, but for scans of the ships that were beaten. */
     const none = (): Outcome => ({ metal: 0, crew: rescued, blueprints: this.scan(beaten), lost, ...home, ...this.scanned(beaten) });
@@ -718,26 +723,25 @@ export class Campaign {
     }
     // (The scans first: what the place gives may be for a ship that they make a blueprint of, or another than that.)
     const learnt = this.scan(beaten), gained = this.gain(place, option, guards);
-    return { ...gained, crew: gained.crew + rescued, lost, ...home, blueprints: [...learnt, ...gained.blueprints], ...this.scanned(beaten) };
+    return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...this.scanned(beaten) }, gained)!;
   }
 
   /**
-   * The fleet after a battle, with this much crew left in its first ships: the others weren't in it. Returns those lost (ids),
+   * The fleet after a battle, with this much crew left in its first ships, of which this many came in. Returns those lost (ids),
    * people who came aboard the ark, and what else there is to tell.
    */
-  private comeHome(crew: readonly number[], won: boolean): Pick<Outcome, 'lost' | 'saved' | 'aces' | 'gone'> & { rescued: number } {
+  private comeHome(crew: readonly number[], flew: number, won: boolean): Pick<Outcome, 'lost' | 'saved' | 'aces' | 'gone'> & { rescued: number } {
     const { state } = this, flown = state.fleet.slice(0, crew.length), sunk = flown.filter((_, i) => !(crew[i] > 0)), lost = sunk.map((s) => s.id);
     // (Crew that a ship took from others and has no place for go to the ark.)
     const full = flown.map((s) => this.builtAs(s).crew), rescued = full.reduce((sum, most, i) => sum + Math.max(0, crew[i] - most), 0);
     const dead = flown.reduce((sum, s, i) => sum + Math.max(0, s.crew - crew[i]), 0), saved = Math.floor(dead * Math.min(1, this.refits.reduce((sum, r) => sum + (r.saves ?? 0), 0)));
-    // (Each ship that is lost brings another in from the reserve.)
-    const fought = flown.slice(0, this.rules.wing + sunk.length).filter((s) => !sunk.includes(s));
+    const fought = flown.slice(0, flew).filter((s) => !sunk.includes(s));
     flown.forEach((s, i) => { s.crew = Math.min(full[i], crew[i]); });
     state.fleet = state.fleet.filter((s) => !sunk.includes(s));
     state.crew += rescued + saved;
     if (lost.length) (state.wrecked ??= []).push(...lost);
     if (won) for (const s of fought) s.wins = (s.wins ?? 0) + 1;
-    const aces = this.honourAll(fought), gone = sunk.flatMap((s) => s.name ?? []);
+    const aces = this.honourAll(), gone = sunk.flatMap((s) => s.name ?? []);
     return { lost, rescued, ...(saved ? { saved } : {}), ...(aces.length ? { aces } : {}), ...(gone.length ? { gone } : {}) };
   }
 
@@ -746,14 +750,16 @@ export class Campaign {
 
   /** How many battles a ship has to win to be an ace. */
   get winsForAce(): number { return Math.max(1, this.refits.reduce((n, r) => n - (r.soonerAces ?? 0), this.rules.aces.wins)); }
-  private honourAll(ships: readonly FleetShip[]): Ace[] { return ships.filter((s) => !s.name && (s.wins ?? 0) >= this.winsForAce).map((s) => this.honour(s)); }
+  /** Also those that are lent, or have had enough wins since a tweak or a part asks for fewer. */
+  private honourAll(): Ace[] { return this.allShips.filter((s) => !s.name && (s.wins ?? 0) >= this.winsForAce).map((s) => this.honour(s)); }
 
   /** Make a ship an ace: it gets a name that no other has, and perks to choose one of. */
   private honour(ship: FleetShip): Ace {
-    const { names, choices } = this.rules.aces, taken = this.allShips.map((s) => s.name), rng = this.rngFor(ACE_SEED + this.state.battles * 7 + this.state.fleet.indexOf(ship));
-    const open = names.filter((n) => !taken.includes(n)), built = this.builtOf(ship.id), has = this.improvementsOf(ship.id);
-    ship.name = shuffled(open.length ? open : names, rng)[0];
-    const perks = shuffled(this.perks.filter((p) => suits(built, p) && has.filter((i) => i.id === p.id).length < p.limit), rng).slice(0, choices);
+    const { names, choices } = this.rules.aces, taken = this.allShips.map((s) => s.name), rng = this.rngFor(ACE_SEED + this.state.battles * 7 + this.allShips.indexOf(ship));
+    const good = names.filter(Boolean), open = good.filter((n) => !taken.includes(n)), built = this.builtOf(ship.id);
+    ship.name = shuffled(open.length ? open : good, rng)[0] ?? this.shipOf(ship.id)!.name;
+    // (Whatever its blueprint has of the same: a perk comes on top.)
+    const perks = shuffled(this.perks.filter((p) => suits(built, p)), rng).slice(0, choices);
     if (perks.length) ship.perks = perks.map((p) => p.id);
     return { id: ship.id, name: ship.name };
   }
@@ -768,22 +774,29 @@ export class Campaign {
   choosePerk(id: string): boolean {
     const { ship } = this.newAce ?? {};
     if (!ship?.perks!.includes(id)) return false;
-    const before = this.builtAs(ship).crew;
-    ship.perk = id;
-    delete ship.perks;
-    ship.crew += Math.max(0, this.builtAs(ship).crew - before);
+    this.rebuild([ship], () => { ship.perk = id; delete ship.perks; });
     return true;
+  }
+  /** Change what these ships are like. Crew for new bunks come with it, and those that have no bunk any more go to the ark. */
+  private rebuild(ships: readonly FleetShip[], change: () => void): void {
+    const had = ships.map((s) => this.builtAs(s).crew);
+    change();
+    for (const [i, ship] of ships.entries()) {
+      const full = this.builtAs(ship).crew, crew = clamp(ship.crew + Math.max(0, full - had[i]), 1, full);
+      this.state.crew += Math.max(0, ship.crew - crew);
+      ship.crew = crew;
+    }
   }
   perkOf({ perk }: FleetShip): GauntletUpgrade | undefined { return this.perks.find((p) => p.id === perk); }
 
   /** The battle of a quest is over. It is won once all others are gone, if a ship that is borrowed for it is still there. Otherwise that was the quest. */
-  private settleQuest(q: QuestState, ours: readonly number[], theirs: readonly number[]): Outcome {
+  private settleQuest(q: QuestState, ours: readonly number[], theirs: readonly number[], flew: number): Outcome {
     const { state } = this, { fly, ship } = stepOf(this, q).fight!, borrowed = fly === 'ship';
     const beaten = [...(ship ? [q.ship!] : []), ...q.guards!].filter((_, i) => !(theirs[i] > 0));
     state.battle = null;
-        if (borrowed && ours[0] > 0) q.crew = Math.min(this.builtOf(q.ship!).crew, ours[0]);
+    if (borrowed && ours[0] > 0) q.crew = Math.min(this.builtOf(q.ship!).crew, ours[0]);
     const learnt = this.scan(beaten), won = beaten.length === theirs.length && (!borrowed || ours[0] > 0);
-    const { lost, rescued, ...home } = borrowed ? { lost: [], rescued: 0 } : this.comeHome(ours, won);
+    const { lost, rescued, ...home } = borrowed ? { lost: [], rescued: 0 } : this.comeHome(ours, flew, won);
     const came = won ? advance(this, q) : both({ ...nothing(), quests: [fail(this, q)] }, this.fallBack());
     return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...(won ? { won } : {}), ...this.scanned(beaten) }, came)!;
   }
@@ -881,13 +894,8 @@ export class Campaign {
   /** Give a blueprint one of the improvements on offer. The ships of that kind in the fleet get it at once, and crew for new bunks with it. */
   improve(id: string, improvement: string): boolean {
     if (!this.canImprove(id, improvement)) return false;
-    const { state } = this, those = this.allShips.filter((s) => s.id === id), had = those.map((s) => this.builtAs(s).crew);
-    ((state.improved ??= {})[id] ??= []).push(improvement);
-    for (const [i, ship] of those.entries()) {
-      const full = this.builtAs(ship).crew, crew = clamp(ship.crew + Math.max(0, full - had[i]), 1, full);
-      state.crew += Math.max(0, ship.crew - crew); // (those that have no bunk any more)
-      ship.crew = crew;
-    }
+    const { state } = this, those = this.allShips.filter((s) => s.id === id);
+    this.rebuild(those, () => { ((state.improved ??= {})[id] ??= []).push(improvement); });
     // On to the next, if a blueprint can still take one of those.
     state.offers = state.offers!.slice(1);
     this.tidy();
@@ -1104,15 +1112,18 @@ function drawPlaces(rules: CampaignConfig, ships: readonly ShipConfig[], ark: He
   return places;
 }
 
+/** How many ships of a side came into a battle: one that is lost only brings in the next after a while. */
+export const flewIn = (world: World, side: number): number => 1 + Math.max(...world.ships.filter((s) => s.side === side).map((s) => s.nth));
+
 /**
  * How much crew each ship of a side has left after a battle, in the order of its fleet: 0 for those that were lost, and
  * all they came with for those that never flew. Crew still out in drones fly home.
  */
 export function crewLeft(world: World, side: number): number[] {
-  const flown = world.ships.filter((s) => s.side === side), last = Math.max(...flown.map((s) => s.nth));
+  const flown = world.ships.filter((s) => s.side === side), flew = flewIn(world, side);
   const fleet: readonly FittedShip[] = world.fleets[world.ships.indexOf(flown[0])];
   return fleet.map((cfg, nth) => {
-    if (nth > last) return cfg.aboard ?? cfg.crew;
+    if (nth >= flew) return cfg.aboard ?? cfg.crew;
     const ship = flown.find((s) => s.nth === nth && s.alive);
     if (!ship) return 0;
     const out = world.drones.filter((d) => d.alive && d.owner === ship && d.ab.crewFromShip).reduce((sum, d) => sum + Math.max(0, Math.round(d.crew)), 0);
