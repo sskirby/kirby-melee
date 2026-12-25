@@ -1,6 +1,6 @@
 // The menu and the overlays (drawn by src/ui.tsx) follow the game's state and drive it with clicks.
 import { test, expect, openGame } from './fixtures.ts';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1400, height: 900 } });
 
@@ -51,13 +51,17 @@ test('the team picker changes budget and shows the stat card on hover', async ({
   await p1.getByRole('button', { name: 'New team' }).click();
   await expect(first).toContainText(name);
   await expect(keep).toHaveText('Kept');
-  // A pen's tap on the ship is for its stats.
-  const { x, y } = (await first.boundingBox())!, pen = await page.context().newCDPSession(page);
-  for (const type of ['mousePressed', 'mouseReleased'] as const) await pen.send('Input.dispatchMouseEvent', { type, x: x + 20, y: y + 10, button: 'left', clickCount: 1, pointerType: 'pen' });
+  // A pen's tap on the ship is for its stats, and its next on the card closes them. (Not the mouse:
+  // coming over the card is a hover over no ship, which closes it before a click can land.)
+  const pen = await page.context().newCDPSession(page);
+  const penTap = async (on: Locator) => {
+    const { x, y } = (await on.boundingBox())!;
+    for (const type of ['mousePressed', 'mouseReleased'] as const) await pen.send('Input.dispatchMouseEvent', { type, x: x + 20, y: y + 10, button: 'left', clickCount: 1, pointerType: 'pen' });
+  };
+  await penTap(first);
   await expect(page.locator('#ship-tip')).toContainText('Tap to close');
   await expect(keep).toHaveText('Kept');
-  await page.locator('#ship-tip').click();
-  await page.mouse.move(700, 5);
+  await penTap(page.locator('#ship-tip'));
   await expect(page.locator('#ship-tip')).toHaveCount(0);
 });
 
