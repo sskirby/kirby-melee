@@ -462,18 +462,38 @@ test('the timer notes what it deleted, and one part that fails stops no other an
   await s.timer(midnight);
   let now = await health();
   assert.deepEqual([now.cleanUp, now.runs!.overdue], [{ at: midnight, deleted: 3 }, { runs: 0, days: 0 }]);
+  // A run that came just after the timer went off has not waited less than no time.
+  await s.post({ ...RUN, name: 'Pilot' });
+  await s.settled();
+  await s.query('UPDATE runs SET sent_at = ? WHERE seed = ? AND points = ?', midnight + 20_000, RUN.seed, RUN.points);
+  await s.timer(midnight);
+  assert.deepEqual((await health()).runs!.waiting, { runs: 1, oldest: 0 });
   // From here on nothing can be deleted.
   await add(2000, 2, old, today - 7);
   await s.query(`CREATE TRIGGER stuck BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT, 'stuck'); END`);
   await add(3000, 1, old, null);
-  await s.post({ ...RUN, name: 'Pilot' });
-  await s.settled();
   github.asked = 0;
   for (let at = midnight + DAY; at < midnight + DAY + 60 * 60_000; at += 5 * 60_000) await s.timer(at);
   assert.equal(github.asked, 12, 'the check is started all the same');
   assert.deepEqual(github.reports, ['The leaderboard\'s timer could not delete old days', 'The leaderboard\'s timer could not delete runs that are on no list']);
   now = await health();
   assert.deepEqual([now.cleanUp!.at, now.runs!.at, now.runs!.overdue], [midnight, midnight + DAY, { runs: 2, days: 0 }]);
+  // Nor can GitHub be reached, or the numbers be noted.
+  await s.query('DROP TRIGGER stuck');
+  await s.query(`INSERT INTO days (day, seed, ship, opponents) VALUES (?, 1, 's', '[]')`, today - 7);
+  await s.query('DROP TABLE health');
+  github.reports = [];
+  github.answers = Promise.reject(new Error('no connection'));
+  github.answers.catch(() => {});
+  const { fetch } = globalThis, told: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (!new URL(url).hostname.endsWith('.sentry.io')) return fetch(url, init);
+    told.push(JSON.parse((init.body as string).split('\n')[2]).message);
+    return new Response('{}');
+  });
+  for (let at = midnight + DAY + 60 * 60_000; at < midnight + DAY + 2 * 60 * 60_000; at += 5 * 60_000) await s.timer(at);
+  assert.deepEqual(told, ['The leaderboard\'s timer could not start the check', 'The leaderboard\'s timer could not count the runs']);
+  assert.deepEqual([...await s.query('SELECT day FROM days'), ...await s.query('SELECT id FROM runs WHERE day IS NOT NULL')], []);
 });
 
 test('Cloudflare has a timer that goes off as often as the service expects', () => {

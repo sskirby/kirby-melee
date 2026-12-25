@@ -163,7 +163,7 @@ interface Counts {
   waiting: { runs: number; oldest: number | null };
   /** The same for those whose replay broke down, which are tried again an hour later. */
   retrying: { runs: number; oldest: number | null };
-  /** The runs that went live in the last 24 hours, how many of them only at a later try, and how long after they were sent the others did. */
+  /** The runs that went live in the last 24 hours, how many of those after a replay that broke down, and how long after they were sent the others did. */
   live: { runs: number; retried: number; median: number | null; slowest: number | null };
   /** The runs that failed their check in the last 24 hours, by why. */
   failed: { problem: string; runs: number }[];
@@ -184,7 +184,8 @@ async function count(env: Env, now: number): Promise<void> {
   const all = async <T>(sql: string, ...values: number[]) => (await env.DB.prepare(sql).bind(...values).all<T>()).results;
   const wait = async (which: string) => {
     const [{ runs, first }] = await all<{ runs: number; first: number | null }>(`SELECT COUNT(*) AS runs, MIN(sent_at) AS first FROM runs WHERE status = 'unchecked' AND ${which}`);
-    return { runs, oldest: first === null ? null : seconds(now - first) };
+    // (One may have come since the timer went off.)
+    return { runs, oldest: first === null ? null : Math.max(0, seconds(now - first)) };
   };
   const live = await all<{ ms: number; breakdowns: number }>(`SELECT checked_at - sent_at AS ms, breakdowns FROM runs WHERE status = 'shown' AND checked_at >= ? ORDER BY ms`, since);
   const took = live.filter((r) => !r.breakdowns).map((r) => seconds(r.ms));

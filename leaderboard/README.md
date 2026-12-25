@@ -104,7 +104,7 @@ A nightly health check, a scheduled task of the owner's outside this repository,
 | `runs.at` | When the rest of `runs` was counted, in ms since 1970 | In the last hour or so |
 | `runs.waiting` | Runs not checked yet, and the seconds the oldest has waited | None, or a few minutes |
 | `runs.retrying` | The same for runs whose replay broke down | None, or up to three hours |
-| `runs.live` | Runs that went live in the last 24 hours, how many of them only at a later try, and the seconds the others took: the middle one and the slowest | About a minute |
+| `runs.live` | Runs that went live in the last 24 hours, how many of those after a replay that broke down, and the seconds the others took: the middle one and the slowest | About a minute |
 | `runs.failed` | Runs that failed their check in the last 24 hours, by reason | None |
 | `runs.stored` | All runs by status, how many of them are daily ones, and the size of their keys in bytes | At most about 1,000 `failed`, and 500 `unchecked` |
 | `runs.overdue` | Daily runs and days that should have been deleted | 0 |
