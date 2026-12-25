@@ -565,6 +565,7 @@ The keyboard keys a player has until they pick others on the Settings page's Key
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `replay` | On the result screen: watch the end of the fight again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `ark` | In a battle of the campaign: call the ark for help, and then 1, 2 or 3 for which. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `settings` | On every screen but a fight: open the Settings page, and close it again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
 ## `config/sound.json`
 

@@ -465,6 +465,7 @@ export interface ControlsConfig {
   mode?: KeyCode;
   replay?: KeyCode;
   ark?: KeyCode;
+  settings?: KeyCode;
 }
 
 /** The net.json settings that decide the input delay: the host's apply to both players (StartInfo.tune). */

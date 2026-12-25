@@ -4,6 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Game } from './main.ts';
 import { KEY_LAYOUTS } from './key-layouts.ts';
+import { keyLabel } from './key-letters.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
 import { DETAILS, settings, type Detail, type Settings } from './settings.ts';
 import { SidePage } from './side-page.tsx';
@@ -29,7 +30,7 @@ const GearIcon = ({ className }: { className: string }) => (
 
 /** Beside the speaker on every screen but a fight. It closes the page too. */
 export const SettingsGear = ({ g }: GameProps) => (
-  <Button id="btn-settings" aria-label="Settings" title="Settings" aria-pressed={g.sidePage === 'settings'} className={cx('flex items-center bg-space/65 px-2.5 py-[5px]', g.sidePage === 'settings' && 'border-gold text-gold')} onClick={() => g.openSidePage(g.sidePage === 'settings' ? null : 'settings')}><GearIcon className="size-5" /></Button>);
+  <Button id="btn-settings" aria-label="Settings" title={g.settingsKey && !g.touchUi ? `Settings (${keyLabel(g.settingsKey)})` : 'Settings'} aria-pressed={g.sidePage === 'settings'} className={cx('flex items-center bg-space/65 px-2.5 py-[5px]', g.sidePage === 'settings' && 'border-gold text-gold')} onClick={() => g.toggleSettings()}><GearIcon className="size-5" /></Button>);
 
 /** Low enough on a phone for all of it to fit. */
 const LOW = 'phone:py-1 phone:[&>h2]:mb-0 phone:[&>h2]:text-sm';

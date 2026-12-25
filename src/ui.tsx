@@ -14,7 +14,7 @@ import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } fr
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { isTextBox } from './input.ts';
+import { isFunctionKey, isTextBox } from './input.ts';
 import { keyLabel } from './key-letters.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
@@ -689,6 +689,7 @@ function ShipList({ g, i }: PlayerProps) {
 
 /** Typing in a filter box presses none of the game's keys. Enter picks the first ship found, and Esc shows them all again; both leave the box. */
 function filterKey(g: Game, i: number, e: ReactKeyboardEvent<HTMLInputElement>) {
+  if (isFunctionKey(e.code)) return;
   e.stopPropagation();
   // (229: Safari's Enter that accepts what an input method composed.)
   if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || (e.key !== 'Enter' && e.key !== 'Escape')) return;
@@ -1180,7 +1181,7 @@ function Online({ g }: GameProps) {
                      onFocus={() => { clearTimeout(down.current); setTyping(window.matchMedia('(pointer: coarse)').matches); }}
                      // Not at once: a tap on Join or Cancel takes the focus first, and its button must not move from under the finger.
                      onBlur={() => { down.current = setTimeout(() => setTyping(false), 300); }}
-                     onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
+                     onKeyDown={(e) => { if (e.code !== 'Escape' && !isFunctionKey(e.code)) e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
               <Button type="submit">Join</Button>
             </form>
           </div>)}
