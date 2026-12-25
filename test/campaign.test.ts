@@ -155,7 +155,7 @@ test('a battle starts with the fleet as it is, and nothing else can be done unti
   assert.deepEqual([start.map((s) => s.id), sides, skills], [['iron_swarm', 'chrome_raider', 'iron_swarm', 'iron_swarm'], [0, 0, 1, 1], ['normal', 'normal', 'easy', 'easy']]);
   assert.deepEqual(teamFleets[0].map((s) => s.aboard), [8, 5]);
   assert.deepEqual(worldOf(game, c.battle!).ships.map((s) => s.crew), [8, 5, 8, 8]);
-  assert.deepEqual([c.endTurn(), c.canBuild('iron_swarm'), c.fill(c.state.fleet[1]), c.movesLeft, c.act(0)], [false, false, 0, 0, null]);
+  assert.deepEqual([c.endTurn(), c.canBuild('iron_swarm'), c.fillAll(), c.movesLeft, c.act(0)], [false, false, 0, 0, null]);
   assert.deepEqual(c.battle, c.battle, 'the same whenever it is asked for');
 });
 
@@ -318,6 +318,18 @@ test('the ark crews a ship that has lost some, as far as its people go, and any 
   assert.equal(c.fill(first), 0);
   c.lead(second);
   assert.deepEqual(c.state.fleet, [second, first]);
+});
+
+test('the ark crews the whole fleet at once, the first ships first if it has too few people', () => {
+  const c = Campaign.start(rules(), ships, 1), [first, second] = c.state.fleet;
+  Object.assign(first, { crew: 3 });
+  Object.assign(second, { crew: 2 });
+  c.state.crew = swarm.crew - 3 + 4;
+  assert.equal(c.fillAll(), swarm.crew - 3 + 4);
+  assert.deepEqual([first.crew, second.crew, c.state.crew], [swarm.crew, 6, 0]);
+  c.state.crew = 100;
+  assert.deepEqual([c.fillAll(), c.fillAll()], [raider.crew - 6, 0]);
+  assert.equal(c.state.crew, 100 - (raider.crew - 6));
 });
 
 // ---------------------------------------------------------------- saving

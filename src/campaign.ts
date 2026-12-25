@@ -716,15 +716,21 @@ export class Campaign {
     return true;
   }
 
+  /** How many people a ship of the fleet has lost. */
+  shortOf(ship: FleetShip): number { return Math.max(0, this.builtOf(ship.id).crew - ship.crew); }
+
   /** Send people from the ark to a ship that has lost some, as many as it needs or there are. Returns how many went. */
   fill(ship: FleetShip): number {
     const { state } = this;
     if (!this.free || !state.fleet.includes(ship)) return 0;
-    const sent = clamp(this.builtOf(ship.id).crew - ship.crew, 0, state.crew);
+    const sent = clamp(this.shortOf(ship), 0, state.crew);
     ship.crew += sent;
     state.crew -= sent;
     return sent;
   }
+
+  /** The same for the whole fleet, in its order: where there are too few people, those that fly first come first. */
+  fillAll(): number { return this.state.fleet.reduce((sent, ship) => sent + this.fill(ship), 0); }
 
   /** Lists of improvements to choose from, of those that any of the blueprints can take. */
   private offer(count: number): void {

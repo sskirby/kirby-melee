@@ -46,7 +46,7 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
       const ids = [...state.fleet.map((s) => s.id), ...state.blueprints], pick = c.choices.flatMap(({ id }) => ids.flatMap((ship) => (c.canImprove(ship, id) ? [{ ship, id }] : [])))[0];
       if (!pick || !c.improve(pick.ship, pick.id)) break;
     }
-    for (const s of state.fleet) c.fill(s);
+    c.fillAll();
     for (;;) {
       const best = state.blueprints.filter((id) => c.canBuild(id)).sort((a, b) => c.costOf(b).metal - c.costOf(a).metal)[0];
       if (!best) return;

@@ -460,7 +460,8 @@ export class Game extends MatchFlow {
   /** Have the renderer show this world, with the camera on its ships. */
   private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
-    this.renderer.ownSeats = new Set(this.playersHere());
+    const own = this.renderer.ownSeats = new Set(this.playersHere());
+    this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a ring on each, none stands out)
     this.renderer.updateCamera(world, 0, true);
   }
 
@@ -716,6 +717,12 @@ export class Game extends MatchFlow {
     this.probing = false;
     super.onMap(what, crewFlies);
     if (this.campaign && (this.campaign.state.ark !== at || this.campaign.caughtBy)) this.mapCursor = null; // on to where the ark is now, or who caught it
+  }
+
+  /** The same for the buttons of the fleet. What the map says above them stays, so that they don't move away from under the finger. */
+  onFleet(what: (campaign: Campaign) => unknown): void {
+    const { improvedNow, campaignNews } = this;
+    this.onMap((c) => { what(c); this.improvedNow = improvedNow; return campaignNews; });
   }
 
   /** On the campaign's map: either player's keys move the cursor, Space does the first thing there is to do there, and Enter ends the turn: apart, so that nobody ends one by mistake. */

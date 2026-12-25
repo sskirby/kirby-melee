@@ -228,12 +228,19 @@ function QuestList({ g, c }: MapProps) {
     </section>);
 }
 
+/** The small buttons of the fleet. */
+const SMALL = 'px-1.5 py-0.5 text-xs whitespace-nowrap phone:text-2xs';
+
 /** The fleet: who flies, who waits in reserve, and the crew each ship has left. */
 function FleetList({ g, c }: MapProps) {
-  const { fleet } = c.state, { wing } = c.rules;
+  const { fleet, crew } = c.state, { wing } = c.rules, short = fleet.map((f) => c.shortOf(f)).filter((n) => n > 0), all = short.reduce((sum, n) => sum + n, 0);
   return (
     <section id="fleet" className="flex flex-col gap-1.5">
-      <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your fleet, {fleet.length > c.rules.ark.docks ? `${fleet.length} ships with ${c.rules.ark.docks} docks` : `${fleet.length} of ${c.rules.ark.docks} docks`}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your fleet, {fleet.length > c.rules.ark.docks ? `${fleet.length} ships, ${c.rules.ark.docks} docks` : `${fleet.length} of ${c.rules.ark.docks} docks`}</h3>
+        {/* (No taller than the line it is on, so that the ships below stay where they are when it comes and goes.) */}
+        {short.length > 1 && !c.state.battle && <Button id="map-crew-all" className={cx(SMALL, '-my-1')} disabled={!crew} title={`Send up to ${all} people from the ark, to the first ships of your fleet first`} onClick={() => g.onFleet((x) => x.fillAll())}>Crew all +{Math.min(all, crew)}</Button>}
+      </div>
       {fleet.length === 0 && <p className="m-0">No ships. Build some.</p>}
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {fleet.map((f, i) => <FleetCard key={i} g={g} c={c} f={f} role={!i && !g.crewFlies ? 'You' : i < wing ? 'Wing' : 'Reserve'} first={!i} />)}
@@ -242,7 +249,7 @@ function FleetList({ g, c }: MapProps) {
 }
 
 function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: string; first: boolean }) {
-  const s = c.builtOf(f.id), short = s.crew - f.crew, small = 'px-1.5 py-0.5 text-xs whitespace-nowrap phone:text-2xs';
+  const s = c.builtOf(f.id), short = c.shortOf(f);
   return (
     <Card data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
       <ShipPicture g={g} s={g.shipById(f.id)!} className="size-9 phone:size-7" />
@@ -252,8 +259,8 @@ function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: st
         {c.improvementsOf(s.id).length > 0 && <div className="mt-0.5 leading-none"><Improvements c={c} id={s.id} /></div>}
       </div>
       <span data-no-tip className="flex flex-none gap-1">
-        {short > 0 && !c.state.battle && <Button className={small} disabled={!c.state.crew} title={`Send up to ${short} people from the ark`} onClick={() => g.onMap((x) => x.fill(f))}>Crew +{Math.min(short, c.state.crew)}</Button>}
-        {!first && !c.state.battle && <Button className={small} title="Put this ship first: the one you fly" onClick={() => g.onMap((x) => x.lead(f))}>Lead</Button>}
+        {short > 0 && !c.state.battle && <Button className={SMALL} disabled={!c.state.crew} title={`Send up to ${short} people from the ark`} onClick={() => g.onFleet((x) => x.fill(f))}>Crew +{Math.min(short, c.state.crew)}</Button>}
+        {!first && !c.state.battle && <Button className={SMALL} title="Put this ship first: the one you fly" onClick={() => g.onFleet((x) => x.lead(f))}>Lead</Button>}
       </span>
     </Card>);
 }

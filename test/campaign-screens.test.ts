@@ -255,9 +255,31 @@ test('a battle won: the ships that are lost are gone, crew stays as it is, and t
   assert.equal(game.overlay, 'campaign');
   assert.match(p.text('hex-info'), new RegExp(`^${planet.name} ?Yours\\.`));
   assert.match(p.text('map-news'), /^You got/);
-  const [, brawler] = game.campaign!.state.fleet; // (read again from what is kept)
-  game.onMap((x) => x.lead(brawler));
+  const [, brawler] = game.campaign!.state.fleet, came = p.text('map-news'); // (read again from what is kept)
+  game.onFleet((x) => x.lead(brawler));
+  assert.equal(p.text('map-news'), came, 'what came of the battle stays, and with it the place of the buttons');
   assert.match(p.text('fleet'), /2 of 6 docks ?Starwing Brawler.*You.*Iron Swarm5 \/ 8 Wing ?Crew \+3 ?Lead/);
+});
+
+test('one button crews the whole fleet, where more than one ship has lost some and no battle waits', async () => {
+  const { p, c } = await campaign(), { fleet } = c.state, all = () => p.buttons('fleet').filter((b) => b.startsWith('Crew all'));
+  const lost = (...crew: number[]) => { fleet.forEach((f, i) => { f.crew = c.builtOf(f.id).crew - (crew[i] ?? 0); }); p.game.render(); };
+  assert.deepEqual(all(), [], 'nobody is missing');
+  lost(0, 3);
+  assert.deepEqual(all(), [], 'the ship\'s own button does');
+  lost(1, 3, 2);
+  assert.deepEqual(all(), ['Crew all +6']);
+  c.state.crew = 5;
+  p.game.render();
+  assert.deepEqual(all(), ['Crew all +5'], 'all there are');
+  c.state.crew = 0;
+  p.game.render();
+  assert.match(p.html('id="map-crew-all"'), /disabled=""/);
+  c.state.crew = 60;
+  arkAt(p, c, 'planet');
+  c.act(0);
+  p.game.render();
+  assert.deepEqual(all(), [], 'a battle waits');
 });
 
 test('a battle that nobody survives says so, and the way is clear', async () => {
@@ -472,7 +494,7 @@ test('a duel that is won is won, even if both ships are gone; and docks don\'t k
   c.state.fleet = Array.from({ length: c.rules.ark.docks + 2 }, () => ({ id: 'iron_swarm', crew: 5 }));
   c.state.quests = [{ id: 'last-duel', ship: 'kharr_raptor', step: 1, at: { ...c.state.ark }, until: 9, guards: [] }];
   p.game.render();
-  assert.match(p.text('fleet'), new RegExp(`Your fleet, ${c.rules.ark.docks + 2} ships with ${c.rules.ark.docks} docks`));
+  assert.match(p.text('fleet'), new RegExp(`Your fleet, ${c.rules.ark.docks + 2} ships, ${c.rules.ark.docks} docks`));
   p.press('Space');
   lose(p, 0, 1);
   assert.deepEqual(p.game.world!.winners(), []);
