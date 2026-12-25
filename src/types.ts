@@ -635,7 +635,7 @@ export interface CampaignGuards {
    */
   chance?: number;
   /** How many there are: near where the ark starts, and near the flagship. */
-  ships: NonNegativeRange;
+  ships: CountRange;
   /** The balance scores they may have. */
   score: NonNegativeRange;
   skill: Skill;
@@ -694,11 +694,11 @@ export interface CampaignConfig {
     sight: Count;
     signals: Count;
     docks: Count;
-    eachTurn: { metal: NonNegative; crew: NonNegative };
+    eachTurn: { metal: Count; crew: Count };
   };
   start: {
-    metal: NonNegative;
-    crew: NonNegative;
+    metal: Count;
+    crew: Count;
     ships: ShipId[];
   };
   /** @asType integer @minimum 1 @maximum 3 */

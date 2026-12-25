@@ -6,11 +6,33 @@ import type { CampaignConfig, ShipConfig } from './types.ts';
 
 const KEY = 'kirbyMelee.campaign';
 
-/** The campaign that is kept, or null if there is none, or none that these rules and ships allow (they may be tweaked: it stays kept). */
-export function loadCampaign(rules: CampaignConfig, ships: readonly ShipConfig[]): Campaign | null {
-  try { return parseCampaign(localStorage.getItem(KEY), rules, ships); } catch { return null; } // (blocked)
+export interface KeptCampaign {
+  campaign: Campaign | null;
+  /** There is one under way, but not one that these rules and ships allow: they were tweaked, or are of another release. It stays kept. */
+  unfit: boolean;
 }
 
-export function saveCampaign({ state }: Campaign): void {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* blocked or full: it lasts until the page closes */ }
+export class CampaignStore {
+  /** What the browser wouldn't take (storage blocked or full). It lasts until the page closes. */
+  private unsaved: string | null = null;
+
+  load(rules: CampaignConfig, ships: readonly ShipConfig[]): KeptCampaign {
+    let text = this.unsaved;
+    try { text ??= localStorage.getItem(KEY); } catch { /* blocked */ }
+    const campaign = parseCampaign(text, rules, ships);
+    return { campaign, unfit: !campaign && underWay(text) };
+  }
+
+  save({ state }: Campaign): void {
+    const text = JSON.stringify(state);
+    try { localStorage.setItem(KEY, text); this.unsaved = null; } catch { this.unsaved = text; }
+  }
+}
+
+/** Does this look like a campaign that isn't over? */
+function underWay(text: string | null): boolean {
+  try {
+    const state: unknown = JSON.parse(text ?? 'null');
+    return !!state && typeof state === 'object' && 'version' in state && 'over' in state && state.over === null;
+  } catch { return false; }
 }

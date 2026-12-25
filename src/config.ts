@@ -198,8 +198,8 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   const kinds = campaign.places.map((p) => p.id);
   problems.push(...kinds.flatMap((id, i): Problem[] => (kinds.indexOf(id) < i
     ? [{ where: `config/campaign.json: places[${i}].id`, message: `is the same as places[${kinds.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
-  const { start, dominion, flagship } = campaign;
-  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['flagship.ship', flagship.ship]];
+  const { ark, start, dominion, flagship } = campaign;
+  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship]];
   for (const [where, id] of named) {
     if (!ships.some((s) => s.id === id)) problems.push({ where: `config/campaign.json: ${where}`, message: `is "${id}", which is not a ship in the ship list`, harmless: true });
   }

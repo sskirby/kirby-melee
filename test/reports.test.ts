@@ -118,3 +118,18 @@ test('online games that go over a limit, in what they ask of the page or in time
   assert.deepEqual(over.map((a) => [a.limit, a.role, a.kind, a.mode, a.tweaked]), [['things', 'join', 'play', 'duel', 'no'], ['time', 'join', 'play', 'duel', 'yes']]);
   assert.ok(JSON.stringify(over[0]).includes(ships[0]));
 });
+
+test('a campaign is counted as it begins, and once as it ends', async () => {
+  const p = await openGame(), { game } = p, about = () => counted.filter((c) => /campaign\/(start|won|lost)/.test(c));
+  clearReports();
+  game.setMode('campaign');
+  for (const end of ['won', 'lost']) {
+    game.newCampaign(7);
+    const { state, rules } = game.campaign!;
+    Object.assign(state, { alarm: rules.alarm.max, fleet: end === 'won' ? state.fleet : [] });
+    game.onMap((c) => c.attackFlagship());
+    if (end === 'won') p.destroy(...game.world!.sides.flatMap((side, i) => (side ? [i] : [])));
+    assert.equal(game.state, 'over');
+  }
+  assert.deepEqual(about(), ['campaign/start', 'campaign/won', 'campaign/start', 'campaign/lost']);
+});

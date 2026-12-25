@@ -380,13 +380,15 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 
 - **The map** is dark where the ark hasn't been. A **?** is a signal: something is there. Click a hex, or move over the map with your flying keys, to read what
   is known of it; Enter or the big button does what can be done there. The ark goes a few hexes a turn and works at one place a turn.
-- **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Search wrecks and
-  beat ships to learn how to build more kinds.
+- **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Board derelicts and
+  beat patrols to learn how to build more kinds.
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first
   ship. The rest of the fleet comes in as ships are lost. A ship that is lost is gone, and crew stays lost until you send more from the ark.
   A battle that you leave halfway begins again.
 - **The flagship** waits at the far side with far more crew and energy than any other ship. Some planets weaken it once they are free. Whatever you do raises the
   **alarm**: when it is full, the flagship comes for you, and the ark is lost if your fleet is.
+
+A campaign that doesn't fit your tweaks any more, such as one with a ship you took out, stays kept until you undo them or start a new one.
 
 `config/campaign.json` sets the map, the places, the guards and what things cost. Every setting is in
 [docs/config-reference.md](docs/config-reference.md#configcampaignjson). The campaign isn't played online.

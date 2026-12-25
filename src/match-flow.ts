@@ -11,7 +11,7 @@ import { loadBestRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName,
 import { resultCue, type ResultCue } from './fight-cues.ts';
 import { Campaign, crewLeft as crewLeftIn, type Outcome } from './campaign.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
-import { loadCampaign, saveCampaign } from './saved-campaign.ts';
+import { CampaignStore } from './saved-campaign.ts';
 import { Daily } from './daily.ts';
 import { firstKept } from './day.ts';
 import { Leaderboard } from './leaderboard.ts';
@@ -153,6 +153,9 @@ export abstract class MatchFlow {
   campaign: Campaign | null = null;
   /** The campaign to go on with, played or not: the one this browser keeps. */
   keptCampaign: Campaign | null = null;
+  /** There is one, but it doesn't fit the ships and rules in use, so it can't be played for now. */
+  campaignUnfit = false;
+  private readonly campaigns = new CampaignStore();
   /** What came of the last thing the player did in it, until they do something else. */
   campaignNews: Outcome | null = null;
   /** The ark's crew flies the battles, and the player only watches. */
@@ -229,7 +232,7 @@ export abstract class MatchFlow {
     this.pair = [0, 1].map((i) => ({ ...this.firstChoice(i), team: [], filter: '' }));
     this.drawn = this.picks.map(() => this.randomShip());
     this.restoreChoices();
-    this.keptCampaign = loadCampaign(config.campaign, config.ships);
+    this.readCampaign();
   }
 
   // ---------------------------------------------------------------- what the page does (main.ts; never called while the constructor runs)
@@ -875,7 +878,7 @@ export abstract class MatchFlow {
     this.world = null;
     this.recording = this.replay = this.resultWorld = null;
     this.teamMatch = this.gauntlet = this.campaign = null; // its ships may not exist in this config
-    if (!this.online) this.keptCampaign = loadCampaign(campaign, ships);
+    if (!this.online) this.readCampaign();
     for (const p of [...this.pair, ...this.crowd]) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
       this.refit(p, this.online ? p.budget : p.chosen ?? this.usualBudget(p));
@@ -1138,8 +1141,17 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- campaign
 
+  /** Find the campaign that this browser keeps, under the rules in use now. */
+  private readCampaign(): void {
+    const { campaign, unfit } = this.campaigns.load(this.config.campaign, this.config.ships);
+    this.keptCampaign = campaign;
+    this.campaignUnfit = unfit;
+  }
+
   /** To the map: of the campaign under way, or of a new one if there is none or it is over. */
   private openCampaign(seed?: number): void {
+    this.readCampaign(); // (it may have gone on in another tab)
+    if (this.campaignUnfit) { this.showMenu(); return; } // which says so
     if (!this.keptCampaign || this.keptCampaign.state.over) { this.newCampaign(seed); return; }
     this.showMap(this.keptCampaign);
   }
@@ -1149,7 +1161,8 @@ export abstract class MatchFlow {
     countEvent('campaign/start');
     this.mode = 'campaign';
     this.keptCampaign = Campaign.start(this.config.campaign, this.config.ships, seed);
-    saveCampaign(this.keptCampaign);
+    this.campaignUnfit = false;
+    this.campaigns.save(this.keptCampaign);
     this.campaignNews = null;
     this.showMap(this.keptCampaign);
   }
@@ -1170,7 +1183,7 @@ export abstract class MatchFlow {
     if (!campaign || !this.choosing) return;
     const came = what(campaign);
     this.campaignNews = came && typeof came === 'object' ? came as Outcome : null;
-    saveCampaign(campaign);
+    this.campaigns.save(campaign);
     if (campaign.battle) this.startBattle(crewFlies);
     else if (campaign.state.over) this.campaignOver(campaign);
     else this.render();
@@ -1199,7 +1212,7 @@ export abstract class MatchFlow {
 
   private endBattle(campaign: Campaign, world: World): void {
     this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)]);
-    saveCampaign(campaign);
+    this.campaigns.save(campaign);
     if (campaign.state.over) countEvent(`campaign/${campaign.state.over}`);
     this.showResult();
   }
@@ -1208,8 +1221,10 @@ export abstract class MatchFlow {
   private campaignOver({ state }: Campaign): void {
     countEvent(`campaign/${state.over}`);
     this.state = 'over';
-    this.recording = null; // (there is no fight to watch again)
+    this.world = this.recording = this.resultWorld = null; // (there is no fight to look at)
+    this.fightNames = NO_NAMES;
     this.setOverlay('over');
+    this.playResult(resultCue([1], [0]));
   }
 
   // ---------------------------------------------------------------- going on
@@ -1233,7 +1248,7 @@ export abstract class MatchFlow {
     this.endTracking('finished');
     this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
     const { gauntlet, teamMatch, world } = this, winner = teamMatch?.winner ?? -1;
-    const winners = gauntlet ? [gauntlet.cleared ? 0 : 1] : !teamMatch ? world?.winners() ?? [] : winner < 0 ? [] : [winner];
+    const winners = gauntlet ? [gauntlet.cleared ? 0 : 1] : this.campaign?.state.over ? [this.campaign.state.over === 'won' ? 0 : 1] : !teamMatch ? world?.winners() ?? [] : winner < 0 ? [] : [winner];
     if (!gauntlet && !this.fightCrowd && (teamMatch ?? world)?.winner != null) this.tally = withResult(this.tally, winners[0] ?? -1);
     this.state = 'over';
     this.setOverlay('over');
@@ -1439,6 +1454,7 @@ export abstract class MatchFlow {
     if (!quiet) this.world = null; // what is left of the match may be broken, and showMenu starts a demo
     // A guest who played with the host's config goes back to their own.
     if (this.config.game !== this.ownConfig.game) { this.useGameConfig(this.ownConfig); if (quiet) this.startDemo(); }
+    if (o) this.readCampaign(); // (a host may have tweaked their own config)
     if (quiet) { this.render(); return; }
     this.restoreChoices(); // so was what the menu was set to
     this.showMenu();

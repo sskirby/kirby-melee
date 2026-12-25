@@ -226,6 +226,13 @@ test('a hull the game does not have is pointed out, but can be played with', asy
   assert.equal(await harmless({ [TALON]: { model: { type: 'toString' } } }), `${TALON}: model.type is "toString", which is not a hull the game has, so the ship looks like a fighter`);
 });
 
+test('a campaign has only whole amounts of metal and crew, and no more guards than a page can take', async () => {
+  const file = 'config/campaign.json', { campaign } = await load({}), [a] = campaign.places, [option] = a.options;
+  await assert.rejects(load({ [file]: { ark: { eachTurn: { metal: 2.5 } } } }), /ark\.eachTurn\.metal must be a whole number/);
+  await assert.rejects(load({ [file]: { start: { crew: 0.5 } } }), /start\.crew must be a whole number/);
+  await assert.rejects(load({ [file]: { places: [{ ...a, options: [{ ...option, guards: { ...option.guards, ships: [1, 1e9] } }] }] } }), /guards\.ships\[1\]/);
+});
+
 test('campaign settings that can not go together are pointed out, but can be played with', async () => {
   const { campaign } = await load({}), [a, b] = campaign.places, [option] = a.options, file = 'config/campaign.json';
   const odd = [{ ...a, where: [1, 0], options: [{ ...option, guards: { ...option.guards, score: [20, 10] } }] }, { ...b, id: a.id }];
@@ -239,6 +246,7 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'start.ships[0] is "somebody", which is not a ship in the ship list',
     'dominion[0] is "nobody", which is not a ship in the ship list',
     'flagship.ship is "ghost", which is not a ship in the ship list');
+  await said({ ark: { ship: 'raft' } }, 'ark.ship is "raft", which is not a ship in the ship list');
 });
 
 test('a broken file is an error, even one the game can do without', async () => {

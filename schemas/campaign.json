@@ -51,10 +51,10 @@
      "type": "object",
      "properties": {
       "metal": {
-       "$ref": "#/definitions/NonNegative"
+       "$ref": "#/definitions/Count"
       },
       "crew": {
-       "$ref": "#/definitions/NonNegative"
+       "$ref": "#/definitions/Count"
       }
      },
      "required": [
@@ -84,10 +84,10 @@
    "type": "object",
    "properties": {
     "metal": {
-     "$ref": "#/definitions/NonNegative"
+     "$ref": "#/definitions/Count"
     },
     "crew": {
-     "$ref": "#/definitions/NonNegative"
+     "$ref": "#/definitions/Count"
     },
     "ships": {
      "type": "array",
@@ -190,13 +190,13 @@
    "type": "string",
    "pattern": "^[A-Za-z0-9_-]{1,64}$"
   },
-  "NonNegative": {
-   "type": "number",
-   "minimum": 0
-  },
   "Positive": {
    "type": "number",
    "exclusiveMinimum": 0
+  },
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
   },
   "UpgradeStats": {
    "type": "object",
@@ -241,7 +241,7 @@
      "maximum": 1
     },
     "ships": {
-     "$ref": "#/definitions/NonNegativeRange",
+     "$ref": "#/definitions/CountRange",
      "description": "How many there are: near where the ark starts, and near the flagship."
     },
     "score": {
@@ -266,6 +266,15 @@
    "patternProperties": {
     "^_": {}
    }
+  },
+  "CountRange": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/Count"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
   },
   "NonNegativeRange": {
    "type": "array",

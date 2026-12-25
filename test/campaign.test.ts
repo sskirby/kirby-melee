@@ -235,6 +235,26 @@ test('when the alarm is full the flagship comes: only building is left, and losi
   assert.equal(c.battle, null);
 });
 
+test('the flagship beaten wins the campaign, even if an escort outlives the whole fleet', () => {
+  const c = there();
+  c.state.escorts = ['iron_swarm'];
+  c.state.alarm = c.rules.alarm.max;
+  assert.ok(c.attackFlagship());
+  c.settle([c.state.fleet.map(() => 0), [0, 5]]);
+  assert.equal(c.state.over, 'won');
+});
+
+test('the flagship has any number of escorts between the least and the most', () => {
+  const escorts: CampaignGuards = { ...guards, ships: [1, 3] }, r = rules({ flagship: { ...shipped.flagship, escorts } });
+  const numbers = Array.from({ length: 60 }, (_, seed) => Campaign.start(r, ships, seed).state.escorts.length);
+  assert.deepEqual([...new Set(numbers)].sort(), [1, 2, 3]);
+});
+
+test('a ship that has room for fewer people since the campaign was kept is full, no more', () => {
+  const c = there(), smaller = ships.map((s) => (s.id === swarm.id ? { ...s, crew: 5 } : s));
+  assert.deepEqual(parseCampaign(JSON.stringify(c.state), c.rules, smaller)!.state.fleet.map((s) => s.crew), [5, raider.crew]);
+});
+
 test('without a ship left the campaign is lost once the flagship comes', () => {
   const c = Campaign.start(rules(), ships, 1);
   c.state.fleet = [];

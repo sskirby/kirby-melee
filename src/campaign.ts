@@ -36,6 +36,8 @@ export type Cause = { option: number } | 'flagship';
 export interface CampaignState {
   version: 1;
   seed: number;
+  /** How wide the map is: `seen` counts by it. */
+  width: number;
   turn: number;
   metal: number;
   crew: number;
@@ -112,11 +114,11 @@ export class Campaign {
     const mine = rules.start.ships.flatMap((id) => ships.find((s) => s.id === id) ?? []).slice(0, rules.ark.docks);
     const fleet = mine.length ? mine : [cheapest(ships)];
     const campaign = new Campaign(rules, ships, {
-      version: 1, seed: seed >>> 0, turn: 1, metal: rules.start.metal, crew: rules.start.crew, alarm: 0,
+      version: 1, seed: seed >>> 0, width, turn: 1, metal: rules.start.metal, crew: rules.start.crew, alarm: 0,
       ark, from: ark, moved: 0, acted: false,
       fleet: fleet.map(({ id, crew }) => ({ id, crew })), blueprints: [...new Set(fleet.map((s) => s.id))],
       seen: [], noticed: [], places: drawPlaces(rules, ships, ark, flagship, rng), flagship,
-      escorts: drawGuards(rules.flagship.escorts, 1, rules, ships, rng), battle: null, battles: 0, over: null,
+      escorts: drawGuards(rules.flagship.escorts, rng(), rules, ships, rng), battle: null, battles: 0, over: null,
     });
     campaign.look();
     return campaign;
@@ -186,14 +188,19 @@ export class Campaign {
    * Otherwise it is done at once. Returns what came of it, 'battle', or null if it can't be done.
    */
   act(option: number): Outcome | 'battle' | null {
-    if (!this.options[option]) return null;
+    if (!this.options[option] || this.needsShips(option)) return null;
     if (this.here!.guards[option].length) {
-      if (!this.state.fleet.length) return null;
       this.begin({ option });
       return 'battle';
     }
     this.state.acted = true;
     return this.gain(option, []);
+  }
+
+  /** Is this option of the place out of the question without a ship? So too if there might be an ambush, which the player can't know. */
+  needsShips(option: number): boolean {
+    const { guards } = this.options[option] ?? {};
+    return !this.state.fleet.length && !!guards && ((guards.chance ?? 1) < 1 || this.here!.guards[option].length > 0);
   }
 
   /** Begin the last battle. Without a ship left it is lost at once. Returns whether there is one to fly. */
@@ -281,8 +288,8 @@ export class Campaign {
     const none = { metal: 0, crew: rescued, blueprints: [], lost };
     if (cause === 'flagship') {
       const [flagship, ...escorts] = theirs;
-      // (With both sides gone the galaxy is free, and that is a win.)
-      if (!(flagship > 0) && !escorts.some((crew) => crew > 0)) state.over = 'won';
+      // (It wins the campaign even if nobody lives to see it, or an escort does.)
+      if (!(flagship > 0)) state.over = 'won';
       else if (this.hunted && !state.fleet.length) state.over = 'lost';
       else { state.escorts = left(state.escorts, escorts); this.fallBack(); }
       return none;
@@ -429,7 +436,10 @@ export function crewLeft(world: World, side: number): number[] {
 export function parseCampaign(text: string | null, rules: CampaignConfig, ships: readonly ShipConfig[]): Campaign | null {
   let s: CampaignState;
   try { s = JSON.parse(text ?? 'null'); } catch { return null; }
-  try { return fits(s, rules, ships) ? new Campaign(rules, ships, s) : null; } catch { return null; } // (something is missing in it)
+  try { if (!fits(s, rules, ships)) return null; } catch { return null; } // (something is missing in it)
+  // (A ship may have room for fewer than it had, after a tweak or in a newer release.)
+  s.fleet = s.fleet.map(({ id, crew }) => ({ id, crew: Math.min(crew, ships.find((ship) => ship.id === id)!.crew) }));
+  return new Campaign(rules, ships, s);
 }
 
 /** Is this the state of a campaign that these rules could have come to? May throw if it is nothing like one. */
@@ -440,7 +450,7 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
   const shipIds = (ids: string[]) => ids.every((id) => ships.some((ship) => ship.id === id));
   const kind = (p: Place) => rules.places.find((k) => k.id === p.kind);
   const here = s.places.find((p) => sameHex(p, s.ark));
-  return s.version === 1 && [s.seed, s.turn, s.metal, s.crew, s.moved, s.battles].every(count) && Number.isFinite(s.alarm) && s.alarm >= 0
+  return s.version === 1 && s.width === width && [s.seed, s.turn, s.metal, s.crew, s.moved, s.battles].every(count) && Number.isFinite(s.alarm) && s.alarm >= 0
     && typeof s.acted === 'boolean' && [s.ark, s.from, s.flagship].every(onMap)
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)
     && shipIds(s.blueprints) && shipIds(s.escorts)

@@ -83,7 +83,7 @@ export function actionsAt(c: Campaign, at: Hex): MapAction[] {
   if (!here) return [];
   return [
     ...(c.canAttackFlagship && state.fleet.length ? [attack] : []),
-    ...c.options.flatMap((o, i): MapAction[] => (surelyGuarded(o) && c.here!.guards[i].length && !state.fleet.length ? [] : [{ id: `option-${i}`, label: o.name, fights: surelyGuarded(o) && c.here!.guards[i].length > 0, run: (x) => x.act(i) }])),
+    ...c.options.flatMap((o, i): MapAction[] => (c.needsShips(i) ? [] : [{ id: `option-${i}`, label: o.name, fights: surelyGuarded(o) && c.here!.guards[i].length > 0, run: (x) => x.act(i) }])),
   ];
 }
 
@@ -91,9 +91,9 @@ export const END_TURN: MapAction = { id: 'end', label: 'End turn', run: (c) => c
 
 /** Why there is no button for a hex, where the player may wonder. */
 export function whyNot(c: Campaign, at: Hex): string {
-  const { state } = c, here = sameHex(at, state.ark), guarded = here && !!c.here && !state.fleet.length;
+  const { state } = c, here = sameHex(at, state.ark), last = c.canAttackFlagship && !c.hunted && !state.fleet.length;
+  if (here && (last || c.options.some((_, i) => c.needsShips(i)))) return 'You have no ships to fight with. Build one first.';
   if (state.battle || state.over || actionsAt(c, at).length) return '';
-  if (guarded && c.options.length) return 'You have no ships to fight with. Build one first.';
   if (state.acted) return 'The ark has done its work for this turn.';
   if (here || hexDistance(state.ark, at) <= c.movesLeft) return '';
   return c.movesLeft ? `Too far for this turn: the ark can go ${c.movesLeft} more hex${c.movesLeft === 1 ? '' : 'es'}.` : 'The ark can\'t go any further this turn.';

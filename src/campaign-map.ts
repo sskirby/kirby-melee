@@ -5,7 +5,7 @@
 
 import { makeRng, clamp } from './util.ts';
 import { approach } from './curves.ts';
-import { FULL_TURN, QUARTER_TURN, angleOf } from './angles.ts';
+import { FULL_TURN, QUARTER_TURN, angleOf, turned, type Radians } from './angles.ts';
 import { hexCentre, hexesOf, sameHex, type Hex } from './hex.ts';
 import { factOf, guardsOf } from './campaign-words.ts';
 import { EMPTY_SPACE, NEBULA_KINDS, SKY_H, SKY_W, type SkySpec } from './skygen.ts';
@@ -71,13 +71,21 @@ export function hexAt(map: { width: number; height: number }, size: MapSize, x: 
   return best;
 }
 
+/** Which way a ship points that goes from one spot to another, clockwise from up the page. Null if it goes nowhere. */
+export function headingTo(from: { x: number; y: number }, to: { x: number; y: number }): Radians | null {
+  const x = to.x - from.x, y = to.y - from.y;
+  return x || y ? turned(angleOf(x, y), QUARTER_TURN) : null;
+}
+
 export class MapPainter {
   private readonly canvas: HTMLCanvasElement;
   private size: MapSize = { hex: LEAST_HEX, width: 1, height: 1, left: 0, top: 0 };
   private view: MapView | null = null;
   /** How far each hex is uncovered on screen, 0 to 1, and where the ark is on its way: in units of hexes. */
   private uncovered: number[] = [];
-  private ark = { x: 0, y: 0, turn: 0 };
+  private ark: { x: number; y: number; turn: Radians } = { x: 0, y: 0, turn: QUARTER_TURN };
+  /** Where it is going, or is. */
+  private goal = { x: 0, y: 0 };
   private sky: HTMLCanvasElement | null = null;
   private skySeed: number | null = null;
   private frame = 0;
@@ -100,7 +108,10 @@ export class MapPainter {
   show(view: MapView): void {
     const first = this.view?.campaign !== view.campaign;
     this.view = view;
+    const goal = hexCentre(view.campaign.state.ark);
+    this.ark.turn = first ? QUARTER_TURN : headingTo(this.goal, goal) ?? this.ark.turn;
     if (first) this.settle();
+    this.goal = goal;
     this.paintSky(view);
     this.animate();
   }
@@ -131,7 +142,6 @@ export class MapPainter {
       if (this.still.matches) this.settle();
       this.uncovered = seen.map((to, i) => follow(this.uncovered[i] ?? 0, to, dt));
       const { x, y } = this.ark;
-      if (Math.hypot(ark.x - x, ark.y - y) > 0.05) this.ark.turn = angleOf(ark.x - x, ark.y - y) + QUARTER_TURN;
       Object.assign(this.ark, { x: follow(x, ark.x, dt), y: follow(y, ark.y, dt) });
       this.paint();
       if (this.ark.x !== ark.x || this.ark.y !== ark.y || seen.some((to, i) => this.uncovered[i] !== to)) this.frame = requestAnimationFrame(step);
@@ -198,7 +208,7 @@ export class MapPainter {
     // (In the corner of a place it is at, which stays in sight.)
     const ark = spotOf(this.ark, this.size), own = c.rules.ark.ship, look = view.ships.find((q) => q.id === own);
     glow(g, ark.x, ark.y, s * 1.1, 'rgba(95,168,255,0.45)');
-    if (look) picture(g, view.portraits.ship(look), ark.x, ark.y, s * 1.5, this.ark.turn || QUARTER_TURN);
+    if (look) picture(g, view.portraits.ship(look), ark.x, ark.y, s * 1.5, this.ark.turn);
     if (!c.placeAt(state.ark)) write(g, 'Ark', ark.x, ark.y + s * 0.88, s * 0.34, '#bfe0ff', true);
   }
 

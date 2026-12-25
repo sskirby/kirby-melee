@@ -540,7 +540,7 @@ export class Game extends MatchFlow {
 
   /** On the campaign's map: either player's keys move the cursor, and Enter does what the panel's main button does. */
   campaignKeys(campaign: Campaign): void {
-    const enter = this.keys.consumeEnter(), { width, height } = campaign.rules.map; // first, as in pauseKeys
+    const enter = this.keys.consumeEnter() && !this.buildList /* which has buttons of its own */, { width, height } = campaign.rules.map; // first, as in pauseKeys
     let { row, col } = this.cursor;
     for (const k of this.config.controls.players) {
       if (this.keys.consumeRepeating(k.left)) col--;
@@ -909,6 +909,7 @@ export class Game extends MatchFlow {
       else if (this.state === 'playing' || this.state === 'paused') this.pauseOrWait();
       else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
+      else if (this.state === 'between' && this.campaign && this.buildList) this.showBuildList(false);
       else if (this.state === 'between' && this.campaign) this.showMenu(); // (nothing is lost: it is kept)
       else if (this.state === 'between') this.hold = { action: 'leave', by: 'Esc', seconds: 0 };
     }

@@ -23,7 +23,7 @@ export const gauntletHelp = (fights: number): string =>
 export const DAILY_HELP = 'Everyone flies the same ship today, against the same opponents and with the same upgrades to pick from. Fly it as often as you like: your best run counts.';
 
 /** What the campaign is about (src/campaign.ts). */
-export const CAMPAIGN_HELP = 'Lead an ark ship through a galaxy that the Dominion holds, turn by turn. Find metal, crew and plans, build a fleet, and beat the flagship before it comes for you. Every planet you free on the way makes it weaker.';
+export const CAMPAIGN_HELP = 'Lead an ark ship through a galaxy that the Dominion holds, turn by turn. Find metal, crew and plans, build a fleet, and beat the flagship before it comes for you. Some planets make it weaker once you free them.';
 
 /** One subject: a heading and a few short sentences. */
 const Topic = ({ title, className, children }: { title: string; className?: string; children: ReactNode }) => (
@@ -71,7 +71,7 @@ export function HowToPlay({ g, wait }: { g: Game; wait?: ReactNode }) {
       <div className={cx('relative', !!wait && 'sticky top-0 z-1 min-h-28 w-full shrink-0 bg-veil/90')}><div className={cx(!!wait && 'invisible')}><Title>How to play</Title></div>{wait}</div>
       {/* No cell is left empty, in two columns or four. In four, the power-ups fill the last one from top to bottom. */}
       <div className="grid w-[1310px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[900px]:grid-cols-4 phone:gap-2">
-        <Topic title="Goal" className="min-[900px]:col-span-2"><p>Take the other ship's crew down to zero, and it explodes. Crew doesn't grow back by itself. Alone? Try the <b>Gauntlet</b> or the <b>Campaign</b>. To get to know a ship, make Player 2 a <b>Target</b>.</p></Topic>
+        <Topic title="Goal" className="min-[900px]:col-span-2"><p>Take the other ship's crew down to zero, and it explodes. Crew doesn't grow back. Alone? Try the <b>Gauntlet</b> or <b>Campaign</b>. To learn a ship, make Player 2 a <b>Target</b>.</p></Topic>
         <Topic title="Energy"><p>Both of your ship's abilities use energy. It refills by itself, faster on some ships.</p></Topic>
         <Topic title="Flying" className="min-[560px]:col-span-2">
           {g.touchUi ? <TouchHelp /> : <KeysHelp g={g} />}

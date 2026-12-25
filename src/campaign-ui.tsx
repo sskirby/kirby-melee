@@ -26,31 +26,36 @@ const ShipPicture = ({ g, s, className }: GameProps & { s: ShipConfig; className
 
 // ---------------------------------------------------------------- menu
 
+const UNFIT = 'There is a campaign under way that doesn\'t fit the ships and rules in use now. It stays kept: undo your tweaks to go on with it.';
+
 /** How the campaign that is kept stands, for a screen reader too. */
 export function keptCampaignNews(g: Game): string {
   const c = g.keptCampaign;
+  if (g.campaignUnfit) return UNFIT;
   if (!c || c.state.over) return 'No campaign is under way.';
   const { turn, fleet, places, metal, crew, alarm } = c.state, held = places.filter((p) => p.held).length;
   return `Turn ${turn}. ${fleet.length} ship${fleet.length === 1 ? '' : 's'}, ${metal} metal, ${crew} crew, ${held} place${held === 1 ? '' : 's'} held. Alarm ${Math.floor(alarm)} of ${c.rules.alarm.max}.`;
 }
 
+const GiveUp = ({ g }: GameProps) => <div><HoldButton g={g} action="newCampaign" id="btn-new-campaign">Give it up and start a new one</HoldButton></div>;
+
 /** In place of the players' columns: the campaign to go on with, or what a new one is like. */
 export function CampaignPanel({ g }: GameProps) {
-  const c = g.keptCampaign, on = c && !c.state.over;
+  const c = g.keptCampaign, on = c && !c.state.over, { wing } = g.config.campaign;
   return (
     <Panel color="var(--color-gold)" id="campaign-panel" className="flex w-[640px] max-w-[96vw] flex-col gap-3 self-start px-4 py-3.5 phone:mx-auto phone:gap-1.5 phone:px-3 phone:py-2">
-      <h2 className="m-0 text-lg text-gold phone:text-md">{on ? 'Your campaign' : 'A new campaign'}</h2>
+      <h2 className="m-0 text-lg text-gold phone:text-md">{on || g.campaignUnfit ? 'Your campaign' : 'A new campaign'}</h2>
       {on ? (
         <>
           <p className="m-0">{keptCampaignNews(g)}</p>
           <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
             {c.state.fleet.map((f, i) => { const s = g.shipById(f.id)!; return <li key={i} data-tip-ship={s.id} title={s.name} className="cursor-help rounded-md border border-line bg-field p-1"><ShipPicture g={g} s={s} className="block size-14 phone:size-9" /></li>; })}
           </ul>
-          <div><HoldButton g={g} action="newCampaign" id="btn-new-campaign">Give it up and start a new one</HoldButton></div>
-        </>) : (
+          <GiveUp g={g} />
+        </>) : g.campaignUnfit ? <><p className="m-0">{UNFIT}</p><GiveUp g={g} /></> : (
         <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 phone:gap-0.5 phone:text-xs">
           <li>Every campaign has a new map, and takes an hour or so. It is saved after every step, so stop whenever you like.</li>
-          <li>You fly the first ship of your fleet, and two more fly with you. Crew you lose stays lost until the ark sends more.</li>
+          <li>You fly the first ship of your fleet{wing > 1 && `, and up to ${wing - 1 === 1 ? 'one more flies' : `${wing - 1} more fly`} with you`}. Crew you lose stays lost until the ark sends more.</li>
           <li>Whatever you do raises the alarm. When it is full, the flagship comes.</li>
         </ul>)}
     </Panel>);
@@ -72,7 +77,7 @@ export function CampaignScreen({ g }: GameProps) {
   const c = g.campaign;
   if (!c) return null;
   return (
-    <div id="campaign" className="absolute inset-0 flex flex-col bg-[#04070f]">
+    <div id="campaign" className="absolute inset-0 flex flex-col bg-space">
       <TopBar g={g} c={c} />
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
@@ -140,7 +145,7 @@ const ActionButton = ({ g, a, main }: GameProps & { a: MapAction; main: boolean 
 
 /** What is known of the hex under the cursor, what can be done, and the fleet. */
 function HexPanel({ g, c }: MapProps) {
-  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id)), actions = actionsAt(c, g.cursor), why = whyNot(c, g.cursor), said = news(g);
+  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id)), actions = actionsAt(c, g.cursor), why = whyNot(c, g.cursor), said = news(g), boss = sameHex(g.cursor, c.state.flagship);
   const mayEnd = !c.hunted && !c.state.battle && !c.state.over;
   return (
     <>
@@ -153,7 +158,7 @@ function HexPanel({ g, c }: MapProps) {
           </dl>)}
         {ships.length > 0 && (
           <ul aria-label="Ships there" className="m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0 phone:mt-1">
-            {ships.map((s, i) => <li key={i} data-tip-ship={s.id} title={s.name} className="cursor-help rounded-md border border-danger bg-field p-0.5"><ShipPicture g={g} s={s} className="block size-11 phone:size-8" /></li>)}
+            {ships.map((s, i) => <li key={i} data-tip-ship={i || !boss ? s.id : undefined /* the flagship isn't what the card says */} title={s.name} className="cursor-help rounded-md border border-danger bg-field p-0.5"><ShipPicture g={g} s={s} className="block size-11 phone:size-8" /></li>)}
           </ul>)}
       </div>
       {why && <Hint className="text-sm phone:text-2xs">{why}</Hint>}
