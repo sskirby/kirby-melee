@@ -12,13 +12,14 @@ import type { Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
-import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
+import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isLoose, isOwn } from './sim/common.ts';
 import { arcGap, arcsOnTo } from './sim/beams.ts';
 import { whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
+import { Ray } from './ray.ts';
 import { inHazardPath } from './sim/hazards.ts';
 import { burnEngine, statMultiplier } from './sim/ships.ts';
 import { cos, hypot, sin } from './trig.ts';
@@ -1194,8 +1195,15 @@ export class AIPilot {
     if (guard <= 0 || p.tether || p.well) return false;
     const dx = arena.dx(s, p), dy = arena.dy(s, p), distance = hypot(dx, dy);
     const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-    const arrival = p.fuse ? (p.lifetime || Infinity) - p.age : Math.max(0, distance - s.r - p.triggerRadius) / Math.max(1, closingSpeed);
+    const arrival = p.fuse ? (p.lifetime ? this.untilBlast(p) : Infinity) : Math.max(0, distance - s.r - p.triggerRadius) / Math.max(1, closingSpeed);
     return guard > arrival + (p.zone?.duration ?? 0) + (p.flak?.duration ?? 0); // a storm goes on for a while
+  }
+
+  /** In how many seconds this bomb on a timer goes off: when its time is up, or on the central body if it flies into it first. */
+  untilBlast(p: Projectile): number {
+    const { arena, centralBody } = this.world, left = p.lifetime - p.age, speed = speedOf(p);
+    const landing = speed > 0 ? new Ray(arena, p.x, p.y, courseOf(p)).entry(centralBody, centralBody.r + p.r, speed * left) : null;
+    return landing === null ? left : Math.min(left, landing / speed);
   }
 
   /**
@@ -1203,6 +1211,7 @@ export class AIPilot {
    * closing on us but will pass wide of everything it could hurt us with
    * doesn't count, unless it steers. Nor does one that our own shield stops. A mine hits from as far off as it goes off,
    * and one that we would shoot down, if it is among `toShoot`, from as far off as the blast, storm or cloud it leaves can hurt us. (Then only those count.)
+   * A bomb on a timer hits when it goes off, if we are still in its blast then: a shield raised sooner may not last until it.
    */
   incoming(t: number, toShoot: readonly Projectile[] | null = null): boolean {
     const w = this.world, s = this.ship;
@@ -1210,6 +1219,11 @@ export class AIPilot {
       if (!isLoose(p) || p.owner.side === s.side) continue;
       const dx = w.arena.dx(s, p), dy = w.arena.dy(s, p);
       const distance = hypot(dx, dy);
+      if (p.fuse && p.lifetime && !toShoot) {
+        const left = this.untilBlast(p);
+        if (left < t && !this.shieldStops(p) && separationAfter(dx, dy, p.vx - s.vx, p.vy - s.vy, left) < s.r + p.r + harmReach(p)) return true;
+        continue;
+      }
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
       if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : p.triggerRadius)) / closingSpeed < t)) continue;
