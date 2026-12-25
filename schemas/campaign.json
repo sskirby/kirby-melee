@@ -1,0 +1,425 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "map": {
+   "type": "object",
+   "properties": {
+    "width": {
+     "type": "integer",
+     "minimum": 7,
+     "maximum": 31
+    },
+    "height": {
+     "type": "integer",
+     "minimum": 5,
+     "maximum": 21
+    },
+    "spacing": {
+     "$ref": "#/definitions/Count"
+    }
+   },
+   "required": [
+    "width",
+    "height",
+    "spacing"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ark": {
+   "type": "object",
+   "properties": {
+    "moves": {
+     "$ref": "#/definitions/Count"
+    },
+    "sight": {
+     "$ref": "#/definitions/Count"
+    },
+    "signals": {
+     "$ref": "#/definitions/Count"
+    },
+    "docks": {
+     "$ref": "#/definitions/Count"
+    },
+    "eachTurn": {
+     "type": "object",
+     "properties": {
+      "metal": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "crew": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "metal",
+      "crew"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "moves",
+    "sight",
+    "signals",
+    "docks",
+    "eachTurn"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "start": {
+   "type": "object",
+   "properties": {
+    "metal": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "crew": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "ships": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/ShipId"
+     }
+    }
+   },
+   "required": [
+    "metal",
+    "crew",
+    "ships"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "wing": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 3
+  },
+  "alarm": {
+   "type": "object",
+   "properties": {
+    "max": {
+     "$ref": "#/definitions/Positive"
+    },
+    "eachTurn": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "max",
+    "eachTurn"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "dominion": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/ShipId"
+   }
+  },
+  "flagship": {
+   "type": "object",
+   "properties": {
+    "ship": {
+     "$ref": "#/definitions/ShipId"
+    },
+    "multiply": {
+     "$ref": "#/definitions/UpgradeStats"
+    },
+    "escorts": {
+     "$ref": "#/definitions/CampaignGuards"
+    }
+   },
+   "required": [
+    "ship",
+    "multiply",
+    "escorts"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "places": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/CampaignPlace"
+   },
+   "minItems": 1
+  }
+ },
+ "required": [
+  "map",
+  "ark",
+  "start",
+  "wing",
+  "alarm",
+  "dominion",
+  "flagship",
+  "places"
+ ],
+ "additionalProperties": false,
+ "description": "config/campaign.json.",
+ "definitions": {
+  "Count": {
+   "type": "integer",
+   "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
+   "minimum": 0,
+   "maximum": 500
+  },
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  },
+  "ShipId": {
+   "type": "string",
+   "pattern": "^[A-Za-z0-9_-]{1,64}$"
+  },
+  "Positive": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  },
+  "UpgradeStats": {
+   "type": "object",
+   "properties": {
+    "crew": {
+     "$ref": "#/definitions/Positive"
+    },
+    "energy": {
+     "$ref": "#/definitions/Positive"
+    },
+    "regen": {
+     "$ref": "#/definitions/Positive"
+    },
+    "thrust": {
+     "$ref": "#/definitions/Positive"
+    },
+    "maxSpeed": {
+     "$ref": "#/definitions/Positive"
+    },
+    "turnRate": {
+     "$ref": "#/definitions/Positive"
+    },
+    "abilityCost": {
+     "$ref": "#/definitions/Positive"
+    },
+    "primaryCost": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "additionalProperties": false,
+   "description": "What an upgrade of the gauntlet multiplies: a ship's stats, and what its abilities cost.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "CampaignGuards": {
+   "type": "object",
+   "properties": {
+    "chance": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "ships": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "description": "How many there are: near where the ark starts, and near the flagship."
+    },
+    "score": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "description": "The balance scores they may have."
+    },
+    "skill": {
+     "$ref": "#/definitions/Skill"
+    },
+    "hazards": {
+     "$ref": "#/definitions/HazardLevel"
+    }
+   },
+   "required": [
+    "ships",
+    "score",
+    "skill",
+    "hazards"
+   ],
+   "additionalProperties": false,
+   "description": "Who fights for a place of the campaign.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "NonNegativeRange": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/NonNegative"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
+  },
+  "Skill": {
+   "type": "string",
+   "enum": [
+    "easy",
+    "normal",
+    "hard"
+   ]
+  },
+  "HazardLevel": {
+   "type": "string",
+   "enum": [
+    "low",
+    "normal",
+    "high"
+   ]
+  },
+  "CampaignPlace": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "look": {
+     "$ref": "#/definitions/PlaceLook"
+    },
+    "names": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1
+    },
+    "description": {
+     "type": "string"
+    },
+    "count": {
+     "$ref": "#/definitions/Count"
+    },
+    "where": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "description": "How far from the ark's start to the flagship: 0 is the start, 1 the flagship.",
+     "minItems": 2,
+     "maxItems": 2
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/CampaignOption"
+     },
+     "minItems": 1,
+     "maxItems": 4
+    },
+    "eachTurn": {
+     "$ref": "#/definitions/CampaignGoods"
+    },
+    "alarm": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "weakens": {
+     "$ref": "#/definitions/UpgradeStats"
+    }
+   },
+   "required": [
+    "id",
+    "look",
+    "names",
+    "description",
+    "count",
+    "where",
+    "options",
+    "alarm"
+   ],
+   "additionalProperties": false,
+   "description": "A kind of place on the campaign's map.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "PlaceLook": {
+   "type": "string",
+   "enum": [
+    "planet",
+    "mine",
+    "derelict",
+    "wrecks",
+    "patrol"
+   ],
+   "description": "How a place looks on the map."
+  },
+  "CampaignOption": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "guards": {
+     "$ref": "#/definitions/CampaignGuards"
+    },
+    "gives": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "blueprints": {
+       "$ref": "#/definitions/Count"
+      },
+      "metal": {
+       "$ref": "#/definitions/Count"
+      },
+      "crew": {
+       "$ref": "#/definitions/Count"
+      }
+     },
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "holds": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false,
+   "description": "Something to do at a place of the campaign.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "CampaignGoods": {
+   "type": "object",
+   "properties": {
+    "metal": {
+     "$ref": "#/definitions/Count"
+    },
+    "crew": {
+     "$ref": "#/definitions/Count"
+    }
+   },
+   "additionalProperties": false,
+   "description": "What a place of the campaign gives.",
+   "patternProperties": {
+    "^_": {}
+   }
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

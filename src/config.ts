@@ -62,7 +62,7 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
     const serious = problems.filter((p) => !p.harmless);
     if (serious.length) throw new ConfigError(describeProblems(serious), describeProblems(serious.map(withoutTyped)));
   };
-  const [game, controls, index, sound, net, teams, gauntlet] = await Promise.all([
+  const [game, controls, index, sound, net, teams, gauntlet, campaign] = await Promise.all([
     read<Config['game']>('game', 'config/game.json'),
     read<Config['controls']>('controls', 'config/controls.json'),
     read<ShipList>('shipList', 'config/ships/index.json'),
@@ -70,13 +70,14 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
     read<Config['net']>('net', 'config/net.json', true),
     read<Config['teams']>('teams', 'config/teams.json', true),
     read<Config['gauntlet']>('gauntlet', 'config/gauntlet.json', true),
+    read<Config['campaign']>('campaign', 'config/campaign.json', true),
   ]);
   refuse(); // before the ship ids go into file paths
   const raw = await Promise.all(index.ships.map((id) => read<unknown>('ship', `config/ships/${id}.json`)));
   refuse();
   problems.push(...sharedIds(index.ships, raw));
   refuse();
-  const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams, gauntlet };
+  const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams, gauntlet, campaign };
   problems.push(...tooManyShots(index.ships, config.ships));
   refuse();
   problems.push(...uselessKeys(controls), ...unknownHulls(index.ships, config.ships), ...contradictions(config));
@@ -154,7 +155,7 @@ function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {
 const POWER_UP_MULTIPLIERS = ['damageMultiplier', 'regenMultiplier', 'thrustMultiplier', 'maxSpeedMultiplier', 'turnMultiplier'] as const satisfies (keyof PowerUpKind)[];
 
 /** Settings that are fine on their own but not together, which a schema can't say. None stops the game. */
-function contradictions({ game, net, teams, gauntlet, ships }: Config): Problem[] {
+function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config): Problem[] {
   const { asteroids, centralBody, powerUps, variety } = game;
   const pairs: [file: string, low: string, high: string, range: readonly (number | undefined)[] | undefined][] = [
     ['config/game.json', 'asteroids.minRadius', 'asteroids.maxRadius', [asteroids.minRadius, asteroids.maxRadius]],
@@ -167,6 +168,11 @@ function contradictions({ game, net, teams, gauntlet, ships }: Config): Problem[
     ['config/teams.json', 'meleeBudget', 'maxBudget', [teams.meleeBudget, teams.maxBudget]],
     ['config/net.json', 'minInputDelayMs', 'maxInputDelayMs', [net.minInputDelayMs, net.maxInputDelayMs]],
     ...gauntlet.fights.map(({ score }, i): (typeof pairs)[number] => ['config/gauntlet.json', `fights[${i}].score[0]`, `fights[${i}].score[1]`, score]),
+    ['config/campaign.json', 'flagship.escorts.score[0]', 'flagship.escorts.score[1]', campaign.flagship.escorts.score],
+    ...campaign.places.flatMap(({ where, options }, i): (typeof pairs) => [
+      ['config/campaign.json', `places[${i}].where[0]`, `places[${i}].where[1]`, where],
+      ...options.map(({ guards }, k): (typeof pairs)[number] => ['config/campaign.json', `places[${i}].options[${k}].guards.score[0]`, `places[${i}].options[${k}].guards.score[1]`, guards?.score]),
+    ]),
     ...([
       ['asteroids.count', asteroids.count],
       ['asteroids.layouts.belt.radius', asteroids.layouts.belt?.radius],
@@ -189,6 +195,14 @@ function contradictions({ game, net, teams, gauntlet, ships }: Config): Problem[
     if (u.multiply || Object.keys(u.fit ?? {}).length) return;
     problems.push({ where: `config/gauntlet.json: upgrades[${i}]`, message: `("${u.name.slice(0, 40)}") does nothing, so it is never offered: it needs multiply or fit`, harmless: true });
   });
+  const kinds = campaign.places.map((p) => p.id);
+  problems.push(...kinds.flatMap((id, i): Problem[] => (kinds.indexOf(id) < i
+    ? [{ where: `config/campaign.json: places[${i}].id`, message: `is the same as places[${kinds.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
+  const { start, dominion, flagship } = campaign;
+  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['flagship.ship', flagship.ship]];
+  for (const [where, id] of named) {
+    if (!ships.some((s) => s.id === id)) problems.push({ where: `config/campaign.json: ${where}`, message: `is "${id}", which is not a ship in the ship list`, harmless: true });
+  }
   for (const { id, primary, secondary } of ships) for (const [slot, ab] of Object.entries({ primary, secondary })) {
     if (ab?.type === 'beam' && ab.everyShot && !ab.autoAim) problems.push({ where: `config/ships/${id}.json: ${slot}.everyShot`, message: 'does nothing without autoAim', harmless: true });
     if (ab?.type === 'channel' && ab.trackArc > 0 && !(ab.damagePerSecond > 0 && !ab.trail)) problems.push({ where: `config/ships/${id}.json: ${slot}.trackArc`, message: 'does nothing without damagePerSecond, or with a trail', harmless: true });

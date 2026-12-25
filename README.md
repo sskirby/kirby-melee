@@ -204,6 +204,7 @@ file does (the config editor shows the same note for the field under the cursor)
 - `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`.
 - `config/teams.json`: team battle budgets and rules (see [Team battles](#team-battles)).
 - `config/gauntlet.json`: the gauntlet's fights, upgrades and points (see [Gauntlet](#gauntlet)).
+- `config/campaign.json`: the campaign's map, places, flagship and what things cost. (The campaign is still being built, and isn't in the menu yet.)
 - `config/sound.json`: sound effects (see [Sound](#sound)).
 - `config/ships/index.json`: which ships appear in the picker.
 - `config/ships/<id>.json`: one file per ship.
@@ -211,7 +212,7 @@ file does (the config editor shows the same note for the field under the cursor)
 Any field you leave out of a ship falls back to a default (all but `id` and `name`).
 
 In a built copy, a setting the game needs that another file leaves out is as the game shipped
-with it, and so is all of `net.json`, `sound.json`, `teams.json` or `gauntlet.json` if you delete that file (for
+with it, and so is all of `net.json`, `sound.json`, `teams.json`, `gauntlet.json` or `campaign.json` if you delete that file (for
 a silent mod, set `enabled` to `false` in `sound.json`). In a checkout, the files in `config/`
 are themselves the defaults, so keep every file and setting there.
 
