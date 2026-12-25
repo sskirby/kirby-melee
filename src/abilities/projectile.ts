@@ -136,7 +136,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (c) => [['Corrodes', `${c.ticks} × ${c.damage}`]],
     },
     explode: {
-      doc: 'Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, proximity, chain: { radiusPerSize } }. With proximity, also when an enemy ship or drone comes this close, but with hurtsOwner not while its owner is in the blast. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock\'s being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it.',
+      doc: 'Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, proximity, chain: { radiusPerSize } }. With proximity, also when an enemy ship, drone or platform comes this close, but with hurtsOwner not while its owner is in the blast. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock\'s being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it.',
       card: (e, ab) => {
         const rows: CardRow[] = [['Blast', `${e.damage} dmg, ${e.radius} wide${e.hurtsOwner ? ', hurts you too' : ''}`]];
         if (proximityOf(ab)) rows.push(['Goes off within', `${proximityOf(ab)} of an enemy`]);

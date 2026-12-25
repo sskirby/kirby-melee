@@ -296,7 +296,7 @@ export function goOff(world: World, p: Projectile): void {
 
 /**
  * One blast of a bomb's explosion (explode {radius, damage, push, hurtsOwner, chain}): the bomb's own, or one that its chain reaction set off.
- * Hurts enemy ships and drones in it, except those in `hurt`, which another blast of the same bomb has reached; cracks rocks, or
+ * Hurts enemy ships, drones and platforms in it, except those in `hurt`, which another blast of the same bomb has reached; cracks rocks, or
  * with chain destroys them; and wipes out enemy shots.
  */
 function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void {
@@ -318,6 +318,9 @@ function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void 
   }
   for (const d of world.drones) {
     if (d.alive && !hurt.has(d.id) && d.owner.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
+  }
+  for (const d of world.platforms) {
+    if (d.alive && !hurt.has(d.id) && d.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
   for (const q of world.projectiles) {
     if (!isLoose(q) || q === p || q.owner.side === owner.side || !inBlast(world, at, q)) continue;
@@ -362,7 +365,7 @@ function nextBlasts(world: World, turns: Turns, c: ChainReaction): Blast[] {
   const { radius, chain } = c.bomb.explode!, next: Blast[] = [];
   for (const e of turns.wrecks) {
     if (c.set.has(e.id) || (e.kind === 'projectile' && !isSolid(e))) continue;
-    const side = e.kind === 'asteroid' ? null : e.kind === 'ship' ? e.side : e.owner.side;
+    const side = e.kind === 'asteroid' ? null : 'side' in e ? e.side : e.owner.side;
     if (side === c.bomb.owner.side || !c.blasts.some((b) => inBlast(world, b, e))) continue;
     c.set.add(e.id);
     next.push({ x: e.x, y: e.y, radius: Math.max(radius, e.kind === 'asteroid' ? e.r * chain!.radiusPerSize : 0) });

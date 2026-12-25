@@ -1,10 +1,11 @@
 // Which view draws which kind of thing.
 
-import type { Asteroid, Drone, Gate, Hazard, PowerUp, Projectile, Ship, Wall, Well, World, Zone } from '../sim.ts';
+import type { Asteroid, Drone, Gate, Hazard, Platform, PowerUp, Projectile, Ship, Wall, Well, World, Zone } from '../sim.ts';
 import { AsteroidView } from './asteroid.ts';
 import { FireView, FlakView, StormView, WallView, WellView } from './fields.ts';
 import { GateView } from './gate.ts';
 import { HazardView } from './hazard.ts';
+import { PlatformView } from './platform.ts';
 import { PowerUpView } from './power-up.ts';
 import { ClawView } from './claw.ts';
 import { DecoyView, PropView, shotSize } from './props.ts';
@@ -16,11 +17,11 @@ export { ShipView } from './ship.ts';
 export { hot, STATUS_COLORS, type EntityView, type GlowMesh, type SolidMesh, type ViewHost } from './view.ts';
 
 /** Anything the renderer draws for a World. */
-export type Drawable = Ship | Asteroid | Projectile | Drone | Well | Zone | Wall | Hazard | PowerUp | Gate;
+export type Drawable = Ship | Asteroid | Projectile | Drone | Well | Zone | Wall | Hazard | PowerUp | Gate | Platform;
 
 /** Everything in the world that gets a view, in the order the views are updated. */
 export function drawables(world: World): Drawable[] {
-  return [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones, ...(world.wells ?? []), ...(world.zones ?? []), ...(world.walls ?? []), ...(world.hazards ?? []), ...(world.powerUps ?? []), ...world.gates];
+  return [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones, ...(world.wells ?? []), ...(world.zones ?? []), ...(world.walls ?? []), ...(world.hazards ?? []), ...(world.powerUps ?? []), ...world.gates, ...world.platforms];
 }
 
 /** Build the view for something that has just appeared. */
@@ -39,6 +40,7 @@ export function builtFrom(e: Drawable): string {
   switch (e.kind) {
     case 'ship': return [e.kind, e.player, e.nth].join();
     case 'gate': return [e.kind, e.player].join();
+    case 'platform': return [e.kind, e.side, e.r].join();
     case 'asteroid': return [e.kind, e.r].join();
     case 'well': return [e.kind, e.color, e.radius].join();
     case 'zone': return [e.kind, e.look, e.color, e.radius].join();
@@ -60,6 +62,7 @@ function build(host: ViewHost, e: Drawable) {
     case 'hazard': return new HazardView(host, e);
     case 'powerUp': return new PowerUpView(host, e);
     case 'gate': return new GateView(host, e);
+    case 'platform': return new PlatformView(host, e);
     case 'drone': return e.type === 'decoy' ? new DecoyView(host, e) : new PropView(host, e);
     case 'projectile': return e.look === 'claw' ? new ClawView(host, e) : new PropView(host, e);
   }

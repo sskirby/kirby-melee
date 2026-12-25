@@ -83,7 +83,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot's `radius` (1 if left out); what it hits doesn't change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
 | `corrode` |  | Keeps eating the hull after a hit: { damage, ticks, interval (s) }. |
-| `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, proximity, chain: { radiusPerSize } }. With proximity, also when an enemy ship or drone comes this close, but with hurtsOwner not while its owner is in the blast. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock's being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it. |
+| `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, proximity, chain: { radiusPerSize } }. With proximity, also when an enemy ship, drone or platform comes this close, but with hurtsOwner not while its owner is in the blast. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock's being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it. |
 | `spawnAt` |  | "enemy" beams the shot in right beside the enemy (if it is within `range`), drifting with it. |
 | `zone` |  | Leaves a damaging field where it stops (or on release, with burstOnRelease): { radius, damagePerSecond, duration (s) }. |
 | `orbit` |  | Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is. |
@@ -785,6 +785,19 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `refits[].unseen` | The Dominion's ships see the ark from this many hexes less, but always from beside it (patrols.sight). |
 | `refits[].soonerAces` | How many wins less a ship needs to be an ace, but always one. |
 | `refits[].saves` | The part of the crew lost in a battle that comes back to the ark (0.5 is half). |
+| `platforms` | Armed platforms that circle a world and fight for the guards of the Dominion (places[].options[].guards.platforms). They aim for a while, along a line that all can see, and then fire a heavy beam. A battle is won without beating them. |
+| `platforms.radius` | How big one is. |
+| `platforms.hp` | How much damage it takes. |
+| `platforms.height` | How far above the surface they circle. |
+| `platforms.orbitSpeed` | Degrees a second that they go round. Below 0 is the other way. |
+| `platforms.turnRate` | Degrees a second that the gun turns to find an enemy. |
+| `platforms.aimTurnRate` | Degrees a second that it still turns while it aims. |
+| `platforms.aimSeconds` | How long it aims before it fires. |
+| `platforms.restSeconds` | How long it waits after a shot before it aims again. |
+| `platforms.range` | How far the beam reaches. It aims at nobody further off. |
+| `platforms.damage` | Crew that the beam costs. |
+| `platforms.width` | How wide the beam is. |
+| `platforms.color` | Colour of the beam and the lights. |
 | `aces` | Ships of the fleet that have won battles, and get a name and a perk of their own for it. |
 | `aces.wins` | How many battles a ship has to win, and to come home from. |
 | `aces.choices` | How many perks there are to choose from. |
@@ -851,6 +864,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].guards.score` | [min, max] balance score of each. |
 | `places[].options[].guards.skill` | How well computers fly them: "easy", "normal" or "hard". |
 | `places[].options[].guards.hazards` | How many hazards and rocks the battle has: "low", "normal" or "high". |
+| `places[].options[].guards.platforms` | How many armed platforms circle the planet and fight on their side (`platforms`). None, if left out. |
 | `places[].options[].gives` | What it brings, at once. |
 | `places[].options[].gives.metal` | Metal. |
 | `places[].options[].gives.crew` | People who come aboard the ark. |
@@ -864,7 +878,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].eachTurn.metal` | Metal. |
 | `places[].eachTurn.crew` | People who come aboard the ark. |
 | `places[].alarm` | How much the alarm rises when something is done there. |
-| `places[].moves` | How many hexes it goes each turn, for ships that go about. It stays where it is if left out. |
+| `places[].moves` | How many hexes it goes each turn, for ships that go about. It stays where it is if left out. The ark can't go past them: moving onto them starts the battle of the first of their options that has guards. |
 | `places[].gate` | It is one end of a gate. The Dominion's ships go in at one end and come out at the other, until you hold one of them: then only the ark does, from the end that you hold. There should be two of these. |
 | `places[].weakens` | What the flagship's stats are multiplied by while you hold the place. Below 1 makes it weaker. |
 | `places[].weakens.*` | Multiplies this stat of the flagship. |

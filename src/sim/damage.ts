@@ -4,6 +4,7 @@ import { FULL_TURN, radians } from '../angles.ts';
 import { spreadChains } from './projectiles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
+import { damagePlatform } from './platforms.ts';
 import { cos, sin } from '../trig.ts';
 import { endBursts } from './abilities.ts';
 import type { World } from '../sim.ts';
@@ -24,13 +25,16 @@ export function evades(world: World, t: Ship, x: number, y: number): boolean {
   return true;
 }
 
-/** Damage a ship or drone. */
+/** Damage a ship, drone or platform. */
 export function damage(world: World, t: Target, amount: number, x?: number, y?: number, _source?: Ship, by?: HitBy): void {
   if (t.kind === 'drone') {
     if (!t.alive) return;
     t.crew -= amount;
     world.emit({ type: 'impact', x: x ?? t.x, y: y ?? t.y, color: '#ffffff', by });
     if (t.crew <= 0) killDrone(world, t, true);
+  } else if (t.kind === 'platform') {
+    if (t.alive) world.emit({ type: 'impact', x: x ?? t.x, y: y ?? t.y, color: '#ffffff', by });
+    damagePlatform(world, t, amount);
   } else {
     damageShip(world, t, amount, x, y, null, by);
   }

@@ -248,6 +248,9 @@
     "$ref": "#/definitions/CampaignRefit"
    }
   },
+  "platforms": {
+   "$ref": "#/definitions/PlatformConfig"
+  },
   "aces": {
    "type": "object",
    "properties": {
@@ -359,6 +362,7 @@
   "blueprints",
   "improvements",
   "refits",
+  "platforms",
   "aces",
   "quests",
   "dominion",
@@ -647,6 +651,76 @@
     "^_": {}
    }
   },
+  "PlatformConfig": {
+   "type": "object",
+   "properties": {
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "hp": {
+     "$ref": "#/definitions/Positive"
+    },
+    "height": {
+     "$ref": "#/definitions/Positive"
+    },
+    "orbitSpeed": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "turnRate": {
+     "$ref": "#/definitions/Degrees",
+     "minimum": 0
+    },
+    "aimTurnRate": {
+     "$ref": "#/definitions/Degrees",
+     "minimum": 0
+    },
+    "aimSeconds": {
+     "$ref": "#/definitions/Positive"
+    },
+    "restSeconds": {
+     "$ref": "#/definitions/Positive"
+    },
+    "range": {
+     "$ref": "#/definitions/Positive"
+    },
+    "damage": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "width": {
+     "$ref": "#/definitions/Positive"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    }
+   },
+   "required": [
+    "radius",
+    "hp",
+    "height",
+    "orbitSpeed",
+    "turnRate",
+    "aimTurnRate",
+    "aimSeconds",
+    "restSeconds",
+    "range",
+    "damage",
+    "width",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "An orbital defense platform (src/sim/platforms.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Degrees": {
+   "type": "number",
+   "description": "An angle in degrees (or a turn rate in degrees per second), as the config files give it."
+  },
+  "Color": {
+   "type": "string",
+   "pattern": "^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+  },
   "CampaignQuest": {
    "type": "object",
    "properties": {
@@ -899,6 +973,10 @@
     },
     "hazards": {
      "$ref": "#/definitions/HazardLevel"
+    },
+    "platforms": {
+     "$ref": "#/definitions/Count",
+     "maximum": 6
     }
    },
    "required": [

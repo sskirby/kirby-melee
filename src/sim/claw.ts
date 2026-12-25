@@ -13,7 +13,7 @@ import { cos, hypot, sin } from '../trig.ts';
 import { attachTether } from './ships.ts';
 import { afflict, push } from './projectiles.ts';
 import { killDrone } from './drones.ts';
-import { damageShip, destroyAsteroid, evades, shotBy } from './damage.ts';
+import { damage, damageShip, destroyAsteroid, evades, shotBy } from './damage.ts';
 import { take } from './power-ups.ts';
 import { afterTurns, isLoose, isOwn } from './common.ts';
 import type { World } from '../sim.ts';
@@ -132,6 +132,12 @@ export function clawsCatch(world: World, ships: Ship[]): void {
     if (p.returning || !arena.touching(p, world.centralBody)) continue;
     p.returning = true;
     world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
+  }
+  for (const p of claws) {
+    const at = p.returning ? undefined : world.platforms.find((d) => d.alive && d.side !== p.owner.side && arena.touching(p, d));
+    if (!at) continue;
+    p.returning = true; // (it has no hold on something so heavy)
+    damage(world, at, p.damage, p.x, p.y, p.owner, shotBy(p));
   }
   for (const c of everyCargo(world)) {
     let by: Projectile | null = null;
