@@ -327,7 +327,7 @@ test('by touch the menus show no keys, and a tapped ship\'s stat card closes wit
 
   await p1.locator(`.ships li[data-id="${id}"]`).tap();
   await expect(tip).toBeVisible();
-  await page.locator('#hazard-level span').tap(); // anywhere else closes it too
+  await page.locator('#hazard-level [data-level="normal"]').tap(); // anywhere else closes it too
   await expect(tip).toHaveCount(0);
 });
 
