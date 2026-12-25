@@ -109,6 +109,64 @@ test('Enter ends the turn whatever there is to do, and Space never does', async 
   assert.deepEqual([c.state.turn, c.state.ark.col], [2, ark.col + 2], 'however often it is pressed');
 });
 
+test('while the ark could still do something where it is, only holding Enter ends the turn', async () => {
+  const { p, c } = await campaign(), planet = arkAt(p, c, 'planet');
+  c.state.places = [planet]; // (nobody comes by)
+  p.game.render();
+  assert.equal(p.text('map-end'), 'End turn (hold Enter)');
+  p.press('Enter');
+  assert.match(p.html('id="map-end"'), /linear-gradient/, 'a tap shows the start of the bar');
+  p.tick(90);
+  assert.deepEqual([c.state.turn, p.game.hold], [1, null]);
+  p.press('KeyA');
+  assert.equal(p.text('map-end'), 'End turn (hold Enter)', 'wherever the cursor is');
+  p.down('Enter');
+  p.tick(50);
+  p.down('Enter'); // (the system repeats it)
+  assert.equal(c.state.turn, 1);
+  p.tick(15);
+  assert.equal(c.state.turn, 2);
+  p.tick(120);
+  assert.equal(c.state.turn, 2, 'one turn, however long it is held');
+  p.up('Enter');
+
+  p.down('Enter');
+  p.tick(30);
+  p.blur();
+  p.tick(60);
+  assert.equal(c.state.turn, 2, 'not while the player looks at another window');
+  p.up('Enter');
+
+  p.down('NumpadEnter');
+  p.tick(30);
+  p.game.showBuildList(true);
+  p.tick(60);
+  p.up('NumpadEnter');
+  p.game.showBuildList(false);
+  assert.equal(c.state.turn, 2, 'nor once the ships to build are listed');
+
+  assert.ok(p.game.holdButton('endTurn'));
+  p.tick(70);
+  assert.equal(c.state.turn, 3, 'the button too');
+
+  c.state.acted = true;
+  p.game.render();
+  assert.equal(p.text('map-end'), 'End turn (Enter)', 'its work is done');
+  p.press('Enter');
+  assert.equal(c.state.turn, 4);
+  assert.equal(p.game.holdButton('endTurn'), true, 'a new turn, and there is work again');
+});
+
+test('a way through a black hole is no work that is left to do', async () => {
+  const { p, c } = await campaign(), hole = c.terrain.find((t) => c.terrainOf(t).leads)!;
+  c.state.ark = { ...hole.hexes[0] };
+  c.state.places = [];
+  p.game.mapCursor = null;
+  p.game.render();
+  assert.match(p.text('map-through'), /^Go back through/);
+  assert.equal(p.text('map-end'), 'End turn (Enter)');
+});
+
 test('Space does what its button says, whoever flies, fires or pauses with it', async () => {
   const [one, two] = (await openGame()).game.config.controls.players;
   const withSpace = (controls: object) => campaign({ tweaks: { 'config/controls.json': controls } });

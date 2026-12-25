@@ -1,6 +1,6 @@
 // The campaign's screens in a browser: the map that is drawn, its buttons, clicks and layout. (The flow and the words:
 // test/campaign-screens.test.ts; its rules: test/campaign.test.ts.)
-import { test, expect, noPixels, openGame, waitForGame } from './fixtures.ts';
+import { test, expect, hold, noPixels, openGame, waitForGame } from './fixtures.ts';
 import { plainPictures } from './fakes/painter.ts';
 import { mapSize, placeOf } from '../src/campaign-map.ts';
 import type { Page } from '@playwright/test';
@@ -71,8 +71,16 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
     const g = window.kirbyMelee, c = g.campaign!, { row, col } = c.state.places.find((p) => c.kindOf(p).look === 'planet')!;
     c.state.ark = { row, col };
     c.state.seen.push(row * c.rules.map.width + col);
+    c.state.places = c.state.places.filter((p) => !c.kindOf(p).moves); // (nobody comes by)
     g.pointAt({ row, col });
   });
+  // With the planet still to take, a click on "End turn" is not enough.
+  const turn = () => page.evaluate(() => window.kirbyMelee.campaign!.state.turn), now = await turn();
+  await page.locator('#map-end').click();
+  await tick(page, 70);
+  expect(await turn()).toBe(now);
+  await hold(page, page.locator('#map-end'));
+  expect(await turn()).toBe(now + 1);
   await page.locator('#map-option-0').click();
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
   await page.evaluate(() => {

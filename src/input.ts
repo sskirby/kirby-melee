@@ -127,7 +127,10 @@ export class Keyboard {
    */
   consumeEnter(): boolean { return this.enterKeys.filter((key) => this.consumeForScreen(key)).length > 0; }
 
-  /** The same for a player's own key, on a screen that a fight may follow. */
+  /** Is the Enter that consumeEnter() took still held? */
+  get enterHeld(): boolean { return this.enterKeys.some((key) => this.spent.has(key)); }
+
+  /** The same as consumeEnter() for a player's own key, on a screen that a fight may follow. */
   consumeForScreen(code: string): boolean {
     const pressed = this.consume(code);
     if (pressed && this.down.delete(code)) this.spent.add(code);

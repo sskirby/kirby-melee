@@ -140,7 +140,7 @@ export function Button({ big, selected, className, ...props }: ComponentProps<'b
  * `hotkey`: this key, held, does it too, wherever the focus is. The game times them all (`Game.holdOn`).
  * While `aria-disabled` it can't be held.
  */
-export function HoldButton({ g, action, hotkey, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc' }) {
+export function HoldButton({ g, action, hotkey, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc' | 'Enter' }) {
   const off = !!props['aria-disabled'], filled = g.holdProgress(action) * 100;
   const pressedBy = useRef<number>(undefined); // the pointer that holds it; none when a key does
   const start = (finger?: number) => {

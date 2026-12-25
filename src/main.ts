@@ -34,7 +34,7 @@ import { MatchFlow, percent, type HeldAction, type Overlay, type TweakInfo } fro
 import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
 import { isSolo } from './modes.ts';
-import { actionsAt, END_TURN, mayEndTurn } from './campaign-words.ts';
+import { actionsAt, END_TURN, hasWorkLeft, mayEndTurn } from './campaign-words.ts';
 import { sameHex, type Hex } from './hex.ts';
 import { Portraits } from './portraits.ts';
 import type { Campaign } from './campaign.ts';
@@ -575,6 +575,7 @@ export class Game extends MatchFlow {
 
   /** Whoever plays here can't just now (see watchLookAway): a local match, or a replay, waits until they say to go on. */
   lookedAway(): void {
+    if (this.hold?.by === 'Enter') this.hold = null; // (whoever flies: letting go of it may go unnoticed)
     if (this.replay) {
       this.replay.held = false; // (letting go of the timeline may go unnoticed)
       if (!this.replay.paused) this.pauseReplay();
@@ -725,7 +726,7 @@ export class Game extends MatchFlow {
     this.onMap((c) => { what(c); this.improvedNow = improvedNow; return campaignNews; });
   }
 
-  /** On the campaign's map: either player's keys move the cursor, Space does the first thing there is to do there, and Enter ends the turn: apart, so that nobody ends one by mistake. */
+  /** On the campaign's map: either player's keys move the cursor, Space does the first thing there is to do there, and Enter ends the turn: apart, so that nobody ends one by mistake. While the ark could still do something where it is, Enter has to be held. */
   campaignKeys(campaign: Campaign): void {
     const act = this.keys.consumeForScreen('Space'), end = this.keys.consumeEnter(); // first, as in pauseKeys
     const listed = this.buildList || this.improving !== null /* which have buttons of their own */, { width, height } = campaign.rules.map;
@@ -738,7 +739,9 @@ export class Game extends MatchFlow {
     }
     const to = { row: clamp(row, 0, height - 1), col: clamp(col, 0, width - 1) };
     if (!sameHex(to, this.cursor)) this.pointAt(to);
-    else if (!listed && act) { const [first] = actionsAt(campaign, this.cursor, this.probing); if (first) this.onMap(first.run); } else if (!listed && !this.probing && end && mayEndTurn(campaign)) this.onMap(END_TURN.run);
+    else if (!listed && act) { const [first] = actionsAt(campaign, this.cursor, this.probing); if (first) this.onMap(first.run); }
+    else if (end && this.mayDo('endTurn')) this.hold = { action: 'endTurn', by: 'Enter', seconds: 0 };
+    else if (!listed && !this.probing && end && mayEndTurn(campaign)) this.onMap(END_TURN.run);
   }
 
   // ---------------------------------------------------------------- replay
@@ -1011,6 +1014,7 @@ export class Game extends MatchFlow {
       case 'leave': return this.state === 'between' || this.state === 'playing';
       case 'newCampaign': return this.overlay === 'menu' && this.mode === 'campaign';
       case 'deleteRuns': return this.overlay === 'menu' && this.mode === 'gauntlet'; // (its button is still there)
+      case 'endTurn': return this.choosing && !this.sidePage && !this.buildList && this.improving === null && !this.probing && !!this.campaign && hasWorkLeft(this.campaign);
     }
   }
 
@@ -1024,13 +1028,16 @@ export class Game extends MatchFlow {
 
   /** The button is let go. If that was too early its bar stays a moment, so that a mere tap shows it too. */
   releaseButton(): void {
-    if (this.hold?.by !== 'button') return;
-    this.hold.letGo ??= 0;
-    this.hold.seconds = Math.max(this.hold.seconds, LEAST_BAR_SECONDS);
+    if (this.hold?.by === 'button') this.letGo(this.hold);
+  }
+
+  private letGo(hold: NonNullable<Game['hold']>): void {
+    hold.letGo ??= 0;
+    hold.seconds = Math.max(hold.seconds, LEAST_BAR_SECONDS);
   }
 
   /**
-   * Esc or a button, once it has been held long enough, does what it is held for. Esc let go sooner was a tap: between
+   * Esc, Enter or a button, once it has been held long enough, does what it is held for. Esc let go sooner was a tap: between
    * duels that pauses the countdown or lets it go on, and in a match that stands still it opens the box to leave from.
    */
   holdOn(dt: number): void {
@@ -1044,7 +1051,7 @@ export class Game extends MatchFlow {
       return;
     }
     const keys = [this.config.controls.pause, 'Escape'];
-    if (by === 'button' || keys.some((k) => this.keys.isDown(k))) {
+    if (by === 'button' || (by === 'Enter' ? this.keys.enterHeld : keys.some((k) => this.keys.isDown(k)))) {
       hold.seconds += dt;
       if (this.holdProgress(action) < 1) return;
       this.hold = null;
@@ -1053,9 +1060,11 @@ export class Game extends MatchFlow {
         case 'leave': this.quitMatch(); break;
         case 'deleteRuns': this.deleteRuns(); break;
         case 'newCampaign': this.newCampaign(); break;
+        case 'endTurn': this.onMap(END_TURN.run); break;
       }
       return;
     }
+    if (by === 'Enter') { this.letGo(hold); return; }
     this.hold = null;
     if (this.choosing) return; // no countdown to stop
     if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
@@ -1095,7 +1104,7 @@ export class Game extends MatchFlow {
       if (this.keys.consume('KeyH') && shown) this.slowReplay();
       this.keys.consumeEnter(); // not a rematch, from here
     }
-    if (this.campaign && this.choosing) this.campaignKeys(this.campaign); // (Space too, whatever pauses a fight)
+    if (this.campaign && this.choosing) { this.dialogGrace -= dt; this.campaignKeys(this.campaign); } // (Space too, whatever pauses a fight)
     if (this.parted && !this.replay) this.partedKeys(dt); // (in a replay, Esc goes back to the result first)
     if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
     if (this.pausePressed()) {
