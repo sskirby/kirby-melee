@@ -38,6 +38,9 @@ export function factOf(c: Campaign, place: Place): { text: string; tone: 'ours' 
   return gives ? { text: gives.split(/,| and /)[0], tone: 'goods' } : null;
 }
 
+/** The places in sight that have a fact written over them: a click on it is meant for the place. */
+export const placesWithFact = (c: Campaign): Place[] => c.state.places.filter((p) => c.isSeen(p) && factOf(c, p));
+
 export interface HexInfo {
   title: string;
   text: string;

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
 import { headingTo, hexAt, mapSize, placeOf } from '../src/campaign-map.ts';
-import { factOf, guardsOf } from '../src/campaign-words.ts';
+import { factOf, guardsOf, placesWithFact } from '../src/campaign-words.ts';
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { Config } from '../src/types.ts';
@@ -123,6 +123,7 @@ test('the panel tells what is known of a hex, and no more', async () => {
 test('what a place gives is not told until the ark has been there, on the map or in the panel', async () => {
   const { p, c } = await campaign(), told = /\d+ (metal|crew|blueprint)|fifth|Then every turn/;
   c.state.seen.push(...hexesOf(c.rules.map).keys());
+  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length), 'a click over the others is one on the hex behind');
   for (const place of c.state.places) {
     p.game.pointAt(place);
     assert.ok(p.text('hex-info').startsWith(place.name));

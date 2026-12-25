@@ -23,6 +23,7 @@ const rules = (over: Partial<CampaignConfig> = {}): CampaignConfig => ({
 function there(over: Partial<CampaignConfig> = {}): Campaign {
   const c = Campaign.start(rules(over), ships, 1), { row, col } = c.state.places[0];
   c.state.ark = { row, col };
+  c.state.places[0].visited = true;
   return c;
 }
 const all = (c: Campaign) => c.state.fleet.map((s) => s.crew);
@@ -329,6 +330,13 @@ test('a campaign that was kept goes on as it was, even in the middle of a battle
   assert.deepEqual(next[0], next[1]);
 });
 
+test('a campaign kept by an older release knows the place that the ark is at, and still does once it has left', () => {
+  const { state, rules: r } = there({ places: [guarded()] }), [place] = state.places;
+  const old = parseCampaign(JSON.stringify({ ...state, ark: { row: place.row, col: place.col }, places: [{ ...place, visited: undefined }] }), r, ships)!;
+  old.state.ark = { row: place.row, col: place.col + 1 };
+  assert.ok(old.isKnown(old.state.places[0]));
+});
+
 test('a kept campaign that makes no sense is refused', () => {
   const { state, rules: r } = there({ places: [guarded()] });
   const parse = (over: object) => parseCampaign(JSON.stringify({ ...state, ...over }), r, ships);
@@ -337,7 +345,7 @@ test('a kept campaign that makes no sense is refused', () => {
   for (const key of Object.keys(state) as (keyof CampaignState)[]) assert.equal(parseCampaign(JSON.stringify(without(state, key)), r, ships), null, `without ${key}`);
   for (const wrong of [
     { version: 2 }, { metal: -1 }, { crew: -0.5 }, { crew: '5' }, { alarm: 'x' }, { ark: { row: 99, col: 0 } }, { fleet: [{ id: 'nobody', crew: 1 }] }, { fleet: [{ id: 'iron_swarm', crew: 0 }] },
-    { blueprints: ['nobody'] }, { seen: [9999] }, { noticed: [1] }, { places: [{ ...state.places[0], kind: 'gone' }] }, { places: [{ ...state.places[0], guards: [] }] },
+    { blueprints: ['nobody'] }, { seen: [9999] }, { noticed: [1] }, { places: [{ ...state.places[0], kind: 'gone' }] }, { places: [{ ...state.places[0], guards: [] }] }, { places: [{ ...state.places[0], visited: 'yes' }] },
     { over: 'maybe' }, { battle: { option: 4 } }, { battle: 'flagship', fleet: [] },
   ]) assert.equal(parse(wrong), null, JSON.stringify(wrong));
 });

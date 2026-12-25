@@ -444,6 +444,9 @@ export function parseCampaign(text: string | null, rules: CampaignConfig, ships:
   try { if (!fits(s, rules, ships)) return null; } catch { return null; } // (something is missing in it)
   // (A ship may have room for fewer than it had, after a tweak or in a newer release.)
   s.fleet = s.fleet.map(({ id, crew }) => ({ id, crew: Math.min(crew, ships.find((ship) => ship.id === id)!.crew) }));
+  // (A campaign kept by a release that didn't keep track of where the ark has been.)
+  const here = s.places.find((p) => sameHex(p, s.ark));
+  if (here) here.visited = true;
   return new Campaign(rules, ships, s);
 }
 
