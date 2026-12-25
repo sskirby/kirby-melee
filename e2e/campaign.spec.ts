@@ -56,6 +56,10 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#fleet li').nth(1).getByRole('button', { name: 'Lead' }).click();
   await expect(page.locator('#fleet li').first()).toContainText('Chrome Raider');
 
+  await page.evaluate(() => { const g = window.kirbyMelee; for (const f of g.campaign!.state.fleet.slice(0, 2)) f.crew -= 2; g.render(); });
+  await page.getByRole('button', { name: 'Crew all +4' }).click();
+  expect(await page.evaluate(() => { const c = window.kirbyMelee.campaign!; return c.state.fleet.map((f) => c.shortOf(f)); })).toEqual([0, 0, 0, 0]);
+
   await page.evaluate(() => {
     const g = window.kirbyMelee, c = g.campaign!, { row, col } = c.state.places.find((p) => c.kindOf(p).look === 'planet')!;
     c.state.ark = { row, col };
@@ -167,6 +171,16 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await expect(page.locator('#improve-engine')).toBeInViewport({ ratio: 1 });
   await page.locator('#improve-ships button').first().click();
   await expect(page.locator('#fleet')).toContainText('Bigger engine');
+  // The button that crews the whole fleet fits beside the longest heading: the ships don't move when it comes.
+  const tops = await page.evaluate(() => {
+    const g = window.kirbyMelee, { state } = g.campaign!, own = state.fleet, top = () => document.querySelector('#fleet li')!.getBoundingClientRect().top;
+    const shown = (lost: number) => { state.fleet = [...own, ...own, ...own].slice(0, 7).map((f) => ({ ...f, crew: f.crew - lost })); g.render(); return [!!document.querySelector('#map-crew-all'), top()]; };
+    const both = [shown(0), shown(5)];
+    state.fleet = own;
+    g.render();
+    return both;
+  });
+  expect(tops).toEqual([[false, tops[0][1]], [true, tops[0][1]]]);
   // Icons of improvements leave a ship its name, and its card tells what it is with them.
   const names = page.locator('#fleet li .truncate'), cut = () => names.evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth));
   const before = await cut();
