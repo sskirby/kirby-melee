@@ -273,6 +273,29 @@ test('the start ring follows its setting, needs the player rings, and hides a cl
   assert.deepEqual(shown(startRings(k, 0.1, () => { render.showPlayerRings = true; k.world!.ships[0].cloak = 5; })), [false, true], 'a cloaked ship is not given away');
 });
 
+test('in a battle of a campaign only the ship that the player flies is pointed out, or all of them if the crew flies', async () => {
+  const { game: k } = await openGame();
+  k.setMode('campaign');
+  /** Which ships of the flagship's battle have a start ring to be seen. */
+  const pointedOut = (crewFlies: boolean) => {
+    k.newCampaign(7);
+    k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+    k.onMap((c) => c.attackFlagship(), crewFlies);
+    k.setRendering(true);
+    play(k, 6);
+    return k.world!.ships.map((s) => !!k.renderer.shipView(s.id)!.highlight?.mesh.visible);
+  };
+  assert.deepEqual(pointedOut(false), [true, false, false, false, false, false]);
+  k.changeSetting('detail', 'low'); // (a new renderer)
+  play(k, 1);
+  assert.deepEqual(k.world!.ships.map((s) => !!k.renderer.shipView(s.id)!.highlight), [true, false, false, false, false, false]);
+  k.quitMatch();
+  k.setMode('campaign');
+  assert.deepEqual(pointedOut(true), [true, true, true, true, true, true]);
+  k.quitMatch();
+  assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'and both in a duel after it');
+});
+
 /** Everything a view is made of. */
 function parts<T>(o: Object3D, of: (m: Mesh) => T): T[] {
   const found: T[] = [];

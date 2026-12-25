@@ -136,6 +136,8 @@ export class Renderer {
   revealCloaked: ReadonlySet<number> = new Set();
   /** The players flying from this screen: an ability refused for want of energy shows on their ships. */
   ownSeats: ReadonlySet<number> = new Set();
+  /** The players whose ships the ring at the start points out: all if null (see ViewHost). */
+  pointedOut: ReadonlySet<number> | null = null;
   /** The fight being drawn, and each player's colour in it. */
   private fight?: World;
   colors: readonly Color[] = [];
