@@ -188,16 +188,22 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.setViewportSize(size);
   // The ark helps once, by mouse: its buttons take no focus, which Space and Enter would press in the fight.
   await page.getByRole('button', { name: 'Call the ark' }).click();
+  // (As if it were a battle in which the ark's ships have to hold out, with its clock.)
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { holdOut: { side: 0, seconds: g.world!.time + 80 } }); g.render(); });
+  await expect(page.locator('#hold-clock')).toHaveText('Hold out: 80 s');
+  await tick(page, 120);
+  await expect(page.locator('#hold-clock')).toHaveText(/^Hold out: 7[89] s$/);
   for (const [width, height, touch] of [[500, 700, false], [640, 480, false], [744, 560, true]] as const) {
     await page.setViewportSize({ width, height });
     await page.evaluate((touch) => { const g = window.kirbyMelee; g.touchUi = touch; g.render(); }, touch);
     expect(await page.evaluate(() => {
-      const box = (el: Element) => el.getBoundingClientRect(), others = [...document.querySelectorAll('#hud [data-keep-clear], #sound-toggle')].map(box);
-      return [...document.querySelectorAll('#ark-bar button')].map(box).filter((b) => b.left < 0 || b.right > innerWidth || others.some((o) => o.width > 0 && b.left < o.right && b.right > o.left && b.top < o.bottom && b.bottom > o.top)).length;
-    }), `the ark's buttons lie over nothing at ${width}x${height}`).toBe(0);
+      const box = (el: Element) => el.getBoundingClientRect(), others = [...document.querySelectorAll('#hud [data-keep-clear], #sound-toggle')], over = (a: DOMRect, b: DOMRect) => a.width > 0 && b.width > 0 && b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
+      return [...document.querySelectorAll('#ark-bar button, #hold-clock')].filter((e) => { const b = box(e); return b.left < 0 || b.right > innerWidth || others.some((o) => o !== e && !o.contains(e) && over(box(o), b)); }).map((e) => e.id || e.textContent);
+    }), `the ark's buttons and the clock lie over nothing at ${width}x${height}`).toEqual([]);
   }
   await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); });
   await page.setViewportSize(size);
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { holdOut: undefined }); g.render(); });
   await page.getByRole('button', { name: /^Send in / }).click();
   await expect(page.locator('#ark-bar')).toHaveCount(0);
   expect(await page.evaluate(() => [window.kirbyMelee.help, document.activeElement === document.body])).toEqual(['used', true]);

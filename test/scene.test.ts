@@ -856,6 +856,21 @@ test('a ship with a battering ram shows what it covers, on its nose and nowhere 
   assert.ok(uK.value === 0 && uAlpha.value < 0.5, 'it gives a cloaked ship away');
 });
 
+test('a ship that is gone leaves no exhaust or sparks behind, though its engine was on or it was shut down', async () => {
+  const { k, w, r } = await fighting(), [s] = w.ships;
+  play(k, 1);
+  const view = r.shipView(s.id)!;
+  let puffs = 0;
+  view.exhaust = view.shutdownSparks = () => { puffs++; };
+  s.thrusting = true;
+  view.update(s, w, 1 / 60);
+  assert.equal(puffs, 2);
+  s.alive = false;
+  view.update(s, w, 1 / 60);
+  assert.equal(puffs, 2);
+  k.setRendering(false);
+});
+
 test('a hot exhaust is drawn as fire, which goes out', async () => {
   const { game: k } = await openGame();
   const upgrade = k.config.gauntlet.upgrades.find((u) => u.fit?.hotExhaust)!, [a, b] = k.config.ships;
