@@ -371,7 +371,7 @@ test('the online status bar covers nothing in the picker or the match\'s screens
     expect(under, id).toBeLessThanOrEqual(0);
   }
 
-  // Its longest line, on a small phone with the sound muted: it stays off the sound button (Leave is at that end).
+  // Its longest line, on a small phone with the sound muted: it stays off the gear and the sound button (Leave is at that end).
   await guest.page.setViewportSize({ width: 667, height: 375 });
   const [barRight, soundLeft] = await guest.page.evaluate(() => {
     const k = window.kirbyMelee, o = k.online!;
@@ -379,7 +379,7 @@ test('the online status bar covers nothing in the picker or the match\'s screens
     Object.assign(o, { code: 'ABCDE', rtt: 238, watchers: 8 });
     o.lock!.resyncs = 3;
     k.render();
-    return [document.querySelector('#net-info')!.getBoundingClientRect().right, document.querySelector('#sound-toggle')!.getBoundingClientRect().left];
+    return [document.querySelector('#net-info')!.getBoundingClientRect().right, document.querySelector('#btn-settings')!.getBoundingClientRect().left];
   });
   await expect(guest.page.locator('#net-info')).toContainText('8 watching · resynced 3×');
   await expect(guest.page.locator('#sound-toggle')).toContainText('Muted');

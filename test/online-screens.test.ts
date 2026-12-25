@@ -125,7 +125,7 @@ test('someone who joins after the guest watches the match live, with the host\'s
   assert.equal(game.config.game.arena.width, 3000);
   r.run(2);
   assert.match(p.text('pause'), /Player 2 paused/);
-  assert.deepEqual([p.shows('btn-resume'), p.shows('btn-pause-how')], [false, true]);
+  assert.deepEqual([p.shows('btn-resume'), p.shows('btn-how')], [false, true]);
   r.guest.togglePause();
   r.run(150); // over two fingerprint checks
   assert.equal(p.shows('pause'), false);

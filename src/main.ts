@@ -144,7 +144,7 @@ export class Game extends MatchFlow {
     this.shippedKeys = config.controls;
     this.config = { ...config, controls: controlsFor(settings(), config.controls) };
     this.keys = new Keyboard(this.config.controls, () => this.fighting);
-    this.keys.capture = { wants: () => !!this.rebinding, take: (code) => this.takeKey(code) };
+    this.keys.capture = { wants: () => this.sidePage === 'keys' && !!this.rebinding, take: (code) => this.takeKey(code) };
     findLetters(() => this.render());
     this.touchUi = watchTouch((on) => {
       this.touchUi = on;
@@ -521,7 +521,7 @@ export class Game extends MatchFlow {
   }
 
   /** Sounds stop where they are while the fight, or its replay, stands still, and go on with it. */
-  holdSound(): void { this.sound.hold(this.state === 'paused' || this.onlinePaused || !!this.replay?.still); }
+  holdSound(): void { this.sound.hold(this.state === 'paused' || this.onlinePaused || !!this.replay && (this.replay.still || !!this.sidePage)); }
 
   /** Whoever plays here can't just now (see watchLookAway): a local match, or a replay, waits until they say to go on. */
   lookedAway(): void {
@@ -974,7 +974,7 @@ export class Game extends MatchFlow {
       if (this.pausePressed()) this.editor.close();
       this.keys.clearPressed();
     }
-    if (this.overlay === 'online') {
+    if (this.overlay === 'online' && !this.sidePage) {
       // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
       // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
       this.dialogGrace -= dt;
@@ -1023,7 +1023,7 @@ export class Game extends MatchFlow {
     this.keys.clearPressed();
 
     if (this.replay?.slow) dt *= SLOW_MOTION;
-    const running = !this.replay?.still && this.running;
+    const running = !(this.replay && (this.replay.still || this.sidePage)) && this.running;
     this.advance(dt);
 
     if (this.online) this.online.playable(() => this.show(dt, running));
@@ -1031,7 +1031,7 @@ export class Game extends MatchFlow {
   }
 
   playWorld(dt: number): void {
-    if (this.replay) this.playReplay(this.replay, dt);
+    if (this.replay) { if (!this.sidePage) this.playReplay(this.replay, dt); }
     else super.playWorld(dt);
   }
 

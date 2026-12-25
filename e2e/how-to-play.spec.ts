@@ -4,7 +4,6 @@ import { plainPictures } from './fakes/painter.ts';
 import type { Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 
-type Box = { x: number; y: number; width: number; height: number };
 const tick = (page: Page) => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.tick(1 / 60); });
 const screen = (page: Page) => page.locator('#how-to-play');
 
@@ -243,7 +242,7 @@ test('where it scrolls, no text shows under or around the way back, nor does the
   }
 });
 
-test('the button is in the corner with the one for the settings, both clear of the rest of the menu, and long key names stay on the screen', async ({ page }) => {
+test('the button is in the corner, clear of the rest of the menu, and long key names stay on the screen', async ({ page }) => {
   const side = { thrust: 'BracketLeft', down: 'BracketRight', left: 'NumpadDivide', right: 'NumpadSubtract', primary: 'MediaTrackPrevious', secondary: 'MediaTrackNext' };
   await openGame(page, { tweaks: { 'config/controls.json': { players: [side, side] } } });
   await expect(page.locator('#hazard-level')).toHaveAttribute('title', /High brings more asteroids/);
@@ -252,12 +251,9 @@ test('the button is in the corner with the one for the settings, both clear of t
     await page.setViewportSize({ width, height });
     const how = (await page.locator('#btn-how').boundingBox())!;
     expect([how.x, how.y], `${width}x${height}`).toEqual([12, 12]);
-    const set = (await page.locator('#btn-settings').boundingBox())!;
-    const isApart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-    expect(isApart(how, set), `${width}x${height}: the two`).toBe(true);
     for (const sel of ['#menu h1', '#mode-tabs', '#sound-toggle', '.picked-sheet.p0']) {
       const el = page.locator(sel), other = await el.count() ? await el.boundingBox() : null; // (no card in a narrow window)
-      const apart = !other || [how, set].every((b) => isApart(b, other));
+      const apart = !other || how.x + how.width <= other.x || other.x + other.width <= how.x || how.y + how.height <= other.y || other.y + other.height <= how.y;
       expect(apart, `${width}x${height}: ${sel}`).toBe(true);
     }
     if (width >= 960) await expect(page.locator('.picked-sheet.p0')).toBeInViewport({ ratio: 1 });

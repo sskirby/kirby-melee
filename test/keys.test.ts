@@ -146,6 +146,12 @@ test('leaving the page, or picking a layout, forgets the key that was asked for;
   game.leaveSidePage();
   game.openSidePage('keys');
   assert.equal(game.rebinding, null);
+  // Not by the player: the match goes on, as when the host resumes it.
+  ask();
+  game.sidePage = null;
+  p.press('KeyQ');
+  assert.deepEqual(keys(p), controls);
+  game.openSidePage('keys');
   ask();
   game.pickKeyLayout('classic');
   assert.equal(game.rebinding, null);

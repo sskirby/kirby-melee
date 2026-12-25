@@ -860,9 +860,12 @@ export abstract class MatchFlow {
     this.render();
   }
 
-  /** Open How to play or the settings from the menu or a pause, or go back (null). Online no match starts under someone reading: they are not ready until they say so again. */
+  /** May How to play or the settings be up? Not over a fight, nor the config editor. */
+  get maySidePage(): boolean { return this.overlay ? this.overlay !== 'tweaks' : this.onlinePaused; }
+
+  /** Open How to play or the settings in place of the screen that is up, or go back (null). Online no match starts under someone reading: they are not ready until they say so again. */
   openSidePage(page: MatchFlow['sidePage']): void {
-    if (page && this.overlay !== 'menu' && this.overlay !== 'pause' && !this.onlinePaused) return;
+    if (page && !this.maySidePage) return;
     this.sidePage = page;
     if (page) {
       const mine = this.online && this.picks[this.online.me]; // (a spectator has none)
@@ -1246,7 +1249,7 @@ export abstract class MatchFlow {
   /** The countdown between two duels, unless the other side is gone. */
   countDown(dt: number): void {
     if (this.state !== 'between' || this.parted || this.choosing) return;
-    if (!this.online && (this.countdownPaused || this.hold)) return; // no duel starts by itself under a held Esc or button
+    if (!this.online && (this.countdownPaused || this.hold || this.sidePage)) return; // no duel starts by itself under a held Esc or button, or someone reading
     this.betweenTimer -= dt;
     if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
   }

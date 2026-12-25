@@ -76,14 +76,14 @@ test('online the menu fits a short window without scrolling', async ({ page }) =
   expect(await page.locator('#menu').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
 });
 
-test('in a small window the sound button, at its widest, covers none of the menu\'s buttons', async ({ page }) => {
+test('in a small window the gear and the sound button, at its widest, cover none of the menu\'s buttons', async ({ page }) => {
   await openGame(page);
   await expect(page.locator('#sound-toggle')).toContainText('Press any key for sound');
-  for (const [width, height] of [[640, 480], [700, 700], [760, 600], [820, 600], [900, 600]]) {
+  for (const [width, height] of [[640, 480], [700, 700], [760, 600], [820, 600], [900, 600], [961, 600], [1000, 600]]) {
     await page.setViewportSize({ width, height });
     await page.locator('#menu').evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    const sound = (await page.locator('#sound-toggle').boundingBox())!, tweaks = (await page.locator('#btn-tweaks').boundingBox())!;
-    expect(tweaks.x + tweaks.width <= sound.x || tweaks.y + tweaks.height <= sound.y, `${width}x${height}`).toBe(true);
+    const gear = (await page.locator('#btn-settings').boundingBox())!, tweaks = (await page.locator('#btn-tweaks').boundingBox())!;
+    expect(tweaks.x + tweaks.width <= gear.x || tweaks.y + tweaks.height <= gear.y, `${width}x${height}`).toBe(true);
   }
 });
 

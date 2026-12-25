@@ -488,7 +488,7 @@ test('How to play opens from the pause screen, and Esc goes back there and not t
   game.openSidePage('howToPlay');
   assert.equal(game.sidePage, null, 'not over a fight that goes on');
   p.press('Escape');
-  assert.deepEqual(p.buttons('pause').slice(0, 4), ['Resume (Esc)', 'Quit to menu', 'How to play', 'Settings'], 'as Tab goes through them');
+  assert.deepEqual(p.buttons('pause').slice(0, 4), ['Resume (Esc)', 'Quit to menu'], 'as Tab goes through them');
   game.newHere = true;
   game.openSidePage('howToPlay');
   assert.equal(game.newHere, false, 'and the menu need not point it out any more');
