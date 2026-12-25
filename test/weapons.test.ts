@@ -120,13 +120,13 @@ test('the glow of a charging lance destroys the enemy shots, missiles and drones
 test('the glow of a lance spares what an ally launched, reaches across the edge of the arena, and sets bombs off', () => {
   const w = new World(weightless, ['veiled_crescent', 'nova_ascendant', 'iron_swarm'].map(byId), { seed: 2, sides: [0, 0, 1] }), [s, ally, foe] = w.ships;
   const edge = weightless.arena.width / 2, bolt = ability(byId('starwing_brawler'), 'primary', 'projectile'), nova = ability(byId('nova_ascendant'), 'secondary', 'projectile');
-  Object.assign(s, { x: edge - 5, y: 900, vx: 0, vy: 0, angle: radians(0) });
+  Object.assign(s, { x: edge - 45, y: 900, vx: 0, vy: 0, angle: radians(0) });
   Object.assign(ally, { x: 0, y: -900 }); Object.assign(foe, { x: 300, y: -900 });
   run(w, 0.6, [{ primary: true }]);
   const put = (owner: Ship, ab: typeof bolt) => {
     w.projectiles = []; w.drainEvents();
     s.crew = s.crewMax;
-    spawnProjectile(w, owner, { x: -edge + 40, y: 900, angle: radians(0), speed: 0, vx: 0, vy: 0, ab, ability: ab });
+    spawnProjectile(w, owner, { x: -edge + 10, y: 900, angle: radians(0), speed: 0, vx: 0, vy: 0, ab, ability: ab });
     w.step([{ primary: true }]);
     return { left: w.projectiles.length, hurt: s.crewMax - s.crew };
   };
