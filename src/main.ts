@@ -1064,7 +1064,7 @@ export class Game extends MatchFlow {
       hold.seconds += dt;
       if (this.holdProgress(action) < 1) return;
       this.hold = null;
-      if (isBuild(action)) this.onMap((c) => { c.build(shipToBuild(action)); });
+      if (isBuild(action)) this.onMap((c) => { if (c.build(shipToBuild(action))) this.sound.built(); });
       else switch (action) {
         case 'stopWaiting': this.online!.stopWaiting(); break;
         case 'leave': this.quitMatch(); break;

@@ -59,7 +59,17 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await build.dblclick(); // not enough
   expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.length)).toBe(3);
   await build.focus(); // which the mouse takes away
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => { // what moves, and from how far below where it ends
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function (frames, how) { document.title += ` ${this.tagName} ${/translate\(.*px, (\d+)/.exec(String((frames as Keyframe[])[0].transform))?.[1] ?? ''}`; return animate.call(this, frames, how); };
+  });
   await hold(page, build);
+  // It flies up from its row to the fourth of the six docks, which then lights up.
+  await expect(page).toHaveTitle(/ (IMG|SPAN) [1-9]\d+ LI$/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('#docks li')).toHaveCount(6);
+  await expect(page.locator('#docks li[title]')).toHaveCount(4);
   // No button moves from under the mouse when the ark runs out of people or metal, whatever font there is.
   for (const letterSpacing of ['', '1.5px']) expect(await page.evaluate((letterSpacing) => {
     document.body.style.letterSpacing = letterSpacing;

@@ -286,6 +286,8 @@ test('a ship is built once each time its button is held, not by a click', async 
   game.dialogGrace = 0.2; // (left over from another screen)
   p.tick(20);
   game.showList('ships');
+  let sounds = 0;
+  game.sound.built = () => { sounds++; };
   const press = (ship: string, frames: number) => { assert.ok(game.holdButton(`build ${ship}`)); p.tick(frames); game.releaseButton(`build ${ship}`); p.tick(30); };
   for (let i = 0; i < 3; i++) press('iron_swarm', 6);
   press('iron_swarm', 50);
@@ -310,7 +312,10 @@ test('a ship is built once each time its button is held, not by a click', async 
   p.press('Escape');
   p.tick(60);
   assert.deepEqual([game.list, built()], [null, 3], 'closing the list stops it');
+  assert.equal(sounds, 3, 'heard each time');
   game.showList('ships');
+  const docks = p.html('id="docks"');
+  assert.deepEqual([...docks.matchAll(/title="([^"]*)"/g)].map(([, name]) => name).slice(3), ['Iron Swarm', 'Iron Swarm', 'Iron Swarm'], 'and seen in the docks');
   c.state.metal = 0;
   assert.equal(game.holdButton('build iron_swarm'), false);
 });
