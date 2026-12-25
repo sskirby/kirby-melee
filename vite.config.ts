@@ -51,7 +51,8 @@ export default defineConfig({
     sourcemap: true,
     chunkSizeWarningLimit: 2000, // the game is ~1000 kB minified, three.js and React ~850
     // three.js and React get a file of their own, which keeps its name, and so its place in players' browsers, when a
-    // release changes only the game. (Sentry and PeerJS, loaded later, keep theirs too: they share nothing with the game's own file.)
+    // release changes only the game, unless the game then uses something new from three.js: a file holds only what is used.
+    // (Sentry and PeerJS, loaded later, keep theirs too: they share nothing with the game's own file.)
     rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'vendor', test: /[\\/]node_modules[\\/](three|react|react-dom|scheduler)[\\/]/ }] } } },
   },
   server: {

@@ -26,11 +26,13 @@ test('the dev server neither restarts at an edit of config/ nor needs it to be r
   assert.equal(await rules(), JSON.stringify(rulesHash(await loadConfig(readJson))));
 });
 
-/** The scripts of a build, which writes nothing. `edited`: with a line of the game's code changed. */
+/** The scripts of a build, which writes nothing. `edited`: with a line of the game's code added. */
 async function scripts(edited = false): Promise<Rolldown.OutputChunk[]> {
-  const edit = { name: 'edit', transform: (code: string, id: string) => (id.endsWith('/src/boot.ts') ? `${code}\nconsole.debug('edited');` : undefined) };
+  const edit = { name: 'edit', transform: (code: string, id: string) => (id.endsWith('/src/boot.ts') ? `${code}\nconsole.debug('an edited line');` : undefined) };
   const { output } = (await build({ configFile: FILE, logLevel: 'silent', build: { write: false, sourcemap: false }, plugins: edited ? [edit] : [] })) as Rolldown.RolldownOutput;
-  return output.filter((f) => f.type === 'chunk');
+  const chunks = output.filter((f) => f.type === 'chunk');
+  assert.equal(chunks.some((f) => f.code.includes('an edited line')), edited, 'the edit is in the build');
+  return chunks;
 }
 
 test('a release that changes only the game leaves players the libraries they have, and Sentry comes without what the game never uses', async () => {
