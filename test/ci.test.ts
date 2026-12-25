@@ -234,4 +234,8 @@ test('CI checks the age of new library versions whenever a lockfile or its .npmr
   const listed = /id: libraries\n[^]*?git diff --quiet "\$BEFORE" -- (.*?) \|\| echo changed=true/.exec(job)![1].split(' ');
   assert.deepEqual(listed.sort(), files.sort());
   assert.match(job, /if: steps\.libraries\.outputs\.changed\n        env:\n          BEFORE: .*\n        run: node tools\/library-age\.ts "\$BEFORE"\n/);
+  // The commit without the change, for the list and the check alike (and the TLA+ models), which has to be there.
+  const before = "${{ github.event_name == 'push' && github.event.before || 'HEAD^' }}";
+  assert.deepEqual([...job.matchAll(/BEFORE: (.*)/g)].map((m) => m[1]), [before, before, before]);
+  assert.match(job, /fetch-depth: 0\n/);
 });

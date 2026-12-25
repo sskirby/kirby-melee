@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { added, FOLDERS, problem, rules, rulesFor } from '../tools/library-age.ts';
+import { added, check, FOLDERS, problem, rules, rulesFor } from '../tools/library-age.ts';
 
 const root = new URL('../', import.meta.url);
 const NOW = Date.parse('2026-12-25T12:00:00Z');
 const week = { days: 7, exempt: [] };
-const lib = (name: string, version: string) => ({ name, version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: 'sha512-x' });
+const lib = (name: string, version: string) => ({ name, version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: 'sha512-x', bundled: false });
 const lock = (packages: Record<string, object>) => JSON.stringify({ packages: { '': { name: 'game' }, ...packages } });
 
 test('every folder with a lockfile makes npm wait a week for new versions', () => {
@@ -23,7 +23,7 @@ test('an .npmrc says how long versions wait and which packages needn\'t', () => 
   assert.throws(() => rules('#min-release-age=5\n'));
   assert.throws(() => rules('min-release-age=0\n'), 'no wait at all');
   // What npm would read otherwise than the check, or that sends it elsewhere.
-  for (const line of ['registry=https://example.com/', '@a:registry=https://example.com/', 'min-release-age-exclude[]=three*', 'min-release-age-exclude[] = three', ' min-release-age=1']) {
+  for (const line of ['registry=https://example.com/', '@a:registry=https://example.com/', 'min-release-age-exclude[]=three*', 'min-release-age-exclude[] = three', ' min-release-age=1', '# why\rregistry=https://example.com/', '#\rmin-release-age-exclude[]=*']) {
     assert.throws(() => rules(`min-release-age=7\n${line}\n`), line);
   }
 });
@@ -50,11 +50,16 @@ test('a changed lockfile is checked for what is new in it, the libraries of libr
   assert.equal(added(before, lock({ 'node_modules/vite': { version: '1.0.0', resolved, integrity: 'sha512-other' } })).length, 1, 'other contents');
 });
 
-test('what comes inside another package\'s file is checked with that one, unless it only says so', () => {
-  const inside = { version: '1.0.0', inBundle: true };
-  assert.deepEqual(added(undefined, lock({ 'node_modules/a': { ...lib('a', '1.0.0'), bundleDependencies: ['@b/b'] }, 'node_modules/a/node_modules/@b/b': inside })), [lib('a', '1.0.0')]);
-  assert.equal(added(undefined, lock({ 'node_modules/a': lib('a', '1.0.0'), 'node_modules/a/node_modules/b': inside })).length, 2);
-  assert.equal(added(undefined, lock({ '': { bundleDependencies: ['b'] }, 'node_modules/b': inside })).length, 1, 'npm downloads this one');
+test('what comes inside another package\'s file has no address, and is as old as npm says, as npm may download it after all', () => {
+  const [inside] = added(undefined, lock({ 'node_modules/a/node_modules/@b/b': { version: '1.0.0', inBundle: true } }));
+  assert.equal(problem(inside, { '1.0.0': '2020-01-01T00:00:00Z' }, week, NOW), undefined);
+  assert.match(problem(inside, { '1.0.0': '2026-12-24T00:00:00Z' }, week, NOW)!, /@b\/b 1\.0\.0 is less than 7 days old/);
+  assert.ok(problem({ ...inside, resolved: 'https://example.com/b.tgz' }, { '1.0.0': '2020-01-01T00:00:00Z' }, week, NOW));
+  // npm would go to these addresses.
+  for (const odd of [{ name: 'b@https://example.com/b.tgz?' }, { version: 'https://example.com/b.tgz' }]) {
+    const sent = { ...inside, ...odd };
+    assert.match(problem(sent, { [sent.version]: '2020-01-01T00:00:00Z' }, week, NOW)!, /isn't a name and a version/);
+  }
 });
 
 test('a version waits until it is a week old, unless its package is exempt', () => {
@@ -72,6 +77,18 @@ test('a library from anywhere but its own place on npm, or gone from it, is refu
   assert.match(problem({ ...lib('vite', '1.0.0'), resolved: lib('evil', '1.0.0').resolved }, published, exempt, NOW)!, /evil/);
   assert.ok(problem({ ...lib('vite', '1.0.0'), resolved: '' }, published, exempt, NOW));
   assert.match(problem(lib('vite', '9.9.9'), published, exempt, NOW)!, /isn't on npm/);
+});
+
+test('a folder is checked with the exemptions of this pull request alone, and an npm that doesn\'t answer fails it', async () => {
+  const young = async () => ({ '1.0.0': '2026-12-25T00:00:00Z' }), plain = 'min-release-age=7\n', exempt = `${plain}min-release-age-exclude[]=vite\n`;
+  const lockfile = lock({ 'node_modules/vite': lib('vite', '1.0.0') }), after = { lockfile, npmrc: exempt };
+  assert.deepEqual((await check({ npmrc: plain }, after, young, NOW)).problems, []);
+  assert.equal((await check({ npmrc: exempt }, after, young, NOW)).problems.length, 1);
+  assert.deepEqual((await check({ lockfile, npmrc: exempt }, after, young, NOW)).problems, [], 'nothing new');
+  const two = { lockfile: lock({ 'node_modules/vite': lib('vite', '1.0.0'), 'node_modules/three': lib('three', '1.0.0') }), npmrc: plain };
+  const { problems } = await check({}, two, async (name) => (name === 'vite' ? Promise.reject(new Error('HTTP 503')) : young()), NOW);
+  assert.match(problems[0], /vite 1\.0\.0 .*HTTP 503/);
+  assert.match(problems[1], /three 1\.0\.0 is less than/);
 });
 
 /** Runs the tool on all that the lockfiles have, with an npm that gives every version this age, or lacks it. */
