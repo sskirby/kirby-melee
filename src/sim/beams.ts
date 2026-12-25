@@ -78,7 +78,11 @@ function shine(
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, met, dodged);
   if (stopped && emit && s.cfg.gear?.bankShot) {
     const at = ray.pointAt(stopT), way = bankCourse(world, s, at, stopped);
-    if (way !== null) shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops }, new Set(), stopped);
+    if (way !== null) {
+      const missed = new Set(passes);
+      shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops }, missed, stopped);
+      for (const id of missed) dodged.add(id);
+    }
   }
   return stopT;
 }

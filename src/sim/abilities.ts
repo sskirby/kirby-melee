@@ -183,7 +183,10 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
         if (!ab.autoAim) fireBeam(world, s, ab, turned(s.angle, off), { mult });
         // Beams for every shot leave alone what one before them has hit: they pass the shots and a ship that dodged, and a ship in the way is hurt only once.
         const hitSet = new Set<number>(), dodged = new Set<number>();
-        for (const aim of aims) fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), off), { hitSet, dodged, mult, stops: (p) => !hitSet.has(p.id) });
+        for (const aim of aims) {
+          const before = new Set(hitSet);
+          fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), off), { hitSet, dodged, mult, stops: (p) => !before.has(p.id) });
+        }
       }
       break;
     case 'shield':
