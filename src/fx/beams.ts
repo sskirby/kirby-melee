@@ -1,4 +1,4 @@
-// How beams, held beams, light walls and the Grabba Klaw cable are drawn.
+// How beams, held beams, light walls and the Grabba Klaw's chain are drawn.
 //
 // Every beam is a ribbon: a flat strip that follows a path (straight, a jagged
 // lightning bolt, or a whipping tendril), shaded by one shader that draws a hot
@@ -7,7 +7,7 @@
 // from LOOKS / HELD_LOOKS below, so a mod can give its beam any of them.
 
 import * as THREE from 'three';
-import type { Ship, Wall } from '../entities.ts';
+import type { Projectile, Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
 import { BEAM_GLOW, BOLT_TAPER, TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
 import { angleOf } from '../angles.ts';
@@ -16,6 +16,7 @@ import type { Arena } from '../arena.ts';
 import { flicker, lerp, wave } from '../curves.ts';
 import { Emission } from '../emission.ts';
 import { lookUp } from '../util.ts';
+import { CLAW_EYE, CLAW_HEIGHT, CLAW_SCALE } from '../claw-shape.ts';
 
 /** How an instant beam looks. Widths are in multiples of the beam's width. */
 export interface BeamStyle {
@@ -429,10 +430,13 @@ export class HeldBeam {
   }
 }
 
-/** The Grabba Klaw's chain: metal links that sag when slack and hum when taut. */
+/** The Grabba Klaw's chain, from the ship's crane to its claw: heavy links that snake as it runs out, sag when slack and hum when taut. */
 export class KlawChain {
-  static LINK = 5.2;
+  static LINK = 7.4;
   static MAX = 160;
+  /** Where it leaves the ship: this far ahead of its middle, in radii, and this high. */
+  static CRANE = 0.55;
+  static HEIGHT = 13;
   host: FxHost;
   mesh: THREE.InstancedMesh;
   dummy = new THREE.Object3D();
@@ -440,34 +444,42 @@ export class KlawChain {
   constructor(host: FxHost) {
     this.host = host;
     // An oval link, long along x.
-    const link = new THREE.TorusGeometry(1, 0.34, 6, 12);
-    link.scale(2.6, 1.6, 1.6);
-    this.mesh = new THREE.InstancedMesh(link, new THREE.MeshStandardMaterial({ color: '#b8b0a0', emissive: '#3a3228', roughness: 0.3, metalness: 0.9 }), KlawChain.MAX);
+    const link = new THREE.TorusGeometry(1, 0.3, 6, 14);
+    link.scale(4.3, 2.5, 2.5);
+    this.mesh = new THREE.InstancedMesh(link, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#2c241c', roughness: 0.4, metalness: 0.75 }), KlawChain.MAX);
+    // Rust has got into some of them.
+    for (let i = 0; i < KlawChain.MAX; i++) this.mesh.setColorAt(i, new THREE.Color(i % 7 === 3 || i % 11 === 5 ? '#a8623a' : i % 2 ? '#a9a294' : '#cfc7b6'));
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     host.root.add(this.mesh);
   }
 
-  update(s: Ship, time: number): void {
-    const tether = s.alive ? s.tether : null;
-    this.mesh.visible = !!tether;
-    if (!tether) return;
-    const t = tether.target;
-    const dx = this.host.arena.dx(s, t), dy = this.host.arena.dy(s, t);
+  /** `claw`: the ship's claw, while it is out. */
+  update(s: Ship, claw: Projectile | undefined, time: number): void {
+    const tether = s.alive ? s.tether : null, end = claw ?? tether?.target;
+    this.mesh.visible = s.alive && !!end;
+    if (!this.mesh.visible || !end) return;
+    const from = this.host.arena.pointFrom(s, s.angle, s.r * KlawChain.CRANE);
+    let dx = this.host.arena.dx(from, end), dy = this.host.arena.dy(from, end);
+    if (claw) { // up to the eye at its back
+      const eye = claw.r * CLAW_SCALE * CLAW_EYE;
+      dx += Math.cos(claw.angle) * eye; dy += Math.sin(claw.angle) * eye;
+    }
     const d = Math.hypot(dx, dy) || 1;
     const ux = dx / d, uy = dy / d;
     // Slack line bows out to one side (as much as its extra length allows); a taut one thrums.
-    const slack = Math.max(0, tether.length - d);
+    const slack = tether ? Math.max(0, tether.length - this.host.arena.distance(s, tether.target)) : 0;
     const bow = slack > 1 ? Math.min(d * 0.35, Math.sqrt(slack * d) * 0.45) : wave(time, 55) * 1.2;
-    const n = Math.min(KlawChain.MAX, Math.max(2, Math.round((d + slack * 0.5) / KlawChain.LINK)));
-    let px = s.x, py = s.y;
+    const snake = claw && !claw.returning ? Math.min(9, d * 0.04) : 0;
+    const n = Math.min(KlawChain.MAX, Math.max(1, Math.round((d + slack * 0.5) / KlawChain.LINK)));
+    let px = from.x, py = from.y;
     for (let i = 0; i < n; i++) {
       const k = (i + 0.5) / n;
-      const side = bow * Math.sin(Math.PI * k);
-      const x = s.x + dx * k - uy * side, y = s.y + dy * k + ux * side;
+      const side = bow * Math.sin(Math.PI * k) + snake * Math.sin(Math.PI * k) * wave(time, 26, -k * d * 0.03);
+      const x = from.x + dx * k - uy * side, y = from.y + dy * k + ux * side;
       const a = i === 0 ? Math.atan2(dy, dx) : Math.atan2(y - py, x - px);
       px = x; py = y;
-      this.dummy.position.set(x, y, 1.5);
+      this.dummy.position.set(x, y, lerp(KlawChain.HEIGHT, claw ? CLAW_HEIGHT : 1.5, k));
       // Every other link turned on edge, like a real chain.
       // ('ZYX' turns the link about its own long axis first, then points it along the chain.)
       this.dummy.rotation.set(i % 2 ? Math.PI / 2 : 0, 0, a, 'ZYX');

@@ -157,3 +157,16 @@ test('while it holds its fire, a pilot still gets clear of the central body, and
   const web = holding('stasis_warden', (w) => { w.ships[1].angle = radians(0); }); // facing away, as it webs no other
   assert.deepEqual(web.map((d) => d.secondary), [true, false]);
 });
+
+test('a pilot that spares its energy still lets the rocks on its claw fly, as that is free', () => {
+  const w = new World(still, [byId('scrap_krusha'), byId('dominion_wedge')], { seed: 2 }), [s, t] = w.ships;
+  Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0 }); Object.assign(t, { x: 400, y: 1100 });
+  const pilot = new AIPilot(w, s, 'easy'), sit = {} as Parameters<AIPilot['mayUse']>[1];
+  assert.ok(w.useAbility(s, 'secondary'));
+  const [claw] = w.projectiles, rock = w.spawnAsteroid({ x: 90, y: 1100, r: 14, vx: 0, vy: 0 });
+  pilot.holdingFire = true;
+  assert.equal(pilot.mayUse('secondary', sit), false, 'no throwing');
+  Object.assign(claw, { whirl: { turned: 0, radius: 90 }, returning: true, spun: true });
+  rock.held = { by: claw.id, side: s.side, x: 14, y: 0 };
+  assert.equal(pilot.mayUse('secondary', sit), true);
+});

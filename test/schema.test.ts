@@ -135,6 +135,7 @@ test('a number the game cannot work with is refused', async () => {
   await assert.rejects(load({ [GAME]: { asteroids: { count: [10, 100000] } } }), /asteroids\.count\[1\] must be at most 500/);
   await assert.rejects(load({ [GAME]: { asteroids: { splitMinRadius: 0 } } }), /splitMinRadius must be at least 5/); // it froze the page
   await assert.rejects(load({ [TALON]: { mass: -6 } }), /mass must be more than 0, not -6/);
+  await assert.rejects(load({ 'config/ships/scrap_krusha.json': { secondary: { tether: { spin: { degPerSecond: -300 } } } } }), /degPerSecond must be more than 0, not -300/, 'or the claw would whirl for ever');
 });
 
 test('an ability whose numbers of shots multiply to far too many is refused', async () => {

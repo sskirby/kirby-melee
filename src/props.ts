@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { kit } from './models.ts';
 import { markShared } from './dispose.ts';
 import { lookUp } from './util.ts';
+import { CLAW_EYE, CLAW_SCALE } from './claw-shape.ts';
 import type { Color, DroneType, ModelConfig } from './types.ts';
 import { wave } from './curves.ts';
 
@@ -17,6 +18,8 @@ import { wave } from './curves.ts';
 export type PartAnim =
   | { type: 'spin' | 'orbit' | 'blink'; speed: number }
   | { type: 'flicker'; base: number; amount: number }
+  /** Opened and shut by the claw's own view. */
+  | { type: 'jaw' }
   | { type: 'twitch'; amp: number; speed: number; phase: number; axis: 'x' | 'y' | 'z'; sign: number };
 
 /** A built drone or projectile: its mesh and the parts that move. */
@@ -228,21 +231,31 @@ const projectiles: Record<string, ProjectileBuilder> = {
     return g;
   },
 
-  // Grabba klaw: three hooked prongs on a hub, trailing a stub of cable.
+  // Grabba klaw: a riveted housing with two great hooked jaws, seen from above, and a third over the top. An eye at
+  // the back (at CLAW_EYE) takes the chain. The view opens and shuts the jaws (src/views/claw.ts).
   claw(color) {
     const g = new THREE.Group();
-    const metal = plain('#6f6a5c', { roughness: 0.7, metalness: 0.6 });
-    mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.4, 10).rotateZ(PI / 2), metal, [0, 0, 0], g);
-    const spin = new THREE.Group();
-    for (let i = 0; i < 3; i++) {
-      const p = new THREE.Group();
-      p.rotation.x = (i / 3) * PI * 2;
-      mesh(taperTube([V3(0, 0, 0.25), V3(0.5, 0, 0.6), V3(1.0, 0, 0.45), V3(1.2, 0, 0.1)], 0.12, 0.03, 12, 5), plain(color, { roughness: 0.5, metalness: 0.4 }), [0, 0, 0], p);
-      spin.add(p);
-    }
-    spin.userData.anim = { type: 'spin', speed: 6 };
-    g.add(spin);
-    mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.6, 6).rotateZ(PI / 2), dark(), [-1, 0, 0], g);
+    const steel = plain('#8d877a', { roughness: 0.45, metalness: 0.75 }), black = plain('#3b3733', { roughness: 0.6, metalness: 0.6 });
+    const paint = plain(color, { roughness: 0.55, metalness: 0.3 });
+    mesh(lathe([[-0.5, 0], [-0.5, 0.26], [-0.34, 0.46], [0.1, 0.52], [0.3, 0.36], [0.36, 0]], 18), black, [0, 0, 0], g);
+    mesh(lathe([[-0.22, 0.5], [-0.2, 0.56], [0, 0.58], [0.02, 0.52]], 18), paint, [0, 0, 0], g);
+    for (let i = 0; i < 8; i++) mesh(new THREE.SphereGeometry(0.06, 6, 5), steel, [-0.1, Math.cos((i / 4) * PI) * 0.58, Math.sin((i / 4) * PI) * 0.58], g);
+    mesh(new THREE.TorusGeometry(0.2, 0.08, 6, 14), steel, [CLAW_EYE, 0, 0], g);
+    const jawAt = (roll: number) => {
+      const root = new THREE.Group(), jaw = new THREE.Group();
+      root.rotation.x = roll;
+      jaw.position.set(0.15, 0.36, 0);
+      jaw.userData.anim = { type: 'jaw' };
+      root.add(jaw);
+      g.add(root);
+      mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.44, 12).rotateX(PI / 2), steel, [0, 0, 0], jaw);
+      mesh(taperTube([V3(0, 0, 0), V3(0.35, 0.42, 0), V3(0.95, 0.5, 0), V3(1.35, 0.2, 0)], 0.21, 0.17, 18, 8), paint, [0, 0, 0], jaw);
+      mesh(taperTube([V3(1.3, 0.25, 0), V3(1.5, 0.02, 0), V3(1.5, -0.3, 0)], 0.17, 0.015, 12, 8), steel, [0, 0, 0], jaw);
+      mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.46, 10).rotateX(PI / 2), steel, [0.62, 0.52, 0], jaw);
+      // Teeth along the inside of the bite.
+      for (const x of [0.55, 0.85, 1.12]) mesh(new THREE.ConeGeometry(0.09, 0.26, 6).rotateZ(PI), steel, [x, 0.24, 0], jaw);
+    };
+    jawAt(0); jawAt(PI); jawAt(PI / 2);
     return g;
   },
 
@@ -426,7 +439,7 @@ function addFlame(g: THREE.Object3D, at: [number, number, number], r: number, le
 }
 
 /** Model size relative to the projectile's collision radius. */
-export const PROJECTILE_SCALE: Record<string, number> = { missile: 0.9, shard: 2, claw: 1.1, spit: 1, plasma: 1, singularity: 1, knife: 1.6, needle: 2.2, disc: 1, caustic: 1.1, bomb: 1, nova: 1, storm: 1, disruptor: 1, flame: 0.8 };
+export const PROJECTILE_SCALE: Record<string, number> = { missile: 0.9, shard: 2, claw: CLAW_SCALE, spit: 1, plasma: 1, singularity: 1, knife: 1.6, needle: 2.2, disc: 1, caustic: 1.1, bomb: 1, nova: 1, storm: 1, disruptor: 1, flame: 0.8 };
 export const DRONE_TYPES = Object.keys(drones) as DroneType[];
 
 const protos = new Map<string, THREE.Object3D>();

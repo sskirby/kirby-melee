@@ -31,7 +31,7 @@ export interface EntityView<E> {
 }
 
 /** What a piece of a broken asteroid has from the rock it came from. */
-export interface RockLook { kind: RockKind; color: THREE.Color; vx: number; vy: number }
+export interface RockLook { kind: RockKind; color: THREE.Color }
 
 /** What a view needs from the renderer to build and animate itself. */
 export interface ViewHost {
