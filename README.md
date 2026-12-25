@@ -69,6 +69,8 @@ serves it. Browsers won't load the JSON config from a `file://` page.
 
 All libraries come from npm at the exact versions in `package-lock.json`
 and are bundled into the build, so the game never loads code from a CDN.
+A new version has to have been out for a week before npm installs it here (`.npmrc`), and CI
+checks that (`tools/library-age.ts`), so that a hijacked one is likely to be found first.
 
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.
 `mise run e2e` builds the game and runs the browser UI tests on that build with
@@ -410,6 +412,7 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first
   ship. The rest of the fleet comes in as ships are lost. A ship that is lost is gone, and crew stays lost until you send more from the ark.
   Two **beam platforms** circle most of the Dominion's planets. Each draws a line at one of your ships for a second and then fires down it, so fly out of the line. Shoot them down or leave them: only the ships have to be beaten.
+  At a research station you only have to **hold out**: the Dominion's ships come in one after the other through gates, and once the clock at the top has run out, those that are left fly off. Beating them all wins it too.
   One that you fly counts down 3, 2, 1, Go! first (`countdown` in `config/campaign.json`). A battle that you leave halfway begins again.
 - **The Dominion moves too.** Its patrols go one hex a turn. Where the map is uncovered you see them, and dots show where they are headed. With more alarm, raiders
   set out to take back places you hold, and later the patrols come for the ark. If they catch it, you have to fight them. Meet raiders on their way, or be at the place with your fleet.

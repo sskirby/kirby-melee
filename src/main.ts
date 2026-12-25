@@ -30,6 +30,7 @@ import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedS
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
+import { holdText } from './campaign-words.ts';
 import { canHelp, HELP_KINDS, nextInReserve } from './ark-help.ts';
 import { MatchFlow, isBuild, percent, shipToBuild, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
 import { COOP_SIDES, type CoopRun } from './coop.ts';
@@ -897,6 +898,8 @@ export class Game extends MatchFlow {
       if (s.boost) { boost.textContent = `${s.boost.what.name} ${Math.ceil(s.boost.t)}`; boost.style.color = s.boost.what.color; }
       p.classList.toggle('dead', !s.alive);
     });
+    const holdClock = document.getElementById('hold-clock');
+    if (holdClock) { holdClock.textContent = holdText(this.shown); holdClock.hidden = !holdClock.textContent; }
     this.updateEdgePointers();
     const timeline = this.replay && document.querySelector<HTMLInputElement>('#replay-timeline');
     if (timeline) {
