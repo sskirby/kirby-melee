@@ -1,4 +1,4 @@
-// Runs tools/pr.ts with a stand-in for GitHub's `gh`, whose answers come from the test.
+// Runs tools/pr.ts with a stand-in for GitHub's `gh`, whose answers come from the test, and one for the `curl` it asks Sentry with.
 //
 // pr.ts asks gh dozens of times for one merge. A stand-in written in JavaScript took most of these tests' time to
 // start up, so this one is a few lines of shell that pass the question on to a server in the test's own process.
@@ -30,9 +30,9 @@ exit 1
 /**
  * Runs `pr.ts` with these arguments, using `folder` for the stand-in's files. `answer` gets gh's arguments and returns what it
  * prints, or throws what it complains about. What changes something on GitHub happens `slow` milliseconds later, so that a
- * request that pr.ts doesn't wait for comes too late. Returns whether pr.ts succeeded, and what it printed.
+ * request that pr.ts doesn't wait for comes too late. `sentry` is what curl prints: Sentry's answer, and its status on a line of its own. Returns whether pr.ts succeeded, and what it printed.
  */
-export async function runPr(folder: string, answer: (args: string[]) => string, args: string[], { cwd = path.dirname(path.dirname(PR)), env = process.env, slow = 0 } = {}): Promise<{ ok: boolean; said: string }> {
+export async function runPr(folder: string, answer: (args: string[]) => string, args: string[], { cwd = path.dirname(path.dirname(PR)), env = process.env, slow = 0, sentry = '[]\n200' } = {}): Promise<{ ok: boolean; said: string }> {
   const server = createServer(async (socket) => {
     socket.on('error', () => {}); // (pr.ts was stopped meanwhile)
     let asked: string[] = [''];
@@ -46,6 +46,8 @@ export async function runPr(folder: string, answer: (args: string[]) => string, 
   });
   await once(server.listen(0, '127.0.0.1'), 'listening');
   writeFileSync(path.join(folder, 'gh'), gh((server.address() as AddressInfo).port), { mode: 0o755 });
+  writeFileSync(path.join(folder, 'sentry'), sentry);
+  writeFileSync(path.join(folder, 'curl'), `#!/bin/bash\n[[ "$*" == *' https://us.sentry.io/api/0/projects/'*'/issues/?'*'&environment=production' ]] && exec cat '${path.join(folder, 'sentry')}'\nprintf '[]\\n404'\n`, { mode: 0o755 });
   try {
     return await new Promise((resolve) => {
       execFile(process.execPath, [PR, ...args], { cwd, env: { ...env, PATH: `${folder}${path.delimiter}${process.env.PATH}`, PR_POLL_SECONDS: '0.01' }, timeout: 40_000 }, (error, out, err) => resolve({ ok: !error, said: out + err }));

@@ -139,7 +139,7 @@ test('merge waits for the checks, merges, and says that it is live', async () =>
   const statuses = { [`commits/${HEAD}/statuses?per_page=100`]: [[], [stamps('pending')], [stamps('pending')], [stamps('success'), stamps('pending')]] };
   const { ok, said, merged } = await pr(github({}, [running, [...GREEN, check(4, 'Reviewed and verified', 'failure')]], statuses), 'merge', '7');
   assert.ok(ok && merged, said);
-  assert.match(said, /^Merged PR 7 .*\nbbbbbbb is live/);
+  assert.match(said, /^Merged PR 7 .*\nbbbbbbb is live.*\nSentry has no new error/);
 });
 
 test('merge waits a little for the stamps\' job to start again, then says what is wrong with their check', async () => {

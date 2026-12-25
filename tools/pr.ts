@@ -4,7 +4,7 @@
 //
 //   node tools/pr.ts ci 144           wait for CI on the PR's last commit; if it fails, show each failed test
 //   node tools/pr.ts merge 144        wait for the checks and for its turn, bring in main, squash-merge if all is in order, then do `live`
-//   node tools/pr.ts live <commit>    wait until that commit of main is deployed and the live site has been played
+//   node tools/pr.ts live <commit>    wait until that commit of main is deployed and the live site has been played, then look for new errors in Sentry
 //   node tools/pr.ts clean <branch>   once its PR is merged: stop the branch's local server, remove its worktree, delete it
 //
 // `merge` only checks that a PR is ready. Whether an agent may merge it at all is for the owner to say
@@ -17,6 +17,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify, stripVTControlCharacters } from 'node:util';
 import { bringIn, Conflict, MESSAGE, settledIn } from './bring-in-main.ts';
 import { Place } from './merge-queue.ts';
+import { lookForErrors } from './new-errors.ts';
 import type { Ask } from './merge-queue.ts';
 import { byUs, carried, GH_FROM, hasStamp, missing, REPO, STAMPS } from './stamp.ts';
 import type { Review } from './stamp.ts';
@@ -273,7 +274,7 @@ async function live(commit: string): Promise<void> {
     return run?.status === 'completed' ? run : undefined;
   });
   const which = deploy.head_sha === commit ? commit.slice(0, 7) : `${deploy.head_sha.slice(0, 7)}, which came after ${commit.slice(0, 7)},`;
-  if (deploy.conclusion === 'success') { console.log(`${which} is live, and the check of the live site passed.`); return; }
+  if (deploy.conclusion === 'success') { console.log(`${which} is live, and the check of the live site passed.\n${lookForErrors()}`); return; }
   const { jobs } = await json<{ jobs: Check[] }>(`actions/runs/${deploy.id}/jobs?per_page=100`);
   throw new Stop(`The deploy of ${which} ended in ${deploy.conclusion}: ${deploy.html_url}\n\n${await explain(standing(jobs, []).failed)}\n
 What to do is in CLAUDE.md, Merging. To run what failed once more:
