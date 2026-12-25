@@ -5,6 +5,9 @@ export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+/** "A", "A and B", "A, B and C". */
+export const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
 /** A number to at most two decimal places, as the player reads it: 2.5, or 0.3 for 0.1 + 0.2. */
 export const short = (v: number): string => String(+v.toFixed(2));
 

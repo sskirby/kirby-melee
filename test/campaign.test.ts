@@ -1,0 +1,356 @@
+// The rules of the campaign (src/campaign.ts), on small maps made for each test, and the shipped one played by a computer.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Campaign, crewLeft, parseCampaign, type CampaignState } from '../src/campaign.ts';
+import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
+import { loadConfig } from '../src/config.ts';
+import { World } from '../src/sim.ts';
+import { damageShip } from '../src/sim/damage.ts';
+import { calm, run } from './arena.ts';
+import { flyBattle, playTurn, worldOf } from './campaign-player.ts';
+import { readJson, shipById } from './helpers.ts';
+import type { CampaignConfig, CampaignGuards, CampaignPlace } from '../src/types.ts';
+
+const { game, ships, campaign: shipped } = await loadConfig(readJson);
+const swarm = shipById(ships, 'iron_swarm'), raider = shipById(ships, 'chrome_raider');
+
+const guards: CampaignGuards = { ships: [1, 1], score: [14, 14], skill: 'easy', hazards: 'low' };
+const place = (over: Partial<CampaignPlace> = {}): CampaignPlace => ({ id: 'spot', look: 'wrecks', names: ['Spot'], description: '', count: 1, where: [0, 1], options: [{ name: 'Search', gives: { metal: 7, crew: 3 } }], alarm: 1, ...over });
+const rules = (over: Partial<CampaignConfig> = {}): CampaignConfig => ({
+  ...structuredClone(shipped), start: { metal: 40, crew: 60, ships: ['iron_swarm', 'chrome_raider'] }, dominion: ['iron_swarm'], places: [place()], ...over,
+});
+/** A campaign with the ark on its first place already. */
+function there(over: Partial<CampaignConfig> = {}): Campaign {
+  const c = Campaign.start(rules(over), ships, 1), { row, col } = c.state.places[0];
+  c.state.ark = { row, col };
+  return c;
+}
+const all = (c: Campaign) => c.state.fleet.map((s) => s.crew);
+const without = <K extends keyof CampaignState>(s: CampaignState, ...keys: K[]) => Object.fromEntries(Object.entries(s).filter(([k]) => !(keys as string[]).includes(k)));
+
+// ---------------------------------------------------------------- the map
+
+test('the distance between hexes is the number of steps between neighbours', () => {
+  const map = hexesOf({ width: 6, height: 6 });
+  // The neighbours as they are drawn: the hexes whose middles are nearest.
+  const near = (a: Hex, b: Hex) => { const x = a.col + (a.row % 2) / 2 - b.col - (b.row % 2) / 2, y = (a.row - b.row) * Math.sqrt(3) / 2; return Math.abs(Math.hypot(x, y) - 1) < 1e-9; };
+  for (const start of map) {
+    const steps = new Map([[start, 0]]);
+    for (const [at, n] of steps) for (const next of map) if (near(at, next) && !steps.has(next)) steps.set(next, n + 1); // (a Map goes on to what is added)
+    for (const [to, n] of steps) assert.equal(hexDistance(start, to), n, JSON.stringify([start, to]));
+  }
+});
+
+test('every map has all the places, each on a hex of its own, apart and as far along as they should be', () => {
+  for (let seed = 0; seed < 100; seed++) {
+    const { state } = Campaign.start(shipped, ships, seed), spots = [state.ark, state.flagship, ...state.places];
+    for (const kind of shipped.places) {
+      const mine = state.places.filter((p) => p.kind === kind.id);
+      assert.equal(mine.length, kind.count, `${kind.id}, seed ${seed}`);
+      assert.equal(new Set(mine.map((p) => p.name)).size, Math.min(kind.count, kind.names.length), 'names are used once');
+      for (const p of mine) {
+        const from = hexDistance(p, state.ark), along = from / (from + hexDistance(p, state.flagship));
+        assert.ok(along >= kind.where[0] && along <= kind.where[1], `${p.name} is ${along} of the way, seed ${seed}`);
+        assert.ok(p.row >= 0 && p.row < shipped.map.height && p.col >= 0 && p.col < shipped.map.width);
+        p.guards.forEach((ids) => ids.forEach((id) => assert.ok(shipped.dominion.includes(id), id)));
+      }
+    }
+    spots.forEach((a, i) => spots.slice(0, i).forEach((b) => assert.ok(hexDistance(a, b) >= shipped.map.spacing, `seed ${seed}`)));
+  }
+});
+
+test('the same seed gives the same map, another seed another', () => {
+  assert.deepEqual(Campaign.start(shipped, ships, 5).state, Campaign.start(shipped, ships, 5).state);
+  assert.notDeepEqual(Campaign.start(shipped, ships, 5).state.places, Campaign.start(shipped, ships, 6).state.places);
+});
+
+test('a map with too many places for the room it has takes as many as fit', () => {
+  const { state } = Campaign.start(rules({ map: { width: 7, height: 5, spacing: 4 }, places: [place({ count: 100 })] }), ships, 1);
+  assert.equal(state.places.length, 7 * 5 - 2);
+});
+
+test('there are more guards near the flagship', () => {
+  const many = { ...guards, ships: [1, 3] } as CampaignGuards;
+  const { state } = Campaign.start(rules({ places: [place({ id: 'near', where: [0, 0.2], options: [{ name: '', guards: many }] }), place({ id: 'far', where: [0.8, 1], options: [{ name: '', guards: many }] })] }), ships, 1);
+  assert.deepEqual(state.places.map((p) => p.guards[0].length), [1, 3]);
+});
+
+test('the ark moves two hexes a turn, uncovers what is near and notices what is further', () => {
+  const c = Campaign.start(rules(), ships, 1), { ark } = c.state, at = (cols: number) => ({ row: ark.row, col: ark.col + cols });
+  const [spot] = c.state.places;
+  Object.assign(spot, at(6));
+  c.state.noticed = [];
+  assert.ok(c.isSeen(at(2)) && !c.isSeen(at(3)));
+  assert.equal(c.move(at(0)), false, 'nowhere');
+  assert.equal(c.move(at(3)), false, 'too far');
+  assert.equal(c.move({ row: ark.row, col: -1 }), false, 'off the map');
+  assert.ok(c.move(at(1)));
+  assert.ok(c.isSeen(at(3)));
+  assert.ok(c.isNoticed(spot) && !c.isSeen(spot), 'something is there');
+  assert.equal(c.movesLeft, 1);
+  assert.equal(c.move(at(3)), false);
+  assert.ok(c.move(at(2)));
+  assert.equal(c.movesLeft, 0);
+  assert.ok(c.endTurn());
+  assert.equal(c.movesLeft, 2);
+});
+
+// ---------------------------------------------------------------- places
+
+test('a place that nobody guards gives what it has once, raises the alarm and ends the moves of the turn', () => {
+  const c = there();
+  assert.deepEqual(c.act(0), { metal: 7, crew: 3, blueprints: [], lost: [] });
+  assert.deepEqual([c.state.metal, c.state.crew, c.state.alarm, c.state.places.length, c.movesLeft], [47, 63, 1, 0, 0]);
+  assert.equal(c.act(0), null, 'it is gone');
+  assert.equal(c.act(3), null);
+});
+
+test('one thing can be done each turn', () => {
+  const c = there({ places: [place({ count: 2 })] });
+  c.act(0);
+  const { row, col } = c.state.places[0];
+  c.state.ark = { row, col };
+  assert.equal(c.act(0), null);
+  c.endTurn();
+  assert.ok(c.act(0));
+});
+
+test('what is known of the other places stays with them when one is gone', () => {
+  const c = there({ places: [place({ count: 3 })] }), [, , last] = c.state.places;
+  c.state.noticed = [0, 2];
+  c.act(0);
+  assert.deepEqual(c.state.places.map((p) => c.isNoticed(p)), [false, true]);
+  assert.equal(c.state.places[1], last);
+});
+
+test('a place that is held stays, and brings its income every turn on top of the ark\'s own', () => {
+  const c = there({ places: [place({ options: [{ name: 'Take', holds: true }], eachTurn: { metal: 4, crew: 5 } })] }), own = shipped.ark.eachTurn;
+  c.act(0);
+  assert.equal(c.here, undefined, 'nothing more to do there');
+  assert.deepEqual(c.income, { metal: 4 + own.metal, crew: 5 + own.crew });
+  c.endTurn();
+  assert.deepEqual([c.state.metal, c.state.crew], [40 + c.income.metal, 60 + c.income.crew]);
+});
+
+test('blueprints are of ships that are new: first those that were beaten', () => {
+  const c = there({ dominion: ['tomb_scythe'], places: [place({ options: [{ name: 'Fight', guards: { ...guards, score: [23, 23] }, gives: { blueprints: 2 } }] })] });
+  c.act(0);
+  const { blueprints } = c.settle([all(c), [0]]);
+  assert.equal(blueprints[0], 'tomb_scythe');
+  assert.equal(new Set([...blueprints, 'iron_swarm', 'chrome_raider']).size, 4);
+  assert.deepEqual(c.state.blueprints, ['iron_swarm', 'chrome_raider', ...blueprints]);
+});
+
+// ---------------------------------------------------------------- battles
+
+const guarded = (over: Partial<CampaignPlace> = {}) => place({ options: [{ name: 'Fight', guards: { ...guards, ships: [2, 2] }, gives: { metal: 7 }, holds: true }], ...over });
+
+test('a battle starts with the fleet as it is, and nothing else can be done until it is settled', () => {
+  const c = there({ places: [guarded()] });
+  c.state.fleet[1].crew = 5;
+  assert.equal(c.act(0), 'battle');
+  const { ships: start, sides, teamFleets, skills } = c.battle!;
+  assert.deepEqual([start.map((s) => s.id), sides, skills], [['iron_swarm', 'chrome_raider', 'iron_swarm', 'iron_swarm'], [0, 0, 1, 1], ['normal', 'normal', 'easy', 'easy']]);
+  assert.deepEqual(teamFleets[0].map((s) => s.aboard), [8, 5]);
+  assert.deepEqual(worldOf(game, c.battle!).ships.map((s) => s.crew), [8, 5, 8, 8]);
+  assert.deepEqual([c.endTurn(), c.canBuild('iron_swarm'), c.fill(c.state.fleet[1]), c.movesLeft, c.act(0)], [false, false, 0, 0, null]);
+  assert.deepEqual(c.battle, c.battle, 'the same whenever it is asked for');
+});
+
+test('at most three of a side fight at once', () => {
+  const c = there({ places: [guarded()], start: { metal: 0, crew: 0, ships: Array(5).fill('iron_swarm') } });
+  c.act(0);
+  assert.deepEqual([c.battle!.sides, c.battle!.teamFleets[0].length], [[0, 0, 0, 1, 1], 5]);
+});
+
+test('a battle that is won gives what the place has, and the ships keep the crew they have left', () => {
+  const c = there({ places: [guarded()] });
+  c.act(0);
+  assert.deepEqual(c.settle([[0, 4], [0, 0]]), { metal: 7, crew: 0, blueprints: [], lost: ['iron_swarm'] });
+  assert.deepEqual(c.state.fleet, [{ id: 'chrome_raider', crew: 4 }]);
+  assert.ok(c.state.places[0].held);
+  assert.throws(() => c.settle([[1], [0]]), /no battle/);
+});
+
+test('after a battle that is not won the ark falls back, and the guards who are left are still there', () => {
+  const c = there({ places: [guarded()] }), from = c.state.from;
+  c.act(0);
+  c.settle([[0, 0], [3, 0]]);
+  assert.deepEqual([c.state.ark, c.state.fleet, c.state.over], [from, [], null]);
+  assert.ok(!c.state.places[0].held);
+  assert.equal(c.state.places[0].guards[0].length, 1);
+  c.endTurn();
+  Object.assign(c.state.ark = { row: c.state.places[0].row, col: c.state.places[0].col });
+  assert.equal(c.act(0), null, 'nobody to fight with');
+});
+
+test('if both sides are gone nobody guards the place any more', () => {
+  const c = there({ places: [guarded()] });
+  c.act(0);
+  c.settle([[0, 0], [0, 0]]);
+  assert.ok(!c.state.places[0].held);
+  c.endTurn();
+  c.state.ark = { row: c.state.places[0].row, col: c.state.places[0].col };
+  assert.deepEqual(c.act(0), { metal: 7, crew: 0, blueprints: [], lost: [] });
+});
+
+test('crew taken from others goes to the ark if the ship has no place for them', () => {
+  const c = there({ places: [guarded()] });
+  c.act(0);
+  assert.equal(c.settle([[11, 4], [0, 0]]).crew, 3);
+  assert.deepEqual([c.state.crew, c.state.fleet[0].crew], [63, 8]);
+});
+
+test('ships that come from reserve have the crew they had left too', () => {
+  const fleet = [swarm, { ...raider, aboard: 3 }], w = new World(calm, [swarm, swarm], { seed: 1, sides: [0, 1], teamFleets: [fleet, [swarm]] });
+  assert.deepEqual([crewLeft(w, 0), crewLeft(w, 1)], [[8, 3], [8]], 'nobody has flown but the first');
+  damageShip(w, w.ships[0], 99);
+  assert.deepEqual(crewLeft(w, 0), [0, 3], 'the next is still on its way');
+  run(w, calm.match.gate.waitSeconds + 0.5);
+  assert.deepEqual([w.ships[0].cfg.id, w.ships[0].crew, w.ships[0].crewMax], ['chrome_raider', 3, 12]);
+  assert.deepEqual(crewLeft(w, 0), [0, 3]);
+});
+
+// ---------------------------------------------------------------- the flagship
+
+test('each place that weakens the flagship does so while it is held', () => {
+  const c = there({ places: [place({ options: [{ name: 'Free', holds: true }], weakens: { crew: 0.5 } })] }), wedge = shipById(ships, shipped.flagship.ship);
+  const strong = c.flagship;
+  assert.equal(strong.crew, wedge.crew * shipped.flagship.multiply.crew!);
+  c.act(0);
+  assert.equal(c.flagship.crew, strong.crew / 2);
+});
+
+test('when the alarm is full the flagship comes: only building is left, and losing is the end', () => {
+  const c = Campaign.start(rules({ alarm: { max: 1, eachTurn: 0.5 } }), ships, 1);
+  c.endTurn();
+  assert.ok(!c.hunted && !c.canAttackFlagship);
+  c.endTurn();
+  assert.ok(c.hunted && c.canAttackFlagship);
+  assert.deepEqual([c.endTurn(), c.movesLeft, c.canBuild('iron_swarm')], [false, 0, true]);
+  assert.ok(c.attackFlagship());
+  assert.equal(c.battle!.teamFleets[1][0].crew, c.flagship.crew);
+  c.settle([[0, 0], [50, 0, 0]]);
+  assert.equal(c.state.over, 'lost');
+  assert.equal(c.battle, null);
+});
+
+test('the flagship beaten wins the campaign, even if an escort outlives the whole fleet', () => {
+  const c = there();
+  c.state.escorts = ['iron_swarm'];
+  c.state.alarm = c.rules.alarm.max;
+  assert.ok(c.attackFlagship());
+  c.settle([c.state.fleet.map(() => 0), [0, 5]]);
+  assert.equal(c.state.over, 'won');
+});
+
+test('the flagship has any number of escorts between the least and the most', () => {
+  const escorts: CampaignGuards = { ...guards, ships: [1, 3] }, r = rules({ flagship: { ...shipped.flagship, escorts } });
+  const numbers = Array.from({ length: 60 }, (_, seed) => Campaign.start(r, ships, seed).state.escorts.length);
+  assert.deepEqual([...new Set(numbers)].sort(), [1, 2, 3]);
+});
+
+test('a ship tweaked to have half a crew member can be built, and the campaign goes on later', () => {
+  const c = there(), odd = ships.map((s) => (s.id === swarm.id ? { ...s, crew: 7.5 } : s)), tweaked = parseCampaign(JSON.stringify(c.state), c.rules, odd)!;
+  tweaked.state.crew = tweaked.state.metal = 100;
+  assert.ok(tweaked.build(swarm.id));
+  assert.equal(tweaked.state.crew, 92.5);
+  assert.ok(parseCampaign(JSON.stringify(tweaked.state), c.rules, ships));
+});
+
+test('a ship that has room for fewer people since the campaign was kept is full, no more', () => {
+  const c = there(), smaller = ships.map((s) => (s.id === swarm.id ? { ...s, crew: 5 } : s));
+  assert.deepEqual(parseCampaign(JSON.stringify(c.state), c.rules, smaller)!.state.fleet.map((s) => s.crew), [5, raider.crew]);
+});
+
+test('without a ship left the campaign is lost once the flagship comes', () => {
+  const c = Campaign.start(rules(), ships, 1);
+  c.state.fleet = [];
+  assert.equal(c.attackFlagship(), false);
+  assert.equal(c.state.over, null, 'it has not come yet');
+  c.state.alarm = shipped.alarm.max;
+  assert.equal(c.attackFlagship(), false);
+  assert.equal(c.state.over, 'lost');
+});
+
+test('an early attack that fails is not the end, and its escorts stay beaten; beating them all wins', () => {
+  const c = Campaign.start(rules(), ships, 1);
+  c.state.ark = { ...c.state.flagship };
+  assert.ok(c.attackFlagship());
+  c.settle([[0, 0], [50, 0, 3]]);
+  assert.deepEqual([c.state.over, c.state.escorts.length, sameHex(c.state.ark, c.state.flagship)], [null, 1, false]);
+  c.state.fleet = [{ id: 'iron_swarm', crew: 8 }];
+  c.state.ark = { ...c.state.flagship };
+  c.endTurn();
+  assert.ok(c.attackFlagship());
+  c.settle([[1], [0, 0]]);
+  assert.equal(c.state.over, 'won');
+  assert.deepEqual([c.endTurn(), c.canAttackFlagship, c.canBuild('iron_swarm')], [false, false, false]);
+});
+
+// ---------------------------------------------------------------- the fleet
+
+test('a ship costs metal for its score and a full crew, needs a blueprint and a dock', () => {
+  const c = Campaign.start(rules(), ships, 1);
+  assert.equal(c.build('dominion_wedge'), false, 'no blueprint');
+  assert.ok(c.build('iron_swarm'));
+  assert.deepEqual([c.state.metal, c.state.crew, c.state.fleet.at(-1)], [40 - swarm.score, 60 - swarm.crew, { id: 'iron_swarm', crew: swarm.crew }]);
+  c.state.metal = swarm.score - 1;
+  assert.equal(c.build('iron_swarm'), false, 'too little metal');
+  c.state.metal = 1000;
+  c.state.crew = swarm.crew - 1;
+  assert.equal(c.build('iron_swarm'), false, 'too few people');
+  c.state.crew = 1000;
+  while (c.build('iron_swarm'));
+  assert.equal(c.state.fleet.length, shipped.ark.docks);
+});
+
+test('the ark crews a ship that has lost some, as far as its people go, and any ship can lead', () => {
+  const c = Campaign.start(rules(), ships, 1), [first, second] = c.state.fleet;
+  second.crew = 2;
+  c.state.crew = 4;
+  assert.equal(c.fill(second), 4);
+  assert.deepEqual([second.crew, c.state.crew], [6, 0]);
+  c.state.crew = 100;
+  assert.equal(c.fill(second), raider.crew - 6);
+  assert.equal(c.fill(first), 0);
+  c.lead(second);
+  assert.deepEqual(c.state.fleet, [second, first]);
+});
+
+// ---------------------------------------------------------------- saving
+
+test('a campaign that was kept goes on as it was, even in the middle of a battle', () => {
+  const c = there({ places: [guarded()] });
+  c.act(0);
+  const again = parseCampaign(JSON.stringify(c.state), c.rules, ships)!;
+  assert.deepEqual([again.state, again.battle], [c.state, c.battle]);
+  const next = [c, again].map((x) => { x.settle([[8, 12], [0, 0]]); x.endTurn(); return x.state; });
+  assert.deepEqual(next[0], next[1]);
+});
+
+test('a kept campaign that makes no sense is refused', () => {
+  const { state, rules: r } = there({ places: [guarded()] });
+  const parse = (over: object) => parseCampaign(JSON.stringify({ ...state, ...over }), r, ships);
+  assert.ok(parse({}));
+  for (const text of [null, '', '{', '7', '[]', '{}']) assert.equal(parseCampaign(text, r, ships), null, String(text));
+  for (const key of Object.keys(state) as (keyof CampaignState)[]) assert.equal(parseCampaign(JSON.stringify(without(state, key)), r, ships), null, `without ${key}`);
+  for (const wrong of [
+    { version: 2 }, { metal: -1 }, { crew: -0.5 }, { crew: '5' }, { alarm: 'x' }, { ark: { row: 99, col: 0 } }, { fleet: [{ id: 'nobody', crew: 1 }] }, { fleet: [{ id: 'iron_swarm', crew: 0 }] },
+    { blueprints: ['nobody'] }, { seen: [9999] }, { noticed: [1] }, { places: [{ ...state.places[0], kind: 'gone' }] }, { places: [{ ...state.places[0], guards: [] }] },
+    { over: 'maybe' }, { battle: { option: 4 } }, { battle: 'flagship', fleet: [] },
+  ]) assert.equal(parse(wrong), null, JSON.stringify(wrong));
+});
+
+// ---------------------------------------------------------------- the shipped campaign
+
+test('computers can play the shipped campaign to its end', () => {
+  const c = Campaign.start(shipped, ships, 6);
+  while (!c.state.over && c.state.turn < 60) {
+    playTurn(c, (battle) => flyBattle(game, battle));
+    assert.ok(c.state.metal >= 0 && c.state.crew >= 0 && c.state.fleet.length <= shipped.ark.docks);
+    assert.ok(parseCampaign(JSON.stringify(c.state), shipped, ships), `turn ${c.state.turn} can be kept`);
+  }
+  assert.ok(c.state.over, 'it ends');
+  assert.ok(c.state.battles >= 4, `${c.state.battles} battles`);
+});

@@ -1,0 +1,80 @@
+// The campaign's screens in a browser: the map that is drawn, its buttons, clicks and layout. (The flow and the words:
+// test/campaign-screens.test.ts; its rules: test/campaign.test.ts.)
+import { test, expect, noPixels, openGame, waitForGame } from './fixtures.ts';
+import { plainPictures } from './fakes/painter.ts';
+import { mapSize, placeOf } from '../src/campaign-map.ts';
+import type { Page } from '@playwright/test';
+
+const tick = (page: Page, n = 1) => page.evaluate((n) => { for (let i = 0; i < n; i++) window.kirbyMelee.tick(1 / 60); }, n);
+/** Where a hex is on the page. */
+const spot = async (page: Page, h: { row: number; col: number }) => {
+  const box = (await page.locator('#map').boundingBox())!, map = await page.evaluate(() => window.kirbyMelee.campaign!.rules.map);
+  const { x, y } = placeOf(h, mapSize(map, box));
+  return { x: box.x + x, y: box.y + y };
+};
+
+test('a campaign by mouse: set off, move over the map, build a ship, fly a battle and go on after a reload', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.getByRole('button', { name: 'Campaign' }).click();
+  await expect(page.locator('#campaign-panel')).toContainText('A new campaign');
+  await page.locator('#btn-fight').click();
+  await page.evaluate(() => window.kirbyMelee.newCampaign(7)); // always the same galaxy
+  const ark = () => page.evaluate(() => window.kirbyMelee.campaign!.state.ark), start = await ark(), to = { row: start.row, col: start.col + 1 };
+
+  const { x, y } = await spot(page, to);
+  await page.mouse.click(x, y);
+  await page.locator('#map-move').click();
+  expect(await ark()).toEqual(to);
+  await page.locator('#map-end').click();
+  await page.locator('#map-build').click();
+  await page.getByRole('button', { name: 'Build the Iron Swarm' }).click();
+  await page.locator('#map-build-done').click();
+  await expect(page.locator('#fleet li')).toHaveCount(4);
+  await page.locator('#fleet li').nth(1).getByRole('button', { name: 'Lead' }).click();
+  await expect(page.locator('#fleet li').first()).toContainText('Chrome Raider');
+
+  await page.evaluate(() => {
+    const g = window.kirbyMelee, c = g.campaign!, { row, col } = c.state.places.find((p) => c.kindOf(p).look === 'planet')!;
+    c.state.ark = { row, col };
+    c.state.seen.push(row * c.rules.map.width + col);
+    g.pointAt({ row, col });
+  });
+  await page.locator('#map-option-0').click();
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await page.evaluate(() => {
+    const w = window.kirbyMelee.world!;
+    w.ships.forEach((s, i) => { if (w.sides[i]) w.damageShip(s, 999); else s.invuln = 99; });
+  });
+  await tick(page, 240);
+  await page.getByRole('button', { name: 'To the map' }).click();
+  await expect(page.locator('#hex-info')).toContainText('Yours.');
+  await page.locator('#btn-map-menu').click();
+  await page.reload();
+  await waitForGame(page);
+  await expect(page.locator('#campaign-panel')).toContainText('1 place held');
+});
+
+test('the map shows its ships and places, and fits beside its panel on a computer and a phone', async ({ page }) => {
+  test.setTimeout(90_000);
+  await plainPictures(page);
+  await openGame(page, { query: '?quality=low' });
+  await page.evaluate(() => { window.kirbyMelee.setMode('campaign'); window.kirbyMelee.newCampaign(7); });
+  await expect.poll(async () => { await tick(page, 8); return page.locator('#fleet img').count(); }, { timeout: 60_000 }).toBe(3);
+  /** How bright the brightest spot is near the middle of a hex. */
+  const light = (h: { row: number; col: number }) => spot(page, h).then(({ x, y }) => page.evaluate(([x, y]) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#map')!, box = canvas.getBoundingClientRect(), k = canvas.width / box.width;
+    const { data } = canvas.getContext('2d')!.getImageData((x - box.left - 8) * k, (y - box.top - 8) * k, 16 * k, 16 * k);
+    return data.reduce((most, v, i) => (i % 4 === 3 ? most : Math.max(most, v)), 0);
+  }, [x, y] as const));
+  const { ark, flagship } = await page.evaluate(() => window.kirbyMelee.campaign!.state);
+  for (const h of [ark, flagship]) await expect.poll(async () => { await tick(page, 8); return light(h); }, { timeout: 30_000 }).toBeGreaterThan(90);
+  expect(await light({ row: 8, col: 7 })).toBeLessThan(60); // unexplored
+
+  for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {
+    await page.setViewportSize({ width, height });
+    const [room, panel] = await Promise.all(['#map-room', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
+    for (const box of [room, panel]) expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, `${width}`).toBe(true);
+    expect(panel.x >= room.x + room.width - 1 || panel.y >= room.y + room.height - 1, `${width}`).toBe(true);
+  }
+});

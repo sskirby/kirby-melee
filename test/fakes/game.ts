@@ -51,6 +51,7 @@ export class FakeGame extends MatchFlow {
 
   render(): void {}
   rulesChanged(): void {}
+  clearFight(): void {}
   fightReady(): void {}
   happened(_ev: SimEvent, _world: World): void {}
   duelOver(): void {}

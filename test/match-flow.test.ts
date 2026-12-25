@@ -175,7 +175,7 @@ test('the camera keeps a ship that explodes in view until the result shows', asy
 /** The mode whose tab is pressed. */
 const modeShown = (p: BareGame) => words(p.html('id="mode-tabs"').match(/<button[^>]* aria-pressed="true".*?<\/button>/)![0]);
 
-test('T switches between duel, team battle, melee and gauntlet', async () => {
+test('T switches between duel, team battle, melee, gauntlet and campaign', async () => {
   const p = await openGame();
   p.press('KeyT');
   assert.equal(modeShown(p), 'Team battle');
@@ -184,6 +184,8 @@ test('T switches between duel, team battle, melee and gauntlet', async () => {
   assert.equal(modeShown(p), 'Melee');
   p.press('KeyT');
   assert.equal(modeShown(p), 'Gauntlet');
+  p.press('KeyT');
+  assert.equal(modeShown(p), 'Campaign');
   p.press('KeyT');
   assert.equal(modeShown(p), 'Duel');
   assert.doesNotMatch(p.text('players'), /pts spent/);

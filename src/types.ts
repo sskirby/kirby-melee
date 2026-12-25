@@ -564,7 +564,11 @@ export interface Gear {
 }
 
 /** A ship as it flies: with what the gauntlet's upgrades built into it, if any. */
-export type FittedShip = ShipConfig & { gear?: Gear };
+export type FittedShip = ShipConfig & {
+  gear?: Gear;
+  /** The crew it still has as it enters the fight, if not all of them. (A campaign's ships are fitted so, as those in reserve have lost some too.) */
+  aboard?: number;
+};
 
 export interface GauntletUpgrade {
   /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
@@ -617,6 +621,99 @@ export interface GauntletConfig {
   upgrades: GauntletUpgrade[];
 }
 
+/** What a place of the campaign gives. */
+export interface CampaignGoods {
+  metal?: Count;
+  crew?: Count;
+}
+
+/** Who fights for a place of the campaign. */
+export interface CampaignGuards {
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  chance?: number;
+  /** How many there are: near where the ark starts, and near the flagship. */
+  ships: CountRange;
+  /** The balance scores they may have. */
+  score: NonNegativeRange;
+  skill: Skill;
+  hazards: HazardLevel;
+}
+
+/** Something to do at a place of the campaign. */
+export interface CampaignOption {
+  name: string;
+  guards?: CampaignGuards;
+  gives?: CampaignGoods & { blueprints?: Count };
+  holds?: boolean;
+}
+
+/** How a place looks on the map. */
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'patrol';
+
+/** A kind of place on the campaign's map. */
+export interface CampaignPlace {
+  /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
+  id: string;
+  look: PlaceLook;
+  planet?: string;
+  /** @minItems 1 */
+  names: string[];
+  description: string;
+  count: Count;
+  /**
+   * How far from the ark's start to the flagship: 0 is the start, 1 the flagship.
+   * @minItems 2
+   * @maxItems 2
+   */
+  where: NonNegativeRange;
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  options: CampaignOption[];
+  eachTurn?: CampaignGoods;
+  alarm: NonNegative;
+  weakens?: UpgradeStats;
+}
+
+/** config/campaign.json. */
+export interface CampaignConfig {
+  map: {
+    /** @asType integer @minimum 7 @maximum 31 */
+    width: number;
+    /** @asType integer @minimum 5 @maximum 21 */
+    height: number;
+    spacing: Count;
+  };
+  ark: {
+    ship: ShipId;
+    moves: Count;
+    sight: Count;
+    signals: Count;
+    docks: Count;
+    eachTurn: { metal: Count; crew: Count };
+  };
+  start: {
+    metal: Count;
+    crew: Count;
+    ships: ShipId[];
+  };
+  /** @asType integer @minimum 1 @maximum 3 */
+  wing: number;
+  alarm: { max: Positive; eachTurn: NonNegative };
+  dominion: ShipId[];
+  flagship: {
+    ship: ShipId;
+    multiply: UpgradeStats;
+    escorts: CampaignGuards;
+  };
+  /** @minItems 1 */
+  places: CampaignPlace[];
+}
+
 /** config/sound.json. */
 export type SoundConfig = SoundSettings;
 
@@ -639,6 +736,7 @@ export interface Config {
   net: NetConfig;
   teams: TeamsConfig;
   gauntlet: GauntletConfig;
+  campaign: CampaignConfig;
 }
 
 /** Reads a JSON file by its path from the project root (fetch in the browser, fs in Node). */

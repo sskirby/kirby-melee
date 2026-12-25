@@ -131,9 +131,9 @@ const TEST_MIGRATIONS: Migration[] = [
   } },
 ];
 
-test('controls, sound and connection tweaks do not count as changing the fight', () => {
+test('controls, sound, connection and campaign tweaks do not count as changing the fight', () => {
   assert.equal(countFightFiles(undefined), 0);
-  assert.equal(countFightFiles({ 'config/controls.json': {}, 'config/sound.json': {}, 'config/net.json': {} }), 0);
+  assert.equal(countFightFiles({ 'config/controls.json': {}, 'config/sound.json': {}, 'config/net.json': {}, 'config/campaign.json': {} }), 0);
   for (const path of ['config/game.json', 'config/teams.json', 'config/gauntlet.json', 'config/ships/index.json', 'config/ships/my_ship.json']) assert.equal(countFightFiles({ [path]: {}, 'config/sound.json': {} }), 1, path);
 });
 

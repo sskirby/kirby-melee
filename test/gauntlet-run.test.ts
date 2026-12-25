@@ -203,6 +203,7 @@ test('leaving halfway keeps what was won, and holding Esc is what leaves', async
   assert.equal(game.state, 'menu');
   assert.equal(best(p).length, 1);
   // In a duel afterwards nothing of the run is left.
+  p.press('KeyT'); // (to the campaign)
   p.press('KeyT');
   assert.equal(game.mode, 'duel');
   p.press('Enter');

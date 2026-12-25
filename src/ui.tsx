@@ -18,10 +18,12 @@ import { isTextBox, keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { DailySwitch, deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, TodaysRun, todaysNews, unsentNews } from './gauntlet-ui.tsx';
+import { CampaignOver, campaignNews, CampaignPanel, campaignResult, CampaignScreen, keptCampaignNews } from './campaign-ui.tsx';
+import { isSolo } from './modes.ts';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
-import { Fleets, listed, meleeResult, OpenSeats, Pilots, rematchCrowdNote, SeatHead, seatName, ShipsLeft, SidesSwitch, sidesOfHud, TeamMark } from './melee-ui.tsx';
-import { DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
+import { Fleets, meleeResult, OpenSeats, Pilots, rematchCrowdNote, SeatHead, seatName, ShipsLeft, SidesSwitch, sidesOfHud, TeamMark } from './melee-ui.tsx';
+import { CAMPAIGN_HELP, DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
@@ -36,7 +38,7 @@ import type { Game } from './main.ts';
 import { MODES, type Mode } from './modes.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
-import { clock, short } from './util.ts';
+import { clock, listed, short } from './util.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig, Slot } from './types.ts';
 import {
   Badge, BAR_BUTTON, Button, Card, CardList, cx, Detail, Float, Hint, HoldButton, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title, useKeysTakeFocus,
@@ -107,7 +109,7 @@ export function renderFatal(container: HTMLElement, { title, message, store, rel
 /** Everything on the screen but the 3D view and the config editor. (Exported for the unit tests, which read its words: test/bare-game.ts.) */
 export function App({ g }: GameProps) {
   const ov = g.overlay;
-  const hud = ov !== 'menu' && ov !== 'online' && ov !== 'tweaks';
+  const hud = !(ov === 'over' && !g.world) && ov !== 'menu' && ov !== 'online' && ov !== 'tweaks' && ov !== 'campaign';
   // A button left with the focus as a fight starts (Leave, the sound button) would take Enter and Space from the players, and the volume slider their arrow keys.
   const { fighting } = g;
   useLayoutEffect(() => { const el = document.activeElement; if (fighting && (el instanceof HTMLButtonElement || el instanceof HTMLInputElement)) el.blur(); }, [fighting]);
@@ -126,6 +128,7 @@ export function App({ g }: GameProps) {
       {ov === 'stopped' && <Stopped g={g} />}
       {ov === 'between' && <Between g={g} />}
       {ov === 'gauntlet' && <GauntletBetween g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />}
+      {ov === 'campaign' && <CampaignScreen g={g} />}
       {ov === 'online' && <Online g={g} />}
       {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place on that screen.) */}
@@ -166,7 +169,8 @@ function Announcer({ g }: GameProps) {
     note: noteNews(g),
     hint: g.overlay === 'between' ? leaveHintNote(g) : g.overlay === 'online' ? watchersNote(g) : '',
   };
-  if (g.overlay === 'menu') g.picks.forEach((_, i) => { if (g.mode !== 'gauntlet' || !i) { lines[`player ${i}`] = pickNews(g, i); lines[`row ${i}`] = rowNews(g, i); } });
+  if (g.overlay === 'menu' && g.mode === 'campaign') lines.kept = keptCampaignNews(g);
+  else if (g.overlay === 'menu') g.picks.forEach((_, i) => { if (g.mode !== 'gauntlet' || !i) { lines[`player ${i}`] = pickNews(g, i); lines[`row ${i}`] = rowNews(g, i); } });
   if (g.overlay === 'menu' && g.inTeams) g.fleets.forEach((_, side) => { lines[`team ${side}`] = teamNews(g, side); });
   // (Not atomic: only the line that changed is read, not all of them.)
   return <div id="announcer" role="status" aria-atomic="false" className="sr-only">{Object.entries(lines).map(([key, line]) => <p key={key}>{line}</p>)}</div>;
@@ -221,6 +225,7 @@ function screenNews(g: Game): string {
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
   if (g.overlay === 'gauntlet') return gauntletNews(g);
+  if (g.overlay === 'campaign') return campaignNews(g);
   const r = g.overlay === 'over' ? matchResult(g) : g.overlay === 'between' ? betweenResult(g) : null;
   return r ? `${r.title}${/\W$/.test(r.title) ? '' : '.'} ${r.sub}` : '';
 }
@@ -292,20 +297,20 @@ const watchingNote = (g: Game): string => `You're watching this game. ${g.mode =
   : 'The match starts when both players are ready.'}`;
 
 function Menu({ g }: GameProps) {
-  const team = g.withTeams, melee = g.mode === 'melee', gauntlet = g.mode === 'gauntlet';
+  const team = g.withTeams, melee = g.mode === 'melee', gauntlet = g.mode === 'gauntlet', campaign = g.mode === 'campaign';
   const note = tweaksNote(g);
   return (
     <Overlay id="menu" dim="dark" bar={!!g.online} dense>
       <HowToPlayButton g={g} />
       {/* On a phone the name, the switches and the full-screen button share one row, beside the How to play button. */}
-      <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[800px]:gap-2 phone:pr-2 phone:pl-13">
+      <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[850px]:gap-2 phone:pr-2 phone:pl-13 phone:max-[660px]:[&_button]:text-xs">
         <Logo />
-        <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 min-[960px]:max-[1110px]:gap-x-4 phone:flex-nowrap phone:gap-x-3">
+        <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 max-[1436px]:gap-x-4 phone:flex-nowrap phone:gap-x-3 phone:max-[740px]:gap-x-2">
           {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
-          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto phone:[&>button]:px-2 phone:max-[800px]:[&>button]:px-1.5', g.touchUi ? 'w-96' : 'w-104 min-[960px]:max-[1110px]:w-72 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
+          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto phone:[&>button]:px-2 phone:max-[850px]:[&>button]:px-1.5 phone:max-[740px]:[&>button]:px-1', g.touchUi ? 'w-108' : 'w-108 min-[1436px]:w-128 min-[960px]:max-[1110px]:w-92 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
             {g.modes.map((mode) => (
               <SwitchButton key={mode} pressed={g.mode === mode} disabled={!g.mayPickMode} onClick={() => g.setMode(mode)}>{MODE_NAMES[mode]}</SwitchButton>))}
-            <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] min-[960px]:max-[1110px]:[display:none] phone:[display:none]">{g.modeKey && !g.touchUi && g.mayPickMode ? `${keyLabel(g.modeKey)} switches` : ''}</span>
+            <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] max-[1436px]:[display:none]">{g.modeKey && !g.touchUi && g.mayPickMode ? `${keyLabel(g.modeKey)} switches` : ''}</span>
           </div>
           <HazardPicker g={g} />
         </div>
@@ -325,17 +330,19 @@ function Menu({ g }: GameProps) {
           </div>)
         : <p className={cx('intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 phone:[display:none]', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Keep the ships you like, and New team redraws the rest. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
+        : campaign ? CAMPAIGN_HELP
         : gauntlet ? g.today ? DAILY_HELP : gauntletHelp(g.config.gauntlet.fights.length)
         : g.practising ? 'Try out a ship on a target that never shoots back. A new one comes for each that you destroy.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
       <div id="players" className={cx('flex max-w-[96vw] gap-7 min-[960px]:max-[1435px]:gap-3 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2', melee && 'max-[1435px]:gap-3 max-[900px]:overflow-x-auto' /* four don\'t fit a small phone or window */)} style={{ minHeight: leastPickerHeight(g), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{melee
         ? <>{g.inTeams ? g.fleets.map((_, side) => <SideColumn key={side} g={g} side={side} />) : g.picks.map((_, i) => <SeatColumn key={i} g={g} i={i} />)}<OpenSeats g={g} /></>
+        : campaign ? <CampaignPanel g={g} />
         : g.picks.map((_, i) => (gauntlet && i ? <GauntletPanel key="gauntlet" g={g} /> : <PlayerColumn key={i} g={g} i={i} />))}</div>
       {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the sound button to their right. */}
       {/* (In a narrow window there is no room beside the sound button, so they stay above it.) */}
       <div id="menu-bar" className={cx('flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3', !g.touchUi && !g.online && 'max-[860px]:pb-8 phone:pb-0!' /* (a phone with a keyboard) */)}>
         <div className="flex items-center gap-3 phone:col-start-2">
-          {!g.spectating && <Button id="btn-fight" big className={cx(BAR_BUTTON, 'aria-disabled:opacity-50')} aria-disabled={(gauntlet && g.today && !g.todaysShips) || undefined} onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
+          {!g.spectating && <Button id="btn-fight" big className={cx(BAR_BUTTON, 'aria-disabled:opacity-50')} aria-disabled={(gauntlet && g.today && !g.todaysShips) || (campaign && g.campaignUnfit) || undefined} onClick={() => g.startMatch()}>{offlineOnline(g, campaign ? g.campaignUnfit || (g.keptCampaign && !g.keptCampaign.state.over) ? 'Continue' : 'Set off' : 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
           <TakeSeat g={g} className={BAR_BUTTON} />
           {!g.online && <Button id="btn-online" className="phone:py-2" onClick={() => g.lobby.open()}>Play online</Button>}
           {/* Online, the host's tweaks are everyone's: only the host changes them. A phone has no room for the editor. */}
@@ -357,7 +364,7 @@ function Menu({ g }: GameProps) {
               ? <Hint className="to-melee">Someone is watching. In a Melee, up to four can play at once.</Hint>
               : g.online
               ? <Hint>{!g.touchUi ? 'Online: pick with either set of keys' : team ? 'Online: keep the ships you like' : 'Online: tap your ship'}, then press ready. {melee ? 'The match starts when everyone is.' : 'The match starts when you both are.'}</Hint>
-              : g.touchUi
+              : g.touchUi && !campaign
               ? <Hint className="hint main">{team ? 'Tap a ship to see its stats. Keep the ones you like, and New team redraws the rest.' : gauntlet && g.today ? 'Tap a ship to see its stats.' : 'Tap a ship to pick it and see its stats.'}</Hint>
               : null}
           </div>
@@ -400,13 +407,13 @@ const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
 
 /** How many hazards the arena has: low, normal or high (game.json hazardMultipliers). */
 const HazardPicker = ({ g }: GameProps) => (
-  <SwitchRow id="hazard-level" label="Hazards" title={HAZARDS_HELP} className={cx('w-80 phone:w-auto phone:gap-2 phone:max-[600px]:[&>span]:[display:none]', g.mode === 'gauntlet' && 'invisible' /* each of its fights has its own; it keeps its room, so the tabs stay under the finger */)}>
+  <SwitchRow id="hazard-level" label="Hazards" title={HAZARDS_HELP} className={cx('w-80 phone:w-auto phone:gap-2 phone:max-[900px]:[&>span]:[display:none]', !g.touchUi && 'min-[960px]:max-[1110px]:w-52 min-[960px]:max-[1110px]:[&>span]:[display:none]', isSolo(g.mode) && 'invisible' /* each of its fights has its own; it keeps its room, so the tabs stay under the finger */)}>
     {HAZARD_LEVELS.map((level) => (
       <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={!g.maySetHazards}
                     onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
   </SwitchRow>);
 
-const MODE_NAMES: Readonly<Record<Mode, ReactNode>> = { duel: 'Duel', team: <>Team<span className="phone:max-[800px]:[display:none]"> battle</span></>, melee: 'Melee', gauntlet: 'Gauntlet' };
+const MODE_NAMES: Readonly<Record<Mode, ReactNode>> = { duel: 'Duel', team: <>Team<span className="phone:max-[830px]:[display:none]"> battle</span></>, melee: 'Melee', gauntlet: 'Gauntlet', campaign: 'Campaign' };
 
 function tweaksNote(g: Game): string {
   const { tweaked, tweaksOff, saved } = g.tweaks;
@@ -773,7 +780,7 @@ function PauseMenu({ g }: GameProps) {
       {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={g.online?.theirAway || !!g.online?.absence /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
       <div className={g.touchUi ? 'grid grid-cols-[1fr_auto_1fr] items-center gap-3' : 'flex gap-3'}>
-        <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{g.gauntlet ? 'End the run' : offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
+        <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{g.gauntlet ? 'End the run' : g.campaign ? 'Leave the battle' : offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
         {/* The keys are there, among the rest. */}
         <Button id="btn-pause-how" className="col-start-1 row-start-1 whitespace-nowrap" onClick={() => g.showHowToPlay(true)}>How to play</Button>
         <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
@@ -859,7 +866,7 @@ function Over({ g }: GameProps) {
       {/* (Side by side on a phone, to leave more of its low screen to the buttons.) */}
       <div className="flex flex-col items-center gap-3.5 phone:flex-row phone:flex-wrap phone:justify-center phone:gap-x-6 phone:gap-y-1">
         <Sub>{r.sub}</Sub>
-        {g.gauntlet ? <RunScore g={g} /> : <TallyLine g={g} />}
+        {g.gauntlet ? <RunScore g={g} /> : g.campaign ? <CampaignOver g={g} /> : <TallyLine g={g} />}
       </div>
       <Roasts g={g} />
       <Teams g={g} />
@@ -870,9 +877,9 @@ function Over({ g }: GameProps) {
       {g.parted ? <PartedButtons g={g} why /> : !g.spectating && (
         <>
           {/* (Always in view, as on a phone big teams are taller than the screen. Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.) */}
-          {again && <Button id="btn-rematch" big className="sticky bottom-0 z-1 max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>{g.gauntlet ? g.runOf ? 'Try again' : 'New run' : 'Rematch'}{g.teamsPlayed && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>}
+          {again && <Button id="btn-rematch" big className="sticky bottom-0 z-1 max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>{g.campaign ? g.campaign.state.over ? 'New campaign' : 'To the map' : <>{g.gauntlet ? g.runOf ? 'Try again' : 'New run' : 'Rematch'}{g.teamsPlayed && ' with the same teams'}</>} <Shortcut g={g}>Enter</Shortcut></Button>}
           {again
-            ? <Button id="btn-menu" onClick={() => g.showMenu()}>{g.teamsPlayed ? 'Change teams' : g.gauntlet ? g.runOf ? 'To the menu' : 'Change ship' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
+            ? <Button id="btn-menu" onClick={() => g.showMenu()}>{g.campaign ? 'To the menu' : g.teamsPlayed ? 'Change teams' : g.gauntlet ? g.runOf ? 'To the menu' : 'Change ship' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
             : <Button id="btn-menu" big onClick={() => g.showMenu()}>To the picker <Shortcut g={g}>Enter</Shortcut></Button>}
         </>)}
       {g.canReplay && <Button id="btn-replay" onClick={() => g.watchReplay()}>Watch replay{g.teamMatch ? ' of the last duel' : g.gauntlet && ' of the last fight'} {g.replayKey && <Shortcut g={g}>{keyLabel(g.replayKey)}</Shortcut>}</Button>}
@@ -912,7 +919,7 @@ export interface Result { title: string; sub: string; color?: Color }
 /** A headline with a long name in it is smaller on a phone, or it would push the buttons off the screen. */
 const isLong = (title: string): boolean => title.length > 20;
 
-const matchResult = (g: Game): Result | null => (g.gauntlet ? gauntletResult(g) : g.teamMatch ? teamResult(g) : g.fightCrowd ? meleeResult(g) : duelResult(g));
+const matchResult = (g: Game): Result | null => (g.gauntlet ? gauntletResult(g) : g.campaign ? campaignResult(g) : g.teamMatch ? teamResult(g) : g.fightCrowd ? meleeResult(g) : duelResult(g));
 
 function duelResult(g: Game): Result | null {
   const { world } = g, w = world?.winners()[0];
@@ -1430,7 +1437,7 @@ function ShipCards({ g }: GameProps) {
   // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.
   useLayoutEffect(() => { if (hover && (!hover.el.isConnected || hover.el.dataset.tipShip !== hover.id)) hide(); });
   const roomy = useRoomForCards();
-  const picking = roomy && !g.touchUi && g.overlay === 'menu' && !g.howToPlay && !g.withTeams;
+  const picking = roomy && !g.touchUi && g.overlay === 'menu' && !g.howToPlay && !g.withTeams && g.mode !== 'campaign';
   const hovered = picking && hover ? Number(hover.el.closest<HTMLElement>('.player')?.dataset.player) : null;
   const sheets = picking ? g.picks.slice(0, g.mode === 'gauntlet' ? 1 : 2).map((p, i) => ({ i, s: g.shipById(i === hovered && hover ? hover.id : g.mode === 'gauntlet' && g.today ? g.todaysShips?.ship.id ?? '' : p.ship) })) : [];
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.

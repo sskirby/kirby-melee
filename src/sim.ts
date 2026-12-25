@@ -227,7 +227,7 @@ export class World {
       x: at.x, y: at.y, vx: 0, vy: 0,
       angle: toRadians(start.angle ?? degrees(0)),
       r: cfg.radius, mass: cfg.mass,
-      crew: cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,
+      crew: cfg.aboard ?? cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,
       cd: { primary: 0, secondary: 0 },
       shield: 0, invuln: 0, arriving: 0, cloak: 0,
       buff: null, boost: null, charging: null, sweep: null, salvo: { primary: null, secondary: null }, spool: null,

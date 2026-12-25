@@ -1,0 +1,47 @@
+// A computer that plays the campaign (not a test file itself): it goes to the nearest place it knows of, takes it if it can,
+// and spends all it has on ships. For the tests, and to see how hard a campaign is.
+import { AIPilot } from '../src/ai.ts';
+import { crewLeft, type Campaign, type CampaignBattle } from '../src/campaign.ts';
+import { hexDistance, hexesOf, type Hex } from '../src/hex.ts';
+import { World } from '../src/sim.ts';
+import type { GameConfig } from '../src/types.ts';
+
+/** A battle nobody has won by now is stopped as it stands. */
+const MAX_SECONDS = 300;
+
+/** The world a battle is flown in. */
+export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards }: CampaignBattle): World =>
+  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards });
+
+/** Fly a battle with computers on both sides, and return the crew that is left. */
+export function flyBattle(game: GameConfig, battle: CampaignBattle): [number[], number[]] {
+  const world = worldOf(game, battle), pilots = world.ships.map((s, i) => new AIPilot(world, s, battle.skills[i]));
+  while (!world.over && world.time < MAX_SECONDS) world.step(pilots.map((p) => p.update()));
+  return [crewLeft(world, 0), crewLeft(world, 1)];
+}
+
+type Fly = (battle: CampaignBattle) => [number[], number[]];
+
+/** Play one turn. `bold`: how many ships it wants before it goes for the flagship by itself. */
+export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
+  const { state } = c;
+  const refit = () => {
+    for (const s of state.fleet) c.fill(s);
+    for (;;) {
+      const best = state.blueprints.filter((id) => c.canBuild(id)).sort((a, b) => c.costOf(b).metal - c.costOf(a).metal)[0];
+      if (!best) return;
+      c.build(best);
+    }
+  };
+  const fight = () => { if (c.battle) c.settle(fly(c.battle)); };
+  refit();
+  if (c.canAttackFlagship && (c.hunted || state.fleet.length >= bold)) { c.attackFlagship(); fight(); return; }
+  const crew = state.fleet.reduce((sum, s) => sum + s.crew, 0);
+  const goals: Hex[] = state.fleet.length >= bold ? [state.flagship] : state.places.filter((p) => !p.held && c.isNoticed(p) && (crew > 25 || !p.guards[0].length));
+  const goal = goals.sort((a, b) => hexDistance(state.ark, a) - hexDistance(state.ark, b))[0] ?? { row: state.ark.row, col: Math.min(c.rules.map.width - 1, state.ark.col + 2) };
+  const step = hexesOf(c.rules.map).filter((h) => c.canMove(h)).sort((a, b) => hexDistance(a, goal) - hexDistance(b, goal))[0];
+  if (step && hexDistance(step, goal) < hexDistance(state.ark, goal)) c.move(step);
+  if (c.options.length) { c.act(c.options.length - 1); fight(); }
+  refit();
+  c.endTurn();
+}

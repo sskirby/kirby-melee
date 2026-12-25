@@ -85,7 +85,7 @@ test('a mod can leave out what it does not change, or a whole file', async () =>
   assert.deepEqual(game.render.quality, { low: { ...shipped.game.render.quality.low, maxPixelRatio: 1 } });
   assert.deepEqual(game.ai, shipped.game.ai);
   assert.deepEqual(Object.keys(game), Object.keys(shipped.game), 'in the order of the shipped file');
-  for (const [kind, file] of [['sound', 'config/sound.json'], ['net', 'config/net.json'], ['teams', 'config/teams.json'], ['gauntlet', 'config/gauntlet.json']] as const) {
+  for (const [kind, file] of [['sound', 'config/sound.json'], ['net', 'config/net.json'], ['teams', 'config/teams.json'], ['gauntlet', 'config/gauntlet.json'], ['campaign', 'config/campaign.json']] as const) {
     const gone = async (path: string) => { if (path === file) throw new Error(`Could not load ${path} (404)`); return fsRead(path); };
     assert.deepEqual((await loadConfig(gone))[kind], shipped[kind], kind);
   }
@@ -226,8 +226,31 @@ test('a hull the game does not have is pointed out, but can be played with', asy
   assert.equal(await harmless({ [TALON]: { model: { type: 'toString' } } }), `${TALON}: model.type is "toString", which is not a hull the game has, so the ship looks like a fighter`);
 });
 
+test('a campaign has only whole amounts of metal and crew, and no more guards than a page can take', async () => {
+  const file = 'config/campaign.json', { campaign } = await load({}), [a] = campaign.places, [option] = a.options;
+  await assert.rejects(load({ [file]: { ark: { eachTurn: { metal: 2.5 } } } }), /ark\.eachTurn\.metal must be a whole number/);
+  await assert.rejects(load({ [file]: { start: { crew: 0.5 } } }), /start\.crew must be a whole number/);
+  await assert.rejects(load({ [file]: { places: [{ ...a, options: [{ ...option, guards: { ...option.guards, ships: [1, 1e9] } }] }] } }), /guards\.ships\[1\]/);
+});
+
+test('campaign settings that can not go together are pointed out, but can be played with', async () => {
+  const { campaign } = await load({}), [a, b] = campaign.places, [option] = a.options, file = 'config/campaign.json';
+  const odd = [{ ...a, where: [1, 0], options: [{ ...option, guards: { ...option.guards, score: [20, 10] } }] }, { ...b, id: a.id }];
+  const said = async (tweak: object, ...lines: string[]) => assert.equal(await harmless({ [file]: tweak }), lines.map((line) => `${file}: ${line}`).join('\n'));
+  await said({ places: odd },
+    'places[0].where[0] (1) must not be more than places[0].where[1] (0)',
+    'places[0].options[0].guards.score[0] (20) must not be more than places[0].options[0].guards.score[1] (10)',
+    'places[1].id is the same as places[0].id, which is then used for both');
+  await said({ flagship: { escorts: { score: [9, 8] } } }, 'flagship.escorts.score[0] (9) must not be more than flagship.escorts.score[1] (8)');
+  await said({ dominion: ['nobody'], start: { ships: ['somebody'] }, flagship: { ship: 'ghost' } },
+    'start.ships[0] is "somebody", which is not a ship in the ship list',
+    'dominion[0] is "nobody", which is not a ship in the ship list',
+    'flagship.ship is "ghost", which is not a ship in the ship list');
+  await said({ ark: { ship: 'raft' } }, 'ark.ship is "raft", which is not a ship in the ship list');
+});
+
 test('a broken file is an error, even one the game can do without', async () => {
-  for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json', 'config/gauntlet.json']) {
+  for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json', 'config/gauntlet.json', 'config/campaign.json']) {
     const without = (message: string) => loadConfig(async (path) => { if (path === file) throw new Error(message); return fsRead(path); });
     await assert.rejects(without(`${file} is not valid JSON: oops`), /not valid JSON/);
     await without(`Could not load ${file} (404)`);

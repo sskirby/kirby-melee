@@ -28,8 +28,13 @@ import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
 import { MatchFlow, percent, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
 import type { GauntletRun } from './gauntlet.ts';
+import { isSolo } from './modes.ts';
+import { actionsAt, END_TURN } from './campaign-words.ts';
+import { sameHex, type Hex } from './hex.ts';
+import { Portraits } from './portraits.ts';
+import type { Campaign } from './campaign.ts';
 import { rampUp } from './curves.ts';
-import { clock } from './util.ts';
+import { clamp, clock } from './util.ts';
 import { $ } from './element.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
@@ -102,6 +107,12 @@ export class Game extends MatchFlow {
   rendering = true;
   /** The little fights on the page now (How to play). */
   readonly miniatures = new Set<Miniature>();
+  /** Pictures of ships and places, for the campaign's screens. */
+  readonly portraits = new Portraits(() => this.renderer, () => this.render());
+  /** The hex the player looks at on the campaign's map. Null: the ark's. */
+  mapCursor: Hex | null = null;
+  /** The map's panel lists the ships that can be built. */
+  buildList = false;
   live?: string;
   toastText: string | null = null;
   /** A button on the toast, if it offers one. */
@@ -175,6 +186,7 @@ export class Game extends MatchFlow {
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
   nextShips(): ShipConfig[] {
     if (this.gauntlet && this.state === 'between') return [this.gauntlet.ship, this.gauntlet.fight.ship];
+    if (this.mode === 'campaign') return this.keptCampaign?.wing ?? [];
     if (this.mode === 'gauntlet' && this.today) return this.todaysShips ? [this.todaysShips.ship, this.todaysShips.opponents[0]] : [];
     if (this.mode === 'gauntlet') return [this.ship(this.upcoming(0))]; // (who comes is drawn as the run starts)
     // (On the way back to the menu, the battle is gone before the state changes.)
@@ -231,6 +243,7 @@ export class Game extends MatchFlow {
 
   setOverlay(name: Overlay): void {
     $('#tweaks').hidden = name !== 'tweaks'; // the config editor is drawn by editor.ts, not ui.tsx
+    if (name === 'campaign') { this.mapCursor = null; this.buildList = false; }
     if (name === 'pause') this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
     super.setOverlay(name);
   }
@@ -279,7 +292,7 @@ export class Game extends MatchFlow {
     const loaded = await loadConfig(tweakedReadJson(savingReadJson, files));
     const n = Object.keys(files).length;
     this.tweaks = { ...this.tweaks, files, tweaked: n, tweaksOff: false, saved: n };
-    this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams, gauntlet: loaded.gauntlet, tweaks: countFightFiles(files) };
+    this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams, gauntlet: loaded.gauntlet, campaign: loaded.campaign, tweaks: countFightFiles(files) };
     const hosting = this.online?.me === 0;
     if (hosting || (!this.online && this.state === 'menu')) {
       this.useGameConfig(this.ownConfig);
@@ -299,6 +312,7 @@ export class Game extends MatchFlow {
   /** The renderer is rebuilt because arena, central body and backdrop come from the game config; it keeps the GPU context. */
   rulesChanged(): void {
     const { game } = this.config;
+    this.portraits.clear();
     this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
   }
 
@@ -322,7 +336,7 @@ export class Game extends MatchFlow {
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
-    const humans = this.mode === 'gauntlet' ? 1 : this.picks.filter((p) => p.human).length;
+    const humans = isSolo(this.mode) ? Number(!this.campaign || !this.crewFlies) : this.picks.filter((p) => p.human).length;
     const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
     countEvent(`match/${this.mode}${this.inTeams ? '-teams' : ''}/${who}`);
@@ -502,6 +516,43 @@ export class Game extends MatchFlow {
     if (before && this.keys.consume(before)) this.stepShip(-1);
   }
 
+  // ---------------------------------------------------------------- campaign
+
+  /** The hex that the map's panel is about. */
+  get cursor(): Hex { return this.mapCursor ?? this.campaign!.state.ark; }
+
+  pointAt(h: Hex): void {
+    this.mapCursor = h;
+    this.buildList = false;
+    this.render();
+  }
+
+  showBuildList(on: boolean): void {
+    this.buildList = on;
+    this.render();
+  }
+
+  onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
+    const at = this.campaign?.state.ark;
+    super.onMap(what, crewFlies);
+    if (this.campaign && this.campaign.state.ark !== at) this.mapCursor = null; // on to where the ark is now
+  }
+
+  /** On the campaign's map: either player's keys move the cursor, and Enter does what the panel's main button does. */
+  campaignKeys(campaign: Campaign): void {
+    const enter = this.keys.consumeEnter() && !this.buildList /* which has buttons of its own */, { width, height } = campaign.rules.map; // first, as in pauseKeys
+    let { row, col } = this.cursor;
+    for (const k of this.config.controls.players) {
+      if (this.keys.consumeRepeating(k.left)) col--;
+      if (this.keys.consumeRepeating(k.right)) col++;
+      if (this.keys.consumeRepeating(k.thrust)) row--;
+      if (k.down && this.keys.consumeRepeating(k.down)) row++;
+    }
+    const to = { row: clamp(row, 0, height - 1), col: clamp(col, 0, width - 1) };
+    if (!sameHex(to, this.cursor)) this.pointAt(to);
+    else if (enter) this.onMap((actionsAt(campaign, this.cursor)[0] ?? END_TURN).run);
+  }
+
   // ---------------------------------------------------------------- replay
 
   /** The result screen can show the fight again. */
@@ -542,6 +593,8 @@ export class Game extends MatchFlow {
     if (result) this.switchWorld(result);
     this.setOverlay('over');
   }
+
+  clearFight(): void { this.renderer.reset(); }
 
   /** Show another world of the same match. */
   switchWorld(world: World): void {
@@ -765,6 +818,7 @@ export class Game extends MatchFlow {
       case 'stopWaiting': return !!this.online?.mayStopWaiting; // the opponent isn't back, or given up on
       // Also if the next duel started meanwhile (online the other player may start it).
       case 'leave': return this.state === 'between' || this.state === 'playing';
+      case 'newCampaign': return this.overlay === 'menu' && this.mode === 'campaign';
       case 'deleteRuns': return this.overlay === 'menu' && this.mode === 'gauntlet'; // (its button is still there)
     }
   }
@@ -807,11 +861,12 @@ export class Game extends MatchFlow {
         case 'stopWaiting': this.online!.stopWaiting(); break;
         case 'leave': this.quitMatch(); break;
         case 'deleteRuns': this.deleteRuns(); break;
+        case 'newCampaign': this.newCampaign(); break;
       }
       return;
     }
     this.hold = null;
-    if (this.gauntlet) return; // no countdown to stop
+    if (this.choosing) return; // no countdown to stop
     if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
     if (action === 'stopWaiting') {
       if (this.state !== 'between') this.pauseOrWait();
@@ -856,10 +911,13 @@ export class Game extends MatchFlow {
       else if (this.state === 'playing' || this.state === 'paused') this.pauseOrWait();
       else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
+      else if (this.state === 'between' && this.campaign && this.buildList) this.showBuildList(false);
+      else if (this.state === 'between' && this.campaign) this.showMenu(); // (nothing is lost: it is kept)
       else if (this.state === 'between') this.hold = { action: 'leave', by: 'Esc', seconds: 0 };
     }
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
     if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
+    if (this.campaign && this.choosing) this.campaignKeys(this.campaign);
     if (this.state === 'menu' || this.state === 'over') { if (this.keys.consumeEnter()) this.startMatch(); }
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.nextMode);
@@ -901,7 +959,8 @@ export class Game extends MatchFlow {
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
     const world = this.shown, ahead = world !== this.world ? this.online!.ahead! : null;
     if (passed && this.world) this.stepShare = ahead ? ahead.share : rampUp(this.acc, this.world.dt);
-    if (this.rendering) {
+    if (this.rendering && this.mode === 'campaign' && (this.overlay === 'campaign' || this.overlay === 'menu')) this.portraits.work();
+    if (this.rendering && this.overlay !== 'campaign' /* which hides the arena */) {
       for (const m of this.miniatures) { // (first: they draw where the frame then goes)
         try { m.show(dt); } catch (err) { this.miniatures.delete(m); globalThis.reportError(err); } // the game does without it
       }
