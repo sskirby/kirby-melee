@@ -51,6 +51,10 @@
     { "id": "school", "name": "Flight school", "icon": "M12 1l3.200 6.600 7.300 1-5.300 5 1.300 7.200L12 17.400 5.500 20.800l1.300-7.200-5.300-5 7.300-1z", "description": "A ship needs one win less to be an ace", "metal": 20, "rare": true, "soonerAces": 1 },
     { "id": "plating", "name": "Stealth plating", "icon": "M12 3C6 3 2 8 1 12c1 4 5 9 11 9s10-5 11-9c-1-4-5-9-11-9zM12 6c4 0 7 3 8 6-1 3-4 6-8 6s-7-3-8-6c1-3 4-6 8-6zM11 7h2v10h-2z", "description": "The Dominion sees the ark only from right beside it", "metal": 25, "rare": true, "unseen": 2 }
   ],
+  "platforms": {
+    "radius": 44, "hp": 26, "height": 330, "orbitSpeed": 6, "turnRate": 90, "aimTurnRate": 14,
+    "aimSeconds": 1, "restSeconds": 4, "range": 900, "damage": 4, "width": 14, "color": "#ff6a3c"
+  },
   "aces": {
     "wins": 3, "choices": 3,
     "names": ["Lucky Penny", "Second Chance", "Stubborn Mule", "Last Word", "Paper Tiger", "Old Grudge", "Plan B", "Small Mercy", "Bad Weather", "Loud Neighbor", "Borrowed Time", "Fine Print", "Rusty Halo", "Tall Story", "Early Bird", "Cold Coffee", "Spare Change", "Good Riddance", "Long Shot", "Kind Regards"],
@@ -151,21 +155,21 @@
       "id": "barracks", "look": "planet", "names": ["Garrison", "Bulwark", "Redoubt"], "count": 1, "where": [0.4, 0.8],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A barracks world of the Dominion. Free it, and the flagship has a fifth less crew.",
-      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "low" }, "gives": { "crew": 15 }, "holds": true }],
+      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "low", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
       "eachTurn": { "crew": 8 }, "alarm": 2, "weakens": { "crew": 0.8 }
     },
     {
       "id": "reactor", "look": "planet", "planet": "magma", "names": ["Pyros", "Cinder", "Furnace"], "count": 1, "where": [0.4, 0.8],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A reactor world of the Dominion. Free it, and the flagship has less energy, which comes back more slowly.",
-      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal" }, "gives": { "crew": 15 }, "holds": true }],
+      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
       "eachTurn": { "crew": 8 }, "alarm": 2, "weakens": { "energy": 0.8, "regen": 0.7 }
     },
     {
       "id": "colony", "look": "planet", "names": ["Verdance", "New Halcyon", "Rime", "Thalassa"], "count": 2, "where": [0.2, 0.7],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A colony that the Dominion holds down. Its people will join your crews.",
-      "options": [{ "name": "Free the planet", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "easy", "hazards": "low" }, "gives": { "crew": 20 }, "holds": true }],
+      "options": [{ "name": "Free the planet", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "easy", "hazards": "low", "platforms": 2 }, "gives": { "crew": 20 }, "holds": true }],
       "eachTurn": { "crew": 10 }, "alarm": 2
     },
     {

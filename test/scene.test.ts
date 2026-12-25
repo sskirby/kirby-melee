@@ -1114,3 +1114,24 @@ test('pieces of a broken rock look the same after the player changes how finely 
     assert.deepEqual(looks(), before);
   }
 });
+
+test('a platform shows its aiming line only while it aims, up to the planet at most, and goes when it is shot down', async () => {
+  const { game: k } = await openGame(), { ships, campaign } = k.config;
+  k.newWorld(ships.slice(0, 2), [true, true], 2, { platforms: { side: 1, count: 2, spec: campaign.platforms } });
+  k.state = 'playing';
+  k.setRendering(true);
+  const w = k.world!, [p] = w.platforms, before = k.renderer.scene.children.length;
+  play(k, 1);
+  const view = k.renderer.views.get(p.id)!, line = () => view.obj.children.filter((o) => o.visible).length;
+  assert.ok(view);
+  p.aim = 0; p.rest = 5;
+  play(k, 2);
+  const idle = line();
+  p.aim = 0.5;
+  play(k, 2);
+  assert.equal(line(), idle + 2, 'the dashes and what has filled up');
+  p.alive = false;
+  play(k, 2);
+  assert.equal(k.renderer.views.has(p.id), false);
+  assert.ok(k.renderer.scene.children.length <= before + 1);
+});

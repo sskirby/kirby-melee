@@ -38,12 +38,12 @@ export function fireBeam(
   return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, stops, onBounce, onStop }, dodged);
 }
 
-/** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off`. */
+/** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off` (or from a platform: src/sim/platforms.ts). */
 function shine(
   world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians,
   { hitSet, visualDuration, mult, width, emit, stops, onBounce, onStop }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; stops: ShotFilter; onBounce?: OnBounce; onStop?: OnStop },
   dodged: Set<number>, // ships that dodged this beam, or one it goes with, which its arcs can't hit either
-  off: Asteroid | CentralBody | null = null,
+  off: Asteroid | CentralBody | 'platform' | null = null,
 ): number {
   let stopped: Asteroid | CentralBody | null = null; // the body it ended on, which a bank shot bounces off
   const drawn = width ?? ab.width ?? 3;
@@ -95,6 +95,11 @@ function shine(
     onBounce?.(way, length, end);
   }
   return stopT;
+}
+
+/** A beam that no ship fires, but something else of its side: along this ray. */
+export function shootAlong(world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians): void {
+  shine(world, s, ab, ray, angle, { hitSet: null, visualDuration: null, mult: 1, width: null, emit: true, stops: canBeShot }, new Set(), 'platform');
 }
 
 /** Which thing it is, and where now. */
@@ -272,7 +277,7 @@ export function trackedTarget(world: World, s: Ship, ab: ChannelAbility): { targ
     const d = world.arena.distance(s, t), off = normAngle(world.arena.bearing(s, t) - s.angle);
     const aim = radians(clamp(off, -half, half));
     if (!touches(fromNose(world, s, turned(s.angle, aim)), t, { look: ab.look ?? HELD_LOOK, range: ab.range }, ab.width)) continue;
-    const ship = t.kind === 'ship' || t.type === 'decoy';
+    const ship = t.kind === 'ship' || (t.kind === 'drone' && t.type === 'decoy');
     if (bestShip && !ship) continue;
     if (ship === bestShip && d >= bestD) continue;
     best = { target: t, aim };

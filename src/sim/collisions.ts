@@ -65,6 +65,7 @@ export function collide(world: World): void {
   const rocks = world.solidAsteroids().filter((a) => !a.held); // (what a claw carries bumps into nothing)
   rocksBump(world, ships, rocks);
   dronesBumpRocks(world, rocks);
+  platformsBump(world, ships, rocks);
   dronesLatchOn(world, ships);
   together(world, () => {
     clawsCatch(world, ships);
@@ -144,6 +145,22 @@ function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
   }
 }
 
+/** Ships and rocks bounce off a platform, which nothing moves. Only an enemy's ram hurts it. */
+function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
+  for (const p of world.platforms) {
+    for (const a of rocks) if (a.alive) bounce(world, a, p, world.game.collisions.restitution);
+    for (const s of ships) {
+      if (!s.alive || !p.alive) continue;
+      const sp = bounce(world, s, p, world.game.collisions.restitution);
+      if (sp <= 0) continue;
+      world.emit({ type: 'bump', x: s.x, y: s.y, speed: sp });
+      const dmg = collisionDamage(world, sp), ram = s.side !== p.side && dmg ? ramDamage(world, s, p) : 0;
+      if (ram) { damage(world, p, ram + dmg, p.x, p.y); spendRam(s); world.emit({ type: 'ram', id: s.id, x: p.x, y: p.y }); }
+      else if (dmg) damageShip(world, s, dmg);
+    }
+  }
+}
+
 /** Drones bounce off asteroids. */
 function dronesBumpRocks(world: World, rocks: Asteroid[]): void {
   for (const d of world.drones) {
@@ -198,7 +215,7 @@ function shotsHitShots(world: World): void {
   }
 }
 
-/** One shot against the central body, ships, drones and asteroids. */
+/** One shot against the central body, ships, drones, platforms and asteroids. */
 function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   const combat = world.game.combat;
   if (world.arena.touching(p, world.centralBody)) {
@@ -236,6 +253,16 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       endShot(world, p);
       break;
     }
+  }
+  if (!p.alive) return;
+  for (const d of world.platforms) {
+    if (!d.alive || d.side === p.owner.side || p.hits?.has(d.id) || !world.arena.touching(p, d)) continue;
+    if (p.explode || p.flak) { goOff(world, p); break; }
+    damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
+    if (p.pierces) { p.hits!.add(d.id); continue; }
+    if (p.returns) { p.returning = true; break; }
+    endShot(world, p);
+    break;
   }
   if (!p.alive) return;
   for (const a of world.solidAsteroids()) {

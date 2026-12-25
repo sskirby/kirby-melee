@@ -5,7 +5,7 @@
 import type { Radians } from './angles.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -15,7 +15,7 @@ export interface Moving extends Point { vx: number; vy: number }
 /** A round body that collides. */
 export interface Body extends Moving {
   id: number;
-  kind: 'ship' | 'drone' | 'projectile' | 'asteroid';
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform';
   r: number;
   mass: number;
   alive: boolean;
@@ -39,6 +39,23 @@ export interface Asteroid extends Body {
   lapped?: boolean;
   /** A shower rock on its way out: shrinking, and no longer counted as one of the match's rocks. */
   leaving?: boolean;
+}
+
+/** An armed platform that circles the central body (src/sim/platforms.ts). Its `mass` is 0: nothing moves it. */
+export interface Platform extends Body {
+  kind: 'platform';
+  side: number;
+  spec: PlatformConfig;
+  /** Where on its way round it is, seen from the central body. */
+  orbit: Radians;
+  /** Which way its gun points. */
+  angle: Radians;
+  hp: number;
+  maxHp: number;
+  /** Seconds until it fires, while it aims. 0 while it doesn't. */
+  aim: number;
+  /** Seconds until it may aim again. */
+  rest: number;
 }
 
 /** Damage over time (corrosion) eating a ship's hull. */
@@ -347,7 +364,7 @@ export interface Gate {
 }
 
 /** What an enemy weapon can hurt. */
-export type Target = Ship | Drone;
+export type Target = Ship | Drone | Platform;
 export type Entity = Ship | Drone | Projectile | Asteroid;
 
 // ---------------------------------------------------------------- events

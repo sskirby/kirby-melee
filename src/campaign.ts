@@ -13,6 +13,7 @@ import { hexDistance, hexesOf, hexToward, wayTo, sameHex, type Hex } from './hex
 import { starters } from './sides.ts';
 import { clamp, makeRng, shuffled, type Rng } from './util.ts';
 import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsOf, type QuestState, stepOf, stillCalled, takeOn } from './quests.ts';
+import type { PlatformGuard } from './sim/platforms.ts';
 import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Terrain } from './terrain.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { World } from './sim.ts';
@@ -128,6 +129,7 @@ export interface CampaignBattle {
   seed: number;
   /** What is special about the arena, if it is in terrain. */
   setting?: BattleSetting;
+  platforms?: PlatformGuard;
 }
 
 /** A ship (id) that can't be built yet, how many scans of it there are and how many it needs. */
@@ -659,7 +661,7 @@ export class Campaign {
     const { battle, fleet, escorts, seed, battles } = this.state;
     if (!battle) return null;
     const at = this.foughtAt(battle), quest = this.questOf(battle), fight = quest && stepOf(this, quest).fight!;
-    const { skill, hazards } = fight ? fight.guards : at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
+    const { skill, hazards, platforms = 0 }: Pick<CampaignGuards, 'skill' | 'hazards' | 'platforms'> = fight ? fight.guards : at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
     const flown = (ships: readonly FleetShip[]): FittedShip[] => ships.map((s) => ({ ...this.builtAs(s), aboard: s.crew }));
     let mine = flown(fleet), theirs: FittedShip[];
     if (fight) {
@@ -669,11 +671,13 @@ export class Campaign {
       const { weak } = at.place;
       theirs = this.shipsOf(at.place.guards[at.option]).map((s) => (weak ? { ...s, aboard: Math.ceil(s.crew * weak) } : s));
     } else theirs = [this.flagship, ...this.shipsOf(escorts)];
-    const { regen = 1, hazards: level = hazards, ...setting } = this.setting;
+    // (The battle for a planet is round a planet, not whatever is in the middle elsewhere, unless there is a star beside it.)
+    const { regen = 1, hazards: level = hazards, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...this.setting };
     const teamFleets = [mine, theirs].map((ships) => (regen === 1 ? ships : ships.map((s) => upgraded(s, { regen }))));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
     return {
       ships: starters(teamFleets, sides), sides, teamFleets, hazards: level, seed: (seed + battles * SEED_STEP) >>> 0, ...(Object.keys(setting).length ? { setting } : {}),
+      ...(platforms ? { platforms: { side: 1, count: platforms, spec: this.rules.platforms } } : {}),
       skills: sides.map((side) => (side ? skill : 'normal')),
     };
   }

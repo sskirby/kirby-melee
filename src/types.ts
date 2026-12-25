@@ -641,6 +641,8 @@ export interface CampaignGuards {
   score: NonNegativeRange;
   skill: Skill;
   hazards: HazardLevel;
+  /** @maximum 6 */
+  platforms?: Count;
 }
 
 /** Something to do at a place of the campaign. */
@@ -650,6 +652,22 @@ export interface CampaignOption {
   gives?: CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
   holds?: boolean;
   quest?: boolean;
+}
+
+/** An orbital defense platform (src/sim/platforms.ts). */
+export interface PlatformConfig {
+  radius: Positive;
+  hp: Positive;
+  height: Positive;
+  orbitSpeed: Degrees;
+  turnRate: Degrees;
+  aimTurnRate: Degrees;
+  aimSeconds: Positive;
+  restSeconds: Positive;
+  range: Positive;
+  damage: NonNegative;
+  width: Positive;
+  color: Color;
 }
 
 /** How a place looks on the map. */
@@ -848,6 +866,7 @@ export interface CampaignConfig {
   };
   improvements: CampaignImprovement[];
   refits: CampaignRefit[];
+  platforms: PlatformConfig;
   aces: {
     /** @asType integer @minimum 1 */
     wins: number;
