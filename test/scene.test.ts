@@ -309,7 +309,7 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   assert.ok(Math.max(...pulses) - Math.min(...pulses) > 0.2, 'the bright ring pulses meanwhile');
   assert.ok(ring().shown);
   assert.deepEqual(k.launchSpot, k.renderer.shipSpots(k.world!)[0], 'the numbers come out of the player\'s ship');
-  assert.match(p.html('id="countdown"'), /class="launch-number launched"/);
+  assert.match(p.html('id="countdown"'), /<span class="[^"]* launched [^"]*">3</);
   near(ring().through, 0.5, 0.02);
   k.togglePause();
   play(k, 60);

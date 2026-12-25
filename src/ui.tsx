@@ -154,6 +154,9 @@ export function App({ g }: GameProps) {
   );
 }
 
+/** How a number of the countdown looks, and where its middle comes to rest. */
+const LAUNCHED_NUMBER = 'absolute top-[max(40%,min(285px,70%))] left-1/2 -translate-1/2 bg-linear-to-b from-white from-20% via-[color-mix(in_srgb,var(--pc),white_45%)] via-55% to-(--pc) to-85% bg-clip-text text-[min(230px,18vw,30vh)]/none font-black whitespace-nowrap text-transparent phone:top-[40%]';
+
 /**
  * 3, 2, 1, Go! over the arena as a fight begins: each shoots out of the ship of the player here, along a beam and with a
  * trail, and fades out where it stops. With Go! a wave spreads from the ship. With reduced motion, or until the ship has been drawn, they are only
@@ -164,8 +167,8 @@ function StartCountdown({ g }: GameProps) {
   const spot = g.launchSpot, launched = !!spot;
   useLayoutEffect(() => {
     if (!spot || !box.current || !number.current) return;
-    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = number.current; // (as laid out, wherever its animation has it)
-    const dx = spot.x - offsetLeft - offsetWidth / 2, dy = spot.y - offsetTop - offsetHeight / 2;
+    const { offsetLeft, offsetTop } = number.current; // (where its middle comes to rest, wherever its animation has it)
+    const dx = spot.x - offsetLeft, dy = spot.y - offsetTop;
     const vars = { '--x': `${spot.x}px`, '--y': `${spot.y}px`, '--dx': `${dx}px`, '--dy': `${dy}px`, '--far': `${Math.hypot(dx, dy)}px`, '--turn': `${Math.atan2(-dy, -dx)}rad` };
     for (const [name, value] of Object.entries(vars)) box.current.style.setProperty(name, value);
   }, [text, launched]); // (from where the ship is as the number appears)
@@ -174,11 +177,12 @@ function StartCountdown({ g }: GameProps) {
     <div id="countdown" ref={box} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" style={playerColor(g.colors[0])}>
       <div key={`${text}${launched}`} className="contents">
         {launched && <>
-          <i className={cx('launch-ring', go && 'wave')} />
-          <i className="launch-beam" />
-          {[1, 2, 3, 4, 5, 6].map((n) => <i key={n} data-text={text} className="launch-number launch-ghost" style={{ animationDelay: `${n * 18}ms` }} />)}
+          <div className={cx('absolute top-(--y) left-(--x) -translate-1/2 rounded-full border-4 border-[color-mix(in_srgb,var(--pc),white_40%)] opacity-0 shadow-[0_0_18px_var(--pc),inset_0_0_18px_var(--pc)]',
+                             go ? 'size-[200vmax] motion-safe:animate-launch-wave' : 'size-65 motion-safe:animate-launch-ring')} />
+          <div className="absolute top-(--y) left-(--x) h-[min(190px,18vw)] w-(--far) origin-left -translate-y-1/2 bg-linear-to-r from-[color-mix(in_srgb,var(--pc),white_40%)] to-transparent opacity-0 [clip-path:polygon(0_50%,100%_0,100%_100%)] motion-safe:animate-launch-beam" />
+          {[1, 2, 3, 4, 5, 6].map((n) => <div key={n} data-text={text} className={cx(LAUNCHED_NUMBER, 'opacity-0 before:content-[attr(data-text)] motion-safe:animate-launch-ghost')} style={{ animationDelay: `${n * 18}ms` }} />)}
         </>}
-        <span ref={number} className={cx('launch-number', launched && 'launched', go && 'go')}>{text}</span>
+        <span ref={number} className={cx(LAUNCHED_NUMBER, 'drop-shadow-[0_0_14px_var(--pc)]', launched && 'launched', launched && (go ? 'motion-safe:animate-launch-go' : 'motion-safe:animate-launch'))}>{text}</span>
       </div>
     </div>);
 }
