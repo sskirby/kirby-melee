@@ -384,8 +384,10 @@ test('the online status bar covers nothing in the picker or the match\'s screens
   await guest.page.evaluate(() => window.kirbyMelee.startMatch()); // (the host is still in the match)
   expect([await button(/Rematch/), await note(/^Waiting for/)], 'after pressing Rematch').toEqual([true, true]);
   while ((await state(host)).state !== 'over') await end(host);
+  await guest.page.locator('#btn-menu').focus();
   await host.page.evaluate(() => { window.kirbyMelee.showMenu(); window.kirbyMelee.setMode('duel'); });
   expect([await button(/To the picker/), await note(/changed the next match/)], 'once the host has picked another mode').toEqual([true, true]);
+  await expect(guest.page.locator('#btn-menu'), 'whoever was at the button there before still is').toBeFocused();
   await guest.page.locator('#over').evaluate((el) => { el.scrollTop = el.scrollHeight; });
 
   // Its longest line, on a small phone with the sound muted: it stays off the gear and the sound button (Leave is at that end).
