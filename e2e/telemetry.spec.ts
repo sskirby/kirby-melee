@@ -59,7 +59,7 @@ test.describe('a player with a ship of their own', () => {
     await page.evaluate(() => window.kirbyMelee.showMenu());
     await page.click('#btn-tweaks');
     await page.locator('#tweaks .files button[title^="config/ships/my_secret_ship.json"]').click();
-    await page.locator('#tweaks textarea').click();
+    await page.locator('#tweaks .cm-content').click();
     await page.keyboard.type(' ');
     await page.evaluate(() => setTimeout(() => { throw new Error('test error of config/ships/my_secret_ship.json'); }));
     await expect.poll(() => errorsSent(bodies), { timeout: 15000 }).toContain('test error of config/ships/custom.json');

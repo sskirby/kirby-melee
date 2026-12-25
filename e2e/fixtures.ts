@@ -90,6 +90,14 @@ export async function waitForGame(page: Page): Promise<void> {
   await page.evaluate(() => window.kirbyMelee.setManual(true));
 }
 
+/** The text in the config editor. (The page holds only the lines on screen.) */
+export const editorText = (page: Page): Promise<string> => page.evaluate(() => window.kirbyMelee.editor!.text.text);
+/** Put this text in the config editor, as if pasted over all there is. */
+export const setEditorText = (page: Page, text: string): Promise<void> => page.evaluate((insert) => {
+  const { view } = window.kirbyMelee.editor!.text;
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert }, userEvent: 'input.paste' });
+}, text);
+
 export const savedTweaks = (page: Page): Promise<TweakFiles | null> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.files ?? null, TWEAKS_KEY);
 
 export const test = base.extend<{ allowedErrors: RegExp | null }>({
