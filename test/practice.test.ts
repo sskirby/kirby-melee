@@ -12,7 +12,7 @@ beforeEach(clearReports);
 const pilots = ({ game }: BareGame) => game.picks.map((p) => (p.target ? 'target' : p.human ? 'human' : 'computer'));
 /** What is lit up in player 2's column, of the choices of who flies. */
 const lit = (p: BareGame) => [...p.html('data-player="1"').matchAll(/<button[^>]*aria-pressed="true"[^>]*>(Human|Computer|Target)</g)].map((m) => m[1]);
-const lose = (p: BareGame, i: number) => { const w = p.game.world!; w.ships[i].arriving = 0; w.damageShip(w.ships[i], 999); };
+const lose = (p: BareGame, i: number) => { const w = p.game.world!; Object.assign(w.ships[i], { arriving: 0, shield: 0, invuln: 0 }); w.damageShip(w.ships[i], 999); };
 const flown = ({ game }: BareGame) => game.world!.ships[0].cfg.id;
 
 /** The range, with these ships. */
@@ -130,6 +130,7 @@ test('the target presses nothing, and whoever is lost comes back: no result ever
   p.tick(120);
   assert.deepEqual([world.ships[1].angle, world.energyUsed[1] ?? 0], [angle, 0]);
   for (let n = 1; n <= 2; n++) for (const i of [1, 0]) {
+    if (n === 2) world.ships[i].shield = 9; // (as a power-up it drifts into gives it)
     lose(p, i);
     p.tick(60 * 5);
     assert.deepEqual([game.state, world.ships[i].alive, world.ships[i].nth], ['playing', true, n]);
