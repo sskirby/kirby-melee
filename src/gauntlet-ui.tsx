@@ -288,7 +288,7 @@ const NOT_KEPT = 'Runs with tweaked ships or rules are not kept.';
 export function RunLine({ g }: GameProps) {
   const run = g.gauntlet ?? g.coopRun;
   return run && !g.overlay
-  ? <div id="run-line" className={cx('absolute left-1/2 -translate-x-1/2 rounded-md bg-space/60 px-2.5 py-1 text-sm whitespace-nowrap tabular-nums max-[760px]:[display:none] phone:[display:none]', g.touchUi && 'top-15' /* below the pause button */)}>{fightName(run)} · {pointsText(run.points)}</div>
+  ? <div id="run-line" data-keep-clear className={cx('absolute left-1/2 -translate-x-1/2 rounded-md bg-space/60 px-2.5 py-1 text-sm whitespace-nowrap tabular-nums max-[760px]:[display:none] phone:[display:none]', g.touchUi && 'top-15' /* below the pause button */)}>{fightName(run)} · {pointsText(run.points)}</div>
     : null;
 }
 

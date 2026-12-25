@@ -45,7 +45,7 @@ export function TouchControls({ g, p }: { g: Game; p: number }) {
       </div>
       {/* A finger pauses as it lifts: browsers send no click for a tap while another finger (the one on the stick) is down.
           preventDefault stops the click that a tap on its own would add. */}
-      <button id="touch-pause" type="button" aria-label="Pause"
+      <button id="touch-pause" type="button" data-keep-clear aria-label="Pause"
               className="pointer-events-auto absolute top-2.5 left-1/2 size-11 -translate-x-1/2 rounded-full border border-edge bg-space/60 text-lg font-bold"
               onTouchEnd={(e) => { e.preventDefault(); if (endedOn(e)) g.pauseOrWait(); }}
               onClick={() => g.pauseOrWait()}>II</button>
