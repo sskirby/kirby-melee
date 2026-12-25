@@ -64,6 +64,8 @@ export class AsteroidView implements EntityView<Asteroid> {
     host.root.add(this.obj);
   }
 
+  get hull(): THREE.Object3D { return this.obj; }
+
   update(e: Asteroid, world: World, frameDt: number): void {
     const claw = e.held && world.projectiles.find((p) => p.id === e.held!.by);
     // It tumbles, but not in the jaws of a claw: there it turns only as the claw does.

@@ -311,12 +311,12 @@ function burn(world: World, s: Ship, ab: ChannelAbility): void {
   const { type: _, ...beam } = ab;
   s.channelAim = trackedTarget(world, s, ab)?.aim ?? radians(0);
   let bounced = false;
-  const onBounce = (angle: Radians, length: number) => {
+  const onBounce = (angle: Radians, length: number, on: number | null) => {
     bounced = true;
     // (The same object for as long as it bounces, which is what is drawn between steps.)
-    s.channelBounce = Object.assign(s.channelBounce ?? {}, { angle, length });
+    s.channelBounce = Object.assign(s.channelBounce ?? {}, { angle, length, on });
   };
-  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? HELD_LOOK, damage: 1 }, turned(s.angle, s.channelAim), { mult: whole, emit: false, onBounce });
+  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? HELD_LOOK, damage: 1 }, turned(s.angle, s.channelAim), { mult: whole, emit: false, onBounce, onStop: (on) => { s.channelOn = on; } });
   if (!bounced) s.channelBounce = null;
 }
 
