@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { keyLabel } from './input.ts';
+import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
 import { actionsAt, battleResult, END_TURN, goodsText, hexInfo, outcomeText, whyNot, type MapAction } from './campaign-words.ts';
 import { sameHex } from './hex.ts';
@@ -127,8 +127,7 @@ function GalaxyMap({ g, c }: MapProps) {
   }, [c]);
   useEffect(() => { painter.current!.show({ campaign: c, cursor, game: g.config.game, ships: g.config.ships, portraits: g.portraits }); });
   useEffect(() => reveal(cursor), [cursor.row, cursor.col]);
-  const players = g.config.controls.players;
-  useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
+  useKeysTakeFocus(g.steering.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
   return (
     <div ref={room} id="map-room" className="flex min-h-0 min-w-0 flex-1 overflow-auto">
       <canvas ref={canvas} id="map" role="img" aria-label="Map of the galaxy" className="m-auto block flex-none cursor-pointer"

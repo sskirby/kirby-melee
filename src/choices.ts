@@ -18,6 +18,7 @@ import { cleanName } from './player-name.ts';
 import { parseList } from './saved-list.ts';
 import type { PlayerPick } from './match-flow.ts';
 import type { Settings } from './settings.ts';
+import { checkKeys, isKeyLayout, isLetters } from './key-layouts.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
@@ -109,6 +110,10 @@ export function loadSettings(): Partial<Settings> {
   const shake = read(SHAKE_KEY), out: Partial<Settings> = shake === 'on' || shake === 'off' ? { cameraShake: shake === 'on' } : {};
   for (const key of ['cameraShake', 'frameRate', 'shipGauges', 'gravityRings', 'wayOut', 'roasts'] as const) if (typeof saved?.[key] === 'boolean') out[key] = saved[key];
   if (['auto', 'high', 'low'].includes(saved?.detail)) out.detail = saved.detail;
+  if (isLetters(saved?.letters)) out.letters = saved.letters;
+  const own = checkKeys(saved?.customKeys);
+  if (own) out.customKeys = own;
+  if (isKeyLayout(saved?.keyLayout) && (own || saved.keyLayout !== 'custom')) out.keyLayout = saved.keyLayout;
   return out;
 }
 

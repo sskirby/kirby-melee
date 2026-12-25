@@ -164,7 +164,11 @@ export function parseTweaks(text: string, migrations?: Migration[]): { files: Tw
   const m = migrateTweaks(data.files, data.configVersion ?? 1, migrations);
   if (m.newer) throw new Error('Those tweaks were made for a newer version of the game.');
   // (Whoever made the file set these for themselves, so they don't change the player's own.)
-  const settings = Object.keys(m.settings).length ? ['The arcs around ships, the gravity rings, the way-out arrow and the jokes about crashes are switched on and off on the Settings page now, which these leave as it is.'] : [];
+  const { customKeys, keyLayout: _, ...switches } = m.settings;
+  const settings = [
+    ...(Object.keys(switches).length ? ['The arcs around ships, the gravity rings, the way-out arrow and the jokes about crashes are switched on and off on the Settings page now, which these leave as it is.'] : []),
+    ...(customKeys ? ['The keys are picked on the Settings page now, which these leave as it is.'] : []),
+  ];
   return { files: m.files, warnings: [...m.warnings, ...settings] };
 }
 

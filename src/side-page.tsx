@@ -1,4 +1,4 @@
-// A page to read or set something on, in place of the menu or the pause screen it was opened from: How to play and Settings.
+// A page to read or set something on, in place of the menu or the pause screen it was opened from: How to play, Settings and its Keys.
 // Game.sidePage says which is up. Its title, the way back, and what the keys do there are here.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -33,7 +33,7 @@ export function SidePage({ g, id, title, closeId, wait, children }: { g: Game; i
       {children}
       {/* Always in view, however far a small window has to scroll. It reaches down over the overlay's own padding, so that no text shows under it. */}
       <div className={cx('sticky z-1 flex w-full shrink-0 justify-center', g.online ? '-bottom-14 -mb-14 pb-14' : '-bottom-3 -mb-3 pb-3 phone:-bottom-1.5 phone:-mb-1.5 phone:pb-1.5', scrolls && 'bg-veil/90')}>
-        <Button id={closeId} big ref={back} className={BAR_BUTTON} onClick={() => g.openSidePage(null)}>{g.overlay === 'menu' ? 'Back to the menu' : 'Back'} {!g.touchUi && <small>(Esc)</small>}</Button>
+        <Button id={closeId} big ref={back} className={BAR_BUTTON} onClick={() => g.leaveSidePage()}>{g.sidePage === 'keys' ? 'Back to the settings' : g.overlay === 'menu' ? 'Back to the menu' : 'Back'} {!g.touchUi && <small>(Esc)</small>}</Button>
       </div>
     </Overlay>);
 }

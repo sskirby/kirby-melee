@@ -3,7 +3,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, MouseEvent as ReactMouseEvent } from 'react';
-import { keyLabel } from './input.ts';
+import { keyLabel } from './key-letters.ts';
 import { SKILL_NAMES, type Skill } from './skill.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Note, Overlay, Panel, Role, Sub, SwitchButton, Title, useKeysTakeFocus } from './ui-kit.tsx';
@@ -350,7 +350,7 @@ function useFreshPress(g: Game): Press {
 export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: ReactNode }) {
   const run = g.gauntlet;
   const { players } = g.config.controls;
-  useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
+  useKeysTakeFocus(g.steering.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
   const press = useFreshPress(g);
   if (!run) return null;
   const choose = (i: number) => { if (g.gauntletChoice !== i) { g.gauntletChoice = i; g.render(); } };

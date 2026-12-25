@@ -1,7 +1,7 @@
 // Keyboard state for any number of players sharing one keyboard.
 
 import { goFullScreen } from './screen.ts';
-import { boundKeys } from './key-names.ts';
+import { ARROWS, boundKeys } from './key-names.ts';
 import type { ControlsConfig, Input } from './types.ts';
 import type { Radians } from './angles.ts';
 
@@ -13,7 +13,14 @@ export class Keyboard {
   /** Keys whose press did something on a screen, and not let go yet: they do nothing in the fight that this may have started. */
   private spent = new Set<string>();
   /** What counts as Enter on the screens: the numpad's too, unless controls.json gives it something else to do. */
-  private enterKeys: string[];
+  private enterKeys: string[] = [];
+  /** Every key that the game does something with, which the browser then leaves alone. */
+  private gameKeys = new Set<string>();
+  /** Ctrl and Cmd belong to the browser, unless a player flies with them. */
+  private ctrlIsShortcut = true;
+  private metaIsShortcut = true;
+  /** Asked first about each key that goes down: true if it took it, as the Keys page does with the one it waits for. */
+  capture: ((code: string) => boolean) | null = null;
   /** Keys pressed since last poll (for menus/pause). */
   pressed = new Set<string>();
   /** Keys let go since last poll. One that is only no longer in `down` may still be held: losing the focus empties that. */
@@ -29,15 +36,10 @@ export class Keyboard {
   /** `fighting`: whether a fight is on. Tab moves the focus between the page's buttons except then, when no button should take the keys. */
   constructor(controls: ControlsConfig, fighting: () => boolean = () => false) {
     this.controls = controls;
-    const gameKeys = new Set(controls.players.flatMap((p) => boundKeys(p).map(([, key]) => key)));
-    if (controls.pause) gameKeys.add(controls.pause);
-    if (controls.mute) gameKeys.add(controls.mute);
-    if (controls.mode) gameKeys.add(controls.mode);
-    if (controls.replay) gameKeys.add(controls.replay);
-    this.enterKeys = gameKeys.has('NumpadEnter') ? ['Enter'] : ['Enter', 'NumpadEnter'];
-    const binds = (key: 'Control' | 'Meta') => gameKeys.has(`${key}Left`) || gameKeys.has(`${key}Right`);
-    const ctrlIsShortcut = !binds('Control'), metaIsShortcut = !binds('Meta');
+    this.use(controls);
     window.addEventListener('keydown', (e) => {
+      const { gameKeys, ctrlIsShortcut, metaIsShortcut } = this;
+      if (!e.repeat && this.capture?.(e.code)) { this.spent.add(e.code); e.preventDefault(); return; }
       // Ctrl+F or Cmd+D is for the browser, not a press of F or D (unless a player flies with Ctrl or Cmd itself).
       if ((e.ctrlKey && ctrlIsShortcut) || (e.metaKey && metaIsShortcut)) {
         if (!e.metaKey) this.shortcutKeys.add(e.code);
@@ -58,9 +60,21 @@ export class Keyboard {
       // Ctrl comes up with a flight key still down: from now on it flies.
       if (e.code.startsWith('Control') && !e.ctrlKey) { for (const code of this.shortcutKeys) this.down.add(code); this.shortcutKeys.clear(); }
       // Browsers on a Mac never say that a key came up while Cmd was down: take it that all did.
-      if (e.code.startsWith('Meta') && metaIsShortcut) this.down.clear();
+      if (e.code.startsWith('Meta') && this.metaIsShortcut) this.down.clear();
     });
     window.addEventListener('blur', () => { this.down.clear(); this.shortcutKeys.clear(); this.touch = []; });
+  }
+
+  /** Play with these keys from now on. */
+  use(controls: ControlsConfig): void {
+    this.controls = controls;
+    const { players, pause, mute, mode, replay } = controls;
+    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay].filter((k) => k !== undefined);
+    this.gameKeys = new Set([...keys, ...Object.values(ARROWS)]);
+    this.enterKeys = keys.includes('NumpadEnter') ? ['Enter'] : ['Enter', 'NumpadEnter'];
+    const binds = (key: 'Control' | 'Meta') => keys.includes(`${key}Left`) || keys.includes(`${key}Right`);
+    this.ctrlIsShortcut = !binds('Control');
+    this.metaIsShortcut = !binds('Meta');
   }
 
   /** The input object the simulation expects, for player `i`. */
@@ -111,20 +125,6 @@ export class Keyboard {
   }
 
   clearPressed() { this.pressed.clear(); this.released.clear(); this.typed.clear(); }
-}
-
-/** Human-readable key name for the help text. */
-export function keyLabel(code: string): string {
-  return code
-    .replace(/^Key/, '')
-    .replace(/^Digit/, '')
-    .replace(/^Arrow(.*)/, (_, d: string) => ({ Up: '↑', Down: '↓', Left: '←', Right: '→' } as Record<string, string>)[d] ?? d)
-    .replace('Period', '.')
-    .replace('Slash', '/')
-    .replace('Comma', ',')
-    .replace('Semicolon', ';')
-    .replace('Minus', '-')
-    .replace('Equal', '=');
 }
 
 /**

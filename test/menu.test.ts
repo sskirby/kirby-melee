@@ -37,7 +37,7 @@ test('the team battle tab shows teams', async () => {
 test('in a team battle the keys move over the ships, keep them, draw the others anew and set the budget', async () => {
   const p = await openGame(), { game } = p;
   game.setMode('team');
-  for (const [i, [up, down, left, right, fire]] of [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyF'], ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Period']].entries()) {
+  for (const [i, [up, down, left, right, fire]] of [['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyF'], ['KeyI', 'KeyK', 'KeyJ', 'KeyL', 'Semicolon']].entries()) {
     const pick = game.picks[i], { team, budget } = pick;
     const other = game.picks[1 - i], others = () => [other.team, other.budget, game.teamRow(other), game.keptOf(other)], before = others(), theirs = other.team;
     const hears = (words: string) => assert.ok(p.text('announcer').includes(`Player ${i + 1} is on ${words}.`), p.text('announcer'));
@@ -138,7 +138,7 @@ test('the next visit starts with the mode, ships, opponents and budgets of the l
   const start = shown(p), { ships, teams } = p.game.config;
 
   p.game.choose(0, 'red_marlin'); // by mouse
-  p.press('ArrowUp'); // by key
+  p.press('KeyI'); // by key
   p.game.setHuman(1, true);
   p.press('KeyT');
   p.game.stepBudget(1, -1);
@@ -212,7 +212,7 @@ test('online there is no computer player, so no skill to choose', async () => {
 
 test('picks made by key are remembered', async () => {
   const p = await openGame(), before = shown(p).picks;
-  for (const key of ['KeyS', 'Slash']) p.press(key);
+  for (const key of ['KeyS', 'Quote']) p.press(key);
   const { picks } = shown(p);
   assert.notEqual(picks[0].ship, before[0].ship);
   assert.notEqual(picks[1].human, before[1].human);
@@ -255,7 +255,7 @@ test('two humans remembered from a keyboard are one on a touch screen, and the f
   goOnline(p);
   p.game.leaveOnline();
   assert.deepEqual(pilots(p), ['human', 'computer'], 'after playing online too');
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual(pilots(p), ['human', 'human'], 'player 2\'s key makes them human again');
 
   p = await visit();
@@ -302,7 +302,7 @@ test('on the menu a screen reader is told each player\'s ship and who flies it',
   game.choose(1, id);
   assert.ok(p.all('aria-current="true"')[1].includes(`data-id="${id}"`));
   hears(`Player 2: ${name}, computer (Normal).`);
-  p.press('Slash');
+  p.press('Quote');
   hears(`Player 2: ${name}, human.`, 'who flies it, too');
 
   // A team battle: the budget and the team.

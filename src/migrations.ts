@@ -25,6 +25,7 @@
 
 import type { Json, TweakFiles } from './types.ts';
 import type { Settings } from './settings.ts';
+import { checkKeys } from './key-layouts.ts';
 
 /** The recipe config/sound.json had as "flame" until it was removed. */
 const FLAME_SOUND = {
@@ -271,6 +272,10 @@ export const MIGRATIONS: Migration[] = [
       m.toSetting(game, 'roasts.enabled', 'roasts');
     },
   },
+  {
+    note: 'the keys are picked on the Keys page of the Settings, each player for themselves',
+    run: (m) => m.toOwnKeys('config/controls.json'),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -373,6 +378,13 @@ export class Migrator {
     const v = takeAt(this.files[path], split(field));
     if (typeof v === 'boolean') this.settings[name] = v;
     if (isObj(this.files[path]) && !Object.keys(this.files[path]).length) delete this.files[path];
+  }
+
+  /** Move the keys to the player's own (src/key-layouts.ts), in use as a layout of their own. */
+  toOwnKeys(path: string): void {
+    const own = checkKeys(this.files[path]);
+    delete this.files[path];
+    if (own) Object.assign(this.settings, { keyLayout: 'custom', customKeys: own });
   }
 
   renameFile(from: string, to: string): void {

@@ -1,0 +1,57 @@
+// The sets of keys a player can pick on the Keys page (src/keys-ui.tsx; src/rebind.ts changes one key), and reading saved ones.
+// Keys are known by where they are (KeyboardEvent.code), so a layout is the same under the fingers whatever is printed on
+// them (src/key-letters.ts). Settings are read with this, so it can't ask for them itself.
+
+import { ARROWS, isKeyName, PLAYER_KEYS } from './key-names.ts';
+import type { Settings } from './settings.ts';
+import type { ControlsConfig, KeyCode, PlayerKeys } from './types.ts';
+
+/** `any`: config/controls.json as it is. It fits every keyboard. */
+export type KeyLayout = 'any' | 'numpad' | 'classic' | 'custom';
+export const KEY_LAYOUTS: Readonly<Record<KeyLayout, { name: string; what: string }>> = {
+  any: { name: 'Any keyboard', what: 'Fits laptops too. Both players fly with the left hand.' },
+  numpad: { name: 'With number pad', what: 'More room between players. Both fly with the left hand.' },
+  classic: { name: 'Classic', what: 'Player 2 flies with the arrows, with the right hand.' },
+  custom: { name: 'Custom', what: 'Your own keys.' },
+};
+export const isKeyLayout = (v: unknown): v is KeyLayout => typeof v === 'string' && Object.hasOwn(KEY_LAYOUTS, v);
+
+/** Player 2's keys in the layouts that differ from config/controls.json. */
+const SECOND: Readonly<Record<'numpad' | 'classic', PlayerKeys>> = {
+  numpad: { ...ARROWS, primary: 'Numpad1', secondary: 'Numpad2' },
+  classic: { ...ARROWS, primary: 'Period', secondary: 'Slash' },
+};
+
+/** The keys that are nobody's in particular. */
+export const GAME_KEYS = ['pause', 'mute', 'mode', 'replay'] as const;
+export type GameKey = (typeof GAME_KEYS)[number];
+
+/** A player's own keys. What it leaves out is as in config/controls.json. */
+export type OwnKeys = Partial<ControlsConfig>;
+
+/** Saved keys, without what can't be used. Null if nothing is left. */
+export function checkKeys(saved: unknown): OwnKeys | null {
+  if (typeof saved !== 'object' || saved === null) return null;
+  const from = saved as Record<string, unknown>, out: OwnKeys = {};
+  const isKey = (v: unknown): v is KeyCode => typeof v === 'string' && isKeyName(v);
+  for (const use of GAME_KEYS) { const key = from[use]; if (isKey(key)) out[use] = key; }
+  const players = Array.isArray(from.players) ? from.players.map((p) => {
+    const keys = PLAYER_KEYS.flatMap((use) => (isKey(p?.[use]) ? [[use, p[use]]] : []));
+    return keys.length === PLAYER_KEYS.length || (keys.length === PLAYER_KEYS.length - 1 && !isKey(p?.down)) ? Object.fromEntries(keys) as PlayerKeys : null;
+  }) : [];
+  if (players.length >= 2 && players.every((p) => p !== null)) out.players = players;
+  return Object.keys(out).length ? out : null;
+}
+
+/** The keys to play with, by the player's settings. `shipped`: config/controls.json. */
+export function controlsFor({ keyLayout, customKeys }: Pick<Settings, 'keyLayout' | 'customKeys'>, shipped: ControlsConfig): ControlsConfig {
+  if (keyLayout === 'custom') return { ...shipped, ...customKeys };
+  if (keyLayout === 'any') return shipped;
+  const [one, , ...more] = shipped.players;
+  return { ...shipped, players: [one, SECOND[keyLayout], ...more] };
+}
+
+/** What is printed on the keys (src/key-letters.ts). `auto`: as the browser says (Chrome and Edge do), or else QWERTY. */
+export type Letters = 'auto' | 'qwerty' | 'azerty' | 'qwertz';
+export const LETTER_NAMES: Readonly<Record<Letters, string>> = { auto: 'Auto', qwerty: 'QWERTY', azerty: 'AZERTY', qwertz: 'QWERTZ' };
+export const isLetters = (v: unknown): v is Letters => typeof v === 'string' && Object.hasOwn(LETTER_NAMES, v);

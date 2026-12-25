@@ -43,7 +43,7 @@ test('two people start as partners, and each goes over to the other team with a 
   const { p, game } = await teams();
   game.addSeat('player 2');
   assert.deepEqual(sides(game), [0, 0, 1, 1]);
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual(sides(game), [0, 1, 1, 1]);
   assert.match(panels(p)[1], /Player 2.*other team/);
   p.press('KeyG');
@@ -72,7 +72,7 @@ test('either player of a team draws its ships again around those that are kept, 
   const [first] = game.fleets[0].team, before = shipsOf(game);
   p.press('KeyF');
   assert.match(p.html('data-side="0"'), /aria-pressed="true"/);
-  for (let i = 0; i < 5; i++) p.press('ArrowRight');
+  for (let i = 0; i < 5; i++) p.press('KeyL');
   assert.equal(game.fleets[0].team[0], first);
   assert.notEqual(shipsOf(game)[0], before[0]);
   assert.equal(shipsOf(game)[1], before[1]);

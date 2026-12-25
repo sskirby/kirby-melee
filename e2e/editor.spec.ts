@@ -176,14 +176,14 @@ test('a tweak that breaks startup offers a way out', async ({ page }) => {
 test('Save anyway is there while it is offered, and pressing it leaves the keyboard in the editor', async ({ page }) => {
   const status = page.locator('#tweaks').getByRole('status'), anyway = page.locator('#tweaks .btn-anyway');
   await openGame(page);
-  await openEditor(page, 'config/controls.json');
+  await openEditor(page, 'config/teams.json');
   await expect(anyway).toBeHidden();
-  const wrong = (await editorText(page)).replace('"Escape"', '"Esc"');
+  const wrong = (await editorText(page)).replace('"budgetStep"', '"budgetStop"');
   await setEditorText(page, wrong);
   await page.click('#tweaks .btn-save');
-  await expect(status, 'read out by a screen reader').toHaveText(/pause is "Esc", which is not the name of a key/);
+  await expect(status, 'read out by a screen reader').toHaveText(/budgetStop is not a setting the game knows/);
   await expect(anyway).toBeVisible();
-  await setEditorText(page, wrong.replace('"KeyM"', '"KeyN"'));
+  await setEditorText(page, wrong.replace('"drawSlack": 2', '"drawSlack": 3'));
   await expect(anyway).toBeHidden();
   await page.click('#tweaks .btn-save');
   await expect(anyway).toBeVisible();
@@ -192,7 +192,7 @@ test('Save anyway is there while it is offered, and pressing it leaves the keybo
   await page.keyboard.press('Enter');
   await expect(status).toHaveText(/^Saved\./);
   await expect(page.locator('#tweaks .btn-save')).toBeFocused();
-  expect(await savedTweaks(page)).toEqual({ 'config/controls.json': { pause: 'Esc', mute: 'KeyN' } });
+  expect(await savedTweaks(page)).toEqual({ 'config/teams.json': { budgetStop: 5, drawSlack: 3 } });
 });
 
 test("a mistake in a mod's own file is not put down to the player's tweaks", async ({ page }) => {
@@ -387,8 +387,8 @@ test('the keyboard gets out of the text box both ways, and Tab still indents in 
 test('a long list of mistakes fits a short window, and leaves the text and the buttons in reach', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await openGame(page);
-  await openEditor(page, 'config/controls.json');
-  await setEditorText(page, (await editorText(page)).replace(/"(Key|Arrow)(\w+)"/g, '"Wrong$1$2"'));
+  await openEditor(page, 'config/teams.json');
+  await setEditorText(page, (await editorText(page)).replace(/"(\w+)":/g, '"wrong$1":'));
   await page.click('#tweaks .btn-save');
   await expect(page.locator('#tweaks .btn-anyway')).toBeInViewport({ ratio: 0.95 });
   const box = async (sel: string) => (await page.locator(`#tweaks ${sel}`).boundingBox())!;

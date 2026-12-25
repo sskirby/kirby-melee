@@ -1,8 +1,9 @@
-// What a player sets for themselves on the Settings page (src/settings-ui.tsx): how the game looks to them, never how it
+// What a player sets for themselves on the Settings page (src/settings-ui.tsx): how the game looks to them and which keys they use, never how it
 // plays, which is the config's (config/, and the tweaks to it). Online everyone has their own. Remembered by src/choices.ts.
 // (The name and the volume are on that page too, but have homes of their own: Game.myName and src/audio.ts.)
 
 import { loadSettings, saveSettings } from './choices.ts';
+import type { KeyLayout, Letters, OwnKeys } from './key-layouts.ts';
 
 export type Detail = 'auto' | 'high' | 'low';
 export const DETAILS: readonly Detail[] = ['auto', 'high', 'low'];
@@ -22,6 +23,12 @@ export interface Settings {
   wayOut: boolean;
   /** A joke about a ship that flew itself to death. */
   roasts: boolean;
+  /** Which set of keys is in use (src/key-layouts.ts). */
+  keyLayout: KeyLayout;
+  /** The keys of the 'custom' layout, kept while another is in use. */
+  customKeys: OwnKeys | null;
+  /** The letters printed on this keyboard, for the names of keys. */
+  letters: Letters;
 }
 
 const lessMotion = typeof window === 'undefined' ? null : window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -38,7 +45,7 @@ function asked(): Partial<Settings> {
 let address = asked();
 
 const worked = (): Settings => ({
-  detail: 'auto', frameRate: false, shipGauges: true, gravityRings: true, wayOut: true, roasts: true,
+  detail: 'auto', frameRate: false, shipGauges: true, gravityRings: true, wayOut: true, roasts: true, keyLayout: 'any', customKeys: null, letters: 'auto',
   ...picked, ...address,
   /** Unless the player says so, not for one whose system asks for less motion, which can change at any time. */
   get cameraShake() { return picked.cameraShake ?? !lessMotion?.matches; },

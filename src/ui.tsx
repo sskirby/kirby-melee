@@ -14,7 +14,8 @@ import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } fr
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { isTextBox, keyLabel } from './input.ts';
+import { isTextBox } from './input.ts';
+import { keyLabel } from './key-letters.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { DailySwitch, deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, TodaysRun, todaysNews, unsentNews } from './gauntlet-ui.tsx';
@@ -29,6 +30,7 @@ import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
 import { settings } from './settings.ts';
+import { KeysPage } from './keys-ui.tsx';
 import { GearIcon, SettingsGear, SettingsPage, VolumeSlider } from './settings-ui.tsx';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
@@ -225,7 +227,7 @@ function waitNews(g: Game): { wait: string; end: string; box: string } {
 /** What the screen that is up says first. */
 function screenNews(g: Game): string {
   if (g.practice && g.overlay === null) return `You fly the ${g.flownBy(0)?.name}.`;
-  if (g.sidePage) return g.sidePage === 'settings' ? 'Settings.' : 'How to play.';
+  if (g.sidePage) return { settings: 'Settings.', keys: `Keys. ${g.keyNote}`, howToPlay: 'How to play.' }[g.sidePage];
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
@@ -290,7 +292,8 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
   </div>);
 
 /** What Game.sidePage says. `wait`: as SidePage takes it. */
-const SidePages = ({ g, wait }: GameProps & { wait?: ReactNode }) => (g.sidePage === 'settings' ? <SettingsPage g={g} wait={wait} /> : <HowToPlay g={g} wait={wait} />);
+const SidePages = ({ g, wait }: GameProps & { wait?: ReactNode }) =>
+  (g.sidePage === 'settings' ? <SettingsPage g={g} wait={wait} /> : g.sidePage === 'keys' ? <KeysPage g={g} wait={wait} /> : <HowToPlay g={g} wait={wait} />);
 
 /** Leave online play, or go back to the menu offline: what Quit means on every screen. */
 const offlineOnline = <T,>(g: Game, offline: T, online: T): T => (g.online ? online : offline);
@@ -437,7 +440,8 @@ function tweaksNote(g: Game): string {
   return '';
 }
 
-const Key = ({ code }: { code: string }) => <b>{keyLabel(code)}</b>;
+/** (A lone ' or ; is easy to miss, so signs have a box.) */
+const Key = ({ code }: { code: string }) => { const name = keyLabel(code); return <b className={cx(/^[!-/:-@[-`]$/.test(name) && 'rounded-sm border border-edge px-1')}>{name}</b>; };
 
 /** A button's keyboard shortcut, "(Enter)". Not on a touch screen, where there are no keys. */
 const Shortcut = ({ g, children }: GameProps & { children: ReactNode }) => (g.touchUi ? null : <small>({children})</small>);
@@ -778,7 +782,7 @@ function PauseMenu({ g }: GameProps) {
   const keys = (codes: (string | undefined)[]) => codes.filter((c): c is string => !!c).map(keyLabel).join(' / ');
   const up = keys(players.map((k) => k.thrust)), down = keys(players.map((k) => k.down));
   const choose = (choice: number) => { if (g.pauseChoice !== choice) { g.pauseChoice = choice; g.render(); } };
-  useKeysTakeFocus(players.flatMap((k) => [k.thrust, k.down]));
+  useKeysTakeFocus(g.steering.flatMap((k) => [k.thrust, k.down]));
   return (
     <>
       {/* A stalled match says so in place of these: it comes and goes, and must not move the buttons under anyone's finger. */}

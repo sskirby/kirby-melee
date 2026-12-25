@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Game } from './main.ts';
+import { KEY_LAYOUTS } from './key-layouts.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
 import { DETAILS, settings, type Detail, type Settings } from './settings.ts';
 import { SidePage } from './side-page.tsx';
@@ -69,7 +70,9 @@ export function SettingsPage({ g, wait }: GameProps & { wait?: ReactNode }) {
     <SidePage g={g} id="settings" title="Settings" closeId="btn-settings-close" wait={wait}>
       <div className="grid w-[900px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[640px]:grid-cols-2 phone:gap-2">
         <div className="flex flex-col gap-3 phone:gap-2">
-          <Box title="You" className={silent ? 'flex-1' : ''}><Row label="Your name" hint="For online play and the leaderboard"><PlayerNameBox g={g} id="settings-name" className="w-40 py-1" /></Row></Box>
+          <Box title="You" className={silent ? 'flex-1' : ''}><Row label="Your name" hint="For online play and the leaderboard"><PlayerNameBox g={g} id="settings-name" className="w-40 py-1" /></Row>
+            {!g.touchUi && <Row label="Keys" hint={KEY_LAYOUTS[settings().keyLayout].name}><Button id="btn-keys" onClick={() => g.openSidePage('keys')}>Change keys</Button></Row>}
+          </Box>
           {!silent && <Box title="Sound" className="flex-1"><Row label="Volume"><VolumeSlider g={g} /></Row></Box>}
         </div>
         <Box title="Picture">

@@ -14,9 +14,9 @@ test('the fire keys do nothing in the picker, in any mode, but for keeping a shi
     const p = await openGame(), { game } = p;
     game.setMode(mode);
     clickPilot(p, 1, 'Human');
-    if (mode === 'team') for (const key of ['KeyW', 'ArrowUp']) p.press(key); // to the budget: there is no ship to keep
+    if (mode === 'team') for (const key of ['KeyW', 'KeyI']) p.press(key); // to the budget: there is no ship to keep
     const picks = JSON.stringify(game.picks), column = p.html('id="players"');
-    for (const key of ['KeyF', 'Period']) p.press(key);
+    for (const key of ['KeyF', 'Semicolon']) p.press(key);
     assert.equal(game.state, 'menu', mode);
     assert.equal(JSON.stringify(game.picks), picks, mode);
     assert.equal(p.html('id="players"'), column, mode);
@@ -104,12 +104,12 @@ test('Enter takes the choice on the pause screen for a player who flies with it 
 
 test('choosing who flies starts nothing, by click or by key', async () => {
   const p = await openGame();
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual(humans(p), [true, true]);
   p.press('KeyF');
   clickPilot(p, 1, 'Computer');
   assert.equal(p.game.state, 'menu', 'no key says that player 1 is waiting');
-  p.press('Slash');
+  p.press('Quote');
   p.press('KeyG');
   assert.deepEqual(humans(p), [false, true]);
   clickPilot(p, 1, 'Computer');
@@ -223,7 +223,7 @@ test('the picker does not say that a fire key on Enter keeps a ship, as Enter st
   const p = await withKeys({ primary: 'Enter' });
   p.game.setMode('team');
   assert.doesNotMatch(p.text('players'), /Enter keep/);
-  assert.match(p.text('players'), /\. keep/, 'player 2 has another key for it');
+  assert.match(p.text('players'), /; keep/, 'player 2 has another key for it');
   p.press('Enter');
   assert.equal(p.game.state, 'playing');
 });
@@ -240,13 +240,13 @@ test('holding a picker key repeats it, as the system repeats the key', async () 
   game.setMode('team');
   const { budget } = game.picks[1], { budgetStep, minBudget } = game.config.teams;
   const hold = (key: string, times: number) => { for (let i = 0; i < times; i++) { p.down(key); p.tick(); } p.up(key); };
-  p.press('ArrowUp');
-  hold('ArrowLeft', 2);
+  p.press('KeyI');
+  hold('KeyJ', 2);
   assert.equal(game.picks[1].budget, Math.max(minBudget, budget - 2 * budgetStep));
-  hold('ArrowRight', 3);
+  hold('KeyL', 3);
   assert.equal(game.picks[1].budget, Math.max(minBudget, budget - 2 * budgetStep) + 3 * budgetStep);
   // ...and so does moving over the ships.
-  hold('ArrowDown', 3);
+  hold('KeyK', 3);
   assert.equal(game.teamRow(game.picks[1]), 3);
 });
 

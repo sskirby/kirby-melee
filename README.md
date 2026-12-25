@@ -84,15 +84,19 @@ The code is TypeScript. Nothing compiles it to JavaScript files: Node runs the
 both by stripping the types, so `tsc` only checks them. That is why the code
 sticks to syntax that can simply be erased (no `enum` or `namespace`).
 
-### Controls (change them in `config/controls.json`)
+### Controls (each player can change them under **Settings**, **Change keys**)
 
 | | Turn | Thrust | Primary | Special |
 |---|---|---|---|---|
 | Player 1 | A / D | W | F | G |
-| Player 2 | ← / → | ↑ | . | / |
+| Player 2 | J / L | I | ; | ' |
 
-In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
-the list, down (S / ↓) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target). In a melee, whose seats have buttons, it switches sides if there are two teams. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
+Both players fly with the left hand and fire with the right. The Keys page has other layouts: **With number pad** (player 2 has the arrows, and 1 and 2 on the number pad),
+**Classic** (the arrows, and . and /) and **Custom**, for which you click a key and press another. It draws the keys on a keyboard, and they are remembered between visits. Keys keep their places on every
+keyboard and are named after what is printed on them: Chrome and Edge know that by themselves, and elsewhere you can pick AZERTY or QWERTZ. The arrows also move the highlight in the pause menu, among the gauntlet's upgrades and on the campaign's map.
+
+In the ship picker each player uses their own keys: thrust (W / I) or left moves up
+the list, down (S / K) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target). In a melee, whose seats have buttons, it switches sides if there are two teams. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
@@ -103,7 +107,7 @@ The menu remembers its settings between visits: the mode, hazards, and each play
 **Target**, beside Human and Computer for player 2 in a duel, is for practising: it drifts and never shoots, and when it is destroyed
 another comes through a gate, as you do if you lose your own ship. N and B, or the buttons on the screen, change to the next ship of your list and the one before. Quit to menu on the pause screen (Esc) leaves.
 **Settings** on the menu and the pause screen (a gear beside the speaker on a phone's menu) opens a page with what each player sets for themselves
-and nobody else's game notices: your name, the volume, camera shake (off to start with if your system asks for reduced motion), how finely to draw (**Detail**: Auto is
+and nobody else's game notices: your name, your keys, the volume, camera shake (off to start with if your system asks for reduced motion), how finely to draw (**Detail**: Auto is
 high on computers and low on phones and tablets), the frame rate, the arcs of crew and energy around ships, the rings showing gravity, the arrow out of deep gravity, and the jokes about crashes.
 They are remembered between visits. `?quality=low`, `?quality=high` and `?fps` in the address set the detail and the frame rate for one visit.
 **How to play** on the menu and the pause screen opens a screen with the keys and the basics; the menu points it out on a browser's first visit.
@@ -115,7 +119,7 @@ paused, but holding Esc leaves there too.) Enter rematches, and the result
 screen keeps score from match to match. The count is kept when a player
 changes ships, and starts again with a match in which one has switched between human and computer, or once someone joins you online. M toggles sound (`mute` in `controls.json`). The
 speaker button in the corner shows a volume slider while the mouse is over it, also on the pause screen. Some keyboards can't register many keys at once
-(ghosting); if one player's keys stop responding, try different bindings.
+(ghosting); if one player's keys stop responding, try another layout, or a second keyboard for player 2.
 
 **Watch replay** on the result screen (or R, `replay` in `controls.json`) shows the last seconds of the fight again (`match.replaySeconds` in
 `config/game.json`, 10 to start with), and dragging
@@ -203,7 +207,7 @@ file does (the config editor shows the same note for the field under the cursor)
   pilot, the roasts on the result screen, and how it all looks (`render`). `variety` rolls
   each match's central body, asteroid colours and sky from its seed, and `hazardMultipliers`
   sets what the menu's Hazards switch (low, normal, high) multiplies.
-- `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`.
+- `config/controls.json`: the keys players have until they pick others (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`. It isn't among the tweaks.
 - `config/teams.json`: team battle budgets and rules (see [Team battles](#team-battles)).
 - `config/gauntlet.json`: the gauntlet's fights, upgrades and points (see [Gauntlet](#gauntlet)).
 - `config/campaign.json`: the campaign's map, places, flagship and what things cost. (See [Campaign](#campaign).)
@@ -307,7 +311,7 @@ it. There is no set team size: it follows from the budget, about one ship per 20
 (scores run 14 to 28), so 100 points gives 5 ships as a rule, sometimes 4. A team can hold the same ship
 twice, but never with fewer than 3 other ships between the copies. Budgets are per player, so a stronger player can take a smaller one as a handicap.
 Click the ships you want to keep (on a touch screen, tap Keep on them), and New team redraws only the others.
-With the keys, thrust (W / ↑) and down (S / ↓) move over your ships, fire (F / .) keeps the one you
+With the keys, thrust (W / I) and down (S / K) move over your ships, fire (F / .) keeps the one you
 are on, and left or right draws a new team. Go up from the first ship to your budget, which left lowers and right raises.
 
 The teams fight one duel at a time, in the order shown. The winner stays in with the

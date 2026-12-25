@@ -186,7 +186,7 @@ export abstract class MatchFlow {
   /** The screen that is up. */
   overlay: Overlay = 'menu';
   /** This is up in place of the menu or the pause screen (`overlay` stays as it was). */
-  sidePage: 'howToPlay' | 'settings' | null = null;
+  sidePage: 'howToPlay' | 'settings' | 'keys' | null = null;
   /** The connection to the other browser, while playing online. */
   online: OnlineSession | null = null;
   /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom), nor any key for `parted`. The dialog takes no focus then either. */
