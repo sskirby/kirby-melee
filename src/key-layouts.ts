@@ -7,20 +7,16 @@ import type { Settings } from './settings.ts';
 import type { ControlsConfig, KeyCode, PlayerKeys } from './types.ts';
 
 /** `any`: config/controls.json as it is. It fits every keyboard. */
-export type KeyLayout = 'any' | 'numpad' | 'classic' | 'custom';
+export type KeyLayout = 'any' | 'numpad' | 'custom';
 export const KEY_LAYOUTS: Readonly<Record<KeyLayout, { name: string; what: string }>> = {
   any: { name: 'Any keyboard', what: 'Fits laptops too. Both players fly with the left hand.' },
   numpad: { name: 'With number pad', what: 'More room between players. Both fly with the left hand.' },
-  classic: { name: 'Classic', what: 'Player 2 flies with the arrows, with the right hand.' },
   custom: { name: 'Custom', what: 'Your own: click a key, then press another.' },
 };
 export const isKeyLayout = (v: unknown): v is KeyLayout => typeof v === 'string' && Object.hasOwn(KEY_LAYOUTS, v);
 
-/** Player 2's keys in the layouts that differ from config/controls.json. */
-const SECOND: Readonly<Record<'numpad' | 'classic', PlayerKeys>> = {
-  numpad: { ...ARROWS, primary: 'Numpad1', secondary: 'Numpad2' },
-  classic: { ...ARROWS, primary: 'Period', secondary: 'Slash' },
-};
+/** Player 2's keys in the layout with the number pad. The rest are as in config/controls.json. */
+const ON_THE_PAD: PlayerKeys = { ...ARROWS, primary: 'Numpad1', secondary: 'Numpad2' };
 
 /** The keys that are nobody's in particular. */
 export const GAME_KEYS = ['pause', 'mute', 'mode', 'replay'] as const;
@@ -58,7 +54,7 @@ export function controlsFor({ keyLayout, customKeys }: Pick<Settings, 'keyLayout
   }
   if (keyLayout === 'any') return shipped;
   const [one, , ...more] = shipped.players;
-  return { ...shipped, players: [one, SECOND[keyLayout], ...more] };
+  return { ...shipped, players: [one, ON_THE_PAD, ...more] };
 }
 
 /** What is printed on the keys (src/key-letters.ts). `auto`: as the browser says (Chrome and Edge do), or else QWERTY. */

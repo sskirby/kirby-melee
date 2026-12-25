@@ -161,15 +161,15 @@ export function parseTweaks(text: string, migrations?: Migration[]): { files: Tw
   if (ours && data.version > TWEAKS_VERSION) throw new Error('Those tweaks were saved by a newer version of the game.');
   if (!ours || !isObj(data.files)) throw new Error('That file is not a Star Melee tweaks export.');
   checkTweakFiles(data.files);
-  const m = migrateTweaks(data.files, data.configVersion ?? 1, migrations);
-  if (m.newer) throw new Error('Those tweaks were made for a newer version of the game.');
   // (Whoever made the file set these for themselves, so they don't change the player's own.)
-  const { customKeys, keyLayout: _, ...switches } = m.settings, { 'config/controls.json': keys, ...files } = m.files;
+  const { 'config/controls.json': keys, ...files } = data.files;
+  const m = migrateTweaks(files, data.configVersion ?? 1, migrations);
+  if (m.newer) throw new Error('Those tweaks were made for a newer version of the game.');
   const settings = [
-    ...(Object.keys(switches).length ? ['The arcs around ships, the gravity rings, the way-out arrow and the jokes about crashes are switched on and off on the Settings page now, which these leave as it is.'] : []),
-    ...(customKeys || keys ? ['The keys are picked on the Settings page now, which these leave as it is.'] : []),
+    ...(Object.keys(m.settings).length ? ['The arcs around ships, the gravity rings, the way-out arrow and the jokes about crashes are switched on and off on the Settings page now, which these leave as it is.'] : []),
+    ...(keys ? ['The keys are picked on the Settings page now, which these leave as it is.'] : []),
   ];
-  return { files, warnings: [...m.warnings, ...settings] };
+  return { files: m.files, warnings: [...m.warnings, ...settings] };
 }
 
 /** The parts of localStorage TweakStore uses. */

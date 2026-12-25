@@ -629,9 +629,8 @@ test('keys saved as a tweak become the player\'s own, as they were, but not from
   const none = move({ pause: 'Esc' });
   assert.deepEqual([none.settings, none.warnings.length], [{}, 1]);
   assert.deepEqual(migrateTweaks({}, MIGRATIONS.length).settings, {});
-  for (const version of [MIGRATIONS.length, CONFIG_VERSION]) {
-    const theirs = parseTweaks(JSON.stringify(exportTweaks({ 'config/controls.json': { mute: 'KeyN' } }, version)));
-    assert.deepEqual(theirs.files, {});
-    assert.match(theirs.warnings.join(), /^The keys are picked on the Settings page now/);
+  for (const [version, mute] of [[MIGRATIONS.length, 'KeyN'], [CONFIG_VERSION, 'KeyN'], [1, 'Nope']] as const) {
+    const theirs = parseTweaks(JSON.stringify(exportTweaks({ 'config/controls.json': { mute } }, version)));
+    assert.deepEqual([theirs.files, theirs.warnings], [{}, ['The keys are picked on the Settings page now, which these leave as it is.']]);
   }
 });

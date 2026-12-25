@@ -44,7 +44,9 @@ export class Keyboard {
       const { gameKeys, ctrlIsShortcut, metaIsShortcut } = this;
       if (this.captures(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       // Ctrl+F or Cmd+D is for the browser, not a press of F or D (unless a player flies with Ctrl or Cmd itself).
-      if ((e.ctrlKey && ctrlIsShortcut) || (e.metaKey && metaIsShortcut)) {
+      // (Windows says that Ctrl is down with AltGr, which a player may fly with.)
+      const altGr = gameKeys.has('AltRight') && (e.code === 'AltRight' || this.down.has('AltRight'));
+      if ((e.ctrlKey && ctrlIsShortcut && !altGr) || (e.metaKey && metaIsShortcut)) {
         if (!e.metaKey) this.shortcutKeys.add(e.code);
         return;
       }

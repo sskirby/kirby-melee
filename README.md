@@ -91,8 +91,8 @@ sticks to syntax that can simply be erased (no `enum` or `namespace`).
 | Player 1 | A / D | W | F | G |
 | Player 2 | J / L | I | ; | ' |
 
-Both players fly with the left hand and fire with the right. The Keys page has other layouts: **With number pad** (player 2 has the arrows, and 1 and 2 on the number pad),
-**Classic** (the arrows, and . and /) and **Custom**, for which you click a key and press another. It draws the keys on a keyboard, and they are remembered between visits. Keys keep their places on every
+Both players fly with the left hand and fire with the right. The Keys page has two other layouts: **With number pad** (player 2 has the arrows, and 1 and 2 on the number pad)
+and **Custom**, for which you click a key and press another. It draws the keys on a keyboard, and they are remembered between visits. Keys keep their places on every
 keyboard and are named after what is printed on them: Chrome and Edge know that by themselves, and elsewhere you can pick AZERTY or QWERTZ. The arrows also move the highlight in the pause menu, among the gauntlet's upgrades and on the campaign's map.
 
 In the ship picker each player uses their own keys: thrust (W / I) or left moves up

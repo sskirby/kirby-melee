@@ -54,8 +54,6 @@ test('a layout counts at once, in the picker and in a fight, and the next visit 
   assert.deepEqual(game.keys.player(1), { thrust: false, left: true, right: false, primary: true, secondary: false });
   const next = await openGame({ saved: p.page.localStorage.all() });
   assert.equal(keys(next).players[1].primary, 'Numpad1');
-  next.game.pickKeyLayout('classic');
-  assert.deepEqual([keys(next).players[1].primary, keys(next).players[1].secondary], ['Period', 'Slash']);
   next.game.pickKeyLayout('any');
   assert.deepEqual(keys(next), controls);
 });
@@ -94,6 +92,7 @@ test('Esc cancels, and a key that would break something is refused', async () =>
   assert.equal(p.game.sidePage, 'keys', 'Esc only cancels');
   assert.match(give(p, { player: 0, use: 'left' }, 'Tab'), /Nothing changed/);
   assert.match(give(p, { player: 0, use: 'left' }, 'MetaLeft'), /Nothing changed/);
+  assert.match(give(p, { player: 0, use: 'primary' }, 'ControlLeft'), /can't have Ctrl/, 'or firing while thrusting is Ctrl+W, which closes the tab');
   for (const slot of [{ use: 'mute' }, { player: 1, use: 'down' }] as const) assert.match(give(p, slot, 'Enter'), /can't have Enter/, 'which starts the match');
   assert.match(give(p, { use: 'pause' }, 'KeyW'), /W is taken \(Player 1, thrust\)/, 'or the ship would thrust with Esc');
   assert.deepEqual(keys(p), controls);
@@ -132,6 +131,16 @@ test('a modifier is taken as it comes up, so AltGr can be, and leaving the page 
   p.blur();
   p.up('AltLeft');
   assert.deepEqual([primary(), game.rebinding?.use], ['AltRight', 'primary']);
+  // Windows says Ctrl is down with AltGr. It still fires, and the other player still flies.
+  game.openSidePage(null);
+  game.startMatch({ ships: ['red_marlin', 'iron_swarm'], humans: [true, true], seed: 1 });
+  for (const code of ['ControlLeft', 'AltRight', 'KeyI']) p.down(code);
+  assert.deepEqual([game.keys.player(0).primary, game.keys.player(1).thrust], [true, true]);
+  for (const code of ['ControlLeft', 'AltRight', 'KeyI']) p.up(code);
+  assert.ok(!game.keys.player(0).primary);
+  p.press('Escape');
+  game.openSidePage('keys');
+  game.askForKey({ player: 0, use: 'primary' });
   // The browser's shortcuts stay its own.
   p.down('ControlLeft');
   assert.ok(!p.down('KeyR').defaultPrevented);
@@ -153,7 +162,7 @@ test('leaving the page, or picking a layout, forgets the key that was asked for;
   assert.deepEqual(keys(p), controls);
   game.openSidePage('keys');
   ask();
-  game.pickKeyLayout('classic');
+  game.pickKeyLayout('numpad');
   assert.equal(game.rebinding, null);
   ask();
   game.changeSetting('letters', 'azerty');
@@ -163,7 +172,7 @@ test('leaving the page, or picking a layout, forgets the key that was asked for;
 test('what replaces earlier custom keys says so, and a use without a key stays without', async () => {
   const p = await keysPage();
   give(p, { player: 0, use: 'primary' }, 'KeyQ');
-  p.game.pickKeyLayout('classic');
+  p.game.pickKeyLayout('numpad');
   assert.equal(give(p, { player: 0, use: 'left' }, 'KeyZ'), 'Player 1, turn left: now Z. These replace your earlier custom keys.');
   assert.doesNotMatch(give(p, { player: 0, use: 'left' }, 'KeyX'), /replace/);
   const { down: _, ...noDown } = one;
@@ -176,9 +185,9 @@ test('what replaces earlier custom keys says so, and a use without a key stays w
 
 test('keys that another tab saves come along with the next change here, all of them', async () => {
   const p = await keysPage(), { game } = p;
-  saveSettings({ keyLayout: 'classic' });
+  saveSettings({ keyLayout: 'numpad' });
   game.changeSetting('roasts', false);
-  assert.deepEqual([settings().keyLayout, keys(p).players[1].primary], ['classic', 'Period']);
+  assert.deepEqual([settings().keyLayout, keys(p).players[1].primary], ['numpad', 'Numpad1']);
   saveSettings({ keyLayout: 'any', customKeys: { pause: 'KeyP' } });
   game.pickKeyLayout('custom');
   assert.equal(keys(p).pause, 'KeyP', 'not written over');

@@ -32,6 +32,7 @@ function whyNot({ player, use }: KeySlot, code: KeyCode | undefined): string | n
   if (!isKeyName(code)) return 'can\'t have that key';
   if (code === 'Escape' && use !== 'pause') return 'can\'t have Esc, which always pauses';
   if (code === 'Tab' || code.startsWith('Meta')) return `can't have ${code === 'Tab' ? 'Tab' : 'that key'}, which the browser needs`;
+  if (code.startsWith('Control')) return 'can\'t have Ctrl, which closes the tab together with some keys';
   return code === 'Enter' && use !== 'primary' && use !== 'secondary' ? 'can\'t have Enter, which the screens need' : null;
 }
 
