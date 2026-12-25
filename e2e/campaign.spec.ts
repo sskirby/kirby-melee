@@ -78,10 +78,13 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await expect(page.locator('#countdown')).toHaveText('3');
   await tick(page, 190);
   await expect(page.locator('#countdown')).toHaveText('Go!');
+  const ship = await page.evaluate(() => window.kirbyMelee.launchSpot!), launch = await page.locator('#countdown').evaluate((el: HTMLElement) => ['--x', '--y'].map((name) => parseFloat(el.style.getPropertyValue(name))));
+  expect(Math.hypot(launch[0] - ship.x, launch[1] - ship.y), 'it comes out of the ship, which has hardly moved since').toBeLessThan(20);
+  await expect(page.locator('#countdown .launched')).toHaveText('Go!');
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 640, height: 480 });
-  const go = (await page.locator('#countdown span').boundingBox())!, card = (await page.locator('#hud .p1').boundingBox())!;
-  expect(go.x, 'clear of the ships\' cards in a small window').toBeGreaterThan(card.x + card.width);
+  const go = (await page.locator('#countdown span').boundingBox())!, card = (await page.locator('#hud .p2').boundingBox())!;
+  expect(go.y, 'below the ships\' cards in a small window').toBeGreaterThan(card.y + card.height);
   await page.setViewportSize(size);
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!;

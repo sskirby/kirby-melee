@@ -297,7 +297,7 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
 });
 
 test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
-  const { game: k } = await openGame();
+  const p = await openGame(), { game: k } = p;
   k.setMode('campaign');
   k.newCampaign(7);
   k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
@@ -308,6 +308,8 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   for (let i = 0; i < 48; i++) { play(k, 1); pulses.push(pulse()); }
   assert.ok(Math.max(...pulses) - Math.min(...pulses) > 0.2, 'the bright ring pulses meanwhile');
   assert.ok(ring().shown);
+  assert.deepEqual(k.launchSpot, k.renderer.shipSpots(k.world!)[0], 'the numbers come out of the player\'s ship');
+  assert.match(p.html('id="countdown"'), /class="launch-number launched"/);
   near(ring().through, 0.5, 0.02);
   k.togglePause();
   play(k, 60);

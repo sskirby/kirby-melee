@@ -39,6 +39,7 @@ import { sameHex, type Hex } from './hex.ts';
 import { Portraits } from './portraits.ts';
 import type { Campaign } from './campaign.ts';
 import { rampUp } from './curves.ts';
+import type { Spot } from './framing.ts';
 import { clamp, clock, notDownloaded } from './util.ts';
 import { $ } from './element.ts';
 import { RANDOM_SHIP } from './picks.ts';
@@ -616,6 +617,12 @@ export class Game extends MatchFlow {
   opponentJoined(): void {
     this.notify('Opponent joined!');
     this.sound.joined();
+  }
+
+  /** Where the ship of the player here is on the screen: the countdown's numbers come out of it. Null until it has been drawn. */
+  get launchSpot(): Spot | null {
+    const ship = this.world?.ships[0];
+    return ship && this.rendering ? this.renderer.spotOf(ship) : null;
   }
 
   /** A fight is on, and nobody has paused it. */

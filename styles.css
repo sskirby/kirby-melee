@@ -71,8 +71,6 @@
 
   --animate-nudge: nudge 1.6s ease-in-out infinite;
   @keyframes nudge { 50% { opacity: 0.55; } }
-  --animate-count: count 0.25s ease-out;
-  @keyframes count { from { opacity: 0; transform: scale(1.6); } }
 }
 
 @layer base {
@@ -108,6 +106,42 @@ body:has(button:focus-visible:not(.sel)) button.sel { outline: none; }
 /* A finger has no use either for the ring on what Enter would press (`selected`: the pause's buttons, the gauntlet's
    offers). Not so a switch that is on (aria-pressed), whose ring says so. */
 html:is([data-pointer='touch'], [data-pointer='pen']) button.sel:not([aria-pressed]) { outline: none; }
+
+/* ---- the countdown to a fight (StartCountdown in src/ui.tsx), in the colour of the ship its numbers come out of.
+   --x, --y: where the ship is; --dx, --dy: from the number's place to there; --far, --turn: from there to that place. */
+.launch-number { position: absolute; top: max(40%, 285px); left: 50%; translate: -50% -50%; font: 900 min(230px, 18vw, 30vh)/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap;
+  color: transparent; background: linear-gradient(#fff 20%, color-mix(in srgb, var(--pc), #fff 45%) 55%, var(--pc) 85%) text; filter: drop-shadow(0 0 14px var(--pc)); }
+@media (pointer: coarse) and (max-height: 500px) { .launch-number { top: 40%; } }
+.launch-ghost { opacity: 0; filter: none; }
+.launch-ghost::before { content: attr(data-text); }
+.launch-beam, .launch-ring { position: absolute; left: var(--x); top: var(--y); opacity: 0; }
+.launch-beam { width: var(--far); height: min(190px, 18vw); margin-top: calc(min(190px, 18vw) / -2); transform-origin: 0 50%; clip-path: polygon(0 50%, 100% 0, 100% 100%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--pc), #fff 40%), transparent); }
+.launch-ring { width: 260px; height: 260px; margin: -130px; border: 4px solid color-mix(in srgb, var(--pc), #fff 40%); border-radius: 50%; box-shadow: 0 0 18px var(--pc), inset 0 0 18px var(--pc); }
+.launch-ring.wave { width: 200vmax; height: 200vmax; margin: -100vmax; border-width: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .launched { animation: launch 1s both; }
+  .launched.go { animation: launch-go 0.8s both; }
+  .launch-ghost { animation: launch-ghost 0.36s cubic-bezier(0.2, 0.75, 0.35, 1); }
+  .launch-beam { animation: launch-beam 0.55s ease-out; }
+  .launch-ring { animation: launch-ring 0.45s cubic-bezier(0.2, 0.75, 0.35, 1); }
+  .launch-ring.wave { animation-duration: 0.7s; }
+}
+@keyframes launch {
+  0% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.05); animation-timing-function: cubic-bezier(0.2, 0.75, 0.35, 1); }
+  6% { opacity: 1; }
+  36%, 68% { opacity: 1; transform: none; animation-timing-function: ease-in; }
+  93%, 100% { opacity: 0; transform: scale(1.35); }
+}
+@keyframes launch-go {
+  0% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.05); animation-timing-function: cubic-bezier(0.2, 0.75, 0.35, 1); }
+  8% { opacity: 1; }
+  40%, 62% { opacity: 1; transform: none; animation-timing-function: ease-in; }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+@keyframes launch-ghost { from { opacity: 0.35; transform: translate(var(--dx), var(--dy)) scale(0.05); } 85% { opacity: 0.25; } to { opacity: 0; transform: none; } }
+@keyframes launch-beam { from { opacity: 0.7; transform: rotate(var(--turn)) scale(0, 0.2); } 55% { opacity: 0.5; transform: rotate(var(--turn)); } to { opacity: 0; transform: rotate(var(--turn)); } }
+@keyframes launch-ring { from { opacity: 0.85; transform: scale(0.1); } to { opacity: 0; transform: none; } }
 
 /* ---- config tweaks editor
    The editor (src/editor.ts) is plain DOM built from HTML strings, so it keeps
