@@ -30,8 +30,9 @@ test('a player sets their name, the volume and a switch, by mouse and by keys, a
   await expect(screen(page), 'Enter only presses the button').toBeVisible();
   await screen(page).getByRole('group', { name: 'Detail' }).getByRole('button', { name: 'Low' }).click();
   await screen(page).getByRole('group', { name: 'Show frame rate' }).getByRole('button', { name: 'On' }).click();
-  await tick(page);
-  await expect(screen(page).locator('#fps')).toHaveText(/^\d* ?fps$/);
+  // The rate is first counted half a second after the page opens, and written only as the game steps: a step before then writes nothing.
+  await page.waitForFunction(() => { window.kirbyMelee.tick(1 / 60); return document.querySelector('#fps')?.textContent; });
+  await expect(screen(page).locator('#fps')).toHaveText(/^\d+ fps$/);
   expect(await page.evaluate(() => { const k = window.kirbyMelee; return [k.myName, k.sound.volume, k.renderer.lowPower, k.picks[0].ship]; })).toEqual(['Swift', 0.05, true, ship]);
   await page.locator('#btn-settings-close').click();
   await expect(page.locator('#menu')).toBeVisible();
