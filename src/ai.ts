@@ -120,6 +120,8 @@ const AREA_PUSH_REACH = 0.8;
 const RESERVE_SHOTS = 1.5;
 /** Defend ourselves when a shot is this many seconds from hitting: a shield or a stroke of improbability first... */
 const SHIELD_WARNING = 0.3;
+/** ...beams that shoot down every shot in range at once as late, so that they catch more of them... */
+const EVERY_SHOT_WARNING = 0.3;
 /** ...a jump out of its way (or back in time) at the last moment, which is all it needs... */
 const JUMP_WARNING = 0.2;
 /** ...and an evasive buff sooner, since a shot may still get through it. */
@@ -772,7 +774,7 @@ export class AIPilot {
       }
       case 'beam':
         if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
-        return guard > ab.chargeTime && (ab.autoAim ? w.autoTarget(s, ab) === enemy : aimed);
+        return guard > ab.chargeTime && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
       case 'channel':
         return ab.damagePerSecond > 0 && !ab.trail && aimed;
       case 'summon':
@@ -1056,7 +1058,17 @@ export class AIPilot {
   wantBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
     const w = this.world, s = this.ship;
     const { enemy, distance } = sit;
-    if (ab.autoAim) return affordable && !!w.autoTarget(s, ab);
+    if (ab.autoAim) {
+      const targets = affordable ? w.autoTargets(s, ab) : [];
+      // Beams for every shot cost the same for one as for ten, so they wait until a shot is about to hit, or is nearly close enough for its blast to.
+      // Not for a mine, which may never come nearer, nor with a drone about: either way, the shots in range keep them off the enemy.
+      if (ab.everyShot && targets[0]?.kind === 'projectile') {
+        const shots = targets.filter((t) => t.kind === 'projectile');
+        return this.incoming(EVERY_SHOT_WARNING, shots) || shots.some((p) => p.triggerRadius > 0)
+          || w.drones.some((d) => d.alive && d.owner.side !== s.side && d.held?.side !== s.side && w.arena.distance(s, d) - d.r <= ab.range);
+      }
+      return targets.length > 0;
+    }
     if (!enemy || !affordable) return false;
     // A battery-draining superweapon waits for a full-ish battery.
     if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * this.cfg.superweaponCharge) return false;
@@ -1150,14 +1162,11 @@ export class AIPilot {
   /** Would this beam, fired now, arc on to us from the first thing it hits? (Of one that sweeps, we judge only where the nose points.) */
   lightningFinds(enemy: Ship, beam: BeamAbility): boolean {
     const w = this.world;
-    let angle = enemy.angle, aimed = false;
     if (beam.autoAim && !beam.sweepArc && beam.chargeTime <= 0) {
-      const target = w.autoTarget(enemy, beam);
-      if (!target) return false;
-      angle = w.arena.bearing(enemy, target);
-      aimed = true;
+      const targets = w.autoTargets(enemy, beam);
+      return targets.some((target, i) => arcsOnTo(w, enemy, beam, w.arena.bearing(enemy, target), beam.width, this.ship, (p) => !targets.slice(0, i).includes(p))); // (it passes the shots that those before it hit)
     }
-    return arcsOnTo(w, enemy, beam, angle, beam.width, this.ship, aimed);
+    return arcsOnTo(w, enemy, beam, enemy.angle, beam.width, this.ship);
   }
 
   /**
@@ -1173,8 +1182,7 @@ export class AIPilot {
     const hull = angularRadius(touch, Math.sqrt(Math.max(0, distance * distance - touch * touch))); // to the line that just touches us
     const instant = isBeam(beam) && beam.chargeTime <= 0 ? beam : null;
     if (instant?.autoAim && !instant.sweepArc) {
-      const target = this.world.autoTarget(enemy, instant);
-      return target === s || (!!target && arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull));
+      return this.world.autoTargets(enemy, instant).some((target) => target === s || (arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull)));
     }
     const arc = toRadians(degrees((instant?.sweepArc ?? 0) / 2));
     return within(normAngle(toUs - enemy.angle), Math.max(BEAM_THREAT_AIM, arc + hull));
@@ -1193,17 +1201,18 @@ export class AIPilot {
   /**
    * Is an enemy shot about to hit us within `t` seconds? A shot that is
    * closing on us but will pass wide of everything it could hurt us with
-   * doesn't count, unless it steers. Nor does one that our own shield stops. A mine hits from as far off as it goes off.
+   * doesn't count, unless it steers. Nor does one that our own shield stops. A mine hits from as far off as it goes off,
+   * and one that we would shoot down, if it is among `toShoot`, from as far off as the blast, storm or cloud it leaves can hurt us. (Then only those count.)
    */
-  incoming(t: number): boolean {
+  incoming(t: number, toShoot: readonly Projectile[] | null = null): boolean {
     const w = this.world, s = this.ship;
-    for (const p of w.projectiles) {
+    for (const p of toShoot ?? w.projectiles) {
       if (!isLoose(p) || p.owner.side === s.side) continue;
       const dx = w.arena.dx(s, p), dy = w.arena.dy(s, p);
       const distance = hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (!(closingSpeed > 0 && (distance - s.r - p.triggerRadius) / closingSpeed < t)) continue;
+      if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : p.triggerRadius)) / closingSpeed < t)) continue;
       if (this.shieldStops(p)) continue;
       if (steers(p)) return true;
       // How near will it come, if we both keep going straight?

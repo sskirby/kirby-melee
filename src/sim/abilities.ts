@@ -11,7 +11,7 @@ import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type Ju
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
-import { fireBeam, inRange, autoTarget } from './beams.ts';
+import { fireBeam, inRange, autoTargets } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -150,8 +150,8 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'transform' && !pressed) return false;
   // Shots that need a target (beamed onto the enemy, auto-aimed lasers) don't waste energy without one.
   if (ab.type === 'projectile' && !hasTarget(world, s, ab)) return false;
-  let aim: Body | null = null;
-  if (ab.type === 'beam' && ab.autoAim) { aim = autoTarget(world, s, ab); if (!aim) return false; }
+  let aims: Body[] = [];
+  if (ab.type === 'beam' && ab.autoAim) { aims = autoTargets(world, s, ab); if (!aims.length) return false; }
   if (!spend(world, s, slot, ab, pressed)) return false;
 
   // Attacking reveals a cloaked ship; the first shot hits harder.
@@ -166,7 +166,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   }
 
   // What changes the ship waits for the others to switch theirs on. (An improbability sees to that itself.)
-  const use = () => { doAbility(world, s, slot, ab, mult, aim); };
+  const use = () => { doAbility(world, s, slot, ab, mult, aims); };
   if (isSwitchedOn(ab) && ab.type !== 'improbability') afterTurns(world, use);
   else use();
   return true;
@@ -175,16 +175,24 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
 /** Abilities that change the ship itself, or where it is: they come before every ship's attacks (see takeTurns). */
 export const isSwitchedOn = (ab: Ability): boolean => ['shield', 'buff', 'cloak', 'blink', 'maneuver', 'rewind', 'transform', 'teleport', 'improbability'].includes(ab.type);
 
-/** What an ability does, once it is paid for. `aim`: what an auto-aimed beam locked on to. */
-function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number, aim: Body | null): void {
+/** What an ability does, once it is paid for. `aims`: what an auto-aimed beam locked on to. */
+function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number, aims: Body[]): void {
   if (slot === 'secondary') layMine(world, s); // (first, as a jump leaves it where the ship was)
   switch (ab.type) {
     case 'projectile': fireShots(world, s, ab, slot, mult); break;
     case 'beam':
       if (ab.chargeTime > 0) { endBursts(s); s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
       else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult, ...(s.cfg.gear?.swing ? { off: swing(s, ab) } : {}) };
-      else if (aim) fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), swing(s, ab)), { mult, allShots: true });
-      else fireBeam(world, s, ab, turned(s.angle, swing(s, ab)), { mult });
+      else {
+        const off = swing(s, ab);
+        if (!ab.autoAim) fireBeam(world, s, ab, turned(s.angle, off), { mult });
+        // Beams for every shot leave alone what one before them has hit: they pass the shots and a ship that dodged, and a ship in the way is hurt only once.
+        const hitSet = new Set<number>(), dodged = new Set<number>();
+        for (const aim of aims) {
+          const before = new Set(hitSet);
+          fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), off), { hitSet, dodged, mult, stops: (p) => !before.has(p.id) });
+        }
+      }
       break;
     case 'shield':
       s.shield = ab.duration;

@@ -222,6 +222,7 @@ test('the orange team\'s ships have diamonds that stay upright, and the others r
   /** Of each ship, its ring, its gauges, a power-up's ring and the one that closes in at the start. */
   const diamonds = () => game.world!.ships.map((s) => {
     const view = game.renderer.shipView(s.id)!, start = view.highlight!.mesh;
+    assert.ok(start.visible, `${s.player}: no start ring to look at`); // (a hidden one keeps the turn it last had)
     start.updateWorldMatrix(true, false);
     const turned = Math.atan2(start.matrixWorld.elements[1], start.matrixWorld.elements[0]);
     assert.ok(Math.abs(turned) < 1e-6, `the start ring is turned by ${turned}`);
@@ -229,9 +230,12 @@ test('the orange team\'s ships have diamonds that stay upright, and the others r
     assert.equal(new Set(all).size, 1, `${s.player}: ${all}`);
     return all[0];
   });
+  // Without energy no computer pilot cloaks, which would hide the start ring: the ships are drawn at random.
+  const drain = () => { for (const s of game.world!.ships) s.energy = 0; };
   game.startMatch();
   game.setRendering(true);
   for (const angle of [0, 1, 2.5]) {
+    drain();
     for (const s of game.world!.ships) { (s as { angle: number }).angle = angle; s.boost = { what: game.config.game.powerUps.kinds[0], t: 5, duration: 5 }; }
     p.tick();
     assert.deepEqual(diamonds(), [false, true, false], `facing ${angle}`);
@@ -242,6 +246,7 @@ test('the orange team\'s ships have diamonds that stay upright, and the others r
   game.startMatch();
   game.setRendering(true);
   for (const s of game.world!.ships) s.boost = { what: game.config.game.powerUps.kinds[0], t: 5, duration: 5 };
+  drain();
   p.tick();
   assert.deepEqual(diamonds(), [false, false, false]);
 });

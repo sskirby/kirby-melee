@@ -154,7 +154,7 @@ function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {
 const POWER_UP_MULTIPLIERS = ['damageMultiplier', 'regenMultiplier', 'thrustMultiplier', 'maxSpeedMultiplier', 'turnMultiplier'] as const satisfies (keyof PowerUpKind)[];
 
 /** Settings that are fine on their own but not together, which a schema can't say. None stops the game. */
-function contradictions({ game, net, teams, gauntlet }: Config): Problem[] {
+function contradictions({ game, net, teams, gauntlet, ships }: Config): Problem[] {
   const { asteroids, centralBody, powerUps, variety } = game;
   const pairs: [file: string, low: string, high: string, range: readonly (number | undefined)[] | undefined][] = [
     ['config/game.json', 'asteroids.minRadius', 'asteroids.maxRadius', [asteroids.minRadius, asteroids.maxRadius]],
@@ -189,6 +189,9 @@ function contradictions({ game, net, teams, gauntlet }: Config): Problem[] {
     if (u.multiply || Object.keys(u.fit ?? {}).length) return;
     problems.push({ where: `config/gauntlet.json: upgrades[${i}]`, message: `("${u.name.slice(0, 40)}") does nothing, so it is never offered: it needs multiply or fit`, harmless: true });
   });
+  for (const { id, primary, secondary } of ships) for (const [slot, ab] of Object.entries({ primary, secondary })) {
+    if (ab?.type === 'beam' && ab.everyShot && !ab.autoAim) problems.push({ where: `config/ships/${id}.json: ${slot}.everyShot`, message: 'does nothing without autoAim', harmless: true });
+  }
   // A power-up that touches the central body is gone. The smallest body has its orbit nearest.
   const nearest = powerUps.orbitRadii[0], smallest = centralBody.radius * (variety.centralBodyRadiusMultiplier?.[0] ?? 1);
   if (powerUps.enabled && (nearest - 1) * smallest <= powerUps.radius) {

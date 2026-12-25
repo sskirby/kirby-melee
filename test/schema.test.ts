@@ -116,6 +116,10 @@ test('a setting the game can do without stays out', async () => {
 
 test('a bad value is refused even where the shipped files have nothing to compare it with', async () => {
   await assert.rejects(load({ [GAME]: { asteroids: { count: ['few', 20] } } }), /asteroids\.count\[0\] must be a whole number, not "few"/);
+  // (Online play rounds budgets, so with a fraction a melee never started.)
+  for (const field of ['defaultBudget', 'meleeBudget', 'minBudget', 'maxBudget', 'budgetStep']) {
+    await assert.rejects(load({ 'config/teams.json': { [field]: 60.4 } }), new RegExp(`${field} must be a whole number, not 60\\.4`));
+  }
   await assert.rejects(load({ [SINGULARITY]: { secondary: { homing: 'yes' } } }), /secondary\.homing must be an object, not "yes"/);
   await assert.rejects(load({ [SINGULARITY]: { secondary: { type: 'summon', drone: 'dragon' } } }), /secondary\.drone must be "fighter", .* or "decoy", not "dragon"/);
   await assert.rejects(load({ [SINGULARITY]: { secondary: { type: 'laser' } } }), /secondary\.type must be "projectile", .*, not "laser"/);
@@ -178,6 +182,7 @@ test('settings that contradict each other are pointed out, but can be played wit
   assert.equal(await harmless({ [GAME]: { hazardMultipliers: { _why: 0 } } }), '');
   for (const field of ['interval', 'firstInterval']) assert.match(await harmless({ [GAME]: { powerUps: { [field]: [9, 2] } } }), new RegExp(`powerUps\\.${field}\\[0\\] \\(9\\) must not be more than`));
   assert.match(await harmless({ [GAME]: { powerUps: { orbitRadii: [4, 3] } } }), /powerUps\.orbitRadii\[0\] \(4\) must not be more than/);
+  assert.equal(await harmless({ 'config/ships/nova_ascendant.json': { primary: { autoAim: false } } }), 'config/ships/nova_ascendant.json: primary.everyShot does nothing without autoAim');
   // Power-ups that would be gone as they arrive, and one that does nothing.
   assert.match(await harmless({ [GAME]: { powerUps: { orbitRadii: [1, 3] } } }), /powerUps\.orbitRadii\[0\] \(1\) is so near the central body that a power-up can touch it/);
   assert.match(await harmless({ [GAME]: { powerUps: { radius: 400 } } }), /powerUps\.orbitRadii\[0\] .* can touch it/);
@@ -341,7 +346,7 @@ test('a number field cannot become a string of HTML', async () => {
   await assert.rejects(load({ [TALON]: { score: XSS } }), /talon_interceptor\.json: score must be a number/);
   await assert.rejects(load({ [TALON]: { energy: { max: XSS } } }), /energy\.max must be a number/);
   await assert.rejects(load({ 'config/game.json': { arena: { width: XSS } } }), /arena\.width must be a number/);
-  await assert.rejects(load({ 'config/teams.json': { maxBudget: XSS } }), /maxBudget must be a number/);
+  await assert.rejects(load({ 'config/teams.json': { maxBudget: XSS } }), /maxBudget must be a whole number/);
 });
 
 test('a new ship file is checked too', async () => {
