@@ -29,7 +29,7 @@ import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen, homeScreenSteps, mayGoFullScreen } from './screen.ts';
 import { settings } from './settings.ts';
-import { GearIcon, SettingsGear, SettingsPage, VolumeSlider } from './settings-ui.tsx';
+import { FrameRate, GearIcon, SettingsGear, SettingsPage, VolumeSlider } from './settings-ui.tsx';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
@@ -142,8 +142,6 @@ export function App({ g }: GameProps) {
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
       <div className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
-        {/* Clear of what the screen holds: beside the title on the menu, and here where that has no room, or on another screen. */}
-        {ov && <FrameRate className={cx('self-center', ov === 'menu' && 'fixed top-5 right-4 phone:static')} />}
         {g.sound.status !== 'off' && <SoundToggle g={g} short={ov === 'menu' && !g.sidePage} />}
         {/* Outermost, so that it stays put as the first touch, which may be on it, turns "Tap for sound" into just the speaker. */}
         {ov === 'menu' && !g.sidePage && <SettingsGear g={g} />}
@@ -151,7 +149,7 @@ export function App({ g }: GameProps) {
       <ShipCards g={g} />
       {flying && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
-      {!ov && <FrameRate className="fixed top-16 left-1/2 z-30 -translate-x-1/2" />}
+      {(ov ? ov === 'replay' : !g.onlinePaused) && <FrameRate className="fixed top-16 left-1/2 z-30 -translate-x-1/2" />}
     </>
   );
 }
@@ -1274,10 +1272,6 @@ function AbilityLabel({ g, i, slot, ship, right }: PlayerProps & { slot: Slot; s
 
 /** Milliseconds to wait for the click of a press that has lifted. */
 const CLICK_WAIT = 400;
-
-/** The frames drawn a second, if the player wants to see them. Game.updateHud writes it. */
-const FrameRate = ({ className }: { className: string }) => settings().frameRate
-  && <div id="fps" className={cx('pointer-events-none font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]', className)}></div>;
 
 /**
  * Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. Its volume slider shows above it

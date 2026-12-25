@@ -28,6 +28,8 @@ const lessMotion = typeof window === 'undefined' ? null : window.matchMedia('(pr
 
 /** What the player has set, here or on an earlier visit. */
 let picked: Partial<Settings> = loadSettings();
+/** The part of it set since the page opened, which counts even if it can't be saved. */
+let here: Partial<Settings> = {};
 
 /** What the address asks for (?quality=low, ?fps), until the player sets it otherwise. */
 function asked(): Partial<Settings> {
@@ -49,7 +51,8 @@ let now = worked();
 export const settings = (): Readonly<Settings> => now;
 
 export function setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
-  picked = { ...picked, ...loadSettings(), [key]: value }; // (the game may be open in another tab, which has set others)
+  here = { ...here, [key]: value };
+  picked = { ...picked, ...loadSettings() /* the game may be open in another tab, which has set others */, ...here };
   delete address[key];
   now = worked();
   saveSettings(picked);
@@ -65,6 +68,7 @@ export function adoptSettings(tweaked: Partial<Settings>): void {
 
 /** Read them again, as a page that opens does. (For the unit tests, where one follows another.) */
 export function rereadSettings(): void {
+  here = {};
   picked = loadSettings();
   address = asked();
   now = worked();

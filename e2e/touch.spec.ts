@@ -301,7 +301,7 @@ test('phones draw lighter unless asked not to, and ?fps shows the frame rate', a
   await openGame(page, { query: '?fps' });
   expect(await page.evaluate(() => [window.kirbyMelee.renderer.lowPower, window.kirbyMelee.renderer.gl.getPixelRatio() <= 2])).toEqual([true, true]);
   // The loop runs for real, but draws nothing: a frame takes software GL so long that the first count is slow to come.
-  await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.setManual(false); });
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.setManual(false); });
   await expect(page.locator('#fps')).toHaveText(/^\d+ fps$/);
   await page.evaluate(() => window.kirbyMelee.setManual(true));
   await openGame(page, { query: '?quality=high' });

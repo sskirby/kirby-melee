@@ -104,7 +104,7 @@ The menu remembers its settings between visits: the mode, hazards, and each play
 another comes through a gate, as you do if you lose your own ship. N and B, or the buttons on the screen, change to the next ship of your list and the one before. Quit to menu on the pause screen (Esc) leaves.
 **Settings** on the menu and the pause screen (a gear beside the speaker on a phone's menu) opens a page with what each player sets for themselves
 and nobody else's game notices: your name, the volume, camera shake (off to start with if your system asks for reduced motion), how finely to draw (**Detail**: Auto is
-high on computers and low on phones and tablets), the frame rate, the arcs of crew and energy around ships, the rings showing gravity, the arrow out of deep gravity, and the jokes about crashes.
+high on computers and low on phones and tablets), the frame rate in a fight, the arcs of crew and energy around ships, the rings showing gravity, the arrow out of deep gravity, and the jokes about crashes.
 They are remembered between visits. `?quality=low`, `?quality=high` and `?fps` in the address set the detail and the frame rate for one visit.
 **How to play** on the menu and the pause screen opens a screen with the keys and the basics; the menu points it out on a browser's first visit.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
