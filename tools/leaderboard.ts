@@ -141,16 +141,16 @@ export async function save(query: Query, verdicts: Checked[], now = Date.now()):
   for (const v of verdicts) {
     if ('late' in v) { await query(`UPDATE runs SET taken = 0 WHERE id = ? AND status = 'unchecked'`, v.id); continue; }
     if ('broken' in v) {
-      await query(`UPDATE runs SET taken = 0, breakdowns = breakdowns + 1, retry_at = ?, status = CASE WHEN breakdowns + 1 >= ${BREAKDOWNS} THEN 'failed' ELSE status END, problem = ?
-        WHERE id = ? AND status = 'unchecked' AND taken = 1`, now + RETRY_MS, v.problem, v.id);
+      await query(`UPDATE runs SET taken = 0, breakdowns = breakdowns + 1, retry_at = ?, checked_at = ?, status = CASE WHEN breakdowns + 1 >= ${BREAKDOWNS} THEN 'failed' ELSE status END, problem = ?
+        WHERE id = ? AND status = 'unchecked' AND taken = 1`, now + RETRY_MS, now, v.problem, v.id);
       continue;
     }
-    if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
+    if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', problem = ?, checked_at = ? WHERE id = ? AND status = 'unchecked'`, v.problem, now, v.id); continue; }
     const { season, points, won, of, upgrades, repairs } = v.played;
     await query(
       `UPDATE runs SET status = CASE WHEN points = ? THEN 'shown' ELSE 'failed' END, problem = CASE WHEN points = ? THEN NULL ELSE 'said ' || points || ' points' END,
-        points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ? WHERE id = ? AND status = 'unchecked'`,
-      points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.balance, v.id);
+        points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ?, checked_at = ? WHERE id = ? AND status = 'unchecked'`,
+      points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.balance, now, v.id);
   }
   // (Asked at the end, so that a job that is run again after it died halfway reports them all.)
   const failed = await query(`SELECT id FROM runs WHERE status = 'failed' AND problem LIKE 'said %' AND id IN (SELECT value FROM json_each(?))`, JSON.stringify(verdicts.map((v) => v.id)));
