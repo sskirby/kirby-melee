@@ -356,7 +356,7 @@ test('the online status bar covers nothing in the picker or the match\'s screens
     const bottom = Math.max(...[...el.children].filter((c) => !c.classList.contains('veil')).map((c) => c.getBoundingClientRect().bottom));
     return { scrolls: el.scrollHeight > el.clientHeight, under: bottom - document.querySelector('#net-info')!.getBoundingClientRect().top };
   });
-  const end = () => guest.page.evaluate(() => window.kirbyMelee.endDuel({ crew: [5, 0], energy: [5, 0] }));
+  const end = (p = guest) => p.page.evaluate(() => window.kirbyMelee.endDuel({ crew: [5, 0], energy: [5, 0] }));
   for (const id of ['#pause', '#between', '#over']) {
     if (id === '#between') {
       await end();
@@ -365,11 +365,30 @@ test('the online status bar covers nothing in the picker or the match\'s screens
       expect(gap).toBeGreaterThanOrEqual(0);
       expect(gap).toBeLessThan(25);
     }
-    if (id === '#over') while (await guest.page.evaluate(() => window.kirbyMelee.state) !== 'over') await end();
+    if (id === '#over') while ((await state(guest)).state !== 'over') await end();
     const { scrolls, under } = await covered(id);
     expect(scrolls, `${id} is taller than the phone, so its end could be under the bar`).toBe(true);
     expect(under, id).toBeLessThanOrEqual(0);
   }
+
+  // On a result screen much taller than the phone (as big teams make it), the button that goes on, and whom the next match
+  // waits for, show above the bar before any scrolling.
+  await guest.page.setViewportSize({ width: 844, height: 220 });
+  await guest.page.locator('#over').evaluate((el) => { el.scrollTop = 0; });
+  const inView = (el: Element) => {
+    const { x, width, top, bottom } = el.getBoundingClientRect();
+    return bottom <= document.querySelector('#net-info')!.getBoundingClientRect().top && el.contains(document.elementFromPoint(x + width / 2, (top + bottom) / 2));
+  };
+  const button = (name: RegExp) => guest.page.locator('#over').getByRole('button', { name }).evaluate(inView);
+  const note = (text: RegExp) => guest.page.locator('#over').getByText(text).evaluate(inView);
+  await guest.page.evaluate(() => window.kirbyMelee.startMatch()); // (the host is still in the match)
+  expect([await button(/Rematch/), await note(/^Waiting for/)], 'after pressing Rematch').toEqual([true, true]);
+  while ((await state(host)).state !== 'over') await end(host);
+  await guest.page.locator('#btn-menu').focus();
+  await host.page.evaluate(() => { window.kirbyMelee.showMenu(); window.kirbyMelee.setMode('duel'); });
+  expect([await button(/To the picker/), await note(/changed the next match/)], 'once the host has picked another mode').toEqual([true, true]);
+  await expect(guest.page.locator('#btn-menu'), 'whoever was at the button there before still is').toBeFocused();
+  await guest.page.locator('#over').evaluate((el) => { el.scrollTop = el.scrollHeight; });
 
   // Its longest line, on a small phone with the sound muted: it stays off the gear and the sound button (Leave is at that end).
   await guest.page.setViewportSize({ width: 667, height: 375 });

@@ -213,6 +213,28 @@
     "$ref": "#/definitions/CampaignImprovement"
    }
   },
+  "quests": {
+   "type": "object",
+   "properties": {
+    "carried": {
+     "$ref": "#/definitions/Count"
+    },
+    "list": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/CampaignQuest"
+     }
+    }
+   },
+   "required": [
+    "carried",
+    "list"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "dominion": {
    "type": "array",
    "items": {
@@ -260,6 +282,7 @@
   "raids",
   "blueprints",
   "improvements",
+  "quests",
   "dominion",
   "flagship",
   "places"
@@ -340,39 +363,233 @@
     "^_": {}
    }
   },
-  "UpgradeStats": {
+  "CampaignQuest": {
    "type": "object",
    "properties": {
-    "crew": {
-     "$ref": "#/definitions/Positive"
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{1,64}$"
     },
-    "energy": {
-     "$ref": "#/definitions/Positive"
+    "name": {
+     "type": "string"
     },
-    "regen": {
-     "$ref": "#/definitions/Positive"
+    "text": {
+     "type": "string"
     },
-    "thrust": {
-     "$ref": "#/definitions/Positive"
+    "ship": {
+     "type": "string"
     },
-    "maxSpeed": {
-     "$ref": "#/definitions/Positive"
+    "score": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "minItems": 2,
+     "maxItems": 2
     },
-    "turnRate": {
-     "$ref": "#/definitions/Positive"
+    "turns": {
+     "type": "integer",
+     "minimum": 1
     },
-    "abilityCost": {
-     "$ref": "#/definitions/Positive"
+    "hunted": {
+     "type": "boolean"
     },
-    "primaryCost": {
-     "$ref": "#/definitions/Positive"
+    "steps": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/CampaignStep"
+     },
+     "minItems": 1,
+     "maxItems": 3
+    },
+    "gives": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "ship": {
+       "type": "boolean"
+      },
+      "blueprint": {
+       "type": "boolean"
+      },
+      "weakens": {
+       "$ref": "#/definitions/Positive",
+       "maximum": 1
+      },
+      "alarm": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "blueprints": {
+       "$ref": "#/definitions/Count"
+      },
+      "improvements": {
+       "$ref": "#/definitions/Count"
+      },
+      "metal": {
+       "$ref": "#/definitions/Count"
+      },
+      "crew": {
+       "$ref": "#/definitions/Count"
+      }
+     },
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "failed": {
+     "type": "string"
     }
    },
+   "required": [
+    "id",
+    "name",
+    "text",
+    "turns",
+    "steps",
+    "failed"
+   ],
    "additionalProperties": false,
-   "description": "What an upgrade of the gauntlet multiplies: a ship's stats, and what its abilities cost.",
+   "description": "A short job for the ark: a card that a call on the map leads to.",
    "patternProperties": {
     "^_": {}
    }
+  },
+  "NonNegativeRange": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/NonNegative"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
+  },
+  "CampaignStep": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string"
+    },
+    "go": {
+     "type": "object",
+     "properties": {
+      "distance": {
+       "$ref": "#/definitions/CountRange"
+      }
+     },
+     "required": [
+      "distance"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "fight": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "guards": {
+       "$ref": "#/definitions/CampaignGuards"
+      },
+      "ship": {
+       "type": "boolean"
+      },
+      "fly": {
+       "type": "string",
+       "enum": [
+        "first",
+        "ship"
+       ]
+      }
+     },
+     "required": [
+      "name",
+      "guards"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "lend": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "choose": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "gives": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "ship": {
+          "type": "boolean"
+         },
+         "blueprint": {
+          "type": "boolean"
+         },
+         "weakens": {
+          "$ref": "#/definitions/Positive",
+          "maximum": 1
+         },
+         "alarm": {
+          "$ref": "#/definitions/NonNegative"
+         },
+         "blueprints": {
+          "$ref": "#/definitions/Count"
+         },
+         "improvements": {
+          "$ref": "#/definitions/Count"
+         },
+         "metal": {
+          "$ref": "#/definitions/Count"
+         },
+         "crew": {
+          "$ref": "#/definitions/Count"
+         }
+        },
+        "patternProperties": {
+         "^_": {}
+        }
+       }
+      },
+      "required": [
+       "name",
+       "text"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+       "^_": {}
+      }
+     },
+     "minItems": 2,
+     "maxItems": 3
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "additionalProperties": false,
+   "description": "One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "CountRange": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/Count"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
   },
   "CampaignGuards": {
    "type": "object",
@@ -409,24 +626,6 @@
     "^_": {}
    }
   },
-  "CountRange": {
-   "type": "array",
-   "items": {
-    "$ref": "#/definitions/Count"
-   },
-   "minItems": 2,
-   "maxItems": 2,
-   "description": "[min, max]"
-  },
-  "NonNegativeRange": {
-   "type": "array",
-   "items": {
-    "$ref": "#/definitions/NonNegative"
-   },
-   "minItems": 2,
-   "maxItems": 2,
-   "description": "[min, max]"
-  },
   "Skill": {
    "type": "string",
    "enum": [
@@ -442,6 +641,40 @@
     "normal",
     "high"
    ]
+  },
+  "UpgradeStats": {
+   "type": "object",
+   "properties": {
+    "crew": {
+     "$ref": "#/definitions/Positive"
+    },
+    "energy": {
+     "$ref": "#/definitions/Positive"
+    },
+    "regen": {
+     "$ref": "#/definitions/Positive"
+    },
+    "thrust": {
+     "$ref": "#/definitions/Positive"
+    },
+    "maxSpeed": {
+     "$ref": "#/definitions/Positive"
+    },
+    "turnRate": {
+     "$ref": "#/definitions/Positive"
+    },
+    "abilityCost": {
+     "$ref": "#/definitions/Positive"
+    },
+    "primaryCost": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "additionalProperties": false,
+   "description": "What an upgrade of the gauntlet multiplies: a ship's stats, and what its abilities cost.",
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "CampaignPlace": {
    "type": "object",
@@ -525,6 +758,7 @@
     "derelict",
     "wrecks",
     "station",
+    "call",
     "patrol"
    ],
    "description": "How a place looks on the map."
@@ -560,6 +794,9 @@
      }
     },
     "holds": {
+     "type": "boolean"
+    },
+    "quest": {
      "type": "boolean"
     }
    },

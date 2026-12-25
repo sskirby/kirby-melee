@@ -11,6 +11,76 @@
     { "id": "automation", "name": "Automation", "icon": "M4 7h16v12H4zM6.500 10v3h3.500v-3zM14 10v3h3.500v-3zM8 15.500v1.500h8v-1.500zM11 2h2v4h-2zM1 11h2v5H1zM21 11h2v5h-2z", "description": "Takes a third less crew to build, and flies with as many", "build": { "metal": 1, "crew": 0.67 }, "room": 1 },
     { "id": "mass", "name": "Mass production", "icon": "M2 3h9v8H2zM13 3h9v8h-9zM2 13h9v8H2zM16.500 13h2v3h3v2h-3v3h-2v-3h-3v-2h3z", "description": "A quarter less metal to build, but takes the room of two improvements", "build": { "metal": 0.75, "crew": 1 }, "room": 2 }
   ],
+  "quests": {
+    "carried": 2,
+    "list": [
+      {
+        "id": "last-duel", "name": "The last duel", "ship": "kharr_raptor", "turns": 5,
+        "text": "\"I am the captain of the last {ship}, and I will not die in bed. Send your best ship. Alone.\"",
+        "steps": [
+          { "text": "The captain waits for you. Bring the ship that is to fight: the first of your fleet.", "go": { "distance": [2, 4] } },
+          { "text": "One ship each, the first of your fleet against the {ship}.", "fight": { "name": "Begin the duel", "ship": true, "fly": "first", "guards": { "ships": [0, 0], "score": [14, 22], "skill": "normal", "hazards": "low" } } },
+          { "text": "The {ship} drifts, beaten. The captain waits for what you will do.", "choose": [
+            { "name": "Spare the captain", "text": "They fly for you from now on, in their own ship.", "gives": { "ship": true } },
+            { "name": "Take the ship apart", "text": "You learn how to build one.", "gives": { "blueprint": true } }
+          ] }
+        ],
+        "failed": "The captain leaves, and won't call again."
+      },
+      {
+        "id": "borrowed-wings", "name": "Borrowed wings", "ship": "new", "score": [18, 28], "turns": 5,
+        "text": "\"Our pilot is hurt, and they are coming for our {ship}. Can any of you fly one? Save it, and it is yours.\"",
+        "steps": [
+          { "text": "Fly the {ship}, alone. If it lives, it joins your fleet.", "fight": { "name": "Fly it", "fly": "ship", "guards": { "chance": 1, "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "low" } } }
+        ],
+        "gives": { "ship": true },
+        "failed": "The {ship} is gone."
+      },
+      {
+        "id": "lifeboat", "name": "Lifeboat", "turns": 3,
+        "text": "A liner has lost its engines, and the Dominion has heard its call too. Be there first.",
+        "steps": [
+          { "text": "Reach the liner before the Dominion does.", "go": { "distance": [3, 4] } },
+          { "text": "There are not enough seats for everyone. Who comes aboard?", "choose": [
+            { "name": "The families", "text": "Many people, who learn to crew a ship.", "gives": { "crew": 30 } },
+            { "name": "The engineers", "text": "A few people, who can improve a blueprint.", "gives": { "crew": 5, "improvements": 1 } }
+          ] }
+        ],
+        "failed": "The Dominion got to the liner first."
+      },
+      {
+        "id": "trojan-freighter", "name": "Trojan freighter", "turns": 5,
+        "text": "\"We carry food to {place}. With one of your ships in our hold, we could carry something else.\"",
+        "steps": [
+          { "text": "Lend a ship for 3 turns. It comes back, and those who guard {place} will have half their crew.", "lend": 3 }
+        ],
+        "gives": { "weakens": 0.5 },
+        "failed": "The freighter had to leave without you."
+      },
+      {
+        "id": "smugglers-run", "name": "Smuggler's run", "turns": 5, "hunted": true,
+        "text": "\"Take this across for me. Don't open it. And the patrols? They will look for you, yes.\"",
+        "steps": [
+          { "text": "Bring the cargo across. Every patrol is after the ark while you have it.", "go": { "distance": [5, 7] } },
+          { "text": "The buyer is here. You could also keep it.", "choose": [
+            { "name": "Hand it over", "text": "The buyer pays in metal.", "gives": { "metal": 45 } },
+            { "name": "Open it", "text": "Plans of a ship you can't build yet. The buyer won't be quiet about it: the alarm rises.", "gives": { "blueprints": 1, "alarm": 2 } }
+          ] }
+        ],
+        "failed": "The buyer didn't wait. The cargo was empty boxes."
+      },
+      {
+        "id": "old-friends", "name": "Old friends", "ship": "lost", "turns": 6,
+        "text": "\"That {ship} you lost? I saw it. They have patched it up, and somebody else sits in it now.\"",
+        "steps": [
+          { "text": "Find your {ship}.", "go": { "distance": [2, 4] } },
+          { "text": "There it is, with a Dominion crew. Win it back.", "fight": { "name": "Win it back", "ship": true, "guards": { "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "low" } } }
+        ],
+        "gives": { "ship": true },
+        "failed": "You won't see that {ship} again."
+      }
+    ]
+  },
   "dominion": ["iron_swarm", "chrome_raider", "dominion_wedge", "tomb_scythe", "zealot_lantern", "veiled_crescent", "talon_interceptor", "basilica_dreadnought"],
   "flagship": {
     "ship": "dominion_wedge",
@@ -83,6 +153,13 @@
       "description": "Dominion ships on their way to take back a place you hold. Beat them for their metal, and for scans of their ships.",
       "options": [{ "name": "Attack the raiders", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20 } }],
       "alarm": 0, "moves": 1
+    },
+    {
+      "id": "call", "look": "call", "names": ["A call for help", "A faint call", "A call in the dark"], "count": 3, "where": [0.1, 0.85],
+      "fromAfar": "Somebody is calling, on a channel that the Dominion doesn't listen to.",
+      "description": "Nobody is calling any more.",
+      "options": [{ "name": "Take it on", "quest": true }],
+      "alarm": 0
     }
   ]
 }

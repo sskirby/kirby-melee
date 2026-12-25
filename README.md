@@ -393,6 +393,8 @@ campaign has a new map. It is saved in the browser after every step, and goes on
   destroy gives a **scan** of it, and two scans of a kind are a blueprint to build it from. Derelicts have whole blueprints aboard.
 - **Improvements** come from research stations. Pick one of three, and the blueprint that gets it: every ship of that kind has it from then on, those in your
   fleet too. They are the gauntlet's upgrades, and two that make a ship cheaper to build. A blueprint has room for three.
+- **Quests** come from calls for help on the map. Go there to hear what it is about, and take it on if you like: a hex to reach, a duel, a ship to lend, a choice at the end.
+  You can have two at a time, and each has to be done within a few turns. Its hex is marked **!** on the map.
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first
   ship. The rest of the fleet comes in as ships are lost. A ship that is lost is gone, and crew stays lost until you send more from the ark.
   A battle that you leave halfway begins again.
@@ -403,7 +405,7 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 
 A campaign that doesn't fit your tweaks any more, such as one with a ship you took out, stays kept until you undo them or start a new one.
 
-`config/campaign.json` sets the map, the places, the guards and what things cost. Every setting is in
+`config/campaign.json` sets the map, the places, the guards and what things cost. A new quest is a card in its `quests.list`: up to three steps, each one of go, fight, lend and choose. Every setting is in
 [docs/config-reference.md](docs/config-reference.md#configcampaignjson). The campaign isn't played online.
 
 ## Online play

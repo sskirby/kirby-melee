@@ -649,10 +649,11 @@ export interface CampaignOption {
   guards?: CampaignGuards;
   gives?: CampaignGoods & { blueprints?: Count; improvements?: Count };
   holds?: boolean;
+  quest?: boolean;
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'patrol';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -682,6 +683,53 @@ export interface CampaignPlace {
   weakens?: UpgradeStats;
   /** Hexes a turn, for ships that go about. */
   moves?: Count;
+}
+
+/** What a quest brings at its end. */
+export type CampaignGift = NonNullable<CampaignOption['gives']> & {
+  ship?: boolean;
+  blueprint?: boolean;
+  /** @maximum 1 */
+  weakens?: Positive;
+  alarm?: NonNegative;
+};
+
+/** One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts). */
+export interface CampaignStep {
+  text: string;
+  go?: { distance: CountRange };
+  fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
+  /** @asType integer @minimum 1 */
+  lend?: number;
+  /**
+   * @minItems 2
+   * @maxItems 3
+   */
+  choose?: { name: string; text: string; gives: CampaignGift }[];
+}
+
+/** A short job for the ark: a card that a call on the map leads to. */
+export interface CampaignQuest {
+  /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
+  id: string;
+  name: string;
+  text: string;
+  ship?: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  score?: NonNegativeRange;
+  /** @asType integer @minimum 1 */
+  turns: number;
+  hunted?: boolean;
+  /**
+   * @minItems 1
+   * @maxItems 3
+   */
+  steps: CampaignStep[];
+  gives?: CampaignGift;
+  failed: string;
 }
 
 /** An improvement of a blueprint that only the campaign has. */
@@ -739,6 +787,7 @@ export interface CampaignConfig {
     upgrades: string[];
   };
   improvements: CampaignImprovement[];
+  quests: { carried: Count; list: CampaignQuest[] };
   dominion: ShipId[];
   flagship: {
     ship: ShipId;

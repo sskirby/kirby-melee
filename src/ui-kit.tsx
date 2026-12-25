@@ -190,7 +190,7 @@ export function useKeysTakeFocus(codes: readonly (string | undefined)[]): void {
 /** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
 export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
   return (
-    <button {...props} aria-pressed={pressed}
+    <Button {...props} aria-pressed={pressed}
             // Rounded outer corners by type, not position: a text hint can follow the pair (the mode switch).
             className={cx('flex-1 rounded-none whitespace-nowrap focus-visible:z-1 first-of-type:rounded-l-md last-of-type:rounded-r-md',
                           'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);

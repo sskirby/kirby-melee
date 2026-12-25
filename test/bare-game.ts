@@ -16,8 +16,6 @@ import { registerHooks } from 'node:module';
 import { readdir, readFile } from 'node:fs/promises';
 import { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithOxc } from 'vite';
 import { loadConfig } from '../src/config.ts';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -26,6 +24,7 @@ import { fakeGpu } from './fakes/gpu.ts';
 import { fakeEditor } from './fakes/editor.ts';
 import { newPage, type Page } from './fakes/page.ts';
 import { readJson } from './helpers.ts';
+import { htmlOf } from './react.ts';
 import type { Game as RealGame } from '../src/main.ts';
 import type { TweakFiles } from '../src/types.ts';
 
@@ -73,7 +72,7 @@ function elements(html: string, attribute: string): string[] {
 class Screen {
   html = '';
   game: RealGame | null = null;
-  render(): void { if (this.game) this.html = renderToStaticMarkup(createElement(App, { g: this.game })); }
+  render(): void { if (this.game) this.html = htmlOf(App, { g: this.game }); }
 }
 
 /** The game, and the players at it. */
@@ -152,10 +151,18 @@ export class BareGame {
   /** Whether the element with this id is on the screen. */
   shows(id: string): boolean { return this.all(`id="${id}"`).length > 0; }
 
+  /** Destroy these players' ships, whatever protects them just now: a gate, or a power-up they drifted into. */
+  strike(...players: number[]): void {
+    const world = this.game.world!;
+    for (const i of players) {
+      Object.assign(world.ships[i], { arriving: 0, shield: 0, invuln: 0 });
+      world.damageShip(world.ships[i], 999);
+    }
+  }
+
   /** Destroy these players' ships, and play on until the match or duel is called. */
   destroy(...players: number[]): void {
-    const world = this.game.world!;
-    for (const i of players) world.damageShip(world.ships[i], 999);
+    this.strike(...players);
     this.tickUntil(() => this.game.state !== 'playing', 300);
   }
 }

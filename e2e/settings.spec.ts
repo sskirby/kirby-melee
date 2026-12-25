@@ -102,6 +102,26 @@ test.describe('on a phone', () => {
         }
       }
     }
+    // The longest status line there is before the first tap: a watcher's on a slow connection, in the picker and (with no gear) in a fight.
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.leaveOnline();
+      k.connectOnline({ send() {}, close() {} } as unknown as NetLink, -1, 'ABCDE');
+      Object.assign(k.online!, { rtt: 238, watchers: 8 });
+      k.render();
+    });
+    await expect(page.locator('#net-info')).toContainText('238 ms ping · 8 watching');
+    for (const fight of [false, true]) {
+      if (fight) await page.evaluate(() => { const k = window.kirbyMelee; k.overlay = null; k.render(); });
+      await expect(gear).toHaveCount(fight ? 0 : 1);
+      await expect(page.locator('#sound-toggle')).toContainText('Tap for sound');
+      for (const width of [844, 780, 740, 667, 640, 600, 568]) {
+        await page.setViewportSize({ width, height: 331 });
+        const bar = (await box(page, '#net-info'))!, at = `${width} wide, ${fight ? 'in a fight' : 'in the picker'}`;
+        for (const sel of ['#btn-settings', '#sound-toggle']) { const b = await box(page, sel); expect(!b || apart(b, bar), `${at}: ${sel}`).toBe(true); }
+        expect(bar.height, `${at}: no taller than the room kept for it`).toBeLessThanOrEqual(56 - 12);
+      }
+    }
     await page.evaluate(() => window.kirbyMelee.leaveOnline());
     await page.setViewportSize({ width: 844, height: 390 });
     // The first touch turns "Tap for sound" into just the speaker. The gear must not slide out from under the finger.
