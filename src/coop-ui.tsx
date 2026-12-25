@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { builtIn, crewLine, Icon, nameTimes, offerText, Upgrades, useFreshPress, wonSub, wonTitle } from './gauntlet-ui.tsx';
 import { coopHelp } from './how-to-play.tsx';
-import { keyLabel } from './input.ts';
+import { keyLabel } from './key-letters.ts';
 import { SKILL_NAMES } from './skill.ts';
 import { Button, cx, Hint, Overlay, Panel, SwitchButton, SwitchRow, Title, useKeysTakeFocus } from './ui-kit.tsx';
 import type { CoopRun } from './coop.ts';

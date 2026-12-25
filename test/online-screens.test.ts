@@ -294,11 +294,11 @@ test('online, Enter or the button says ready and no fire key does, and the same 
   const { p, r } = await hosting(), { game } = p, { ships, teams } = game.config;
   const tags = () => [...p.html('id="players"').matchAll(/<[^>]*class="[^"]*\bready-tag\b[^>]*>/g)].map(([tag]) => tag.includes('aria-hidden="false"'));
   const ready = () => { r.settle(); assert.deepEqual(tags(), [!!game.picks[0].ready, false]); assert.equal(!!r.guest.picks[0].ready, !!game.picks[0].ready, 'as the guest sees it'); return tags()[0]; };
-  for (const key of ['KeyF', 'Period']) { p.press(key); assert.equal(ready(), false, key); }
+  for (const key of ['KeyF', 'Semicolon']) { p.press(key); assert.equal(ready(), false, key); }
   const takenBack = (how: string, act: () => void) => {
     p.press('Enter');
     assert.equal(ready(), true, how);
-    for (const key of ['KeyF', 'Period', 'KeyG', 'Slash']) { p.press(key); assert.equal(ready(), true, key); }
+    for (const key of ['KeyF', 'Semicolon', 'KeyG', 'Quote']) { p.press(key); assert.equal(ready(), true, key); }
     act();
     assert.equal(ready(), false, how);
   };
@@ -319,7 +319,7 @@ test('online, Enter or the button says ready and no fire key does, and the same 
   takenBack('a new team', () => p.press('KeyD'));
   // Keeping a ship is only for the next draw. (Player 2's is not ours to keep.)
   p.press('Enter');
-  for (const key of ['KeyF', 'Period', 'KeyF', 'KeyW']) { p.press(key); assert.equal(ready(), true, key); } // (either set of keys; and up to the budget)
+  for (const key of ['KeyF', 'Semicolon', 'KeyF', 'KeyW']) { p.press(key); assert.equal(ready(), true, key); } // (either set of keys; and up to the budget)
   assert.deepEqual(game.picks.map((pick) => game.keptOf(pick)), [[0], []]);
   const columns = p.html('id="players"').split('data-player="1"');
   assert.deepEqual(columns.map((html) => /class="[^"]*keep /.test(html)), [true, false], 'no Keep on theirs');

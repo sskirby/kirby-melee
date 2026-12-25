@@ -34,7 +34,7 @@ test('the menu has a column for each of two, who pick with their own keys, and p
   game.setMode('gauntlet');
   assert.equal(p.all('data-player').length, 1);
   assert.ok(p.shows('gauntlet'));
-  p.press('Slash');
+  p.press('Quote');
   assert.ok(game.inCoop);
   assert.deepEqual(p.all('data-player').map((html) => words(html).slice(0, 8)), ['Player 1', 'Player 2']);
   assert.ok(!p.shows('gauntlet'), 'no best runs of one');
@@ -43,12 +43,12 @@ test('the menu has a column for each of two, who pick with their own keys, and p
   assert.match(p.text('announcer'), /Player 1: .*, human\. ?.*Player 2: .*, human\./);
   const before = game.pair.map((q) => q.ship);
   p.press('KeyS');
-  p.press('ArrowDown');
+  p.press('KeyK');
   game.pair.forEach((q, i) => assert.notEqual(q.ship, before[i]));
   const { human } = game.pair[1];
   p.press('KeyG');
   assert.ok(game.inCoop && !game.today, 'player 1\'s has nothing to switch');
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual([game.inCoop, game.pair[1].human], [false, human]);
   assert.equal(p.all('data-player').length, 1);
 });
@@ -84,7 +84,7 @@ test('by touch alone the gauntlet is for one, and a key press doesn\'t change wh
   assert.equal(game.colors[1], game.config.game.render.playerColors[1]);
   // There is a keyboard, so a second player can join.
   const other = await open();
-  other.press('Slash');
+  other.press('Quote');
   assert.ok(other.game.inCoop && other.shows('players-switch'));
 });
 
@@ -138,10 +138,10 @@ test('a run for two: both fly and choose with their own keys, one is lost and co
   assert.match(p.text('hud'), /P1 Concord Explorer.*P2 Talon Interceptor.*Computer 1 \(Easy\).*Computer 2 \(Easy\).*Fight 1 of 8 · 0 points/);
   const angles = world!.ships.map((s) => s.angle);
   p.down('KeyA');
-  p.down('ArrowRight');
+  p.down('KeyL');
   p.tick(10);
   p.up('KeyA');
-  p.up('ArrowRight');
+  p.up('KeyL');
   assert.ok(world!.ships[0].angle !== angles[0] && world!.ships[1].angle !== angles[1]);
 
   // One lost: the fight goes on, and is won all the same.
@@ -156,17 +156,17 @@ test('a run for two: both fly and choose with their own keys, one is lost and co
   // Each has their own highlight. A fire key still hammered from the fight does nothing yet, nor does Enter.
   assert.deepEqual(highlighted(p), [0, 0]);
   p.press('KeyF');
-  p.press('Period');
+  p.press('Semicolon');
   assert.deepEqual(run.picked, [null, null]);
   settle(p);
   p.press('Enter');
   p.press('KeyS');
-  p.press('ArrowDown');
-  p.press('ArrowDown');
-  p.press('ArrowDown');
+  p.press('KeyK');
+  p.press('KeyK');
+  p.press('KeyK');
   assert.deepEqual(highlighted(p), [1, 2]);
-  p.press('ArrowUp');
-  p.press('ArrowLeft');
+  p.press('KeyI');
+  p.press('KeyJ');
   assert.deepEqual(highlighted(p), [1, 0]);
   p.press('KeyF');
   assert.deepEqual([game.state, run.picked, states(p)[0]], ['between', [1, null], 'Ready']);
@@ -177,16 +177,16 @@ test('a run for two: both fly and choose with their own keys, one is lost and co
   assert.deepEqual(run.picked, [null, null], 'but can be taken back');
   p.press('KeyF');
   assert.match(offers(p, 1)[0], /^Repair/);
-  p.down('Period');
+  p.down('Semicolon');
   p.tick(20);
   assert.equal(game.state, 'playing');
   const fired = () => game.world!.projectiles.filter((s) => s.owner === game.world!.ships[1]).length; // (the enemy may have by now)
   assert.equal(fired(), 0, 'the key that settled it doesn\'t fire');
-  p.up('Period');
-  p.down('Period');
+  p.up('Semicolon');
+  p.down('Semicolon');
   p.tick(2);
   assert.ok(fired(), 'until it is pressed again');
-  p.up('Period');
+  p.up('Semicolon');
   assert.equal(p.text('run-line'), `Fight 2 of 8 · ${run.points} points`);
   assert.deepEqual([run.runs[0].upgrades.length, run.runs[1].repairs], [1, 1]);
   assert.deepEqual(game.world!.ships.map((s) => s.cfg), run.start.ships);

@@ -547,7 +547,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 
 ## `config/controls.json`
 
-The keyboard keys. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).
+The keyboard keys a player has until they pick others on the Settings page's Keys page. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).
 
 | Field | What it does |
 |---|---|

@@ -27,7 +27,7 @@ test('Space does not press Computer again after a click on it', async ({ page })
   await openGame(page);
   await clickPilot(page, 1, 'Human');
   await clickPilot(page, 1, 'Computer');
-  await press(page, 'Slash');
+  await press(page, 'Quote');
   await press(page, 'Space');
   expect(await humans(page)).toEqual([true, true]);
   expect(await state(page)).toBe('menu');
@@ -37,7 +37,7 @@ test('Enter starts the match as it is shown, without pressing the last button cl
   await openGame(page);
   await clickPilot(page, 1, 'Human');
   await clickPilot(page, 1, 'Computer');
-  await press(page, 'Slash'); // back to human by key
+  await press(page, 'Quote'); // back to human by key
   expect(await humans(page)).toEqual([true, true]);
   await press(page, 'Enter');
   expect(await state(page)).toBe('playing');

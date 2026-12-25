@@ -12,8 +12,8 @@ class Target {
   }
   removeEventListener(type: string, listener: (e: unknown) => void): void { this.listeners.get(type)?.delete(listener); }
   send<E extends object>(type: string, event?: E): E & { defaultPrevented: boolean } {
-    const e = { type, target: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...event! };
-    for (const listener of [...this.listeners.get(type) ?? []]) listener(e);
+    const e = { type, target: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopped: false, stopImmediatePropagation() { this.stopped = true; }, ...event! };
+    for (const listener of [...this.listeners.get(type) ?? []]) if (!e.stopped) listener(e);
     return e;
   }
 }
@@ -77,15 +77,15 @@ function memory(saved: Record<string, string>) {
   };
 }
 
-/** Go to a new page, in place of the one before. `saved`: what the browser remembers (localStorage). `userAgent`: what it calls itself. */
-export function newPage(saved: Record<string, string> = {}, userAgent = 'Node', touch = false) {
+/** Go to a new page, in place of the one before. `saved`: what the browser remembers (localStorage). `userAgent`: what it calls itself. `printed`: what it says is on the keys, if it can. */
+export function newPage(saved: Record<string, string> = {}, userAgent = 'Node', touch = false, printed?: Record<string, string>) {
   const location = new PageLocation();
   const page = {
     window: new PageWindow(), document: new PageDocument(), localStorage: memory(saved), sessionStorage: memory({}), location,
     history: { state: null, replaceState(_state: unknown, _title: string, to: string) { location.url = new URL(to, location.url); } },
   };
   page.window.touch = touch;
-  const globals = { ...page, navigator: { userAgent, language: 'en' }, Worker: IdleWorker };
+  const globals = { ...page, navigator: { userAgent, language: 'en', ...(printed && { keyboard: { getLayoutMap: async () => new Map(Object.entries(printed)) } }) }, Worker: IdleWorker };
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   // Nothing here is one of these, but the game asks.
   for (const name of ['HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement']) Object.assign(globalThis, { [name]: class {} });

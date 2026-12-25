@@ -5,7 +5,7 @@ import type { FileDocs } from './index.ts';
 const KEY = 'Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).';
 
 export const CONTROLS_DOCS: FileDocs = {
-  about: `The keyboard keys. ${KEY}`,
+  about: `The keyboard keys a player has until they pick others on the Settings page's Keys page. ${KEY}`,
   fields: {
     players: 'Each player\'s keys, Player 1 first. Online, either set flies your ship.',
     'players[].thrust': 'Fire the engine. In the menu: pick the previous ship (in a team battle, go up to the ship before, and from the first to your budget).',

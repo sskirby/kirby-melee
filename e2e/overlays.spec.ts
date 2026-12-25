@@ -290,7 +290,7 @@ test('the HUD names each player\'s abilities, with keys and energy costs, and di
   await start([true, true]);
   await tick(page);
   const abilities = await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => [s.cfg.primary!, s.cfg.secondary!].map((a) => ({ name: a.name!, cost: a.energyCost, pours: 'scalesWithEnergy' in a && a.scalesWithEnergy }))));
-  const keys = [['F', 'G'], ['.', '/']];
+  const keys = [['F', 'G'], [';', '\'']];
   for (const i of [0, 1]) {
     for (const [n, slot] of ['primary', 'secondary'].entries()) {
       const { name, cost, pours } = abilities[i][n];

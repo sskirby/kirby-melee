@@ -620,10 +620,10 @@ for (const [width, height] of [[960, 640], [1280, 720]] as const) {
     await column(0).locator('.offers button').nth(1).click();
     await expect(column(0).locator('.state')).toHaveText('Ready');
     // (The button that was clicked must not keep player 2's keys, or Enter.)
-    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('KeyK');
     await tick(page);
     await expect(column(1).locator('.offers button').nth(1)).toHaveClass(/\bsel\b/);
-    await page.keyboard.press('Period');
+    await page.keyboard.press('Semicolon');
     await tick(page);
     expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
     await expect(page.locator('#run-line')).toContainText('Fight 8 of 8');
@@ -645,7 +645,7 @@ test('with more choices than a small window holds, what the keys move to is in v
     while (k.state === 'playing') k.tick(1 / 60);
   });
   const last = page.locator('#gauntlet-between [data-offer="1.5"]');
-  for (let i = 0; i < 5; i++) await press(page, 'ArrowDown');
+  for (let i = 0; i < 5; i++) await press(page, 'KeyK');
   await expect(last).toHaveClass(/\bsel\b/);
   await expect(last).toBeInViewport({ ratio: 1 });
 });
