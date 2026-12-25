@@ -304,7 +304,9 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   k.onMap((c) => c.attackFlagship(), false);
   k.setRendering(true);
   const ring = () => { const { mesh } = k.renderer.shipView(k.world!.ships[0].id)!.highlight!; return { shown: mesh.visible, through: mesh.material.uniforms.uK.value as number }; };
-  play(k, 48);
+  const pulse = () => k.renderer.shipView(k.world!.ships[0].id)!.ownRing!.mesh.material.uniforms.opacity.value as number, pulses: number[] = [];
+  for (let i = 0; i < 48; i++) { play(k, 1); pulses.push(pulse()); }
+  assert.ok(Math.max(...pulses) - Math.min(...pulses) > 0.2, 'the bright ring pulses meanwhile');
   assert.ok(ring().shown);
   near(ring().through, 0.5, 0.02);
   k.togglePause();
@@ -318,11 +320,17 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   play(k, 90);
   assert.ok(k.world!.time > 0 && !ring().shown, 'and it does not come again');
   k.world!.ships.forEach((s, i) => { if (i > 2) k.world!.damageShip(s, 999); });
-  for (let i = 0; i < 400 && k.state !== 'over'; i++) play(k, 1);
+  for (let i = 0, last = pulse(); i < 400 && k.state !== 'over'; i++, last = pulse()) {
+    play(k, 1);
+    near(pulse(), last, 0.02); // (without a jump as the result comes up)
+  }
+  assert.equal(k.state, 'over');
   k.watchReplay();
   for (let i = 0; i < 400 && k.overlay !== 'replay'; i++) { play(k, 1); await new Promise((done) => { setImmediate(done); }); }
   play(k, 6);
   assert.ok(ring().shown, 'a replay has no countdown');
+  k.endReplay();
+  assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'nor has a duel after it');
 });
 
 test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {
