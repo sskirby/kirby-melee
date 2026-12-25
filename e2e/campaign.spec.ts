@@ -84,8 +84,11 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await expect(page.locator('#countdown .launched')).toHaveText('Go!');
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 640, height: 480 });
-  const go = (await page.locator('#countdown span').boundingBox())!, card = (await page.locator('#hud .p2').boundingBox())!;
-  expect(go.y, 'below the ships\' cards in a small window').toBeGreaterThan(card.y + card.height);
+  const card = (await page.locator('#hud .p2').boundingBox())!, below = 'below the ships\' cards in a small window';
+  const numberTop = async () => (await page.locator('#countdown span').boundingBox())!.y;
+  expect(await numberTop(), below).toBeGreaterThan(card.y + card.height);
+  await page.setViewportSize({ width: 560, height: 340 });
+  expect(await numberTop(), below).toBeGreaterThan(card.y + card.height);
   await page.setViewportSize({ width: 800, height: 300 });
   const low = (await page.locator('#countdown span').boundingBox())!;
   expect(low.y + low.height, 'and all of it in a very low one').toBeLessThanOrEqual(300);
