@@ -18,8 +18,8 @@ export class Keyboard {
   private heldEnter: string | null = null;
   /** Every key that the game does something with, which the browser then leaves alone. */
   private gameKeys = new Set<string>();
-  /** The function keys that a player flies with. */
-  private flownFunctionKeys = new Set<string>();
+  /** The function key that opens the settings, if one does and nobody flies with it. */
+  private settingsKey: string | undefined;
   /** Ctrl and Cmd belong to the browser, unless a player flies with them. */
   private ctrlIsShortcut = true;
   private metaIsShortcut = true;
@@ -57,7 +57,7 @@ export class Keyboard {
         return;
       }
       // So does Shift+F10, which opens a menu, and an F10 that an input method turns what is being typed into other letters with.
-      if (isFunctionKey(e.code) && (e.isComposing || e.keyCode === 229 || ((e.shiftKey || e.altKey) && !this.flownFunctionKeys.has(e.code)))) return;
+      if (isFunctionKey(e.code) && (e.isComposing || e.keyCode === 229 || ((e.shiftKey || e.altKey) && e.code === this.settingsKey))) return;
       if (!e.repeat) this.spent.delete(e.code);
       if (pressesButton(e)) { this.spent.add(e.code); return; }
       if (e.code === 'Tab' && fighting()) e.preventDefault();
@@ -101,7 +101,8 @@ export class Keyboard {
     const { players, pause, mute, mode, replay, ark, settings } = controls;
     const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay, ark, settings].filter((k) => k !== undefined);
     this.gameKeys = new Set([...keys, ...Object.values(ARROWS)]);
-    this.flownFunctionKeys = new Set(players.flatMap((p) => boundKeys(p).map(([, key]) => key)).filter(isFunctionKey));
+    const flown = players.some((p) => boundKeys(p).some(([, key]) => key === settings));
+    this.settingsKey = settings && isFunctionKey(settings) && !flown ? settings : undefined;
     this.enterKeys = keys.includes('NumpadEnter') ? ['Enter'] : ['Enter', 'NumpadEnter'];
     const binds = (key: 'Control' | 'Meta') => keys.includes(`${key}Left`) || keys.includes(`${key}Right`);
     this.ctrlIsShortcut = !binds('Control');

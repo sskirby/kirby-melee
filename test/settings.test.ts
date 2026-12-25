@@ -102,10 +102,12 @@ test('Shift+F10 and Alt+F10 stay the browser\'s, as does an F10 that an input me
   p.tick();
   assert.equal(game.sidePage, null);
   const [one, ...others] = game.config.controls.players;
-  const flown = await openGame({ saved: { 'kirbyMelee.settings': JSON.stringify({ keyLayout: 'custom', customKeys: { players: [{ ...one, thrust: 'ShiftLeft', primary: 'F10' }, ...others] } }) } });
+  const flown = await openGame({ saved: { 'kirbyMelee.settings': JSON.stringify({ keyLayout: 'custom', customKeys: { pause: 'F9', players: [{ ...one, thrust: 'ShiftLeft', primary: 'F10' }, ...others] } }) } });
   flown.game.startMatch({ ships: ['red_marlin', 'iron_swarm'], humans: [true, true], seed: 1 });
   for (const code of ['ShiftLeft', 'F10']) flown.down(code);
   assert.ok(flown.game.keys.player(0).primary);
+  flown.press('F9');
+  assert.equal(flown.game.state, 'paused', 'another function key works while Shift thrusts');
 });
 
 test('what a key or a button is held for does not happen behind the settings', async () => {
