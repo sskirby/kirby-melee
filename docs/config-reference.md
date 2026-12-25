@@ -740,7 +740,8 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks" or "patrol". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
-| `places[].description` | What the player reads about it. |
+| `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
+| `places[].description` | What the player reads about it once the ark has been there. |
 | `places[].count` | How many of them a map has. |
 | `places[].where` | [nearest, furthest] they can be, as a share of the way from where the ark starts (0) to the flagship (1). |
 | `places[].options` | What the ark can do there. Doing one of them uses up the place, or holds it. |

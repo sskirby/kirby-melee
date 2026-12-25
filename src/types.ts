@@ -666,6 +666,8 @@ export interface CampaignPlace {
   planet?: string;
   /** @minItems 1 */
   names: string[];
+  /** What is read about it until the ark has been there. */
+  fromAfar?: string;
   description: string;
   count: Count;
   /**

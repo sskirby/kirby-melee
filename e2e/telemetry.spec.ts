@@ -94,10 +94,10 @@ test.describe('errors before error reporting has loaded', () => {
       bodies.push(route.request().postData() ?? '');
       return route.fulfill({ status: 200, body: '{}' });
     });
-    // Hold back every script but the game's own until we say so: that is Sentry.
+    // Hold back Sentry's library until we say so.
     let release!: () => void;
     const released = new Promise<void>((r) => { release = r; });
-    await page.route(/\/assets\/(?!index-|texture-worker)[\w-]+\.js$/, async (route) => { await released; await route.continue(); });
+    await page.route(/\/assets\/sentry-[\w-]+\.js$/, async (route) => { await released; await route.continue(); });
 
     await openGame(page, { query: '?telemetry' });
     await page.evaluate(() => {
