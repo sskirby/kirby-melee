@@ -1075,9 +1075,10 @@ export class AIPilot {
     if (!ab.explode?.hurtsOwner) return false;
     const w = this.world, s = this.ship, { arena } = w;
     const theirs = (b: { owner: Ship }) => b.owner.side !== s.side;
-    const shots = w.projectiles.filter((p) => isLoose(p) && theirs(p) && (ab.shootable || p.destroysProjectiles));
+    const canBeShot = ab.shootable || ab.stoppedByShots;
+    const shots = w.projectiles.filter((p) => isLoose(p) && theirs(p) && (canBeShot || p.destroysProjectiles || (!ab.fuse && (p.shootable || p.stoppedByShots))));
     // A shot that steers comes for us, so it crosses the bomb's path.
-    if (shots.some(steers) || (ab.shootable && this.visibleEnemies().some((e) => this.gunsBear(e, e === enemy ? undefined : arena.distance(s, e) - ab.explode!.radius)))) return true;
+    if (shots.some(steers) || (canBeShot && this.visibleEnemies().some((e) => this.gunsBear(e, e === enemy ? undefined : arena.distance(s, e) - ab.explode!.radius)))) return true;
 
     const bomb = this.thrownNow(ab);
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };

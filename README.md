@@ -24,7 +24,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
   solar flare swells on its surface, then erupts and disables every ship its front catches
   (a shield keeps it out). A black hole's ion jets point both ways along a slowly turning axis,
   and push ships, asteroids and kinetic shots away along them. Both burn up the drones they touch, and
-  every shot that can be shot down (homing missiles, mines, nova bombs), whoever's they are, so a pilot
+  every homing missile, mine and nova bomb, whoever's they are, so a pilot
   in trouble can lose them there.
 - **Power-ups** drift in close to the planet, about as far from one ship as from the other: the first about
   10 seconds into a fight, and each one after that 30 seconds after the last is taken or gone. They circle
