@@ -10,9 +10,8 @@ const pressed = (p: BareGame, label: string): string[] => [...p.html(`aria-label
 
 test('the page opens from the menu and from a pause, and Esc or Enter goes back to where it was', async () => {
   const p = await openGame(), { game } = p;
-  assert.ok(p.buttons('menu').includes('Settings'));
   game.openSidePage('settings');
-  assert.deepEqual([p.shows('settings'), p.shows('menu'), p.shows('btn-settings-gear')], [true, false, false]);
+  assert.deepEqual([p.shows('settings'), p.shows('menu'), p.shows('btn-settings')], [true, false, true]);
   assert.match(p.text('announcer'), /Settings\./);
   assert.ok(p.buttons('settings').includes('Back to the menu (Esc)'));
   const { ship } = game.picks[0];
@@ -119,4 +118,57 @@ test('the frame rate shows over a fight and beside its switch, and not over a me
   assert.equal(p.shows('fps'), true, 'fight');
   game.togglePause();
   assert.equal(p.shows('fps'), false, 'pause');
+});
+
+test('the gear is on every screen but a fight and the config editor', async () => {
+  const p = await openGame(), { game } = p, gear = () => p.shows('btn-settings');
+  assert.equal(gear(), true, 'menu');
+  game.lobby.open();
+  assert.equal(gear(), true, 'online dialog');
+  game.openSidePage('settings');
+  p.press('Escape');
+  assert.deepEqual([p.shows('settings'), p.shows('online')], [false, true], 'Esc closes only the page');
+  game.leaveOnline();
+  game.startMatch({ seed: 1 });
+  assert.equal(gear(), false, 'fight');
+  p.press('Escape');
+  assert.equal(gear(), true, 'pause');
+  p.press('Escape');
+  p.destroy(0);
+  assert.deepEqual([game.overlay, gear()], ['over', true]);
+  game.openSidePage('settings');
+  p.press('Enter');
+  assert.deepEqual([p.shows('settings'), p.shows('over'), game.state], [false, true, 'over'], 'no rematch');
+  game.setOverlay('tweaks');
+  assert.equal(gear(), false, 'config editor');
+});
+
+test('the countdown between two duels waits for someone at the settings', async () => {
+  const p = await openGame(), { game } = p, [a, b] = game.config.ships.map((s) => s.id);
+  game.startMatch({ teams: [[a, b], [a, b]], humans: [true, true], seed: 1 });
+  p.destroy(0);
+  assert.equal(game.state, 'between');
+  game.openSidePage('settings');
+  for (let i = 0; i < 60 * (game.config.teams.intermissionSeconds + 2); i++) game.tick(1 / 60);
+  assert.deepEqual([game.state, p.shows('settings')], ['between', true]);
+  p.press('Escape');
+  p.tickUntil(() => game.state === 'playing', 60 * (game.config.teams.intermissionSeconds + 1));
+});
+
+test('a replay stands still behind the settings', async () => {
+  const p = await openGame(), { game } = p;
+  game.startMatch({ seed: 1 });
+  for (let i = 0; i < 120; i++) game.tick(1 / 60);
+  p.destroy(0);
+  game.watchReplay();
+  p.tickUntil(() => game.overlay === 'replay', 600);
+  for (let i = 0; i < 10; i++) game.tick(1 / 60);
+  assert.equal(p.shows('btn-settings'), true);
+  game.openSidePage('settings');
+  const at = game.replay!.position;
+  for (let i = 0; i < 60; i++) game.tick(1 / 60);
+  assert.equal(game.replay!.position, at);
+  p.press('Escape');
+  for (let i = 0; i < 10; i++) game.tick(1 / 60);
+  assert.deepEqual([game.overlay, game.replay!.position > at], ['replay', true], 'Esc does not end it');
 });

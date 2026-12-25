@@ -142,8 +142,6 @@ test('Tab reaches the menu\'s buttons, and Enter and Space press the one it is o
   await press(page, 'Tab');
   expect(await focused(page), 'in the top left corner').toBe('btn-how');
   await press(page, 'Tab');
-  expect(await focused(page)).toBe('btn-settings');
-  await press(page, 'Tab');
   expect(await focused(page)).toBe('Duel');
   await press(page, 'Tab');
   await press(page, 'Enter');

@@ -11,7 +11,7 @@
 // ability labels and dims or hides the touch controls), and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { isTextBox, keyLabel } from './input.ts';
@@ -27,9 +27,9 @@ import { CAMPAIGN_HELP, DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
-import { canGoFullScreen, goFullScreen, homeScreenSteps, mayGoFullScreen } from './screen.ts';
+import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
 import { settings } from './settings.ts';
-import { FrameRate, GearIcon, SettingsGear, SettingsPage, VolumeSlider } from './settings-ui.tsx';
+import { FrameRate, SettingsGear, SettingsPage, VolumeSlider } from './settings-ui.tsx';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
@@ -115,22 +115,15 @@ export function App({ g }: GameProps) {
   const { fighting } = g;
   useLayoutEffect(() => { const el = document.activeElement; if (fighting && (el instanceof HTMLButtonElement || el instanceof HTMLInputElement)) el.blur(); }, [fighting]);
   const touchP = g.touchUi ? g.touchPlayer() : null, flying = touchP !== null && !g.onlinePaused;
+  const paused = ov === 'pause' || g.onlinePaused, gear = g.maySidePage;
   return (
     <>
       <Announcer g={g} />
-      <Hud g={g} hidden={!hud} />
+      <Hud g={g} hidden={!hud} low={paused} />
       {g.practice && ov === null && <PracticeBar g={g} />}
       {/* (It would lie over the pause menu and the result.) */}
       {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
-      {ov === 'menu' && (g.sidePage ? <SidePages g={g} /> : <Menu g={g} />)}
-      {(ov === 'pause' || g.onlinePaused) && (g.sidePage ? <SidePages g={g} wait={g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Pause g={g} />)}
-      {ov === 'over' && <Over g={g} />}
-      {ov === 'replay' && <ReplayBar g={g} />}
-      {ov === 'stopped' && <Stopped g={g} />}
-      {ov === 'between' && <Between g={g} />}
-      {ov === 'gauntlet' && <GauntletBetween g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />}
-      {ov === 'campaign' && <CampaignScreen g={g} />}
-      {ov === 'online' && <Online g={g} />}
+      {g.sidePage ? <SidePages g={g} wait={paused && g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Screen g={g} paused={paused} />}
       {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place on that screen.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
@@ -142,9 +135,8 @@ export function App({ g }: GameProps) {
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
       <div className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
-        {g.sound.status !== 'off' && <SoundToggle g={g} short={ov === 'menu' && !g.sidePage} />}
-        {/* Outermost, so that it stays put as the first touch, which may be on it, turns "Tap for sound" into just the speaker. */}
-        {ov === 'menu' && !g.sidePage && <SettingsGear g={g} />}
+        {gear && <SettingsGear g={g} />}
+        {g.sound.status !== 'off' && <SoundToggle g={g} short={gear} />}
       </div>
       <ShipCards g={g} />
       {flying && <TouchControls key={touchP} g={g} p={touchP} />}
@@ -152,6 +144,22 @@ export function App({ g }: GameProps) {
       {(ov ? ov === 'replay' : !g.onlinePaused) && <FrameRate className="fixed top-16 left-1/2 z-30 -translate-x-1/2" />}
     </>
   );
+}
+
+/** What is up over the arena, if anything is. */
+function Screen({ g, paused }: GameProps & { paused: boolean }) {
+  if (paused) return <><Pause g={g} /><HowToPlayButton g={g} /></>;
+  switch (g.overlay) {
+    case 'menu': return <Menu g={g} />;
+    case 'over': return <Over g={g} />;
+    case 'replay': return <ReplayBar g={g} />;
+    case 'stopped': return <Stopped g={g} />;
+    case 'between': return <Between g={g} />;
+    case 'gauntlet': return <GauntletBetween g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />;
+    case 'campaign': return <CampaignScreen g={g} />;
+    case 'online': return <Online g={g} />;
+    default: return null;
+  }
 }
 
 /**
@@ -309,11 +317,7 @@ function Menu({ g }: GameProps) {
   const note = tweaksNote(g);
   return (
     <Overlay id="menu" dim="dark" bar={!!g.online} dense>
-      <div className="absolute top-3 left-3 flex gap-2 max-[560px]:gap-1 phone:top-1.5 phone:left-2">
-        <HowToPlayButton g={g} />
-        {/* (Its word goes where the logo needs the room. A phone has a gear beside the speaker instead.) */}
-        <Button id="btn-settings" aria-label="Settings" title="Settings" className="flex items-center gap-1.5 max-[1000px]:px-2 phone:[display:none]" onClick={() => g.openSidePage('settings')}><GearIcon className="size-5" /><span className="max-[1000px]:[display:none]">Settings</span></Button>
-      </div>
+      <HowToPlayButton g={g} />
       {/* On a phone the name, the switches and the full-screen button share one row, beside the How to play button. */}
       <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[850px]:gap-2 phone:pr-2 phone:pl-13 phone:max-[660px]:[&_button]:text-xs">
         <Logo />
@@ -350,9 +354,9 @@ function Menu({ g }: GameProps) {
         ? <>{g.inTeams ? g.fleets.map((_, side) => <SideColumn key={side} g={g} side={side} />) : g.picks.map((_, i) => <SeatColumn key={i} g={g} i={i} />)}<OpenSeats g={g} /></>
         : campaign ? <CampaignPanel g={g} />
         : g.picks.map((_, i) => (gauntlet && i ? <GauntletPanel key="gauntlet" g={g} /> : <PlayerColumn key={i} g={g} i={i} />))}</div>
-      {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the sound button to their right. */}
-      {/* (In a narrow window there is no room beside the sound button, so they stay above it.) */}
-      <div id="menu-bar" className={cx('flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3', !g.touchUi && !g.online && 'max-[860px]:pb-8 phone:pb-0!' /* (a phone with a keyboard) */)}>
+      {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the gear and the sound button to their right. */}
+      {/* (In a narrow window there is no room beside those, so they stay above them.) */}
+      <div id="menu-bar" className={cx('flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3', !g.touchUi && !g.online && 'max-[960px]:pb-8 phone:pb-0!' /* (a phone with a keyboard) */)}>
         <div className="flex items-center gap-3 phone:col-start-2">
           {!g.spectating && <Button id="btn-fight" big className={cx(BAR_BUTTON, 'aria-disabled:opacity-50')} aria-disabled={(gauntlet && g.today && !g.todaysShips) || (campaign && g.campaignUnfit) || undefined} onClick={() => g.startMatch()}>{offlineOnline(g, campaign ? g.campaignUnfit || (g.keptCampaign && !g.keptCampaign.state.over) ? 'Continue' : 'Set off' : 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
           <TakeSeat g={g} className={BAR_BUTTON} />
@@ -392,7 +396,7 @@ const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.sp
 
 /** In the menu's top left corner, and pointed out to someone who has never been here. Where the corner has little room, as on a phone, it is a question mark. */
 const HowToPlayButton = ({ g }: GameProps) => (
-  <Button id="btn-how" className={cx('phone:w-9 phone:px-0', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.openSidePage('howToPlay')}>
+  <Button id="btn-how" className={cx('absolute top-3 left-3 phone:top-1.5 phone:left-2 phone:w-9 phone:px-0', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.openSidePage('howToPlay')}>
     {g.newHere && <span className="max-[860px]:[display:none] phone:[display:none]">New here? </span>}
     <span className="max-[700px]:sr-only phone:sr-only">How to play</span><span aria-hidden="true" className="[display:none] max-[700px]:inline phone:inline">?</span>
   </Button>);
@@ -790,14 +794,11 @@ function PauseMenu({ g }: GameProps) {
         {g.netWaiting() && <NetWait g={g} row className="bottom-0" />}
       </div>
       {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={g.online?.theirAway || !!g.online?.absence /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
-      {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
-      <div className={g.touchUi ? 'grid grid-cols-[1fr_auto_1fr] items-center gap-3' : 'flex gap-3'}>
+      {/* (The full-screen button goes once pressed, and must not bring Quit under the finger.) */}
+      <div className={g.touchUi ? 'grid min-h-9.5 grid-cols-[1fr_auto_1fr] items-center gap-3' : 'flex gap-3'}>
         <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{g.gauntlet ? 'End the run' : g.campaign ? 'Leave the battle' : offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
-        {/* The keys are there, among the rest. */}
-        <Button id="btn-pause-how" className="col-start-1 row-start-1 whitespace-nowrap" onClick={() => g.openSidePage('howToPlay')}>How to play</Button>
-        <Button id="btn-pause-settings" className="col-start-3 row-start-1 justify-self-start" onClick={() => g.openSidePage('settings')}>Settings</Button>
+        <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
       </div>
-      {g.touchUi && mayGoFullScreen() && <div className="fullscreen-row h-9"><FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton></div>}
       <HomeScreenHint g={g} />
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
     </>);
@@ -894,16 +895,16 @@ function ReplayBar({ g }: GameProps) {
   if (!r) return null;
   const note = g.parted ? partedNote(g) : rematchNote(g);
   return (
-    // (Above the online status line, and the sound button in the corner if the window is too narrow for both.)
-    <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[700px]:bottom-3')}>
+    // (Above the online status line, and the buttons in the corner if the window is too narrow for both.)
+    <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[800px]:bottom-3')}>
       {note && <Note>{note}</Note>}
-      {/* (In one row where it fits, to cover little of the arena. Wide enough to drag in, and short of the sound button.) */}
-      <div className="flex w-4xl max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2 min-[700px]:max-w-[calc(100%-9rem)]">
-        <span className="mr-1 font-bold tracking-wide text-gold uppercase max-[800px]:hidden">Replay</span>
+      {/* (In one row where it fits, to cover little of the arena. Wide enough to drag in, and short of those buttons.) */}
+      <div className="flex w-4xl max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2 min-[800px]:max-w-[calc(100%-14.5rem)]">
+        <span className="mr-1 font-bold tracking-wide text-gold uppercase max-[900px]:hidden">Replay</span>
         {/* (As wide with either word, or the timeline would shift under the pointer.) */}
         <Button id="btn-replay-pause" className={g.touchUi ? 'min-w-18' : 'min-w-31'} onClick={() => g.pauseReplay()}>{r.paused ? 'Play' : 'Pause'} <Shortcut g={g}>Space</Shortcut></Button>
         {/* The whole fight, with where the replay is in it. Game.updateHud moves it along. */}
-        <div className="flex min-w-64 flex-1 items-center gap-2 text-sm tabular-nums">
+        <div className="flex min-w-64 flex-1 items-center phone:min-w-56 gap-2 text-sm tabular-nums">
           <span id="replay-time">{clock(r.position * r.length)}</span>
           <Slider id="replay-timeline" aria-label="Moment of the fight" aria-valuetext={`${clock(r.position * r.length)} of ${clock(r.length)}`} className="min-w-0 flex-1 touch-none"
                   value={r.position} max={Math.max(1, Math.round(r.length * 10))} step={1}
@@ -1137,8 +1138,8 @@ function NetInfo({ g, flying }: GameProps & { flying: boolean }) {
   const { rtt } = g.online;
   if (flying) return rtt == null ? null : <Float id="net-info" at="bottom" className="border-line bg-space/65 px-2.5 py-1 text-xs">{pingText(rtt)}</Float>;
   return (
-    // One line if it fits between the screen's edges and the sound button, so that button and Leave never overlap.
-    <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-16rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
+    // One line if it fits between the screen's edge and the buttons in the corner, so that they and Leave never overlap.
+    <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-21rem)] phone:max-[620px]:max-w-[calc(100vw-15rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
       <span>{netInfoText(g.online)}</span> {!(g.touchUi && g.overlay === 'between' && !g.spectating) && <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>}
     </Float>);
 }
@@ -1176,14 +1177,15 @@ function playerTag(g: Game, i: number) {
  * bars, the dimmed ability labels and the "dead" fade change every frame, so
  * Game.updateHud writes those straight into the page and React leaves them alone.
  */
-function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
+/** `low`: under the How to play button, which the pause screen has in the corner. */
+function Hud({ g, hidden, low }: GameProps & { hidden: boolean; low: boolean }) {
   // New labels come up dimmed if they should be, not a frame later.
   useLayoutEffect(() => g.updateAbilityLabels());
   // Only for whoever flies by keyboard here: the touch buttons have the names on them, and in a replay the keys do nothing.
   const labelled = g.touchUi || g.replay ? [] : g.playersHere();
-  if (g.fightCrowd && g.world) return <CrowdHud g={g} hidden={hidden} labelled={labelled} />;
+  if (g.fightCrowd && g.world) return <CrowdHud g={g} hidden={hidden} low={low} labelled={labelled} />;
   return (
-    <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
+    <div id="hud" className={cx('pointer-events-none absolute inset-x-2.5 flex items-start justify-between', low ? 'top-15 phone:top-13' : 'top-2.5')} hidden={hidden}>
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
         const tag = ship ? playerTag(g, i) : '';
@@ -1202,7 +1204,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
 }
 
 /** The boxes of a melee: those of whoever flies from this screen as in a duel, the others small under one another on the right. A spectator has two small ones on each side. */
-function CrowdHud({ g, hidden, labelled }: GameProps & { hidden: boolean; labelled: number[] }) {
+function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; low: boolean; labelled: number[] }) {
   const { ships } = g.world!, own = g.playersHere(), [left, right] = sidesOfHud(g, own);
   const { teamed } = g.world!, box = (i: number, onRight: boolean, first: boolean) => {
     const ship = ships[i], small = !own.includes(i);
@@ -1219,7 +1221,7 @@ function CrowdHud({ g, hidden, labelled }: GameProps & { hidden: boolean; labell
       </HudPanel>);
   };
   return (
-    <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
+    <div id="hud" className={cx('pointer-events-none absolute inset-x-2.5 flex items-start justify-between', low ? 'top-15 phone:top-13' : 'top-2.5')} hidden={hidden}>
       <div className="flex flex-col items-start gap-1.5 phone:gap-1">{left.map((i, k) => box(i, false, !k))}</div>
       <div className="flex flex-col items-end gap-1.5 phone:gap-1">{right.map((i, k) => box(i, true, !k))}</div>
     </div>);
@@ -1281,14 +1283,13 @@ const CLICK_WAIT = 400;
 function SoundToggle({ g, short }: GameProps & { short: boolean }) {
   const st = g.sound.status;
   const muteKey = g.config.controls.mute && !g.touchUi ? ` (${keyLabel(g.config.controls.mute)})` : '';
-  // A press on the speaker can let sound start before it lifts. The label, and so the button's size, stays until the
-  // press is over, or the click lands on whatever is behind where the button was.
+  // A press can let sound start before it lifts. The label, and so the size of this button and the place of the gear beside
+  // it, stays until the press is over, or a click on either lands on whatever is behind where it was.
   const [pressed, setPressed] = useState(false);
   const shown = pressed && st === 'on' ? 'locked' : st;
   const label = shown === 'muted' ? `Muted${muteKey}` : shown === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
-  const press = ({ pointerId }: ReactPointerEvent) => {
-    unlocking.current = st === 'locked';
-    if (st !== 'locked') return;
+  const press = ({ pointerId, target }: PointerEvent) => {
+    if (g.sound.status !== 'locked' || !box.current!.parentElement!.contains(target as Node)) return;
     setPressed(true);
     // The click comes just after the finger lifts, if it comes at all.
     const lifted = (e: PointerEvent) => {
@@ -1298,6 +1299,10 @@ function SoundToggle({ g, short }: GameProps & { short: boolean }) {
     };
     for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, lifted);
   };
+  useEffect(() => {
+    window.addEventListener('pointerdown', press, true); // (first of all, before it lets sound start)
+    return () => window.removeEventListener('pointerdown', press, true);
+  }, []);
   const box = useRef<HTMLDivElement>(null);
   const [tapped, setTapped] = useState(false);
   const inFight = () => g.touchPlayer() !== null && !g.onlinePaused, fighting = inFight();
@@ -1323,7 +1328,7 @@ function SoundToggle({ g, short }: GameProps & { short: boolean }) {
       <Button id="sound-toggle" title={st === 'muted' ? `Sound is muted: click to unmute${muteKey}` : `Click to mute${muteKey}`}
               className={cx('flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
                             st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
-              onPointerDown={press} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
+              onPointerDown={() => { unlocking.current = st === 'locked'; }} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
         <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
           <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
           {st === 'muted'

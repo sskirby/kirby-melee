@@ -513,7 +513,7 @@ test('Enter after setting the volume by keyboard on the pause screen resumes, no
   });
   await page.locator('#btn-quit').focus();
   await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-quit');
-  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab'); // past How to play, Settings and the speaker button
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab'); // past How to play, the gear and the speaker button
   await expect(page.locator('#volume input')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-resume');

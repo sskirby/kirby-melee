@@ -102,11 +102,11 @@ Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevel
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human, computer or target, skill, and how their ship list is sorted.
 **Target**, beside Human and Computer for player 2 in a duel, is for practising: it drifts and never shoots, and when it is destroyed
 another comes through a gate, as you do if you lose your own ship. N and B, or the buttons on the screen, change to the next ship of your list and the one before. Quit to menu on the pause screen (Esc) leaves.
-**Settings** on the menu and the pause screen (a gear beside the speaker on a phone's menu) opens a page with what each player sets for themselves
+**Settings**, the gear beside the speaker in the corner, is there on every screen but a fight. It opens a page with what each player sets for themselves
 and nobody else's game notices: your name, the volume, camera shake (off to start with if your system asks for reduced motion), how finely to draw (**Detail**: Auto is
 high on computers and low on phones and tablets), the frame rate in a fight, the arcs of crew and energy around ships, the rings showing gravity, the arrow out of deep gravity, and the jokes about crashes.
 They are remembered between visits. `?quality=low`, `?quality=high` and `?fps` in the address set the detail and the frame rate for one visit.
-**How to play** on the menu and the pause screen opens a screen with the keys and the basics; the menu points it out on a browser's first visit.
+**How to play**, in the top left corner of the menu and the pause screen, opens a screen with the keys and the basics; the menu points it out on a browser's first visit.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. A local match that someone is flying in also pauses by itself when you
 switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the

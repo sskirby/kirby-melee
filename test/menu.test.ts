@@ -101,7 +101,7 @@ test('how to fly and how a gauntlet goes are told once, not all over the menu', 
   p.game.openSidePage(null);
   p.game.startMatch({ seed: 1 });
   p.press('Escape');
-  assert.ok(p.buttons('pause').includes('How to play'), 'which has the keys');
+  assert.ok(p.shows('btn-how'), 'which has the keys');
   assert.doesNotMatch(p.text('pause'), /toggles sound/);
   assert.match(p.html('id="sound-toggle"'), /title="[^"]*\(M\)"/, 'the sound button names its key');
 });

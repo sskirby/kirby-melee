@@ -20,15 +20,15 @@ export function VolumeSlider({ g }: GameProps) {
     </span>);
 }
 
-export const GearIcon = ({ className }: { className: string }) => (
+const GearIcon = ({ className }: { className: string }) => (
   <svg className={`fill-none stroke-current stroke-2 [stroke-linecap:round] ${className}`} viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="6.6" />
     <path d="M12 2.6v2.8M12 18.6v2.8M2.6 12h2.8M18.6 12h2.8M5.4 5.4l1.9 1.9M16.7 16.7l1.9 1.9M18.6 5.4l-1.9 1.9M7.3 16.7l-1.9 1.9" />
   </svg>);
 
-/** On a phone's menu, beside the speaker: its top row has no room for the button that other screens have there. */
+/** Beside the speaker on every screen but a fight. It closes the page too. */
 export const SettingsGear = ({ g }: GameProps) => (
-  <Button id="btn-settings-gear" aria-label="Settings" title="Settings" className="[display:none] items-center bg-space/65 px-2.5 py-[5px] phone:flex" onClick={() => g.openSidePage('settings')}><GearIcon className="size-5" /></Button>);
+  <Button id="btn-settings" aria-label="Settings" title="Settings" aria-pressed={g.sidePage === 'settings'} className={cx('flex items-center bg-space/65 px-2.5 py-[5px]', g.sidePage === 'settings' && 'border-gold text-gold')} onClick={() => g.openSidePage(g.sidePage === 'settings' ? null : 'settings')}><GearIcon className="size-5" /></Button>);
 
 /** Low enough on a phone for all of it to fit. */
 const LOW = 'phone:py-1 phone:[&>h2]:mb-0 phone:[&>h2]:text-sm';

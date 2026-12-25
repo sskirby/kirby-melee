@@ -60,21 +60,44 @@ test('it fits a laptop\'s window, and in a small one the way back stays in view'
   }
 });
 
+type Box = { x: number; y: number; width: number; height: number };
+const apart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+const box = async (page: Page, sel: string) => (await page.locator(sel).count() ? page.locator(sel).boundingBox() : null);
+
+test('the gear and How to play are in the same corners on the menu and in a pause, clear of the players\' boxes', async ({ page }) => {
+  await openGame(page);
+  const at = async () => [await box(page, '#btn-settings'), await box(page, '#btn-how')];
+  await page.mouse.click(640, 5); // (the sound button is wider before)
+  await expect(page.locator('#sound-toggle')).not.toContainText('Press any key');
+  const menu = await at(), sound = (await box(page, '#sound-toggle'))!;
+  expect(menu[0]!.x + menu[0]!.width).toBeLessThan(sound.x);
+  expect([menu[0]!.y, menu[0]!.height]).toEqual([sound.y, sound.height]);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.newHere = false; k.setRendering(false); k.startMatch({ seed: 1 }); });
+  await expect(page.locator('#btn-settings')).toHaveCount(0);
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+  const paused = await at();
+  expect(paused[0]).toEqual(menu[0]);
+  expect([paused[1]!.x, paused[1]!.y]).toEqual([menu[1]!.x, menu[1]!.y]);
+  for (const sel of ['#hud .p0', '#hud .p1']) for (const b of paused) expect(apart(b!, (await box(page, sel))!), sel).toBe(true);
+  await page.locator('#btn-settings').click();
+  await expect(screen(page)).toBeVisible();
+  await page.locator('#btn-settings').click();
+  await expect(page.locator('#pause')).toBeVisible();
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
 
-  test('a gear beside the speaker opens it, clear of the other buttons, and all of it fits', async ({ page }) => {
+  test('the gear beside the speaker is clear of the other buttons, and all of the page fits', async ({ page }) => {
     await openGame(page);
-    await expect(page.locator('#btn-settings')).toBeHidden();
-    const gear = page.locator('#btn-settings-gear');
+    const gear = page.locator('#btn-settings');
     for (const online of [false, true]) {
       if (online) await page.evaluate(() => { const k = window.kirbyMelee; k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'); });
-      for (const [width, height] of [[844, 390], [734, 343], [667, 331], [600, 320], [568, 320]]) {
+      for (const [width, height] of [[844, 390], [734, 343], [667, 331], [640, 360], [600, 320], [568, 320]]) {
         await page.setViewportSize({ width, height });
-        const g = (await gear.boundingBox())!, at = `${width}x${height}, ${online ? 'online' : 'offline'}`;
         for (const sel of ['#sound-toggle', '#btn-fight', '#btn-online', '#net-info', '#players']) {
-          const b = await page.locator(sel).count() ? await page.locator(sel).boundingBox() : null;
-          expect(!b || g.x + g.width <= b.x || b.x + b.width <= g.x || g.y + g.height <= b.y || b.y + b.height <= g.y, `${at}: ${sel}`).toBe(true);
+          const b = await box(page, sel);
+          expect(!b || apart((await gear.boundingBox())!, b), `${width}x${height}, ${online ? 'online' : 'offline'}: ${sel}`).toBe(true);
         }
       }
     }
@@ -82,29 +105,32 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 844, height: 390 });
     // The first touch turns "Tap for sound" into just the speaker. The gear must not slide out from under the finger.
     await expect(page.locator('#sound-toggle')).toContainText('Tap for sound');
-    const before = await gear.boundingBox();
-    await page.touchscreen.tap(130, 22);
-    await expect(page.locator('#sound-toggle')).not.toContainText('Tap for sound');
-    expect(await gear.boundingBox()).toEqual(before);
     await gear.tap();
-    await expect(gear).toHaveCount(0);
+    await expect(screen(page)).toBeVisible();
+    await expect(page.locator('#sound-toggle')).not.toContainText('Tap for sound');
     expect(await over(page)).toEqual([0, 0]);
+    expect(apart((await gear.boundingBox())!, (await box(page, '#btn-settings-close'))!)).toBe(true);
     await page.locator('#btn-settings-close').tap();
 
-    // From a pause, too.
     await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.togglePause(); });
-    await page.locator('#btn-pause-settings').tap();
+    for (const sel of ['#hud .p0', '#btn-resume', '#btn-quit']) for (const b of ['#btn-how', '#btn-settings']) expect(apart((await box(page, b))!, (await box(page, sel))!), `${b}, ${sel}`).toBe(true);
+    await gear.tap();
     await expect(screen(page)).toBeVisible();
-    await page.locator('#btn-settings-close').tap();
+    await gear.tap();
     await expect(page.locator('#pause')).toBeVisible();
-    // The smallest phones hide what the speaker says only where the gear needs the room. (The taps made the page full screen, which can't be resized.)
-    await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
-    await page.setViewportSize({ width: 568, height: 320 });
-    const words = page.locator('#sound-toggle span').first(), width = async () => (await words.boundingBox())!.width;
-    await page.evaluate(() => { const k = window.kirbyMelee; if (!k.sound.muted) k.sound.toggleMute(); });
-    expect(await width()).toBeGreaterThan(20);
-    await page.evaluate(() => window.kirbyMelee.quitMatch());
-    await expect(gear).toBeVisible();
-    expect(await width()).toBeLessThan(2);
+
+    // The replay's controls stay in one row beside it.
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.togglePause();
+      for (let i = 0; i < 60; i++) k.tick(1 / 60);
+      k.world!.damageShip(k.world!.ships[1], 999);
+      for (let i = 0; i < 600 && k.state === 'playing'; i++) k.tick(1 / 60);
+      k.watchReplay();
+      for (let i = 0; i < 600 && k.overlay !== 'replay'; i++) k.tick(1 / 60);
+    });
+    const [first, last] = [(await box(page, '#btn-replay-pause'))!, (await box(page, '#btn-replay-back'))!];
+    expect(last.y).toBe(first.y);
+    expect(last.x + last.width).toBeLessThan((await gear.boundingBox())!.x);
   });
 });
