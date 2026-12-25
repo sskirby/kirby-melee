@@ -253,7 +253,7 @@ export interface CentralBodyType {
   asteroidColors?: Color[];
 }
 
-export interface CameraConfig { minViewHeight: Positive; maxViewHeight: Positive; margin: NonNegative; followSpeed: NonNegative }
+export interface CameraConfig { minViewHeight: Positive; maxViewHeight: Positive; margin: NonNegative; followSpeed: NonNegative; swingSpeed: Positive; zoomSpeed: Positive }
 
 export interface StartPosition { x: number; y: number; angle?: Degrees }
 
@@ -296,8 +296,8 @@ export interface GameConfig {
     restitution: NonNegative;
     damagePerSpeed: NonNegative;
     minDamage: NonNegative;
-    /** Inside `radiusMultiplier` central-body radii, a ship's engine is stronger and may pass its top speed: `thrustMultiplier` x and up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
-    slingshot?: { radiusMultiplier: NonNegative; maxSpeedMultiplier: NonNegative; thrustMultiplier: NonNegative };
+    /** Inside `radiusMultiplier` central-body radii, a ship that dives is pulled `fallMultiplier` x as hard, and its engine is stronger and may pass its top speed: `thrustMultiplier` x and up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
+    slingshot?: { radiusMultiplier: NonNegative; maxSpeedMultiplier: NonNegative; thrustMultiplier: NonNegative; fallMultiplier: NonNegative };
     /** Stars' flares. */
     solarFlares?: SolarFlareConfig;
     /** Black holes' jets. */

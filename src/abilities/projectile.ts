@@ -124,7 +124,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     },
     tether: {
       doc: 'A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out).',
-      card: (t) => [['Grapples for', t.duration, 's'], ['Crushes catches for', t.crushEnergy, 'energy']].filter(([, v]) => v !== undefined) as CardRow[],
+      card: (t) => [['Grapples for', t.duration, 's'], ['Crushes rocks for', t.crushEnergy, 'energy'], ['Destroys shots and drones', true]].filter(([, v]) => v !== undefined) as CardRow[],
     },
     status: STATUS_FIELD,
     flak: {

@@ -425,15 +425,16 @@ test('a rock growing in or shrinking away is drawn smaller, so nothing touches i
   assert.ok(w.solidAsteroids().includes(rock));
 });
 
-test('in a melee, a shower\'s rock does not leave near a ship that the view of everyone is still on its way to', () => {
-  const leaves = (n: number) => {
+test('a shower\'s rock does not leave near a ship that the view of everyone is still on its way to', () => {
+  const leaves = (n: number, x: number) => {
     const w = new World({ ...game, asteroids: { ...game.asteroids, layout: 'shower', count: [1, 1], splitMinRadius: 999 } }, ships.slice(0, n), { seed: 5 });
     w.ships.forEach((s, i) => Object.assign(s, { x: i ? i * 100 - 2300 : 1500, y: i ? 0 : 1000, vx: 0, vy: 0 }));
     w.sight = { wide: { x: -2200, y: 0, h: 400 }, square: { x: -2200, y: 0, h: 800 } }; // as after the others came together
     const [a] = w.asteroids;
-    Object.assign(a, { x: 1500, y: 1200, lapped: true });
+    Object.assign(a, { x, y: 1200, lapped: true });
     w.step([]);
     return !!a.leaving;
   };
-  assert.deepEqual([leaves(2), leaves(4)], [true, false]);
+  assert.deepEqual([leaves(2, 1500), leaves(4, 1500)], [false, false]);
+  assert.deepEqual([leaves(2, 0), leaves(4, 0)], [true, true], 'but it does far from them all');
 });

@@ -10,7 +10,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - Every ship has its own **thrust**, **turn rate**, top speed, mass and two abilities.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
   (inverse-square gravity). Energy weapons ignore gravity. Inside the dashed ring around it,
-  a ship's engine is stronger and can push it past its top speed, more the closer it gets: dive in and burn to slingshot out.
+  a ship that dives falls faster, and its engine is stronger and can push it past its top speed, more the closer it gets: dive in and burn to slingshot out.
   A ship too deep to climb out gets an arrow showing which way to burn: mostly sideways, to spiral out.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Destroyed rocks come back `asteroids.respawnDelay` seconds later (set `asteroids.respawn` to `false` to keep them gone).
   Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the
@@ -103,7 +103,7 @@ the list, down (S / K) or right moves down, and special switches between human a
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
-T switches the menu between a single **Duel**, a **Team battle**, a **Melee**, the **Gauntlet** and the **Campaign** (the last two aren't played online; `mode` in `controls.json`).
+T switches the menu between a single **Duel**, a **Team battle**, a **Melee**, the **Gauntlet** and the **Campaign** (the campaign isn't played online; `mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human, computer or target, skill, and how their ship list is sorted.
@@ -383,10 +383,14 @@ Below the leaderboard it says how many runs were sent from that browser: hold **
 both ships of a pair from the scores of that fight, or the nearest if those ships have all come. Each player keeps their own crew and picks their own repairs and upgrades: between fights each chooses with their own up and
 down keys and settles it with their fire key, and the next fight starts once both have. Their shots pass through each other, but hard bumps hurt. A ship that is lost
 in a fight its partner wins is towed home with about a quarter of its crew (`towedCrew` and `crewBackPerWin`). With both lost the run is over. The two have one score, the points of both together, and a list of best
-runs of their own on the result screen. There is no daily run and no leaderboard for two, and on a touch screen without a keyboard the gauntlet is for one.
+runs of their own on the result screen. There is no daily run and no leaderboard for two, and on a touch screen without a keyboard they need a device each, online.
+
+**Online** the gauntlet is always the one for two: pick it in the room, and each flies from their own device, by keys or touch, and picks their own repairs and upgrades.
+If the other player loses the connection or leaves, the run waits for them for as long as you like. You can also carry on with a computer wingman, who flies and picks for them, or end the run.
+A guest who comes back gets their ship back, also from the computer. A guest whose host is gone carries on alone.
 
 `config/gauntlet.json` sets the fights, the upgrades and the points. Every setting is in
-[docs/config-reference.md](docs/config-reference.md#configgauntletjson). The gauntlet isn't played online.
+[docs/config-reference.md](docs/config-reference.md#configgauntletjson).
 
 ## Campaign
 
@@ -427,7 +431,7 @@ A campaign that doesn't fit your tweaks any more, such as one with a ship you to
 
 ## Online play
 
-Two people on different computers can fight each other, or up to four in a [Melee](#melee). Click **Play online**, then
+Two people on different computers can fight each other, up to four in a [Melee](#melee), or two side by side in the [Gauntlet](#gauntlet). Click **Play online**, then
 **Host a game** and send your friend the five-letter room code or the invite link
 (`?join=CODE`). They type the code under **join a friend's game**, or just open the link.
 The host is Player 1. Each of you picks your own ship (either set of keys works) and

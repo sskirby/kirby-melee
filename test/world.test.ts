@@ -13,7 +13,7 @@ import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, weightless, byId, duel, run, withAbility } from './arena.ts';
 import type { Drone, Projectile, Ship } from '../src/sim.ts';
 import type { Input, ShipConfig, Slot } from '../src/types.ts';
-import { radians } from '../src/angles.ts';
+import { angleOf, normAngle, radians } from '../src/angles.ts';
 
 test('every ship config loads with both abilities', () => {
   assert.ok(ships.length >= 2);
@@ -560,6 +560,76 @@ test('the engine is stronger the deeper a ship is in the slingshot zone', () => 
   near(push((zone.radiusMultiplier + 1) / 2), (1 + zone.thrustMultiplier) / 2);
   const deep = 1.5; // clear of the surface
   near(push(deep), 1 + (zone.thrustMultiplier - 1) * (zone.radiusMultiplier - deep) / (zone.radiusMultiplier - 1));
+});
+
+test('a ship falls faster than plain gravity takes it in the slingshot zone, and climbs as usual', () => {
+  const { radiusMultiplier: edge, fallMultiplier } = config.centralBody.slingshot!;
+  assert.ok(fallMultiplier > 1, 'game.json turns it on');
+  /** Speed gained toward the body in one step at this velocity, next to what plain gravity gives. */
+  const pull = (radii: number, vx: number, vy: number, multiplier = fallMultiplier) => {
+    const gained = (rules: typeof still) => {
+      const w = new World(rules, [byId('zealot_lantern')], { seed: 1 }), [s] = w.ships;
+      Object.assign(s, { x: w.centralBody.r * radii, y: 0, vx, vy });
+      w.step([{}]);
+      return vx - s.vx;
+    };
+    const slingshot = (fall: number) => ({ ...still, centralBody: { ...still.centralBody, slingshot: { ...still.centralBody.slingshot!, fallMultiplier: fall } } });
+    return gained(slingshot(multiplier)) / gained(slingshot(1));
+  };
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-3, `${a}, not ${b}`);
+  near(pull(2, -100, 0), fallMultiplier);
+  near(pull(edge - 0.1, -100, 0), fallMultiplier);
+  near(pull(edge + 0.1, -100, 0), 1);
+  near(pull(2, 100, 0), 1); // climbing
+  near(pull(2, 0, 100), 1); // going round
+  near(pull(2, -100, 100), 1 + (fallMultiplier - 1) * (Math.SQRT1_2 - 0.3) / 0.7); // at a slant
+  near(pull(2, -25, 100), 1); // sinking no more than an uneven orbit does
+  near(pull(2, -100, 0, 0.5), 0.5);
+});
+
+test('a ship that only coasts through a dive leaves faster than it came, and one that circles keeps circling', () => {
+  /** Lets a ship coast from the zone's edge until it is back there or the time is up: its speed then, and how near and far it was, in body radii. */
+  const coast = (x: number, y: number, vx: number, vy: number, seconds = 20) => {
+    const w = new World(still, [byId('talon_interceptor')], { seed: 1 }), [s] = w.ships, { r } = w.centralBody, crew = s.crew;
+    Object.assign(s, { x: x * r, y: y * r, vx, vy });
+    let nearest = Infinity, furthest = 0;
+    for (let t = 0; t < seconds && furthest < 4.6; t += w.dt) {
+      w.step([{}]);
+      const d = Math.hypot(s.x, s.y) / r;
+      nearest = Math.min(nearest, d); furthest = Math.max(furthest, d);
+    }
+    assert.equal(s.crew, crew, 'it never touched the surface');
+    return { speed: Math.hypot(s.vx, s.vy), nearest, furthest };
+  };
+  const dive = coast(-3.5, 2.9, 200, 0);
+  assert.ok(dive.nearest < 3 && dive.speed > 215, `in at 200, out at ${dive.speed} after passing ${dive.nearest} radii out`);
+  // An uneven orbit, too: it used to gain a little each time round, until the ship crashed or was flung out.
+  for (const [radii, share] of [[2, 0.98], [2, 0.9], [3, 0.9], [3, 1.05], [4, 0.9]]) {
+    const { nearest, furthest } = coast(0, radii, share * Math.sqrt(still.centralBody.mass / (radii * still.centralBody.radius)), 0, 60);
+    const far = share ** 2 / (2 - share ** 2) * radii; // the other end of its orbit
+    assert.ok(nearest > Math.min(radii, far) * 0.97 && furthest < Math.max(radii, far) * 1.03, `circling ${radii} radii out at ${share} took it from ${nearest} to ${furthest}`);
+  }
+});
+
+test('an ordinary dive with the engine on throws every ship out at twice its top speed', () => {
+  const slow: string[] = [];
+  for (const cfg of ships) {
+    let best = 0;
+    // It comes in at 60% of top speed, and points where it is going as best it can.
+    for (const aim of [300, 350, 400]) {
+      const w = new World(still, [cfg], { seed: 1 }), [s] = w.ships, crew = s.crew;
+      Object.assign(s, { x: -600, y: aim, vx: cfg.maxSpeed * 0.6, vy: 0, angle: radians(0) });
+      let inside = false;
+      for (let t = 0; t < 12 && s.crew === crew; t += w.dt) {
+        const off = normAngle(angleOf(s.vx, s.vy) - s.angle);
+        w.step([{ thrust: w.inSlingshotZone(s) && Math.abs(off) < 0.6, left: off > 0.05, right: off < -0.05 }]);
+        inside ||= w.inSlingshotZone(s);
+        if (inside && Math.hypot(s.x, s.y) > 800) { best = Math.max(best, Math.hypot(s.vx, s.vy) / cfg.maxSpeed); break; }
+      }
+    }
+    if (best < 2) slow.push(`${cfg.id} ${best.toFixed(2)}`);
+  }
+  assert.deepEqual(slow, []);
 });
 
 test('every ship can climb out of the heaviest central body from a standstill', () => {

@@ -7,6 +7,7 @@ import { courseOf, speedOf } from '../src/motion.ts';
 import { degrees, FULL_TURN, normAngle, radians, toRadians } from '../src/angles.ts';
 import { burstFlak, spawnProjectile } from '../src/sim/projectiles.ts';
 import { loadWorld, saveWorld, hashWorld } from '../src/netstate.ts';
+import { clawsCatch } from '../src/sim/claw.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
 import { isPowered } from '../src/sim/abilities.ts';
 import { byId } from './arena.ts';
@@ -114,11 +115,12 @@ test('a claw catches things on the way back too', () => {
   assert.deepEqual([rock.alive, s.tether], [false, null]);
 });
 
-test('a claw destroys every enemy shot and drone it touches, on its way out, home and round the ship, and flies on empty', () => {
-  for (const leg of ['out', 'home', 'round'] as const) {
+test('a claw destroys every enemy shot and drone it touches, on its way out, home, round the ship and in to the hull, and flies on empty', () => {
+  for (const leg of ['out', 'home', 'round', 'in'] as const) {
     const { w, s, t, claw } = thrown('talon_interceptor');
-    if (leg === 'round') { rockAhead(w, s, 150); assert.ok(until(w, () => !!claw.whirl)); }
+    if (leg === 'round' || leg === 'in') { rockAhead(w, s, 150); assert.ok(until(w, () => !!claw.whirl)); }
     if (leg === 'home') claw.returning = true;
+    if (leg === 'in') { assert.ok(until(w, () => !claw.whirl)); assert.ok(claw.alive && claw.spun); }
     const shot = (owner: Ship, id: string, slot: 'primary' | 'secondary') => {
       const ab = ability(byId(id), slot, 'projectile');
       return spawnProjectile(w, owner, { x: claw.x, y: claw.y, angle: radians(0), speed: 0, ab, ability: ab });
@@ -130,7 +132,10 @@ test('a claw destroys every enemy shot and drone it touches, on its way out, hom
     for (const d of [drone, latched]) Object.assign(d, { x: claw.x, y: claw.y });
     Object.assign(latched, { attached: s, offX: 0, offY: 0 });
     const { energy } = s, crew = [s.crew, t.crew];
+    let sparks = 0;
+    w.onEvent = (e) => { if (e.type === 'impact' && e.by?.look === 'claw') sparks++; };
     w.collide();
+    assert.equal(sparks, 6, 'each shot is seen and heard to go');
     assert.deepEqual([missile, mine, bolt, shell, bomb, knife, drone].map((e) => e.alive), Array(7).fill(false), leg);
     assert.deepEqual([ours, latched].map((e) => e.alive), [true, true], leg);
     assert.deepEqual([claw.alive, claw.returning, !!claw.whirl], [true, leg !== 'out', leg === 'round'], 'nothing holds it up');
@@ -139,6 +144,20 @@ test('a claw destroys every enemy shot and drone it touches, on its way out, hom
     w.collide();
     assert.deepEqual([claw.alive, theirClaw.alive], [true, true], 'two claws pass each other');
   }
+});
+
+test('a claw leaves its own side alone: its ship\'s drones, and a partner\'s shots and drones', () => {
+  const w = new World(weightless, ['scrap_krusha', 'bastion_carrier', 'talon_interceptor'].map(byId), { seed: 2, sides: [0, 1, 0] }), [s, t, partner] = w.ships;
+  Object.assign(s, { x: 0, y: 900, vx: 0, vy: 0 }); Object.assign(t, { x: -900, y: -900 }); Object.assign(partner, { x: 900, y: -900 });
+  assert.ok(w.useAbility(s, 'secondary'));
+  const [claw] = w.projectiles;
+  const owned = [s, partner, t].map((o) => {
+    const from = w.drones.length, drone = launched(w, o, 'bastion_carrier')[from];
+    return [Object.assign(drone, { x: claw.x, y: claw.y }), missileAt(w, o, claw.x, claw.y)];
+  });
+  // (Only the claw: the shots would meet each other.)
+  clawsCatch(w, w.ships);
+  assert.deepEqual(owned.map((pair) => pair.map((e) => e.alive)), [[true, true], [true, true], [false, false]]);
 });
 
 test('a missile in the way does not save a rock or a ship behind it from the claw', () => {

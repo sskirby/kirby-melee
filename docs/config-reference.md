@@ -354,10 +354,11 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.restitution` | How bouncy it is when a ship hits it: 0 = dead stop, 1 = no speed lost. |
 | `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body at. |
 | `centralBody.minDamage` | The least crew a ship loses when it hits the central body hard enough to hurt. |
-| `centralBody.slingshot` | The dashed ring around the central body: inside it, a ship's engine is stronger and may push it past its own top speed, so a dive and a burn at the bottom flings it out. |
+| `centralBody.slingshot` | The dashed ring around the central body: inside it, a ship falls faster, and its engine is stronger and may push it past its own top speed, so a dive and a burn at the bottom flings it out. |
 | `centralBody.slingshot.radiusMultiplier` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
 | `centralBody.slingshot.thrustMultiplier` | How much stronger a ship's engine is at the surface, falling to 1x at the zone's edge in the same way. A dive is over in a second or two, so without this few ships get near the speed that maxSpeedMultiplier allows. |
+| `centralBody.slingshot.fallMultiplier` | How much harder the central body pulls a ship that falls straight at it anywhere in the zone. The more sideways the ship moves, the less of this there is, and there is none on the way out, so a dive keeps the speed it gains. A ship that circles, even unevenly, gets none either (1 = plain gravity). |
 | `centralBody.solarFlares` | What a star throws at ships. After a calm spell, a flare builds on the star's surface where everyone can see it, then erupts outward and disables any ship it catches. A shield or invulnerability keeps it out. It also burns up every drone it catches, and every missile, mine or bomb that can be shot down (shootable). |
 | `centralBody.solarFlares.interval` | Seconds of calm between one flare and the next warning: [min, max]. |
 | `centralBody.solarFlares.warning` | Seconds a flare builds, as a growing glow and a faint wedge showing where it will go, before it erupts. The wedge fills outward as the time runs out. |
@@ -520,6 +521,8 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.camera.maxViewHeight` | With more than two ships in a fight, a player's camera never zooms out further than this much arena showing, top to bottom: it then stays with their own ship, and arrows point to the others. |
 | `render.camera.margin` | Room kept round the ships at the edge of the view. |
 | `render.camera.followSpeed` | How quickly the camera catches up with the ships (higher is snappier). |
+| `render.camera.swingSpeed` | How fast the camera may move past the ships when they are suddenly to another side of one another, such as across the edge of the arena, in arena units a second. Lower is calmer. |
+| `render.camera.zoomSpeed` | How fast the camera may zoom, in or out: at 0.25 the view grows by about a quarter in a second. It zooms out faster only when a ship would be lost from view. |
 | `render.bloom` | The glow round bright things. |
 | `render.bloom.strength` | How strong the glow is (0 = none). |
 | `render.bloom.radius` | How far the glow spreads. |

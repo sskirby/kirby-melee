@@ -675,7 +675,7 @@ async function sinking(tweaks?: TweakFiles) {
   k.setRendering(true);
   k.tick(1 / 60);
   const { ships } = k.world!;
-  ships.forEach((s, i) => Object.assign(s, { x: i ? -250 : 250, y: 0, vx: 0, vy: 0, angle: i ? Math.PI : 0 }));
+  ships.forEach((s, i) => Object.assign(s, { x: (i ? -1.4 : 1.4) * k.world!.centralBody.r, y: 0, vx: 0, vy: 0, angle: i ? Math.PI : 0 }));
   /** The colour of each ship's arrow, if it shows. */
   const now = () => ships.map(({ id }) => {
     const mesh = (k.renderer.views.get(id) as unknown as { arrow?: { mesh: Mesh<never, ShaderMaterial> } }).arrow?.mesh;
@@ -951,7 +951,7 @@ test('in a fight with more ships to come, the next ones are built ahead, with th
   shipYard.stop();
 });
 
-test('in a fight of more than two, the ships out of the player\'s view are pointed to, but not one that is cloaked or lost', async () => {
+test('the ships out of the player\'s view are pointed to, but not one that is cloaked or lost', async () => {
   const { game: k } = await openGame(), { ships } = k.config, { maxViewHeight } = k.config.game.render.camera;
   const start = (n: number) => {
     k.newWorld(ships.slice(0, n), Array(n).fill(true), 2);
@@ -981,7 +981,7 @@ test('in a fight of more than two, the ships out of the player\'s view are point
   w.powerUps.length = 0;
   w.ships[3].alive = false;
   assert.deepEqual(pointed(), []);
-  // Two people at one screen see everyone, and so do the players of a duel.
+  // Two people at one screen see everyone, and so do the players of a duel, as far as the window allows.
   const four = start(4);
   four.r.ownSeats = new Set([0, 1]);
   four.r.updateCamera(four.w, 0, true);
@@ -990,7 +990,7 @@ test('in a fight of more than two, the ships out of the player\'s view are point
   const two = start(2);
   assert.ok(two.r.view.h > 1200, `${two.r.view.h}`);
   two.r.view.h = 300;
-  assert.deepEqual(two.pointed(), [], 'nor is anyone pointed to in a duel');
+  assert.deepEqual(two.pointed(), [0, 1], 'and in a duel too the way to a ship out of view is shown');
 });
 
 test('a ship out of view is called by its player\'s name, or You, or its number', async () => {

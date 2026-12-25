@@ -13,7 +13,7 @@ import { degrees, fromDegrees, radians, toRadians, turned } from '../src/angles.
 import { makeRng } from '../src/util.ts';
 import { cos, sin } from '../src/trig.ts';
 import { burstFlak, spawnProjectile } from '../src/sim/projectiles.ts';
-import type { AbilityType, DroneType, Input, ShipConfig, Slot } from '../src/types.ts';
+import type { AbilityType, DroneType, Input, ProjectileAbility, ShipConfig, Slot } from '../src/types.ts';
 import type { Projectile, Ship } from '../src/sim.ts';
 
 /** A pilot that aims exactly, so a test's angles mean what they say. */
@@ -773,11 +773,13 @@ test('a computer ship whose guns point backwards or sideways closes in on an ene
   // The Basilica starts side-on, its guns lined up but out of reach, and is there to fire them: it can't stop, so it only has to stay near.
   for (const [ship, side, near, end] of [['ravager_hulk', 180, 220, Infinity], ['basilica_dreadnought', 90, 650, 800], ['basilica_dreadnought', -90, 650, 800]] as const) {
     const { w, s, t } = scene(byId(ship));
+    s.x = -600; // the enemy stays out of the slingshot zone, and in one piece
     enemyAt(700, side)({ w, s, t });
     const pilot = new AIPilot(w, s);
     let nearest = Infinity;
     for (let i = 0; i < 10 / w.dt; i++) { w.step([pilot.update(), none]); nearest = Math.min(nearest, w.arena.distance(s, t)); }
     const last = w.arena.distance(s, t);
+    assert.ok(t.alive, 'there is an enemy to stay near');
     assert.ok(nearest < near, `${ship} at ${side} came no nearer than ${nearest.toFixed(0)}`);
     assert.ok(last < end, `${ship} at ${side} ended ${last.toFixed(0)} away`);
   }
@@ -995,6 +997,25 @@ test('a fall counts from a little above the surface, and only stops the engine, 
   Object.assign(ram.t, { x: 0, y: -600 });
   const pilot = new AIPilot(ram.w, ram.s);
   assert.deepEqual([pilot.fallsIn(), pilot.fallsIn(1), pilot.think().thrust], [false, true, true]);
+});
+
+test('every forecast of where a ship falls counts the harder pull on a fall in the slingshot zone', () => {
+  /** What the pilot of a Nova Ascendant `s` says against a Dominion Wedge `t`, with a fall pulled as gravity does and 4 times as hard. */
+  const asked = (s: object, t: object, ask: (pilot: AIPilot, enemy: Ship, bomb: ProjectileAbility) => boolean) => [1, 4].map((fallMultiplier) => {
+    const rules = { ...still, centralBody: { ...still.centralBody, slingshot: { ...still.centralBody.slingshot!, fallMultiplier } } };
+    const w = new World(rules, [byId('nova_ascendant'), byId('dominion_wedge')], { seed: 2 }), [me, enemy] = w.ships;
+    Object.assign(me, s); Object.assign(enemy, t);
+    return ask(new AIPilot(w, me), enemy, ability(me.cfg, 'secondary', 'projectile'));
+  });
+  const at = (x: number, y: number, vx: number, vy: number, angle: number) => ({ x, y, vx, vy, angle: fromDegrees(angle) });
+  // Its own fall.
+  assert.deepEqual(asked(at(-300, 350, 300, -120, 0), at(0, 1200, 0, 0, 0), (p) => p.fallsIn()), [false, true]);
+  // Whether its bomb catches it: it falls away from the bomb, or the enemy falls out of the bomb's way.
+  assert.deepEqual(asked(at(18, 253, -20, 0, 330), at(200, 709, 0, 0, 90), (p, e, bomb) => p.bombsUs(bomb, e)), [true, false]);
+  assert.deepEqual(asked(at(100, 472, 0, 0, 265), at(-18, 240, 60, 0, -90), (p, e, bomb) => p.bombsUs(bomb, e)), [true, false]);
+  // Whether the bomb trips near the enemy: the enemy falls away, or its own fall clears the bomb in time.
+  assert.deepEqual(asked(at(300, 573, 0, 0, 245), at(-2, 264, 20, 0, -90), (p, e, bomb) => p.willTrip(bomb, e)), [true, false]);
+  assert.deepEqual(asked(at(42, 296, 20, 0, 115), at(150, 446, 0, 0, 90), (p, e, bomb) => p.willTrip(bomb, e)), [false, true]);
 });
 
 test('a ship that cannot turn at all does not hang the computer pilot', () => {

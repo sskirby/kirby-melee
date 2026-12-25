@@ -156,8 +156,8 @@ function catchShip(world: World, p: Projectile, ships: Ship[]): void {
 }
 
 /**
- * A claw destroys the enemy shots (but another claw) and drones that it touches, all the time it is out, and flies on. A bomb doesn't go off, or it
- * would take the claw with it. A drone that is latched on to a ship it leaves alone.
+ * A claw destroys the enemy shots (but another claw) and drones that it touches, all the time it is out but for when it holds a ship, and flies on.
+ * A bomb doesn't go off, or it would take the claw with it. A drone that is latched on to a ship it leaves alone.
  */
 function smash(world: World, p: Projectile): void {
   const { arena } = world, { side } = p.owner;
