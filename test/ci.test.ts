@@ -41,7 +41,7 @@ test('CI runs every unit test file once, and those that show whether fights are 
 test('what counts the balance version has all of main\'s history', () => {
   for (const [file, before] of [['pages.yml', '- run: npx vite build'], ['leaderboard-check.yml', '- run: node tools/leaderboard.ts replay']]) {
     const job = read(`.github/workflows/${file}`).split(before)[0].split('actions/checkout').at(-1)!;
-    assert.match(job, /^@v4\n +with:\n(?: +ref:.*\n)? +fetch-depth: 0/, file);
+    assert.match(job, /^@\S+.*\n +with:\n(?: +ref:.*\n)? +fetch-depth: 0/, file);
   }
 });
 
@@ -211,4 +211,18 @@ test('the job that plays strangers\' leaderboard runs never has a secret, and th
   for (const job of [fetch, code('leaderboard-remove.yml'), code('leaderboard-deploy.yml')]) assert.match(job, /^    if: vars\.CLOUDFLARE_ACCOUNT_ID && github\.ref == 'refs\/heads\/main'$/m);
   // What a person or a stranger typed goes in through the environment, not into a command.
   for (const f of ['leaderboard-check.yml', 'leaderboard-remove.yml', 'leaderboard-deploy.yml']) for (const [line] of code(f).matchAll(/run: .*/g)) assert.doesNotMatch(line, /\$\{\{/, f);
+});
+
+test('every GitHub Action is named by its commit, as a tag can be moved to other code, and mise by its version', () => {
+  let found = 0;
+  for (const f of readdirSync(new URL('.github/workflows/', root))) {
+    for (const [line, action] of read(`.github/workflows/${f}`).matchAll(/^[ -]*uses: (?!\.\/)(\S+).*$/gm)) {
+      found++;
+      assert.match(line, /@[0-9a-f]{40} # v\d+\.\d+\.\d+/, `${f}: ${action}`);
+    }
+    // Without a version, the action takes the newest mise there is.
+    const steps = code(f).split(/^ +- /m).filter((step) => step.includes('jdx/mise-action@'));
+    for (const step of steps) assert.match(step, /with: \{ version: \d+\.\d+\.\d+ \}/, f);
+  }
+  assert.ok(found > 20);
 });

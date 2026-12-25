@@ -16,6 +16,18 @@ are bundled; nothing loads from a CDN. Add a library with
 fetches it at run time and the build copies the folder unchanged, so mods and
 saved tweaks keep working on a built copy. Only `src/shipped-config.ts` imports it, for what a mod leaves out.
 
+### Libraries
+
+A weekly patrol brings them up to date. Any version, of a library's own libraries too, has to have been out for 7 days first:
+`.npmrc` tells npm, and CI checks the lockfiles (`tools/library-age.ts`), as npm before 11.10 ignores that. If `npm install`
+finds "no matching version ... with a date before", take an older one rather than get round it. The same wait goes for Node,
+mise and the GitHub Actions in the workflows, which are named by commit, as a tag can be moved.
+
+Only a fix for a **critical** hole goes in sooner, once these are true: GitHub has reviewed the advisory (`npm audit` lists it), our
+version is in its range, the new one is the fix it names, and what changed in the package is that fix and nothing odd (a new install
+script, a new publisher, unreadable code). Name that package in the `.npmrc` beside its lockfile, `min-release-age-exclude[]=<name>`,
+and take the line out again once the version is a week old.
+
 ## TypeScript
 
 All code is strict TypeScript that Node and Vite run by stripping the types.

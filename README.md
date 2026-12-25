@@ -69,6 +69,8 @@ serves it. Browsers won't load the JSON config from a `file://` page.
 
 All libraries come from npm at the exact versions in `package-lock.json`
 and are bundled into the build, so the game never loads code from a CDN.
+A new version has to have been out for a week before npm installs it here (`.npmrc`), and CI
+checks that (`tools/library-age.ts`), so that a hijacked one is likely to be found first.
 
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.
 `mise run e2e` builds the game and runs the browser UI tests on that build with
