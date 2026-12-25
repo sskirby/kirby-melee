@@ -14,6 +14,8 @@ export class Keyboard {
   private spent = new Set<string>();
   /** What counts as Enter on the screens: the numpad's too, unless controls.json gives it something else to do. */
   private enterKeys: string[] = [];
+  /** The Enter that consumeEnter() took, until it is let go (or that may go unnoticed). */
+  private heldEnter: string | null = null;
   /** Every key that the game does something with, which the browser then leaves alone. */
   private gameKeys = new Set<string>();
   /** Ctrl and Cmd belong to the browser, unless a player flies with them. */
@@ -45,6 +47,7 @@ export class Keyboard {
     window.addEventListener('keydown', (e) => {
       const { gameKeys, ctrlIsShortcut, metaIsShortcut } = this;
       if (this.captures(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (e.code.startsWith('Meta')) this.heldEnter = null; // (a Mac doesn't say when it comes up with Cmd down)
       // Ctrl+F or Cmd+D is for the browser, not a press of F or D (unless a player flies with Ctrl or Cmd itself).
       if (e.code === 'AltRight') this.altGr = true;
       if ((e.ctrlKey && ctrlIsShortcut && !(this.altGr && gameKeys.has('AltRight'))) || (e.metaKey && metaIsShortcut)) {
@@ -64,6 +67,7 @@ export class Keyboard {
       if (this.captured.delete(e.code)) e.preventDefault(); // or Space presses the button that has the focus
       if (this.modifier === e.code) { this.modifier = null; if (this.capture?.wants()) this.capture.take(e.code); }
       this.released.add(e.code);
+      if (e.code === this.heldEnter) this.heldEnter = null;
       if (e.code === 'AltRight') this.altGr = false;
       for (const keys of [this.down, this.shortcutKeys, this.spent]) keys.delete(e.code);
       // Ctrl comes up with a flight key still down: from now on it flies.
@@ -71,7 +75,7 @@ export class Keyboard {
       // Browsers on a Mac never say that a key came up while Cmd was down: take it that all did.
       if (e.code.startsWith('Meta') && this.metaIsShortcut) this.down.clear();
     });
-    window.addEventListener('blur', () => { this.modifier = null; this.altGr = false; this.captured.clear(); this.down.clear(); this.shortcutKeys.clear(); this.touch = []; });
+    window.addEventListener('blur', () => { this.modifier = this.heldEnter = null; this.altGr = false; this.captured.clear(); this.down.clear(); this.shortcutKeys.clear(); this.touch = []; });
   }
 
   /** Does this press go to `capture`? */
@@ -125,10 +129,14 @@ export class Keyboard {
    * Was Enter pressed, for a screen to do something at? A ship that fires with it doesn't, until it is pressed again.
    * Ask only where Enter means that, never in a fight.
    */
-  consumeEnter(): boolean { return this.enterKeys.filter((key) => this.consumeForScreen(key)).length > 0; }
+  consumeEnter(): boolean {
+    const [key] = this.enterKeys.filter((key) => this.consumeForScreen(key));
+    if (key) this.heldEnter = this.spent.has(key) ? key : null; // (it may have come up already)
+    return !!key;
+  }
 
   /** Is the Enter that consumeEnter() took still held? */
-  get enterHeld(): boolean { return this.enterKeys.some((key) => this.spent.has(key)); }
+  get enterHeld(): boolean { return this.heldEnter !== null; }
 
   /** The same as consumeEnter() for a player's own key, on a screen that a fight may follow. */
   consumeForScreen(code: string): boolean {
@@ -166,7 +174,7 @@ export function watchLookAway(onAway: () => void): void {
   window.matchMedia('(orientation: portrait) and (pointer: coarse)').addEventListener('change', (e) => { if (e.matches) onAway(); });
 }
 
-/** How long Esc, or a button, is held where a tap is not enough (HoldButton in src/ui-kit.tsx). */
+/** How long Esc, Enter or a button is held where a tap is not enough (HoldButton in src/ui-kit.tsx). */
 export const HOLD_SECONDS = 1;
 
 /** Enter or Space on a button that has the focus presses that button, so it is not a key press for the game. */

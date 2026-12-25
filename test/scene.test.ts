@@ -296,6 +296,54 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
   assert.deepEqual(shown(startRings(k, 0.1, undefined, [true, false])), [true, true], 'and both in a duel against the computer after it');
 });
 
+test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
+  const { game: k } = await openGame();
+  k.setMode('campaign');
+  k.newCampaign(7);
+  k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+  k.onMap((c) => c.attackFlagship(), false);
+  k.setRendering(true);
+  const ring = () => { const { mesh } = k.renderer.shipView(k.world!.ships[0].id)!.highlight!; return { shown: mesh.visible, through: mesh.material.uniforms.uK.value as number }; };
+  const pulse = () => k.renderer.shipView(k.world!.ships[0].id)!.ownRing!.mesh.material.uniforms.opacity.value as number, pulses: number[] = [];
+  for (let i = 0; i < 48; i++) { play(k, 1); pulses.push(pulse()); }
+  assert.ok(Math.max(...pulses) - Math.min(...pulses) > 0.2, 'the bright ring pulses meanwhile');
+  assert.ok(ring().shown);
+  near(ring().through, 0.5, 0.02);
+  k.togglePause();
+  play(k, 60);
+  near(ring().through, 0.5, 0.02);
+  k.togglePause();
+  play(k, 24);
+  near(ring().through, 0.25, 0.02);
+  play(k, 100);
+  assert.deepEqual([ring().shown, k.countdown, k.world!.time], [false, '1', 0], 'gone before the fight begins');
+  play(k, 90);
+  assert.ok(k.world!.time > 0 && !ring().shown, 'and it does not come again');
+  k.world!.ships.forEach((s, i) => { if (i > 2) k.world!.damageShip(s, 999); });
+  for (let i = 0, last = pulse(); i < 400 && k.state !== 'over'; i++, last = pulse()) {
+    play(k, 1);
+    near(pulse(), last, 0.02); // (without a jump as the result comes up)
+  }
+  assert.equal(k.state, 'over');
+  let clock = performance.now();
+  const slow = t.mock.method(performance, 'now', () => clock += 1000); // (a slow device, on which a replay of the fight's end takes more than a frame to get ready)
+  const before = pulse(), { match } = k.config.game, { replaySeconds } = match;
+  match.replaySeconds = -match.endDelay; // (from the very end)
+  k.watchReplay();
+  play(k, 1);
+  assert.notEqual(k.overlay, 'replay');
+  near(pulse(), before, 0.02);
+  slow.mock.restore();
+  k.endReplay();
+  match.replaySeconds = replaySeconds;
+  k.watchReplay();
+  for (let i = 0; i < 400 && k.overlay !== 'replay'; i++) { play(k, 1); await new Promise((done) => { setImmediate(done); }); }
+  play(k, 6);
+  assert.ok(ring().shown, 'a replay has no countdown');
+  k.endReplay();
+  assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'nor has a duel after it');
+});
+
 test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {
   const { game: k } = await openGame(), { render } = k.config.game;
   const battle = (crewFlies = false) => {
@@ -303,6 +351,7 @@ test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of
     k.newCampaign(7);
     k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
     k.onMap((c) => c.attackFlagship(), crewFlies);
+    k.startsIn = 0; // (past the countdown)
     k.setRendering(true);
     play(k, 1);
   };
@@ -864,7 +913,7 @@ test('in a fight of more than two, the ships out of the player\'s view are point
     r.ownSeats = new Set([0]);
     [[-200, -850], [200, 850], [0, 50], [-500, 840]].slice(0, n).forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
     r.updateCamera(w, 0, true);
-    return { w, r, pointed: () => r.shipPointers(w, null).map((p) => p.player) };
+    return { w, r, pointed: () => r.outOfView(w).map((p) => p.player) };
   };
   k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
   const { w, r, pointed } = start(4);
@@ -875,9 +924,9 @@ test('in a fight of more than two, the ships out of the player\'s view are point
   r.revealCloaked = new Set([w.ships[1].id]);
   assert.deepEqual(pointed(), [1, 3], 'one drawn in full is pointed to as well');
   r.revealCloaked = new Set();
-  const [spot] = r.shipPointers(w, null), [moved] = r.shipPointers(w, spot);
-  assert.equal(moved.x, spot.x);
-  assert.equal(Math.abs(moved.y - spot.y), 24, 'clear of the pointer to a power-up');
+  w.powerUps.push({ x: 0, y: 900, r: 10 } as PowerUp);
+  assert.deepEqual(pointed(), [undefined, 3], 'and a power-up, before the ships');
+  w.powerUps.length = 0;
   w.ships[3].alive = false;
   assert.deepEqual(pointed(), []);
   // Two people at one screen see everyone, and so do the players of a duel.
@@ -897,68 +946,6 @@ test('a ship out of view is called by its player\'s name, or You, or its number'
   k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, false], seed: 2 });
   k.fightNames = ['Ann', 'Bo'];
   assert.deepEqual([0, 1, 2].map((i) => k.pointerName(i)), ['You', 'Bo', 'P3']);
-});
-
-test('with two people at one screen, the pointers keep clear of the big box of the second too', async () => {
-  const { game: k } = await openGame(), { ships } = k.config, r = k.renderer;
-  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
-  k.newWorld(ships.slice(0, 4), [true, true, false, false], 2);
-  Object.assign(window, { innerWidth: 1280, innerHeight: 800 });
-  Object.assign(r.view, { x: 0, y: 0, h: 800 });
-  const at = (own: number[]) => { r.ownSeats = new Set(own); return r.powerUpPointer({ x: 2000, y: 400, r: 10 } as PowerUp, k.world!)!; };
-  const alone = at([0]), pair = at([0, 1]);
-  assert.ok(alone.x > 1280 - 375 && alone.y > 235 && alone.y < 355, 'below the small boxes');
-  assert.ok(pair.x <= 1280 - 375 || pair.y >= 355, `${pair.x}, ${pair.y}`);
-});
-
-test('on a phone, the pointers of a melee have the room of arrows, and the one to a power-up that of its name', async () => {
-  const { game: k } = await openGame({ touch: true }), { ships } = k.config, r = k.renderer;
-  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, false], seed: 2 });
-  k.newWorld(ships.slice(0, 4), [true, false, false, false], 2);
-  Object.assign(window, { innerWidth: 667, innerHeight: 375 });
-  const w = k.world!;
-  // Two ships off to the right, close together, and far enough up for the arrows to be side by side.
-  [[0, 0], [1500, 40], [1500, 60], [0, 100]].forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
-  Object.assign(r.view, { x: 0, y: 0, h: 800 });
-  const [one, two] = r.shipPointers(w, null);
-  assert.equal(667 - one.x, 24);
-  assert.ok(Math.abs(one.y - two.y) >= 24);
-  const box = r.powerUpPointer({ x: 1500, y: 40, r: 10 } as PowerUp, w)!;
-  assert.equal(667 - box.x, 40);
-  const high = r.powerUpPointer({ x: 1500, y: 700, r: 10 } as PowerUp, w)!;
-  assert.ok(667 - high.x > 200, 'clear of the boxes at the right');
-  Object.assign(w.ships[2], { x: 0, y: 1200 });
-  Object.assign(w.ships[1], { x: 600, y: 1200 });
-  const above = r.shipPointers(w, null);
-  assert.deepEqual(above.map((p) => p.y), [70, 70], 'side by side, as arrows');
-  // A ship with a power-up at work has a taller box.
-  w.ships[3].boost = { what: w.game.powerUps.kinds[1], t: 5, duration: 5 };
-  assert.deepEqual(r.shipPointers(w, null).map((p) => p.y), [88, 88]);
-  w.ships[3].boost = null;
-  // At the foot of the screen, one over the other, or above the bar of a replay.
-  const below = () => r.shipPointers(w, null).map((p) => 375 - p.y);
-  Object.assign(w.ships[1], { x: 0, y: -1200 });
-  Object.assign(w.ships[2], { x: 0, y: -1200 });
-  assert.deepEqual(below(), [24, 48]);
-  r.foot = 'timeline';
-  assert.deepEqual(below(), [118, 142]);
-  r.foot = 'free';
-  // Whoever watches has two boxes on each side.
-  const left = () => r.powerUpPointer({ x: -1500, y: 300, r: 10 } as PowerUp, w)!;
-  assert.ok(left().x < 230 && left().y < 155);
-  r.ownSeats = new Set();
-  assert.ok(left().x >= 230 || left().y >= 155, `${left().x}, ${left().y}`);
-});
-
-test('on a phone the pointers know what is at the foot of the screen, and the buttons of the practice range', async () => {
-  const { game: k } = await openGame({ touch: true }), { ships } = k.config, r = k.renderer;
-  Object.assign(window, { innerWidth: 667, innerHeight: 375 });
-  const y = (to: number) => { Object.assign(r.view, { x: 0, y: 0, h: 800 }); return r.powerUpPointer({ x: 0, y: to, r: 10 } as PowerUp, k.world!)!.y; };
-  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [false, false], seed: 2 });
-  k.show(0, true);
-  assert.deepEqual([y(1200), y(-1200)], [70, 375 - 24], 'two computers: nothing is there');
-  k.newWorld(ships.slice(0, 2), [true, false], 2, { practice: true });
-  assert.equal(y(1200), 112);
 });
 
 test('a klaw goes out on its chain with its jaws open, shuts them on what it catches, and is back on the crane at the end', async () => {

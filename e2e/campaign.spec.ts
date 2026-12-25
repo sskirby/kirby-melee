@@ -72,6 +72,8 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
     c.state.ark = { row, col };
     c.state.seen.push(row * c.rules.map.width + col);
     c.state.places = c.state.places.filter((p) => !c.kindOf(p).moves); // (nobody comes by)
+    c.state.noticed = [];
+    g.keys.clearPressed(); // (the Space of before)
     g.pointAt({ row, col });
   });
   // With the planet still to take, a click on "End turn" is not enough.
@@ -81,8 +83,40 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   expect(await turn()).toBe(now);
   await hold(page, page.locator('#map-end'));
   expect(await turn()).toBe(now + 1);
+  // So with the keyboard's focus on it, which it keeps when a press is enough and when it isn't any more: no Space gets past it to the map.
+  const end2 = page.locator('#map-end'), workDone = () => page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.acted = true; g.render(); });
+  await end2.focus();
+  await hold(page, end2);
+  expect(await turn()).toBe(now + 2);
+  await workDone();
+  await end2.focus();
+  await page.keyboard.press('Space');
+  expect(await turn()).toBe(now + 3);
+  await expect(end2).toBeFocused();
+  await page.keyboard.press('Space');
+  await tick(page, 60);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('between');
+  // Letting go of it once it has done its work is no click, if by then a click would be enough.
+  for (const [press, letGo] of [[() => page.mouse.down(), () => page.mouse.up()], [() => page.keyboard.down('Space'), () => page.keyboard.up('Space')]]) {
+    const was = await turn();
+    await end2.focus();
+    await press();
+    await tick(page, 70);
+    await workDone();
+    await letGo();
+    expect(await turn()).toBe(was + 1);
+    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.acted = false; g.render(); });
+  }
   await page.locator('#map-option-0').click();
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await expect(page.locator('#countdown')).toHaveText('3');
+  await tick(page, 190);
+  await expect(page.locator('#countdown')).toHaveText('Go!');
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 640, height: 480 });
+  const go = (await page.locator('#countdown span').boundingBox())!, card = (await page.locator('#hud .p1').boundingBox())!;
+  expect(go.x, 'clear of the ships\' cards in a small window').toBeGreaterThan(card.x + card.width);
+  await page.setViewportSize(size);
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!;
     w.ships.forEach((s, i) => { if (w.sides[i]) w.damageShip(s, 999); else s.invuln = 99; });
@@ -162,7 +196,7 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   // Also those of the ships to build, in small windows: shorter or narrower ones.
   for (const [width, height] of [[1280, 720], [700, 500], [650, 700]]) {
     await page.setViewportSize({ width, height });
-    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.blueprints = ['iron_swarm', 'psion_arbiter', 'nova_ascendant']; g.showBuildList(true); });
+    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.blueprints = ['iron_swarm', 'psion_arbiter', 'nova_ascendant']; g.showList('ships'); });
     for (const i of [0, 1, 2]) {
       await page.locator('#map-panel [data-tip-ship]').nth(i).hover();
       const [tip, panel] = await Promise.all(['#ship-tip', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
@@ -171,7 +205,7 @@ test('the map shows its ships and places, and fits beside its panel on a compute
     }
   }
   // One that is too tall for a low window keeps to the numbers, and is whole again in a higher one.
-  await page.evaluate(() => window.kirbyMelee.showBuildList(false));
+  await page.evaluate(() => window.kirbyMelee.showList(null));
   for (const [height, about] of [[340, false], [720, true]] as const) {
     await page.setViewportSize({ width: 844, height });
     await page.locator('#fleet li').first().hover();
@@ -205,4 +239,31 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await page.locator('#fleet li').first().hover();
   await expect(page.locator('#ship-tip')).toContainText('Bigger engine, Gyros, Efficient weapons');
   await expect(page.locator('#ship-tip')).toContainText(/Turn\s*300/);
+  // An ace's card says what kind of ship it is, on the map and in the menu.
+  await page.evaluate(() => { const g = window.kirbyMelee, s = g.campaign!.state; s.improved = {}; s.offers = []; Object.assign(s.fleet[0], { name: 'Old Grudge', perk: 'reactor' }); g.showImprovements(null); });
+  await page.mouse.move(1, 1);
+  await page.locator('#fleet li').first().hover();
+  await expect(page.locator('#ship-tip')).toContainText('Iron Swarm, Tuned reactor');
+  await expect(page.locator('#ship-tip')).toContainText('Old Grudge');
+  // With many wins to an ace, how many there are is a number: stars would run over the crew.
+  const wide = () => page.locator('#fleet li [title$="then it is an ace"]').first().evaluate((el) => el.scrollWidth - el.clientWidth);
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.fleet[1].wins = 2; g.render(); });
+  expect(await wide()).toBeLessThanOrEqual(0);
+  await page.evaluate(() => { const g = window.kirbyMelee; (g.campaign!.rules.aces as { wins: number }).wins = 12; g.campaign!.state.fleet[1].wins = 11; g.render(); });
+  await expect(page.locator('#fleet')).toContainText('11/12');
+  expect(await wide()).toBeLessThanOrEqual(0);
+  // Buying a part with the keyboard leaves the focus where it is.
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.metal = 99; g.showList('ark'); });
+  await page.locator('#refit-docks').press('Enter');
+  await expect(page.locator('#refit-docks')).toHaveText('Aboard');
+  await expect(page.locator('#refit-docks')).toBeFocused();
+  // A double click on a perk is for one ace, not also for the next.
+  await page.evaluate(() => { const g = window.kirbyMelee; for (const s of g.campaign!.state.fleet) Object.assign(s, { name: s.id, perk: undefined, perks: ['gyros', 'engine', 'bunks'] }); g.showList('ace'); });
+  await page.waitForTimeout(500); // (as long as it takes to look at the list)
+  await page.locator('#perk-gyros').dblclick();
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.map((s) => s.perk))).toEqual(['gyros', undefined, undefined]);
+  await page.evaluate(() => window.kirbyMelee.showMenu());
+  await expect(page.locator('#campaign-panel li').first()).toHaveAttribute('title', 'iron_swarm, Iron Swarm');
+  await page.locator('#campaign-panel li').first().hover();
+  await expect(page.locator('#ship-tip')).toContainText('Iron Swarm, Gyros');
 });

@@ -9,7 +9,7 @@
 import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadCoopRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveCoopRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen, type SeatChoice } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
-import { Campaign, crewLeft as crewLeftIn, type DominionNews, type Outcome } from './campaign.ts';
+import { Campaign, crewLeft as crewLeftIn, flewIn, type DominionNews, type Outcome } from './campaign.ts';
 import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
 import { battleTheme, type BattleSetting } from './terrain.ts';
@@ -105,6 +105,8 @@ export type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'> & Partial<Pick<
 export const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 
 const NO_NAMES: readonly string[] = ['', ''];
+/** How many seconds "Go!" stays once a counted-down fight has begun. */
+const GO_SECONDS = 0.8;
 
 /** What to call each player of a melee: '' for a person who has not said. */
 export const seatNames = (crowd: readonly { name?: string; human: boolean }[]): string[] => crowd.map((p, i) => (p.human ? p.name ?? '' : `Computer ${i + 1}`));
@@ -218,6 +220,10 @@ export abstract class MatchFlow {
   fightNames: readonly string[] = NO_NAMES;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
+  /** Seconds until the fight on screen begins. The ships stand still until then. For GO_SECONDS after that it goes on below 0, for the "Go!". */
+  startsIn = -GO_SECONDS;
+  /** Seconds counted down so far before the fight on screen. */
+  waited = 0;
   /** What Esc, Enter or a button is being held for, and for how many seconds so far. `letGo`: Enter or a button was let go too early, so many seconds ago. */
   hold: { action: HeldAction; by: 'Esc' | 'Enter' | 'button'; seconds: number; letGo?: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
@@ -1047,10 +1053,19 @@ export abstract class MatchFlow {
     this.render();
   }
 
-  beginPlaying() {
+  /** On to the fight, after a countdown of so many seconds. */
+  beginPlaying(countdown = 0) {
+    this.startsIn = countdown || -GO_SECONDS;
+    this.waited = 0;
     this.state = 'playing';
     this.setOverlay(null);
     this.keys.clearPressed();
+  }
+
+  /** What the countdown to the fight says: the whole seconds left, then "Go!" as it begins. Empty if there is none. */
+  get countdown(): string {
+    if (this.state !== 'playing' || this.startsIn <= -GO_SECONDS) return '';
+    return this.startsIn > 0 ? `${Math.ceil(this.startsIn)}` : 'Go!';
   }
 
   /** The next duel of a team battle: the two teams' current ships, with whatever crew they carry. */
@@ -1266,7 +1281,7 @@ export abstract class MatchFlow {
 
   /**
    * The player does something on the map: `what` is any of the campaign's own methods (src/campaign.ts), such as
-   * `(c) => c.move(hex)`. If a battle comes of it, that begins at once, and `crewFlies` says who flies it.
+   * `(c) => c.move(hex)`. If a battle comes of it, that comes up at once, and `crewFlies` says who flies it.
    */
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
     const { campaign } = this;
@@ -1297,11 +1312,11 @@ export abstract class MatchFlow {
     this.newWorld(ships, humans, seed, start);
     this.fightNames = sides.map((side, i) => (side ? `Dominion ${places[i] + 1}` : humans[i] ? '' : `Wing ${places[i] + 1}`));
     this.fightCrowd = sides.map((side, i) => ({ ...this.firstChoice(1), side, human: humans[i], skill: skills[i], team: teamFleets[side].map((s) => s.id), filter: '' }));
-    this.beginPlaying();
+    this.beginPlaying(crewFlies ? 0 : this.config.campaign.countdown); // (time to get from the map's keys to the ship's)
   }
 
   private endBattle(campaign: Campaign, world: World): void {
-    this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)]);
+    this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)], flewIn(world, 0));
     this.campaigns.save(campaign);
     if (campaign.state.over) countEvent(`campaign/${campaign.state.over}`);
     this.showResult();
@@ -1363,6 +1378,11 @@ export abstract class MatchFlow {
   playWorld(dt: number): void {
     const world = this.world;
     if (!this.running || !world) return;
+    if (this.state === 'playing' && this.startsIn > -GO_SECONDS) {
+      if (this.startsIn > 0) this.waited += Math.min(dt, this.startsIn);
+      this.startsIn -= dt;
+      if (this.startsIn > 0) return;
+    }
     const play = () => {
       this.acc += dt;
       let steps = 0;
@@ -1412,7 +1432,15 @@ export abstract class MatchFlow {
       this.holdSound();
       this.setOverlay('pause');
     }
-    else if (this.state === 'paused') { this.state = 'playing'; this.holdSound(); this.setOverlay(null); }
+    else if (this.state === 'paused') {
+      if (this.startsIn > 0) { // all of it again: the fingers have left the keys
+        this.startsIn = this.config.campaign.countdown;
+        this.waited = 0;
+      }
+      this.state = 'playing';
+      this.holdSound();
+      this.setOverlay(null);
+    }
   }
 
   /** End the match early and go back to the picker (online: leave the game). */

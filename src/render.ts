@@ -38,10 +38,10 @@ import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { apart, crowdRoom, duelRoom, edgeSpot, follow, followWorld, heldBy, isCrowd, maxViewHeight, OwnView, phoneRoom, screenSpots, type EdgeRoom, type Foot, type Spot, type View } from './framing.ts';
-import { FULL_TURN, fromDegrees, type Radians } from './angles.ts';
+import { follow, followWorld, heldBy, isCrowd, maxViewHeight, OwnView, screenSpots, wayOut, type Spot, type View } from './framing.ts';
+import { FULL_TURN, fromDegrees } from './angles.ts';
 import { fightColors } from './sides.ts';
-import type { PowerUp, Ship, SimEvent, World } from './sim.ts';
+import type { Ship, SimEvent, World } from './sim.ts';
 import type { BeamLine, HitBy, Point } from './entities.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
@@ -112,9 +112,6 @@ class WrapWorldPass extends Pass {
   }
 }
 
-/** What the `phone:` styles go by (styles.css). */
-const smallTouchScreen = (): boolean => window.matchMedia('(pointer: coarse) and (max-height: 500px)').matches;
-
 export class Renderer {
   game: GameConfig;
   /** Arena width and height. */
@@ -138,12 +135,12 @@ export class Renderer {
   ownSeats: ReadonlySet<number> = new Set();
   /** The players whose ships are pointed out among the others, if any (see ViewHost). */
   pointedOut: ReadonlySet<number> | null = null;
+  /** Seconds counted down before the fight (see ViewHost). */
+  waited = 0;
   /** The fight being drawn, and each player's colour in it. */
   private fight?: World;
   colors: readonly Color[] = [];
   get teamed(): boolean { return !!this.fight?.teamed; }
-  /** What a phone has at the foot of the screen. */
-  foot: Foot = 'free';
   /** Those of them being steered (see ViewHost). */
   steered: ReadonlySet<number> = new Set();
   /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
@@ -348,26 +345,14 @@ export class Renderer {
     return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);
   }
 
-  /** Where to point from the edge of the screen to a power-up that is out of view (edgeSpot in src/framing.ts). */
-  powerUpPointer(p: PowerUp, world: World): ReturnType<typeof edgeSpot> { return this.pointer(world, p, 'power-up'); }
-
-  private pointer(world: World, p: Point & { r: number }, to: 'ship' | 'power-up'): ReturnType<typeof edgeSpot> {
-    return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p, this.edgeRoom(world, to));
-  }
-
-  private edgeRoom(world: World, to: 'ship' | 'power-up'): EdgeRoom {
-    const phone = smallTouchScreen(), room = isCrowd(world) ? crowdRoom(phone, to, this.ownSeats.size, world.teamed) : duelRoom(phone, world.endless);
-    return phone ? phoneRoom(room, this.foot, world.ships.some((s) => s.boost)) : room;
-  }
-
-  /** Where to point from the edge of the screen to each ship of a crowd that is out of view (unless it is cloaked, or lost), clear of one another and of the `taken` spot. */
-  shipPointers(world: World, taken: Point | null): { player: number; x: number; y: number; angle: Radians }[] {
-    if (!isCrowd(world)) return [];
-    const spots = world.ships.flatMap((s) => {
-      const spot = s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id)) ? this.pointer(world, s, 'ship') : null;
-      return spot ? [{ player: s.player, ...spot }] : [];
+  /** What is out of view and pointed to from the edge of the screen, and which way it is: the power-up, and each ship of a crowd (`player`), unless it is cloaked, or lost. */
+  outOfView(world: World): { player?: number; way: Point }[] {
+    const pointed: { player?: number; thing: Point & { r: number } }[] = world.powerUps.slice(0, 1).map((thing) => ({ thing }));
+    if (isCrowd(world)) for (const s of world.ships) if (s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id))) pointed.push({ player: s.player, thing: s });
+    return pointed.flatMap(({ player, thing }) => {
+      const way = wayOut(this.arena, this.view, window.innerWidth, window.innerHeight, thing);
+      return way ? [{ player, way }] : [];
     });
-    return apart(spots, { width: window.innerWidth, height: window.innerHeight }, smallTouchScreen(), taken, this.edgeRoom(world, 'ship'));
   }
 
   /** Largest visible height that never shows more than one copy of the arena. */

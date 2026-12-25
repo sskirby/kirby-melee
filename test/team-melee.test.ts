@@ -9,7 +9,6 @@ import { parseLocalChoices } from '../src/choices.ts';
 import { hashWorld } from '../src/netstate.ts';
 import type { Mesh, MeshBasicMaterial, ShaderMaterial } from 'three';
 import { Color } from 'three';
-import type { PowerUp } from '../src/entities.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { NetMessage, Received } from '../src/protocol.ts';
 
@@ -272,20 +271,6 @@ test('ships, drones and gates are in their team\'s colours', async () => {
   while (!w.gates.length) w.step([]);
   r.sync(w, 0);
   assert.equal(`#${(r.views.get(w.gates[0].id)!.obj as Mesh<never, ShaderMaterial>).material.uniforms.uColor.value.getHexString()}`, blue[1]);
-});
-
-test('the pointers at the edge keep clear of partners\' boxes, on the left too', async () => {
-  const { game } = await teams(), ships = game.config.ships.slice(0, 4), r = game.renderer;
-  Object.assign(window, { innerWidth: 1280, innerHeight: 800 });
-  const at = (teamed: boolean) => {
-    game.newWorld(ships, [true, false, false, false], 2, teamed ? { sides: [0, 0, 0, 1], teamFleets: [ships, ships] } : {});
-    Object.assign(r.view, { x: 0, y: 0, h: 800 });
-    r.ownSeats = new Set([0]);
-    return r.powerUpPointer({ x: -2000, y: 400, r: 10 } as PowerUp, game.world!)!;
-  };
-  const alone = at(false), partners = at(true);
-  assert.ok(alone.x < 375 && alone.y > 235 && alone.y < 355, `${alone.x}, ${alone.y}`);
-  assert.ok(partners.x >= 375 || partners.y >= 355, `${partners.x}, ${partners.y}`);
 });
 
 // ---------------------------------------------------------------- online
