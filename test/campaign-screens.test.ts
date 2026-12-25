@@ -278,6 +278,7 @@ test('End turn takes holding for no battle, and can be held soon after coming to
   p.press('Space');
   p.press('Escape');
   p.game.quitMatch();
+  p.press('Enter');
   p.tick(60);
   assert.ok(p.game.choosing && c.state.battle);
   assert.equal(p.all('id="map-end"').length, 0);
