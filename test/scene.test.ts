@@ -804,16 +804,44 @@ test('on a phone, the pointers of a melee have the room of arrows, and the one t
   [[0, 0], [1500, 40], [1500, 60], [0, 100]].forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
   Object.assign(r.view, { x: 0, y: 0, h: 800 });
   const [one, two] = r.shipPointers(w, null);
-  assert.equal(667 - one.x, 40);
+  assert.equal(667 - one.x, 24);
   assert.ok(Math.abs(one.y - two.y) >= 24);
   const box = r.powerUpPointer({ x: 1500, y: 40, r: 10 } as PowerUp, w)!;
-  assert.equal(667 - box.x, 80);
+  assert.equal(667 - box.x, 40);
   const high = r.powerUpPointer({ x: 1500, y: 700, r: 10 } as PowerUp, w)!;
   assert.ok(667 - high.x > 200, 'clear of the boxes at the right');
   Object.assign(w.ships[2], { x: 0, y: 1200 });
   Object.assign(w.ships[1], { x: 600, y: 1200 });
   const above = r.shipPointers(w, null);
-  assert.deepEqual(above.map((p) => p.y), [75, 75], 'side by side, as arrows');
+  assert.deepEqual(above.map((p) => p.y), [70, 70], 'side by side, as arrows');
+  // A ship with a power-up at work has a taller box.
+  w.ships[3].boost = { what: w.game.powerUps.kinds[1], t: 5, duration: 5 };
+  assert.deepEqual(r.shipPointers(w, null).map((p) => p.y), [88, 88]);
+  w.ships[3].boost = null;
+  // At the foot of the screen, one over the other, or above the bar of a replay.
+  const below = () => r.shipPointers(w, null).map((p) => 375 - p.y);
+  Object.assign(w.ships[1], { x: 0, y: -1200 });
+  Object.assign(w.ships[2], { x: 0, y: -1200 });
+  assert.deepEqual(below(), [24, 48]);
+  r.foot = 'timeline';
+  assert.deepEqual(below(), [118, 142]);
+  r.foot = 'free';
+  // Whoever watches has two boxes on each side.
+  const left = () => r.powerUpPointer({ x: -1500, y: 300, r: 10 } as PowerUp, w)!;
+  assert.ok(left().x < 230 && left().y < 155);
+  r.ownSeats = new Set();
+  assert.ok(left().x >= 230 || left().y >= 155, `${left().x}, ${left().y}`);
+});
+
+test('on a phone the pointers know what is at the foot of the screen, and the buttons of the practice range', async () => {
+  const { game: k } = await openGame({ touch: true }), { ships } = k.config, r = k.renderer;
+  Object.assign(window, { innerWidth: 667, innerHeight: 375 });
+  const y = (to: number) => { Object.assign(r.view, { x: 0, y: 0, h: 800 }); return r.powerUpPointer({ x: 0, y: to, r: 10 } as PowerUp, k.world!)!.y; };
+  k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [false, false], seed: 2 });
+  k.show(0, true);
+  assert.deepEqual([y(1200), y(-1200)], [70, 375 - 24], 'two computers: nothing is there');
+  k.newWorld(ships.slice(0, 2), [true, false], 2, { practice: true });
+  assert.equal(y(1200), 112);
 });
 
 test('a klaw goes out on its chain with its jaws open, shuts them on what it catches, and is back on the crane at the end', async () => {
