@@ -464,6 +464,96 @@ test('an ark that loses to a patrol gets away beside it, and one without ships i
   assert.deepEqual(spot(p), [4, 2]);
 });
 
+test('moving onto ships of the Dominion is an attack on them, and nothing gets past them without one', () => {
+  const at = { row: 4, col: 3 }, fresh = () => galaxy([{ ...at, goal: { row: 4, col: 8 } }]), c = fresh();
+  assert.ok(!c.reach.has(4 * shipped.map.width + 4), 'the hex behind them is too far to go around them');
+  assert.ok(c.canMove({ row: 3, col: 3 }));
+  assert.equal(c.move(at), true);
+  assert.deepEqual([c.state.battle, c.caughtBy, c.state.acted, c.battle!.teamFleets[1].map((s) => s.id)], [{ option: 0 }, null, true, ['iron_swarm']]);
+  assert.ok(parseCampaign(JSON.stringify(c.state), c.rules, ships)!.battle);
+  assert.equal(c.settle([[8, 12], [0]]).metal, 20);
+  assert.deepEqual([c.state.places, spot(c.state.ark), c.movesLeft], [[], [4, 3], 0]);
+  const lost = fresh();
+  lost.move(at);
+  lost.settle([[0, 0], [5]]);
+  assert.deepEqual([spot(lost.state.ark), lost.state.places.length], [[4, 2], 1], 'it falls back to where it came from');
+  const beaten = fresh();
+  beaten.state.places[0].guards = [[]];
+  assert.deepEqual([beaten.move({ row: 4, col: 4 }), beaten.state.battle], [true, null], 'nobody is left there');
+});
+
+test('an ark that runs into ships of the Dominion in the dark has to fight them there', () => {
+  const c = galaxy([{ row: 4, col: 3 }], { seen: [] });
+  assert.ok(c.canMove({ row: 4, col: 4 }), 'which gives nothing away');
+  const way = c.reach.get(4 * shipped.map.width + 4)!;
+  Object.assign(c.state.places[0], { row: way[0].row, col: way[0].col });
+  assert.equal((c.move({ row: 4, col: 4 }) as Outcome).met, true);
+  assert.deepEqual([spot(c.state.ark), c.state.moved, c.state.battle], [spot(way[0]), 1, { option: 0 }]);
+});
+
+test('an ark without ships can\'t go onto ships of the Dominion or past them, but it can leave them', () => {
+  const at = { row: 4, col: 3 }, c = galaxy([{ ...at, goal: at }, { kind: 'mine', row: 3, col: 2 }], { fleet: [] });
+  assert.deepEqual([c.canMove(at), c.move(at), c.canMove({ row: 4, col: 4 }), c.state.moved], [false, false, false, 0]);
+  assert.ok(c.canMove({ row: 3, col: 2 }), 'a place with guards is no such thing');
+  c.state.ark = at;
+  assert.equal(c.move({ row: 4, col: 4 }), true);
+  const dark = galaxy([{ row: 4, col: 4 }], { fleet: [], seen: [] });
+  assert.ok(dark.canMove({ row: 4, col: 4 }), 'which gives nothing away');
+  assert.equal((dark.move({ row: 4, col: 4 }) as Outcome).blocked, 'Patrol');
+  assert.deepEqual([hexDistance(dark.state.ark, { row: 4, col: 4 }), dark.state.moved, dark.state.battle, dark.isSeen({ row: 4, col: 4 })], [1, 1, null, true]);
+});
+
+test('an attack beside a star begins at once, and leaves no swing round it', () => {
+  const c = galaxy([{ row: 4, col: 3 }], { terrain: [{ kind: 'star', hexes: [{ row: 4, col: 4 }] }] }, { terrain: shipped.terrain });
+  assert.equal(c.move({ row: 4, col: 3 }), true);
+  assert.deepEqual([c.state.battle, c.state.swung], [{ option: 0 }, undefined]);
+});
+
+test('ships in the way of a quest don\'t keep the ark from its own battle after theirs', () => {
+  const at = { row: 4, col: 3 }, c = galaxy([at], { quests: [{ id: 'last-duel', ship: 'kharr_raptor', step: 0, at, until: 1 }] });
+  assert.equal(c.move(at), true);
+  c.settle([[8, 12], [0]]);
+  assert.equal(c.movesLeft, 0, 'it goes no further');
+  assert.equal(c.fightFor(c.state.quests![0]), true);
+});
+
+test('ships that catch the ark where a quest goes on cost it nothing of the turn', () => {
+  const at = { row: 4, col: 2 }, c = galaxy([{ row: 4, col: 3, goal: at }], { quests: [{ id: 'last-duel', ship: 'kharr_raptor', step: 1, at, until: 9, guards: [] }] });
+  assert.equal((c.endTurn() as DominionNews).caught, true);
+  c.settle([[8, 12], [0]]);
+  assert.equal(c.movesLeft, 2);
+});
+
+test('what came of a quest is told before the battle with the ships that are there', () => {
+  const at = { row: 4, col: 3 }, card = shipped.quests.list.find((q) => q.id === 'smugglers-run')!, list = [{ ...card, steps: card.steps.slice(0, 1), gives: { metal: 45 } }];
+  const c = galaxy([at], { quests: [{ id: card.id, step: 0, at, until: 9 }] }, { quests: { ...shipped.quests, list } }), came = c.move(at) as Outcome;
+  assert.deepEqual([came.met, came.metal, came.quests, c.state.battle], [true, 45, [{ id: card.id, how: 'done' }], { option: 0 }]);
+});
+
+test('the ark goes onto the flagship\'s hex only to attack it, and never past it', () => {
+  const flagship = { row: 4, col: 3 }, c = galaxy([], { flagship, seen: [] }), bare = galaxy([], { flagship, seen: [], fleet: [] });
+  assert.deepEqual([bare.canMove(flagship), bare.canMove({ row: 4, col: 4 }), c.canMove({ row: 4, col: 4 })], [false, false, false]);
+  assert.deepEqual([c.move(flagship), c.state.battle], [true, 'flagship']);
+  const theirs = c.battle!.teamFleets[1].map(() => 5);
+  c.settle([[0, 0], theirs]);
+  assert.deepEqual([spot(c.state.ark), c.state.over], [[4, 2], null]);
+});
+
+test('an ark that loses a battle doesn\'t fall back onto ships that have come there since', () => {
+  for (const crew of [[0, 0], [5, 0]]) {
+    const c = galaxy([{ row: 4, col: 2 }, { kind: 'mine', row: 5, col: 2 }], { ark: { row: 5, col: 2 }, from: { row: 4, col: 2 } });
+    assert.equal(c.act(0), 'battle');
+    c.settle([crew, [5]]);
+    assert.deepEqual([!!c.foesAt(c.state.ark), hexDistance(c.state.ark, { row: 4, col: 2 }), hexDistance(c.state.ark, { row: 5, col: 2 }), c.state.from], [false, 1, 2, c.state.ark]);
+  }
+});
+
+test('of two ways as short the ark takes the one without a signal on it', () => {
+  const c = galaxy([{ row: 2, col: 1 }], { seen: [] }, { ark: { ...shipped.ark, moves: 3 } });
+  assert.equal(c.move({ row: 1, col: 1 }), true);
+  assert.deepEqual([spot(c.state.ark), c.state.battle], [[1, 1], null]);
+});
+
 test('patrols go for the ark once the alarm is high, as far as they know where it is', () => {
   const at = { row: 4, col: 6 }, before = galaxy([{ ...at, goal: { row: 8, col: 9 } }], { ark: { row: 4, col: 4 }, alarm: 5 });
   before.endTurn();

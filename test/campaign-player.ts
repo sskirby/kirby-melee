@@ -66,7 +66,7 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
   const goal = goals.sort((a, b) => hexDistance(state.ark, a) - hexDistance(state.ark, b))[0] ?? { row: state.ark.row, col: Math.min(c.rules.map.width - 1, state.ark.col + 2) };
   for (let far = wayFrom(c, goal), i = 0; i < 2; i++) { // (a second time, past a star)
     const step = hexesOf(c.rules.map).filter((h) => c.canMove(h)).sort((a, b) => far(a) - far(b))[0];
-    if (step && far(step) < far(state.ark)) c.move(step);
+    if (step && far(step) < far(state.ark)) { c.move(step); fight(); } // (if it goes for ships of the Dominion, or runs into them)
   }
   const [job] = questsHere(c);
   if (job) { choose(c, job, 0); lend(c, job, state.fleet.at(-1)?.id ?? ''); c.fightFor(job); fight(); }

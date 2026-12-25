@@ -410,6 +410,7 @@ campaign has a new map. It is saved in the browser after every step, and goes on
   One that you fly counts down 3, 2, 1, Go! first (`countdown` in `config/campaign.json`). A battle that you leave halfway begins again.
 - **The Dominion moves too.** Its patrols go one hex a turn. Where the map is uncovered you see them, and dots show where they are headed. With more alarm, raiders
   set out to take back places you hold, and later the patrols come for the ark. If they catch it, you have to fight them. Meet raiders on their way, or be at the place with your fleet.
+  The ark can't slip past any of these ships either, nor past the flagship: moving onto them starts a battle, and without a ship in your fleet it can't go there at all.
 - **The flagship** waits at the far side with far more crew and energy than any other ship. Some planets weaken it once they are free. Whatever you do raises the
   **alarm**: when it is full, the flagship comes for you, and the ark is lost if your fleet is.
 
