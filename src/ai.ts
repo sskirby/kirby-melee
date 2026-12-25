@@ -426,7 +426,7 @@ export class AIPilot {
    */
   mayUse(slot: Slot, sit: Situation): boolean {
     const s = this.ship, ab = s.cfg[slot];
-    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || s.charging?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
+    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (s.charging?.slot === slot && s.charging.ab.firesOnRelease) || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
       || (ab?.type === 'projectile' && !!ab.tether && whirledRocks(this.world, s, ab).length > 0);
   }
 
@@ -445,11 +445,11 @@ export class AIPilot {
     const atRock = !sit.danger && this.avoidAsteroids(sit, steer);
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
-    // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy.)
-    if (sit.fetch && !sit.danger && !s.charging && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
+    // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy. One that is held once it is charged can wait.)
+    if (sit.fetch && !sit.danger && !(s.charging && !isHeldReady(s.charging)) && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
 
     // (A beam that fires on release is let go at a rock once it is charged.)
-    out.primary = atRock ? !(s.charging?.slot === 'primary' && s.charging.t <= 0) : this.mayUse('primary', sit) && this.want('primary', sit);
+    out.primary = atRock ? !(s.charging?.slot === 'primary' && isHeldReady(s.charging)) : this.mayUse('primary', sit) && this.want('primary', sit);
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
     // Of two held abilities the primary's runs, so let go of it for a secondary that burns.
     if (out.secondary && s.cfg.primary?.type === 'channel' && !(s.cfg.primary.damagePerSecond > 0) && s.cfg.secondary?.type === 'channel' && s.cfg.secondary.damagePerSecond > 0) out.primary = false;
@@ -782,7 +782,7 @@ export class AIPilot {
         return this.stoppedByShield(ab, sit, ab.holdCharge ? ab.holdCharge.maxTime * CHARGED_ENOUGH : 0);
       }
       case 'beam':
-        if (s.charging?.ab === ab) return false; // see wantHeldBeam
+        if (ab.firesOnRelease && s.charging?.ab === ab) return false; // see wantHeldBeam
         if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
         return guard > ab.chargeTime && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
       case 'channel':
@@ -1295,6 +1295,9 @@ function steers(p: Projectile): boolean {
 function harmReach(p: Projectile): number {
   return Math.max(NEAR_MISS_MARGIN, p.triggerRadius, p.explode?.radius ?? 0, p.zone?.radius ?? 0, p.flak?.radius ?? 0, p.well?.radius ?? 0);
 }
+
+/** Is this beam charged, and waiting for its key to be let go? */
+function isHeldReady({ ab, t }: NonNullable<Ship['charging']>): boolean { return ab.firesOnRelease && t <= 0; }
 
 function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility | ChannelAbility {
   return !!ab && (ab.type === 'beam' || burns(ab) || (ab.type === 'projectile' && !ab.triggerRadius));

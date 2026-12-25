@@ -109,12 +109,62 @@ test('the glow of a charging lance destroys the enemy shots, missiles and drones
   assert.equal(leaves(glowRadius, t, held)[0], 2, 'still small');
   holds(0.6);
   assert.deepEqual(leaves(glowRadius, t, held), [0, 0], 'charged');
-  assert.deepEqual(leaves(glowRadius * 3, t, held), [2, 1], 'out of its reach');
+  assert.deepEqual(leaves(glowRadius * 6, t, held), [2, 1], 'out of its reach');
   assert.deepEqual(leaves(glowRadius, s, held), [2, 1], 'its own');
   holds(5);
   assert.deepEqual(leaves(glowRadius, t, held), [0, 0], 'for as long as it is held');
   leaves(glowRadius, t, {});
   assert.deepEqual(leaves(glowRadius, t, {}), [2, 1], 'let go');
+});
+
+test('the glow of a lance spares what an ally launched, reaches across the edge of the arena, and sets bombs off', () => {
+  const w = new World(weightless, ['veiled_crescent', 'nova_ascendant', 'iron_swarm'].map(byId), { seed: 2, sides: [0, 0, 1] }), [s, ally, foe] = w.ships;
+  const edge = weightless.arena.width / 2, bolt = ability(byId('starwing_brawler'), 'primary', 'projectile'), nova = ability(byId('nova_ascendant'), 'secondary', 'projectile');
+  Object.assign(s, { x: edge - 5, y: 900, vx: 0, vy: 0, angle: radians(0) });
+  Object.assign(ally, { x: 0, y: -900 }); Object.assign(foe, { x: 300, y: -900 });
+  run(w, 0.6, [{ primary: true }]);
+  const put = (owner: Ship, ab: typeof bolt) => {
+    w.projectiles = []; w.drainEvents();
+    s.crew = s.crewMax;
+    spawnProjectile(w, owner, { x: -edge + 40, y: 900, angle: radians(0), speed: 0, vx: 0, vy: 0, ab, ability: ab });
+    w.step([{ primary: true }]);
+    return { left: w.projectiles.length, hurt: s.crewMax - s.crew };
+  };
+  assert.deepEqual(put(ally, bolt), { left: 1, hurt: 0 });
+  assert.deepEqual(put(foe, bolt), { left: 0, hurt: 0 });
+  assert.deepEqual(put(foe, nova), { left: 0, hurt: nova.explode!.damage });
+});
+
+test('the glow of a lance kills a drone before it can latch on or blow itself up on the hull', () => {
+  for (const drone of ['boarder', 'swarmer'] as const) {
+    const after = (primary: boolean) => {
+      const { w, s, t } = lance({ bCfg: withAbility('ravager_hulk', 'secondary', { drone, count: 1, crewFromShip: false, damage: 3 }) });
+      run(w, 0.6, [{ primary }]);
+      t.energy = 99;
+      assert.ok(w.useAbility(t, 'secondary'));
+      Object.assign(w.drones[0], { x: s.x + s.r, y: s.y, vx: 0, vy: 0 });
+      w.drainEvents();
+      w.step([{ primary }]);
+      return [w.events.some((e) => e.type === 'board'), s.crew < s.cfg.crew];
+    };
+    assert.deepEqual(after(true), [false, false], drone);
+    assert.notDeepEqual(after(false), [false, false], `${drone}, without a glow`);
+  }
+});
+
+test('a lance does the damage of the moment it is let go: a boost that has run out by then no longer counts', () => {
+  const kind = weightless.powerUps.kinds.find((k) => k.damageMultiplier)!;
+  const damage = (atPress: boolean, atRelease: boolean) => {
+    const { w, s, t, holds } = lance({ bCfg: byId('dominion_wedge') });
+    const boost = (on: boolean) => { s.boost = on ? { what: kind, t: 9, duration: 9 } : null; };
+    boost(atPress);
+    holds(0.6);
+    boost(atRelease);
+    w.step([{}]);
+    return t.cfg.crew - t.crew;
+  };
+  const plain = damage(false, false);
+  assert.deepEqual([damage(true, false), damage(false, true)], [plain, Math.round(plain * kind.damageMultiplier!)]);
 });
 
 test('a held lance stops shots at the nose, not from the side', () => {

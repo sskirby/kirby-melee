@@ -276,7 +276,7 @@ export class ShipView implements EntityView<Ship> {
     const onScreen = this.host.waited + world.time;
     this.ownRing?.update(onScreen, cloaked ? ringOpacity / RING_OPACITY : 1, e.angle);
     this.highlight?.update(onScreen, !cloaked, e.angle);
-    this.showCharge(e, world.time);
+    this.showCharge(e, world.time, cloaked);
     this.showWayOut(e, world, cloaked, frameDt);
 
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks
@@ -317,12 +317,12 @@ export class ShipView implements EntityView<Ship> {
     this.arrow.update(way?.heading ?? null, !!way && onTheWayOut(e, way), e.angle, world.time, frameDt);
   }
 
-  /** A charging beam or a held charge shot: a glow at the nose that grows until it fires. */
-  showCharge(e: Ship, time: number): void {
+  /** A charging beam or a held charge shot: a glow at the nose that grows until it fires. A cloaked ship has none, since it would give the ship away. */
+  showCharge(e: Ship, time: number, cloaked: boolean): void {
     const glow = this.model.charge;
-    glow.visible = !!(e.charging || e.holdCharge);
+    glow.visible = !cloaked && !!(e.charging || e.holdCharge);
     const size = this.model.root.scale.x, ahead = (GLOW_AT * e.r) / size;
-    this.bubble?.update(time, glowReach(e) / size, ahead, e.charging ? chargedShare(e.charging) : 0);
+    this.bubble?.update(time, cloaked ? 0 : glowReach(e) / size, ahead, e.charging ? chargedShare(e.charging) : 0);
     if (e.charging) {
       const charged = chargedShare(e.charging);
       glow.material.color.copy(hot(e.charging.ab.color, 3));

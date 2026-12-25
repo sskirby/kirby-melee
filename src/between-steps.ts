@@ -24,7 +24,7 @@ const SWUNG = 0.15;
 const JUMPED = {
   /** How far a flare's front has got. */
   front: (was: number, is: number) => is < was,
-  /** The time a hazard, a cloud, a well or a wall has left. */
+  /** The time a hazard, a cloud, a well or a wall has left, or a beam to charge. */
   t: (was: number, is: number) => is > was,
   /** How far a held beam reaches: it may meet something else. */
   channelLength: (was: number, is: number) => Math.abs(is - was) > PUSH,
@@ -78,6 +78,7 @@ export class BetweenSteps {
     for (const thing of drawables(world)) this.add(thing);
     for (const s of world.ships) {
       if (s.tether) this.add(s.tether);
+      if (s.charging) this.add(s.charging); // (its glow grows with it)
       if (s.channelBounce) this.add(s.channelBounce);
     }
   }

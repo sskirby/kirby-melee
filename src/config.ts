@@ -240,6 +240,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   }
   for (const { id, primary, secondary } of ships) for (const [slot, ab] of Object.entries({ primary, secondary })) {
     if (ab?.type === 'beam' && ab.everyShot && !ab.autoAim) problems.push({ where: `config/ships/${id}.json: ${slot}.everyShot`, message: 'does nothing without autoAim', harmless: true });
+    if (ab?.type === 'beam' && ab.glowRadius > 0 && !ab.chargeTime && !ab.firesOnRelease) problems.push({ where: `config/ships/${id}.json: ${slot}.glowRadius`, message: 'does nothing without chargeTime', harmless: true });
     if (ab?.type === 'channel' && ab.trackArc > 0 && !(ab.damagePerSecond > 0 && !ab.trail)) problems.push({ where: `config/ships/${id}.json: ${slot}.trackArc`, message: 'does nothing without damagePerSecond, or with a trail', harmless: true });
   }
   // A power-up that touches the central body is gone. The smallest body has its orbit nearest.

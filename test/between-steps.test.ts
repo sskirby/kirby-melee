@@ -1,7 +1,8 @@
 // What is drawn between two steps of the simulation (src/between-steps.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { duel, run, weightless } from './arena.ts';
+import { byId, duel, run, weightless } from './arena.ts';
+import { ability } from './helpers.ts';
 import { BetweenSteps } from '../src/between-steps.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { radians } from '../src/angles.ts';
@@ -41,7 +42,10 @@ test('a turn is drawn part-way, the short way round, and so are a flare, a held 
   s.angle = radians(Math.PI - 0.01);
   s.channelLength = 200; s.channelAim = radians(0.1); s.channelBounce = { angle: radians(2), length: 60, on: null };
   s.tether = { target: t, t: 1, reel: 0, minLength: 0, length: 80 };
+  s.charging = { ab: { ...ability(byId('veiled_crescent'), 'primary', 'beam') }, slot: 'primary', t: 0.4 };
   between.remember();
+  s.charging.t = 0.3;
+  assert.ok(Math.abs(drawn(between, 0.5, () => s.charging!.t) - 0.35) < 1e-9, 'a charge');
   s.angle = radians(-Math.PI + 0.01);
   s.channelLength = 204; s.channelAim = radians(0.2); Object.assign(s.channelBounce, { angle: 2.1, length: 64 });
   s.tether.length = 78;

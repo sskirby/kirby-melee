@@ -121,6 +121,8 @@ test('every ship\'s stat card has words for every setting (no [object Object])',
     for (const [label, v] of cardRows(ab)) assert.ok(v === null || typeof v !== 'object', `${s.id} ${ab.type} "${label}" shows an object`);
   }
   const ab = ships.map((s) => s.primary).find((a) => a?.type === 'projectile' && a.returns) as Extract<Ability, { type: 'projectile' }>;
+  const glows = ships.filter((s) => [s.primary, s.secondary].some((one) => one && cardRows(one).some(([label]) => label.startsWith('Glow')))).map((s) => s.id);
+  assert.deepEqual(glows, ['veiled_crescent'], 'no card claims a glow that does nothing');
   const letGo = (patch: object) => cardRows({ ...ab, ...patch }).some(([label]) => label === 'Flies until');
   const zone = { radius: 1, damagePerSecond: 1, duration: 1 }, holdCharge = { maxTime: 1, maxMultiplier: 2 };
   assert.deepEqual([{ burstOnRelease: true, zone }, { burstOnRelease: false, zone }, { burstOnRelease: true }, { burstOnRelease: true, zone, holdCharge }].map(letGo), [true, false, false, false], 'only a shot that letting go ends');
