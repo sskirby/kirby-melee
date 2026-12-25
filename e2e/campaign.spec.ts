@@ -27,6 +27,11 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#map-move').click();
   expect(await ark()).toEqual(to);
   await page.locator('#map-end').click();
+  // The button that was clicked doesn't take the Space that is meant for the map, and the page doesn't scroll by it.
+  await page.evaluate(() => addEventListener('keydown', (e) => { document.title = `${e.code} ${e.defaultPrevented}`; }, { once: true }));
+  await page.keyboard.press('Space');
+  await expect(page).toHaveTitle('Space true');
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.turn)).toBe(2);
   // A ship that turns up under the mouse after a click, as one that caught the ark, shows its card only once the mouse moves.
   const end = (await page.locator('#map-end').boundingBox())!, tip = page.locator('#ship-tip');
   await page.evaluate(({ x, y, width, height }) => {

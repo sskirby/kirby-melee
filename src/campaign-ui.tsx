@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './input.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, outcomeText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, mayEndTurn, outcomeText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
 import { cardOf, questsOf, questText, stepOf } from './quests.ts';
@@ -85,7 +85,9 @@ export function CampaignScreen({ g }: GameProps) {
       <TopBar g={g} c={c} />
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
-        <aside id="map-panel" className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
+        {/* (A button that was clicked keeps the focus, and would get the Space or Enter that is meant for the map.) */}
+        <aside id="map-panel" onClick={(e) => { const { activeElement: b } = document; if (e.detail && b instanceof HTMLButtonElement && b.contains(e.target as Node)) b.blur(); }}
+               className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
           {g.buildList ? <BuildList g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
@@ -133,6 +135,11 @@ function GalaxyMap({ g, c }: MapProps) {
   useEffect(() => reveal(cursor), [cursor.row, cursor.col]);
   const players = g.config.controls.players;
   useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
+  useEffect(() => {
+    const noScroll = (e: KeyboardEvent) => { if (e.code === 'Space' && e.target === document.body && !g.sidePage) e.preventDefault(); }; // (it does what there is to do)
+    window.addEventListener('keydown', noScroll);
+    return () => window.removeEventListener('keydown', noScroll);
+  }, [g]);
   return (
     <div ref={room} id="map-room" className="flex min-h-0 min-w-0 flex-1 overflow-auto">
       <canvas ref={canvas} id="map" role="img" aria-label="Map of the galaxy" className="m-auto block flex-none cursor-pointer"
@@ -144,13 +151,13 @@ function GalaxyMap({ g, c }: MapProps) {
     </div>);
 }
 
-const ActionButton = ({ g, a, main }: GameProps & { a: MapAction; main: boolean }) => (
-  <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.onMap(a.run)}>{a.label}{main && !g.touchUi && <small> (Enter)</small>}</Button>);
+/** `hotkey`: the key that does it too (Game.campaignKeys). */
+const ActionButton = ({ g, a, main, hotkey }: GameProps & { a: MapAction; main: boolean; hotkey?: 'Space' | 'Enter' }) => (
+  <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.onMap(a.run)}>{a.label}{hotkey && !g.touchUi && <small> ({hotkey})</small>}</Button>);
 
 /** What is known of the hex under the cursor, what can be done, and the fleet. */
 function HexPanel({ g, c }: MapProps) {
   const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id)), actions = actionsAt(c, g.cursor), why = whyNot(c, g.cursor), said = news(g), boss = sameHex(g.cursor, c.state.flagship);
-  const mayEnd = !c.hunted && !c.state.battle && !c.state.over;
   return (
     <>
       <div id="hex-info">
@@ -168,8 +175,8 @@ function HexPanel({ g, c }: MapProps) {
       {why && <Hint className="text-sm phone:text-2xs">{why}</Hint>}
       {c.choices.length > 0 && !c.state.battle && <Button id="map-improve" className="self-start border-gold! text-gold" onClick={() => g.showImprovements('')}>Choose an improvement</Button>}
       <div className="flex flex-wrap gap-2 phone:gap-1.5">
-        {actions.map((a, i) => <ActionButton key={a.id} g={g} a={a} main={!i} />)}
-        {mayEnd && <ActionButton g={g} a={END_TURN} main={!actions.length} />}
+        {actions.map((a, i) => <ActionButton key={a.id} g={g} a={a} main={!i} hotkey={i ? undefined : 'Space'} />)}
+        {mayEndTurn(c) && <ActionButton g={g} a={END_TURN} main={!actions.length} hotkey="Enter" />}
         {!c.state.battle && <Button id="map-build" onClick={() => g.showBuildList(true)}>Build ships</Button>}
       </div>
       {said && <p id="map-news" className="m-0 text-gold">{said}</p>}

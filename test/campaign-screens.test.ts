@@ -68,14 +68,14 @@ test('a campaign goes on where it was after the page is closed, and one that can
   assert.equal((await openGame({ saved: { [KEPT]: '{"seed":' } })).game.keptCampaign, null);
 });
 
-test('the keys move over the map, and Enter goes there', async () => {
+test('the keys move over the map, and Space goes there', async () => {
   const { p, c } = await campaign(), { row, col } = c.state.ark;
   p.press('KeyD');
   assert.deepEqual(p.game.cursor, { row, col: col + 1 });
   assert.match(p.buttons('map-panel')[0], /^Move here/);
   p.press('KeyS');
   p.press('KeyW');
-  p.press('Enter');
+  p.press('Space');
   assert.deepEqual(c.state.ark, { row, col: col + 1 });
   assert.equal(p.game.mapCursor, null, 'on to where the ark is');
   for (let i = 0; i < 30; i++) p.press('KeyA');
@@ -88,6 +88,22 @@ test('Enter ends the turn where there is nothing to do', async () => {
   p.press('Enter');
   assert.equal(c.state.turn, 2);
   assert.match(p.text('campaign'), /Turn 2/);
+});
+
+test('Enter ends the turn whatever there is to do, and Space never does', async () => {
+  const { p, c } = await campaign(), { ark } = c.state;
+  p.press('Space');
+  assert.equal(c.state.turn, 1, 'nothing to do here');
+  p.press('KeyD');
+  assert.deepEqual(p.buttons('map-panel').slice(0, 2), ['Move here (Space)', 'End turn (Enter)']);
+  p.press('Enter');
+  assert.deepEqual([c.state.turn, c.state.ark], [2, ark]);
+  c.state.places = [];
+  p.press('KeyD');
+  p.press('Space');
+  p.press('Space');
+  p.press('Space');
+  assert.deepEqual([c.state.turn, c.state.ark.col], [2, ark.col + 2], 'however often it is pressed');
 });
 
 test('building ships: what each takes, until the docks are full', async () => {
@@ -145,7 +161,7 @@ test('what a place gives is not told until the ark has been there, on the map or
 
 test('a battle won: the ships that are lost are gone, crew stays as it is, and the planet is held', async () => {
   const { p, c } = await campaign(), planet = arkAt(p, c, 'planet'), foes = planet.guards[0].length;
-  p.press('Enter');
+  p.press('Space');
   const { game } = p, world = game.world!;
   assert.deepEqual([game.state, game.overlay, world.ships.length], ['playing', null, 3 + foes]);
   assert.deepEqual(world.ships.map((_, i) => game.playerName(i)).slice(0, 4), ['You', 'Wing 2', 'Wing 3', 'Dominion 1']);
@@ -168,7 +184,7 @@ test('a battle won: the ships that are lost are gone, crew stays as it is, and t
 
 test('a battle that nobody survives says so, and the way is clear', async () => {
   const { p, c } = await campaign(), planet = arkAt(p, c, 'planet');
-  p.press('Enter');
+  p.press('Space');
   lose(p, ...p.game.world!.ships.keys());
   assert.match(p.text('over'), /^Nobody is left ?The ark falls back, without a ship left\. Build more\./);
   assert.deepEqual([c.state.fleet, planet.guards[0], planet.held], [[], [], false]);
@@ -179,7 +195,7 @@ test('a battle won against a ship that the ark can\'t build says how many scans 
   station.guards = [['mire_leech']];
   p.game.render();
   assert.match(p.text('campaign'), /Scans: 0 of 2/);
-  p.press('Enter');
+  p.press('Space');
   lose(p, 3);
   assert.match(p.text('over'), /Scans: Mire Leech 1 of 2\. ?There is an improvement to choose for one of your blueprints\./);
   p.press('Enter');
@@ -230,7 +246,7 @@ test('the list of improvements never stands in the way of a battle, a hex, or th
   p.game.pointAt({ row: 0, col: 0 });
   assert.equal(p.game.improving, null, 'a click on the map closes it');
   p.game.pointAt(planet);
-  p.press('Enter');
+  p.press('Space');
   p.press('Escape');
   p.game.quitMatch();
   p.game.setMode('campaign');
@@ -275,7 +291,7 @@ test('a quest from the call to its end: the panel says what to do next, where, a
   p.game.render();
   assert.match(p.text('hex-info'), /Smuggler's run.*Take this across for me.*Time ?5 turns/);
   assert.match(p.text('announcer'), /Time: 5 turns/);
-  p.press('Enter');
+  p.press('Space');
   assert.match(p.text('announcer'), /Smuggler's run: taken on\./);
   const [q] = c.state.quests!;
   assert.match(p.text('quests'), /Your quests, 1 of 2 ?Smuggler's run ?5 turns left ?Bring the cargo across/);
@@ -284,14 +300,14 @@ test('a quest from the call to its end: the panel says what to do next, where, a
   assert.match(p.text('hex-info'), /^Smuggler's run ?Bring the cargo across/);
   Object.assign(c.state, { ark: { row: q.at.row, col: q.at.col - 1 }, moved: 0, acted: false });
   p.game.render();
-  p.press('Enter');
+  p.press('Space');
   assert.match(p.text('hex-info'), /Hand it over ?The buyer pays in metal\. ?Open it/);
   assert.match(p.text('announcer'), /Hand it over: The buyer pays in metal\. Open it: /);
   c.state.turn = q.until;
   p.game.render();
   assert.match(p.text('quests'), /Last turn/);
   const { metal } = c.state;
-  p.press('Enter');
+  p.press('Space');
   assert.deepEqual([c.state.metal, c.state.quests], [metal + 45, []]);
   assert.equal(p.text('map-news'), 'Smuggler\'s run: done. You got 45 metal.');
   assert.ok(!p.html('id="campaign"').includes('id="quests"'));
@@ -303,7 +319,7 @@ test('lending a ship, and what the panel says of a quest that can\'t go on', asy
   const [mine] = c.state.fleet;
   p.game.render();
   assert.match(p.text('hex-info'), new RegExp(`We carry food to ${planet.name}`));
-  p.press('Enter');
+  p.press('Space');
   c.state.fleet = [mine];
   p.game.render();
   assert.match(p.text('campaign'), /You can't lend your last ship/);
@@ -311,7 +327,7 @@ test('lending a ship, and what the panel says of a quest that can\'t go on', asy
   c.state.fleet.push({ id: 'chrome_raider', crew: 5 });
   p.game.render();
   assert.equal(p.text('map-lend-iron_swarm'), 'Lend the Iron Swarm');
-  p.press('Enter');
+  p.press('Space');
   assert.match(p.text('quests'), /Back in 3 turns ?The Chrome Raider is away\./);
   assert.match(p.text('hex-info'), /^Empty space/, 'nothing to do for it there meanwhile');
   for (let i = 0; i < 3; i++) { c.state.places = c.state.places.filter((x) => !c.kindOf(x).moves); p.game.onMap((x) => x.endTurn()); }
@@ -327,11 +343,11 @@ test('the battle of a quest is flown from the map, and losing it is told', async
   call.quest = { id: 'borrowed-wings', ship: 'mire_leech' };
   p.game.render();
   assert.match(p.text('hex-info'), /coming for our Mire Leech/);
-  p.press('Enter');
+  p.press('Space');
   c.state.fleet = [];
   p.game.render();
-  assert.equal(p.text('map-quest-borrowed-wings'), 'Fly it (Enter)', 'also without a ship of its own');
-  p.press('Enter');
+  assert.equal(p.text('map-quest-borrowed-wings'), 'Fly it (Space)', 'also without a ship of its own');
+  p.press('Space');
   assert.equal(p.game.world!.ships[0].cfg.id, 'mire_leech');
   lose(p, 0);
   assert.match(p.text('over'), /Borrowed wings: The Mire Leech is gone\./);
@@ -357,7 +373,7 @@ test('a quest\'s hex says who is there now, and that a battle takes ships', asyn
   c.state.ark = quest.at;
   p.game.render();
   assert.match(p.text('hex-info'), /^Old friends/);
-  assert.equal(p.text('map-quest-old-friends'), 'Win it back (Enter)');
+  assert.equal(p.text('map-quest-old-friends'), 'Win it back (Space)');
   c.state.fleet = [];
   p.game.render();
   assert.match(p.text('campaign'), /You have no ships to fight with/);
@@ -379,7 +395,7 @@ test('a duel that is won is won, even if both ships are gone; and docks don\'t k
   c.state.quests = [{ id: 'last-duel', ship: 'kharr_raptor', step: 1, at: { ...c.state.ark }, until: 9, guards: [] }];
   p.game.render();
   assert.match(p.text('fleet'), new RegExp(`Your fleet, ${c.rules.ark.docks + 2} ships with ${c.rules.ark.docks} docks`));
-  p.press('Enter');
+  p.press('Space');
   lose(p, 0, 1);
   assert.deepEqual(p.game.world!.winners(), []);
   assert.match(p.text('over'), /Battle won/);
@@ -395,10 +411,10 @@ test('names stand in all of a quest\'s texts and buttons, and a called-off quest
   const q = { id: 'last-duel', ship: 'kharr_raptor', target: { row: planet.row, col: planet.col }, step: 1, at: { row: call.row, col: call.col }, until: c.state.turn, guards: [] };
   c.state.quests = [q];
   p.game.render();
-  assert.equal(p.text('map-quest-last-duel'), `Win the Kharr Raptor at ${planet.name} (Enter)`);
+  assert.equal(p.text('map-quest-last-duel'), `Win the Kharr Raptor at ${planet.name} (Space)`);
   q.step = 2;
   p.game.render();
-  assert.equal(p.text('map-quest-last-duel-0'), `Give the Kharr Raptor to ${planet.name} (Enter)`);
+  assert.equal(p.text('map-quest-last-duel-0'), `Give the Kharr Raptor to ${planet.name} (Space)`);
   p.game.onMap((x) => x.endTurn());
   assert.match(p.text('map-news'), new RegExp(`The last duel: The Kharr Raptor has left ${planet.name}\\.`));
   Object.assign(c.state, { quests: [{ ...q, until: 99 }], alarm: c.rules.alarm.max - 0.1, battle: null });
@@ -425,7 +441,7 @@ test('the crew flies in the player\'s place, if they say so', async () => {
   p.game.setCrewFlies(true);
   assert.doesNotMatch(p.text('fleet'), /You\b/);
   arkAt(p, c, 'planet');
-  p.press('Enter');
+  p.press('Space');
   assert.equal(p.game.playerName(0), 'Wing 1');
   const { x, y } = p.game.world!.ships[0];
   p.tick(120);
@@ -436,7 +452,7 @@ test('the crew flies in the player\'s place, if they say so', async () => {
 test('a battle that is left half way waits on the map', async () => {
   const { p, c } = await campaign();
   arkAt(p, c, 'planet');
-  p.press('Enter');
+  p.press('Space');
   p.tick(30);
   p.press('Escape');
   assert.match(p.text('pause'), /Leave the battle/);
@@ -444,9 +460,9 @@ test('a battle that is left half way waits on the map', async () => {
   assert.equal(p.game.state, 'menu');
   p.tick(60);
   p.press('Enter');
-  assert.deepEqual(p.buttons('map-panel').slice(0, 1), ['Fly the battle (Enter)']);
+  assert.deepEqual(p.buttons('map-panel').slice(0, 1), ['Fly the battle (Space)']);
   p.tick(60);
-  p.press('Enter');
+  p.press('Space');
   assert.equal(p.game.state, 'playing');
 });
 
@@ -455,7 +471,7 @@ test('the flagship beaten wins the campaign, and the next one is new', async () 
   c.state.ark = { ...c.state.flagship };
   p.game.render();
   assert.match(p.buttons('map-panel')[0], /^Attack the flagship/);
-  p.press('Enter');
+  p.press('Space');
   const { ships, sides } = p.game.world!;
   assert.ok(ships[3].cfg.crew > 100, 'stronger than the ship it is made of');
   lose(p, ...ships.flatMap((_, i) => (sides[i] ? [i] : [])));
@@ -472,7 +488,7 @@ test('the alarm full and no ship left: the ark is lost without a battle', async 
   const { p, c } = await campaign(), cues: string[] = [];
   p.game.playResult = (cue) => cues.push(cue);
   arkAt(p, c, 'planet'); // a battle before it, which isn't what the result is about
-  p.press('Enter');
+  p.press('Space');
   lose(p, ...p.game.world!.ships.keys());
   p.tick(60);
   p.press('Enter');
@@ -481,7 +497,7 @@ test('the alarm full and no ship left: the ark is lost without a battle', async 
   p.game.render();
   let cleared = false;
   p.game.renderer.reset = () => { cleared = true; };
-  p.press('Enter');
+  p.press('Space');
   assert.ok(cleared, 'the ships of the last battle are gone from behind the result');
   assert.match(p.text('over'), /^The ark is lost/);
   assert.doesNotMatch(p.text('over'), /Your fleet|Watch replay/);
@@ -493,7 +509,10 @@ test('the alarm full and no ship left: the ark is lost without a battle', async 
 test('Enter and Esc leave the map alone while the ships to build are listed', async () => {
   const { p, c } = await campaign();
   p.game.showBuildList(true);
+  arkAt(p, c, 'planet');
   p.press('Enter');
+  p.press('Space');
+  assert.equal(c.state.battle, null);
   assert.deepEqual([c.state.turn, p.game.buildList], [1, true]);
   p.press('Escape');
   assert.deepEqual([p.game.overlay, p.game.buildList], ['campaign', false]);
@@ -540,7 +559,7 @@ test('a campaign that the rules in use don\'t allow stays kept, and the menu say
 
 test('a battle won while a tweak takes a ship away: the campaign is kept, not begun again', async () => {
   const { p, c } = await campaign(), { game } = p, planet = arkAt(p, c, 'planet'), own = game.config;
-  p.press('Enter');
+  p.press('Space');
   lose(p, ...planet.guards[0].map((_, i) => 3 + i));
   const text = localStorage.getItem(KEPT);
   game.ownConfig = { ...game.ownConfig, ships: own.ships.filter((s) => s.id !== 'chrome_raider') }; // (it waits for the next match)
@@ -639,7 +658,7 @@ test('ships that catch the ark are shown on the map first, and fought from there
   assert.match(p.text('map-panel'), /Caught!.*have caught the ark!/);
   assert.match(p.buttons('map-panel')[0], /^Fight them off/);
   assert.equal(p.all('data-tip-ship').length, patrol.guards[0].length + c.state.fleet.length);
-  p.press('Enter');
+  p.press('Space');
   assert.equal(p.game.state, 'playing');
   lose(p, ...patrol.guards[0].map((_, i) => 3 + i));
   assert.match(p.text('over'), /^Battle won/);

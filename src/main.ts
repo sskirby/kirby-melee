@@ -31,7 +31,7 @@ import { MatchFlow, percent, type HeldAction, type Overlay, type TweakInfo } fro
 import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
 import { isSolo } from './modes.ts';
-import { actionsAt, END_TURN } from './campaign-words.ts';
+import { actionsAt, END_TURN, mayEndTurn } from './campaign-words.ts';
 import { sameHex, type Hex } from './hex.ts';
 import { Portraits } from './portraits.ts';
 import type { Campaign } from './campaign.ts';
@@ -642,9 +642,10 @@ export class Game extends MatchFlow {
     if (this.campaign && (this.campaign.state.ark !== at || this.campaign.caughtBy)) this.mapCursor = null; // on to where the ark is now, or who caught it
   }
 
-  /** On the campaign's map: either player's keys move the cursor, and Enter does what the panel's main button does. */
+  /** On the campaign's map: either player's keys move the cursor, Space does the first thing there is to do there, and Enter ends the turn: apart, so that nobody ends one by mistake. */
   campaignKeys(campaign: Campaign): void {
-    const enter = this.keys.consumeEnter() && !this.buildList && this.improving === null /* which have buttons of their own */, { width, height } = campaign.rules.map; // first, as in pauseKeys
+    const act = this.keys.consumeForScreen('Space'), end = this.keys.consumeEnter(); // first, as in pauseKeys
+    const listed = this.buildList || this.improving !== null /* which have buttons of their own */, { width, height } = campaign.rules.map;
     let { row, col } = this.cursor;
     for (const k of this.config.controls.players) {
       if (this.keys.consumeRepeating(k.left)) col--;
@@ -654,7 +655,7 @@ export class Game extends MatchFlow {
     }
     const to = { row: clamp(row, 0, height - 1), col: clamp(col, 0, width - 1) };
     if (!sameHex(to, this.cursor)) this.pointAt(to);
-    else if (enter) this.onMap((actionsAt(campaign, this.cursor)[0] ?? END_TURN).run);
+    else if (!listed && act) { const [first] = actionsAt(campaign, this.cursor); if (first) this.onMap(first.run); } else if (!listed && end && mayEndTurn(campaign)) this.onMap(END_TURN.run);
   }
 
   // ---------------------------------------------------------------- replay
