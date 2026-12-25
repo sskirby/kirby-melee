@@ -54,6 +54,8 @@ export interface WorldOptions {
    * Whoever loses a ship flies the next that nobody of theirs has flown. Replaces `reserves`.
    */
   teamFleets?: readonly (readonly ShipConfig[])[];
+  /** The last player has no ship yet: theirs comes in when it is called (src/ark-help.ts). For a team that shares its ships. */
+  spareSeat?: boolean;
   /** Armed platforms that circle the central body for one side (default: none). */
   platforms?: PlatformGuard;
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
@@ -197,6 +199,8 @@ export class World {
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
       this.add(this.ships, s);
     });
+    // (It counts as having had the first ship of the fleet, which another seat has: so the fleet has none less.)
+    if (opts.spareSeat) Object.assign(this.ships.at(-1)!, { alive: false, onCall: true, nth: 0, cfg: this.fleets.at(-1)![0] });
     this.camera = game.render.camera;
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
@@ -431,7 +435,7 @@ export class World {
   winners(): number[] { return this.winner === null ? [] : this.ships.filter((s) => s.side === this.winner).map((s) => s.player); }
 
   /** The sides that still have a ship, or one to come. */
-  sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive || shipsToCome(this, s) > 0).map((s) => s.side))]; }
+  sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive || (!s.onCall && shipsToCome(this, s) > 0)).map((s) => s.side))]; }
 
   checkEnd(): void {
     if (this.over) return;

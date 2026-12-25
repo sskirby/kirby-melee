@@ -162,7 +162,8 @@ test('a battle starts with the fleet as it is, and nothing else can be done unti
 test('at most three of a side fight at once', () => {
   const c = there({ places: [guarded()], start: { metal: 0, crew: 0, ships: Array(5).fill('iron_swarm') } });
   c.act(0);
-  assert.deepEqual([c.battle!.sides, c.battle!.teamFleets[0].length], [[0, 0, 0, 1, 1], 5]);
+  assert.deepEqual([c.battle!.sides, c.battle!.teamFleets[0].length], [[0, 0, 0, 1, 1, 0], 5]);
+  assert.ok(c.battle!.spareSeat, 'the last seat is for a ship that the ark sends in early');
 });
 
 test('a battle that is won gives what the place has, and the ships keep the crew they have left', () => {

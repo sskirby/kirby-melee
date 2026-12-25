@@ -138,6 +138,8 @@ export interface Ship extends Body {
   crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
   /** Seconds since it was lost. */
   lostFor: number;
+  /** A seat that nobody has flown from yet, kept for a ship that is called in early (src/ark-help.ts). */
+  onCall?: boolean;
   thrusting: boolean;
   muzzleIndex: number;
 }

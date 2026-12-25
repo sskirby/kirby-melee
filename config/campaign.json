@@ -55,6 +55,10 @@
     "radius": 44, "hp": 26, "height": 330, "orbitSpeed": 6, "turnRate": 90, "aimTurnRate": 14,
     "aimSeconds": 1, "restSeconds": 4, "range": 900, "damage": 4, "width": 14, "color": "#ff6a3c"
   },
+  "help": {
+    "crate": { "name": "Repair crate", "crewShare": 0.5, "seconds": 20, "color": "#5fd68a" },
+    "volley": { "rows": 2, "shells": 11, "spacing": 90, "behind": 500, "damage": 4, "speed": 700, "seconds": 3, "radius": 7, "color": "#8fd8ff" }
+  },
   "aces": {
     "wins": 3, "choices": 3,
     "names": ["Lucky Penny", "Second Chance", "Stubborn Mule", "Last Word", "Paper Tiger", "Old Grudge", "Plan B", "Small Mercy", "Bad Weather", "Loud Neighbor", "Borrowed Time", "Fine Print", "Rusty Halo", "Tall Story", "Early Bird", "Cold Coffee", "Spare Change", "Good Riddance", "Long Shot", "Kind Regards"],

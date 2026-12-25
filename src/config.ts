@@ -116,10 +116,10 @@ export async function fromTweaks(problems: Problem[], readJson: ReadJson): Promi
 }
 
 /** Keys that do nothing, as no key has that name, or that are given two things to do. */
-function uselessKeys({ players, pause, mute, mode, replay }: Config['controls']): Problem[] {
+function uselessKeys({ players, pause, mute, mode, replay, ark }: Config['controls']): Problem[] {
   const keys = [
     ...players.flatMap((keys, i) => boundKeys(keys).map(([use, key]) => [`players[${i}].${use}`, key] as const)),
-    ...Object.entries({ pause, mute, mode, replay }),
+    ...Object.entries({ pause, mute, mode, replay, ark }),
   ];
   const usedBy = new Map<string, string>();
   return keys.flatMap(([use, key]) => {

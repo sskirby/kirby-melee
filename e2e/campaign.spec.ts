@@ -186,6 +186,11 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   const low = (await page.locator('#countdown span').boundingBox())!;
   expect(low.y + low.height, 'and all of it in a very low one').toBeLessThanOrEqual(300);
   await page.setViewportSize(size);
+  // The ark helps once, by mouse: its buttons take no focus, which Space and Enter would press in the fight.
+  await page.getByRole('button', { name: 'Call the ark' }).click();
+  await page.getByRole('button', { name: /^Send in / }).click();
+  await expect(page.locator('#ark-bar')).toHaveCount(0);
+  expect(await page.evaluate(() => [window.kirbyMelee.help, document.activeElement === document.body])).toEqual(['used', true]);
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!;
     w.ships.forEach((s, i) => { if (w.sides[i]) w.damageShip(s, 999); else s.invuln = 99; });

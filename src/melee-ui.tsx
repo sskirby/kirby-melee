@@ -108,7 +108,7 @@ export function OpenSeats({ g }: GameProps) {
  * Partners in a team are under one another: your own on the left, the blue one for a spectator.
  */
 export function sidesOfHud(g: Game, own: readonly number[]): [number[], number[]] {
-  const all = (g.world?.ships ?? []).map((_, i) => i);
+  const all = (g.world?.ships ?? []).flatMap((s, i) => (s.onCall ? [] : [i]));
   if (g.world?.teamed) {
     const { sides } = g.world, left = sides[own[0]] ?? 0, first = [...own, ...all.filter((i) => !own.includes(i))];
     return [first.filter((i) => sides[i] === left), first.filter((i) => sides[i] !== left)];
