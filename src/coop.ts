@@ -1,4 +1,4 @@
-// The gauntlet for two at one keyboard: both fly side by side against ever stronger pairs of computer ships. Each has a
+// The gauntlet for two, at one keyboard or online (src/online.ts): both fly side by side against ever stronger pairs of computer ships. Each has a
 // run of their own (src/gauntlet.ts) with its own crew, upgrades and offers, and the two are won and lost together:
 // a ship that is lost in a fight its partner wins is towed home, and with both gone the run is over.
 //
@@ -66,12 +66,28 @@ export class CoopRun {
   offers(i: number): readonly Offer[] { return this.runs[i].offers.length ? this.runs[i].offers : [{ repair: 0 }]; }
 
   /** Player i settles on an offer, or takes that back by picking it again. Returns whether both have settled: then each gets theirs, and the next fight is on. */
-  pick(i: number, index: number): boolean {
-    if (!this.offers(i)[index]) return false;
-    this.picked[i] = this.picked[i] === index ? null : index;
-    if (this.picked.includes(null)) return false;
-    this.runs.forEach((r, k) => { r.take(this.picked[k]!); this.picked[k] = null; });
+  pick(i: number, index: number): boolean { return this.settle(i, this.picked[i] === index ? null : index) && this.take() !== null; }
+
+  /** Player i settles on this offer, or on none yet. False if there is no such offer. */
+  settle(i: number, index: number | null): boolean {
+    if (index !== null && !this.offers(i)[index]) return false;
+    this.picked[i] = index;
     return true;
+  }
+
+  /** Each gets what they have settled on, once both have: which offers those were. Null before that. */
+  take(): [number, number] | null {
+    const [a, b] = this.picked;
+    if (a === null || b === null) return null;
+    [a, b].forEach((index, i) => { this.runs[i].take(index); this.picked[i] = null; });
+    return [a, b];
+  }
+
+  /** What a computer flying for player i settles on: repairs with less than half its crew left, else any of the rest. */
+  computersPick(i: number): number {
+    const { crew, ship, seed, won } = this.runs[i], offers = this.offers(i), repairs = offers.findIndex((o) => 'repair' in o);
+    const rest = offers.flatMap((_, k) => (k === repairs ? [] : [k]));
+    return crew < ship.crew / 2 || !rest.length ? Math.max(0, repairs) : rest[Math.floor(makeRng((seed + won) >>> 0)() * rest.length)];
   }
 }
 
@@ -86,8 +102,9 @@ export function coopRecord({ runs, points, won, length }: CoopRun, at: number): 
   return { at, points, won, of: length, ...own, partner };
 }
 
-/** The list with this run in it, as withRun has it. */
-export const withCoopRun = (runs: readonly CoopRecord[], run: CoopRecord): CoopRecord[] => withRun(runs, run) as CoopRecord[]; // (it only sorts what it is given)
+/** The list with this run in it, as withRun has it. What it has of this run already only makes way for more of it: online the host says which run it is. */
+export const withCoopRun = (runs: readonly CoopRecord[], run: CoopRecord): CoopRecord[] =>
+  (runs.some((r) => r.at === run.at && r.won > run.won) ? [...runs] : withRun(runs, run) as CoopRecord[]); // (it only sorts what it is given)
 
 /** The runs in a saved list, without whatever makes no sense in it. */
 export function parseCoopRuns(text: string | null): CoopRecord[] {

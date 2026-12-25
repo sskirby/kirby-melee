@@ -288,7 +288,7 @@ test('what else is on the page keeps out of a run, and a run out of it', async (
   p.press('Escape');
   game.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST');
   assert.match(p.text('mode-tabs'), /^DuelTeam battle/);
-  assert.doesNotMatch(p.text('mode-tabs'), /Gauntlet/);
-  game.setMode('gauntlet');
   assert.equal(game.mode, 'duel');
+  game.setMode('gauntlet');
+  assert.ok(game.inCoop, 'online it is the one for two (test/coop-online.test.ts)');
 });

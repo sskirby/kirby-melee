@@ -221,15 +221,18 @@ class Guest {
   /** Flushes since it was last sent ticks. */
   unsent = 0;
   /** It was lost, or left too far behind, and the others play on without it (Lockstep.leave). */
-  gone = false;
+  gone: boolean;
+  /** Nobody is there at all: the seat is the computer's for the whole match. */
+  readonly computer: boolean;
 
-  constructor(player: number) { this.player = player; }
+  constructor(player: number, computer: boolean) { this.player = player; this.computer = this.gone = computer; }
 
   /** Whatever we knew of it counts no more: it goes on from tick `n`. */
   startAt(n: number): void {
     this.acked = this.theirsTo = this.keysCame = this.lastRemoteTick = n;
     this.held = this.late = this.lapsed = this.pauseFrom = 0;
-    this.owesAck = this.begun = this.gone = false;
+    this.owesAck = this.begun = false;
+    this.gone = this.computer;
   }
 }
 
@@ -321,13 +324,15 @@ export class Lockstep {
   /** Guest or spectator: the tick after the last one the host has told us of. */
   fed = 0;
 
-  constructor({ world, me, delayTicks, hashEvery, send }: { world: World; me: number; delayTicks: number; hashEvery: number; send: Send }) {
+  /** `computers`: the players that no guest will ever fly for: the host's `autopilot` does. */
+  constructor({ world, me, delayTicks, hashEvery, send, computers = [] }: { world: World; me: number; delayTicks: number; hashEvery: number; send: Send; computers?: readonly number[] }) {
     this.world = world;
     this.seed = world.seed;
     this.me = me;
     this.players = world.ships.length;
     this.inputs = world.ships.map(() => new Map());
-    if (me === 0) for (let p = 1; p < this.players; p++) this.guests.push(new Guest(p));
+    if (me === 0) for (let p = 1; p < this.players; p++) this.guests.push(new Guest(p, computers.includes(p)));
+    this.several = this.guests.filter((g) => !g.computer).length > 1;
     this.delayTicks = Math.max(1, delayTicks);
     this.hashEvery = Math.max(1, hashEvery);
     this.send = send;
@@ -392,8 +397,8 @@ export class Lockstep {
   /** Host: ticks played since the one a guest was at when last heard from. */
   private aloneFor(g: Guest): number { return this.tick - g.lastRemoteTick; }
 
-  /** Host: whether to deal with the guests one by one: a duel's host waits for its only one instead. */
-  private get several(): boolean { return this.guests.length > 1; }
+  /** Host: whether to deal with the guests one by one: the host of a match for two waits for its only one instead. */
+  private readonly several: boolean;
 
   /** In ticks: how long the host plays on for a guest who says nothing. */
   private get patience(): number { return Math.round(ALONE_SECONDS / this.world.dt); }

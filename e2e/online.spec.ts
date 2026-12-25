@@ -200,6 +200,41 @@ test('three players and a computer in a melee, by the buttons: seats, a new team
   for (const p of everyone) expect(p.errors).toEqual([]);
 });
 
+test('a gauntlet for two, by the buttons: a pick each, then a lost partner: the host carries on with a computer wingman, the guest on a phone ends the run', async ({ browser }) => {
+  const host = await player(browser), guest = await player(browser, undefined, { phone: true });
+  await guest.page.setViewportSize({ width: 844, height: 390 });
+  await connect(host, guest);
+  await host.page.locator('#mode-tabs').getByRole('button', { name: 'Gauntlet' }).click();
+  await runUntil(async () => (await state(guest)).mode === 'gauntlet', host, guest);
+  for (const p of [host, guest]) await p.page.click('#btn-fight');
+  await reach('playing', host, guest);
+  await host.page.evaluate(() => { // the host's word goes: the pair is lost
+    const w = window.kirbyMelee.world!;
+    for (const s of w.ships.slice(2)) w.damageShip(Object.assign(s, { shield: 0, invuln: 0 }), 999);
+  });
+  await reach('between', host, guest);
+  await run(host, guest, 60); // (a press counts once the screen has been there for a moment)
+  await host.page.click('[data-offer="0.1"]');
+  await guest.page.tap('[data-offer="1.1"]');
+  await reach('playing', host, guest);
+  for (const p of [host, guest]) await p.page.evaluate(() => {
+    Object.assign(window.__link, { token: 'secret', holdSeat: () => 'back' });
+    window.kirbyMelee.lobby.join = async () => {}; // (there is no broker to find the host through)
+    window.__link.onClose!();
+  });
+  await playOne(host, 0.1);
+  await host.page.click('#btn-carry-on');
+  const before = (await state(host)).tick!;
+  await playOne(host, 1);
+  expect((await state(host)).tick).toBeGreaterThan(before + 30);
+  await expect(host.page.locator('#hud')).toContainText('Computer wingman');
+  // The phone has room for both ways on.
+  for (const id of ['#btn-carry-on', '#btn-parted-menu']) await expect(guest.page.locator(id)).toBeInViewport({ ratio: 1 });
+  await guest.page.tap('#btn-parted-menu');
+  expect((await state(guest)).state).toBe('menu');
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+});
+
 test('two players on different releases: each button that reloads the page does, and one joins again', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser), h = host.page, g = guest.page;
   await h.evaluate(() => { const w = window.kirbyMelee.world!; w.ships[1].alive = false; w.endTimer = w.dt / 2; });
