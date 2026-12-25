@@ -17,20 +17,31 @@ const FROM_BODY = 330, FROM_ROCKS = 90, FROM_SHIPS = 500;
 /** How many places to try. If none is clear, the gate opens at the one furthest from the other ships, or in an arena too small for that in its corner. */
 const TRIES = 200;
 /** How big a gate is, next to the ship that comes through it. */
-const SIZE = 2.2;
+export const SIZE = 2.2;
 /** How long it takes to close behind the ship, in seconds. */
 export const CLOSING_SECONDS = 0.6;
 
 /**
  * Where in its player's fleet the ship is that comes after this one: past every ship that has flown, and those that partners
- * who have been waiting for longer will fly.
+ * who have been waiting for longer will fly. A ship that comes at a time of its own (WorldOptions.arrivals) is left for it.
  */
 function placeAfter(world: World, s: Ship): number {
   if (!world.teamed) return s.nth + 1;
-  const partners = world.ships.filter((p) => p.side === s.side), flown = Math.max(...partners.map((p) => p.nth));
+  const partners = world.ships.filter((p) => p.side === s.side), flown = lastFlown(partners);
   const first = (p: Ship) => !p.alive && p.onCall !== 'free' && (s.alive || s.onCall === 'free' || p.lostFor > s.lostFor || (p.lostFor === s.lostFor && p.player < s.player));
-  return flown + 1 + partners.filter(first).length;
+  const ahead = partners.filter(first), due = partners.filter((p) => isDue(world, p)), dueAhead = ahead.filter((p) => due.includes(p)).length, lostAhead = ahead.length - dueAhead;
+  if (!due.length) return flown + 1 + ahead.length;
+  // The seats of ships that were lost share what is left over.
+  const { length } = world.fleets[s.player], leftOver = Math.max(0, length - flown - 1 - due.length);
+  if (!s.alive && s.onCall !== 'free' && !due.includes(s) && lostAhead >= leftOver) return length;
+  return flown + 1 + dueAhead + Math.min(lostAhead, leftOver);
 }
+
+/** Is this seat still empty, for a ship that comes at a time of its own? */
+const isDue = (world: World, s: Ship): boolean => s.onCall === 'called' && (world.arrivals?.[world.ships.indexOf(s)] ?? 0) > 0;
+
+/** The place in their fleet of the last ship that these have flown: -1 while all of their seats are still empty. */
+export const lastFlown = (ships: readonly Pick<Ship, 'nth' | 'onCall'>[]): number => Math.max(-1, ...ships.filter((s) => !s.onCall).map((s) => s.nth));
 
 /** How many ships its player still has after this one: of a team's, those that no partner is waiting for already. */
 export const shipsToCome = (world: World, s: Ship): number => (world.endless ? Infinity : Math.max(0, world.fleets[s.player].length - placeAfter(world, s)));

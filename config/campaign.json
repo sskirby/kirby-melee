@@ -131,6 +131,16 @@
         ],
         "gives": { "ship": true },
         "failed": "You won't see that {ship} again."
+      },
+      {
+        "id": "shower-season", "name": "Shower season", "turns": 6,
+        "text": "\"We came down in the middle of a meteor shower. We can't get out alone, and nothing that flies wants to come in.\"",
+        "steps": [
+          { "text": "Find the stranded crew, where the meteors come from.", "go": { "distance": [2, 4] } },
+          { "text": "Keep a ship alive in the shower for 60 seconds, until everyone is aboard. Somebody else has heard the call too.", "fight": { "name": "Fly into the shower", "guards": { "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "normal", "holdOut": { "seconds": 60, "first": 20, "every": 15, "toTheEnd": true }, "setting": { "shower": true, "asteroids": 2 } } } }
+        ],
+        "gives": { "crew": 30 },
+        "failed": "Nobody answers from the shower any more."
       }
     ]
   },
@@ -203,8 +213,8 @@
     {
       "id": "station", "look": "station", "names": ["Halden Station", "The Lyceum", "Far Meridian", "Station Nine"], "count": 3, "where": [0.15, 0.9],
       "fromAfar": "A research station, with ships of the Dominion all around it. What are they after?",
-      "description": "The Dominion wants the scientists of this station. Get them out, and they will improve one of your blueprints.",
-      "options": [{ "name": "Save the scientists", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "low" }, "gives": { "improvements": 1 } }],
+      "description": "The Dominion wants the scientists of this station. Hold its ships off while they pack, and they will improve one of your blueprints.",
+      "options": [{ "name": "Save the scientists", "guards": { "ships": [3, 3], "score": [14, 20], "skill": "normal", "hazards": "low", "holdOut": { "seconds": 60, "first": 0, "every": 12, "toTheEnd": false }, "setting": { "shower": false, "asteroids": 1 } }, "gives": { "improvements": 1 } }],
       "alarm": 1
     },
     {

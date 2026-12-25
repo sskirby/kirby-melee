@@ -20,7 +20,7 @@ import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { CoopBetween, coopNews, coopResult, pickedNews, PlayersSwitch } from './coop-ui.tsx';
 import { DailySwitch, deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, TodaysRun, todaysNews, unsentNews } from './gauntlet-ui.tsx';
-import { ArkBar, CampaignOver, campaignNews, CampaignPanel, campaignResult, CampaignScreen, keptCampaignNews } from './campaign-ui.tsx';
+import { ArkBar, HoldClock, CampaignOver, campaignNews, CampaignPanel, campaignResult, CampaignScreen, keptCampaignNews } from './campaign-ui.tsx';
 import { isSolo } from './modes.ts';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
@@ -126,6 +126,7 @@ export function App({ g }: GameProps) {
       <div className="contents" inert={ov === 'tweaks' && !!g.editor}>
         <Hud g={g} hidden={!hud} low={paused} />
         {g.practice && ov === null && <PracticeBar g={g} />}
+        {hud && ov === null && g.shown?.holdOut && <HoldClock g={g} />}
         {g.mayAskArk && ov === null && <ArkBar g={g} />}
         {/* (They would lie over the pause menu, the result and the settings.) */}
         {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}

@@ -62,7 +62,9 @@ test('switching between modes moves neither the tabs, nor the players\' boxes, n
   const places = () => page.evaluate(() => {
     const at = (sel: string) => { const r = document.querySelector(sel)!.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), bottom: Math.round(r.bottom) }; };
     const players = at('#players'), menu = document.querySelector('#menu')!;
-    return { tabs: at('#mode-tabs'), players: [players.y, players.bottom] /* (some modes have more of them, side by side) */, fight: at('#btn-fight'), last: at('#menu-bar > div > :last-child'), scrolls: menu.scrollHeight - menu.clientHeight };
+    const tabs = at('#mode-tabs');
+    if (innerWidth <= 481) tabs.x = 0; // (as wide as their words there, and those of the mode that is on are bold: half a pixel)
+    return { tabs, players: [players.y, players.bottom] /* (some modes have more of them, side by side) */, fight: at('#btn-fight'), last: at('#menu-bar > div > :last-child'), scrolls: menu.scrollHeight - menu.clientHeight };
   });
   /** How far the words themselves, not the room they are given, reach over the boxes. */
   const spill = () => page.evaluate(() => {
@@ -71,8 +73,9 @@ test('switching between modes moves neither the tabs, nor the players\' boxes, n
     return words.getBoundingClientRect().bottom - document.querySelector('#players')!.getBoundingClientRect().top;
   });
   const modes = [['duel'], ['team'], ['melee', false], ['melee', true], ['gauntlet'], ['campaign']] as const;
-  for (const who of ['alone', 'by touch', 'online'] as const) {
-    if (who !== 'alone') await page.evaluate((touch) => { window.kirbyMelee.touchUi = touch; }, who === 'by touch');
+  for (const who of ['alone', 'with a campaign to go on with', 'by touch', 'online'] as const) {
+    if (who === 'with a campaign to go on with') await page.evaluate(() => { const g = window.kirbyMelee; g.setMode('campaign'); g.startMatch(); g.showMenu(); });
+    else if (who !== 'alone') await page.evaluate((touch) => { window.kirbyMelee.touchUi = touch; }, who === 'by touch');
     if (who === 'online') await goOnline(page);
     for (const [width, height] of [[1920, 1080], [1440, 790], [1280, 720], [1010, 900], [1000, 700], [800, 600], [640, 720], [440, 800]]) {
       await page.setViewportSize({ width, height });
