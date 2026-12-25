@@ -20,10 +20,9 @@ const FIGHTER_RANGE = 320;
 const ROUND_BODY_ROOM = 25;
 
 /**
- * The enemy a seeker goes for: the enemy ship nearest to it, unless a decoy
- * is louder. Decoys count as half their real distance away, and one on a claw not at all. Distances are
- * measured from `from`: the seeker itself (a homing shot, a fighter), or the
- * `owner` ship when it is the pilot choosing where to aim.
+ * The enemy that somebody who only looks would aim at, a pilot or a shot as it banks: the enemy ship nearest to `from`,
+ * unless a decoy is louder. Decoys count as half their real distance away, and one on a claw not at all.
+ * (What steers itself is fooled more easily: see `quarryOf`.)
  */
 export function lureOf(world: World, owner: Ship, from: Point = owner): Target | null {
   let best: Target | null = world.enemyOf(owner, from);
@@ -36,9 +35,25 @@ export function lureOf(world: World, owner: Ship, from: Point = owner): Target |
   return best;
 }
 
-/** Does this drone fly at whatever looks nearest, so that a decoy can draw it off? A boarding party or a leech goes for the ship itself, and one on its way home for nobody. */
+/**
+ * The enemy that something which steers itself (a homing shot, a mine that chases, a drone) goes for: as `lureOf`, but it never
+ * goes for a ship that has a decoy out. It takes the nearest decoy of that ship instead, however far off.
+ */
+export function quarryOf(world: World, owner: Ship, from: Point): Target | null {
+  const lure = lureOf(world, owner, from);
+  if (lure?.kind !== 'ship') return lure;
+  let best: Target = lure, bestD = Infinity;
+  for (const d of world.drones) {
+    if (!d.alive || d.held || d.type !== 'decoy' || d.owner !== lure) continue;
+    const dd = world.arena.distance(from, d);
+    if (dd < bestD) { bestD = dd; best = d; }
+  }
+  return best;
+}
+
+/** Can a decoy draw this drone off? Not one that has latched on already, is on its way home, or is a decoy itself. */
 export function chasesDecoys(d: Drone): boolean {
-  return !d.returning && (d.type === 'fighter' || d.type === 'swarmer');
+  return !d.returning && !d.attached && d.type !== 'decoy';
 }
 
 export function updateDrone(world: World, d: Drone): void {
@@ -114,7 +129,7 @@ function leech(world: World, d: Drone, t: Ship): void {
 /** Free flight: steer for the target (a fighter circles it and shoots), at the drone's own speed. */
 function fly(world: World, d: Drone): void {
   const dt = world.dt;
-  const target = d.type === 'leech' || d.type === 'boarder' ? world.enemyOf(d.owner, d) : lureOf(world, d.owner, d);
+  const target = quarryOf(world, d.owner, d);
   let heading = courseOf(d);
   if (target && !isCloaked(target)) {
     let tx = world.arena.dx(d, target), ty = world.arena.dy(d, target);

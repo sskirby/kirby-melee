@@ -18,7 +18,7 @@ import { collide } from './sim/collisions.ts';
 import { damage, damageShip, damageAsteroid, together } from './sim/damage.ts';
 import { followSight, framed, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
-import { lureOf, updateDrone } from './sim/drones.ts';
+import { lureOf, quarryOf, updateDrone } from './sim/drones.ts';
 import { placePlatforms, updatePlatforms, type PlatformGuard } from './sim/platforms.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
@@ -479,6 +479,7 @@ export class World {
   fireBeam(s: Ship, ab: BeamSpec, angle: Radians, opts?: Parameters<typeof fireBeam>[4]): number { return fireBeam(this, s, ab, angle, opts); }
   autoTargets(s: Ship, ab: BeamAbility): (Projectile | Target)[] { return autoTargets(this, s, ab); }
   lureOf(owner: Ship, from: Point = owner): Target | null { return lureOf(this, owner, from); }
+  quarryOf(owner: Ship, from: Point): Target | null { return quarryOf(this, owner, from); }
   damage(t: Target, amount: number, x?: number, y?: number, source?: Ship): void { damage(this, t, amount, x, y, source); }
   damageShip(s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null): void { damageShip(this, s, amount, x, y, crash); }
   damageAsteroid(a: Asteroid, amount: number): void { damageAsteroid(this, a, amount); }
