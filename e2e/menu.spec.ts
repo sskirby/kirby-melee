@@ -298,6 +298,26 @@ test('a team battle says what each team costs and how many ships it has, with le
   }
 });
 
+test('in a narrow window the menu is no wider than the window, and the columns hold all their buttons', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const outside = () => page.evaluate(() => [...document.querySelectorAll('#menu button, #menu input, .player, #gauntlet')].filter((el) => {
+    const r = el.getBoundingClientRect(), column = el.parentElement!.closest('.player, #gauntlet')?.getBoundingClientRect();
+    return r.width > 0 && (r.left < (column?.left ?? 0) || r.right > (column?.right ?? innerWidth) || (el instanceof HTMLButtonElement && el.scrollWidth > el.clientWidth + 1 && !el.matches('.keep')));
+  }).map((el) => `${el.className.includes('player') ? 'column: ' : ''}${el.textContent}`));
+  for (const online of [false, true]) {
+    if (online) await goOnline(page);
+    for (const mode of online ? ['duel', 'team'] as const : ['duel', 'team', 'gauntlet'] as const) {
+      await page.evaluate((mode) => window.kirbyMelee.setMode(mode), mode);
+      for (const width of [500, 530, 600, 660, 661]) {
+        await page.setViewportSize({ width, height: 700 });
+        expect(await outside(), `${mode} at ${width}${online ? ' online' : ''}`).toEqual([]);
+        expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), `${mode} at ${width}`).toBeLessThanOrEqual(0);
+      }
+    }
+  }
+});
+
 test('scrollbars are dark', async ({ page }) => {
   await openGame(page);
   for (const [mode, sel] of [['duel', '#players .ships'], ['team', '#players .team-list']]) {

@@ -34,8 +34,8 @@ export function GauntletPanel({ g }: GameProps) {
   const show = (on: boolean) => setEveryone({ ...everyone, [which]: on });
   return (
     // (contain: as tall as the ship list beside it, however long its own list, so that switching lists moves nothing.)
-    <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col overflow-y-auto px-3.5 py-3 [contain:size] phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
-      <div id="run-lists" role="group" aria-label="Best runs" className="mb-1.5 flex flex-none text-sm phone:text-xs">
+    <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col overflow-y-auto px-3.5 py-3 [contain:size] narrow:px-2.5 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
+      <div id="run-lists" role="group" aria-label="Best runs" className="mb-1.5 flex flex-none text-sm narrow:text-xs narrow:[&>button]:px-1 phone:text-xs">
         <SwitchButton pressed={!shared} onClick={() => show(false)}>Your best runs</SwitchButton>
         <SwitchButton pressed={shared} onClick={() => show(true)}>Leaderboard</SwitchButton>
       </div>

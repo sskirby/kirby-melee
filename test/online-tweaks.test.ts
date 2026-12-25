@@ -137,6 +137,19 @@ test('the host changes its tweaks after the others joined: the guest and spectat
   assert.match(p.text('net-info'), /2 watching/);
 });
 
+test('with the config editor open, nothing behind it can be reached, such as Leave; closed, everything can again', async () => {
+  const { p } = await hosting();
+  const reachable = () => !p.all('inert=""').some((behind) => behind.includes('id="btn-leave"'));
+  assert.equal(p.shows('btn-leave'), true);
+  assert.equal(reachable(), true);
+  await openTalon(p);
+  assert.equal(p.shows('btn-leave'), true);
+  assert.equal(reachable(), false);
+  assert.ok(!p.html('inert=""').includes('id="announcer"'), 'what a screen reader hears of the room is still read out');
+  p.game.closeEditor();
+  assert.equal(reachable(), true);
+});
+
 test('only the host can change the config online', async () => {
   const p = await openGame(), { game } = p;
   assert.equal(p.shows('btn-tweaks'), true);
