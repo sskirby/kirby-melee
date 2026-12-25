@@ -50,7 +50,7 @@ export class OwnRing {
     this.mesh.position.z = -0.5;
   }
 
-  /** As it is `time` seconds into the fight, at this `strength` (0 to 1: less for a cloaked ship). `angle` is the ship's. */
+  /** As it is `time` seconds after the ships came up, at this `strength` (0 to 1: less for a cloaked ship). `angle` is the ship's. */
   update(time: number, strength: number, angle: number): void {
     this.mesh.rotation.z = -angle; // undo the ship's turn, so a diamond stands on its corner
     this.mesh.material.uniforms.opacity.value = (BRIGHTNESS + PULSE * wave(time, PULSE_RATE)) * strength;
