@@ -12,7 +12,7 @@ import { config, still, byId, duel, ships, withAbility } from './arena.ts';
 import { degrees, fromDegrees, radians, toRadians, turned } from '../src/angles.ts';
 import { makeRng } from '../src/util.ts';
 import { cos, sin } from '../src/trig.ts';
-import { burstFlak } from '../src/sim/projectiles.ts';
+import { burstFlak, spawnProjectile } from '../src/sim/projectiles.ts';
 import type { AbilityType, DroneType, Input, ShipConfig, Slot } from '../src/types.ts';
 import type { Projectile, Ship } from '../src/sim.ts';
 
@@ -61,6 +61,20 @@ const shotAt = (gap: number, extra: Partial<Projectile> = {}): Setup => ({ w, s,
 };
 /** What makes a shot a bomb with a wide blast. */
 const NOVA: Partial<Projectile> = { explode: { radius: 240, damage: 9, push: 0 } };
+/** A bomb that a Ragnarok Ark beamed in, drifting level with us this far above our hull, with this long left on its fuse. (Its gun is out of energy.) */
+const arkBomb = (gap: number, left: number, vy = 0): Setup => ({ w, s, t }) => {
+  const bomb = ability(byId('ragnarok_ark'), 'secondary', 'projectile');
+  spawnProjectile(w, t, { x: s.x, y: s.y + s.r + gap, angle: radians(0), speed: 0, vx: s.vx, vy: s.vy + vy, ab: bomb, ability: bomb }).age = bomb.lifetime - left;
+  t.energy = 0;
+};
+/** We are just above the central body, and such a bomb beside us, with most of its fuse left, is about to fly into it from this far above it. */
+const bombLanding = (above: number): Setup => (scene) => {
+  const { w, s } = scene, bodyR = w.centralBody.r;
+  Object.assign(s, { x: 0, y: bodyR + s.r + 40, vx: 0, vy: 0 });
+  arkBomb(20, 2)(scene);
+  const bomb = w.projectiles.at(-1)!;
+  Object.assign(bomb, { x: 0, y: bodyR + bomb.r + above, vy: -100 });
+};
 /** Falling at the central body from just above it, our nose `degreesOff` from straight away from it. */
 const falling = (degreesOff: number): Setup => ({ w, s }) => {
   Object.assign(s, { x: 0, y: w.centralBody.r + s.r + 30, vy: -100, angle: fromDegrees(90 + degreesOff) });
@@ -174,6 +188,10 @@ const rows: Row[] = [
 
   // Getting out of the way
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a shot about to hit', press: shotAt(80), leave: shotAt(400) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a bomb drifting level with it just before its fuse runs out', press: arkBomb(20, 0.2), leave: arkBomb(20, 1) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield early against a bomb on a timer that it is closing on', press: arkBomb(20, 0.2, -100), leave: arkBomb(20, 2.4, -100) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a bomb whose blast will not reach it', press: arkBomb(80, 0.2), leave: arkBomb(110, 0.2) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a bomb about to go off on the central body, before its fuse runs out', press: bombLanding(20), leave: bombLanding(60) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam the enemy has no energy for', press: beamBears(180), leave: both(beamBears(180), ({ t }) => { t.energy = 1; }) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam that has just fired, though the enemy\'s other ability is ready', press: beamBears(180), leave: both(beamBears(180), ({ t }) => { t.cd.primary = 0.3; }) },
@@ -273,7 +291,7 @@ const rows: Row[] = [
   { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'fires at a decoy though the enemy behind it is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
   { ship: 'red_marlin', slot: 'primary', type: 'projectile', decision: 'starts charging a shot in time for the end of a shield', press: both(enemyAt(400), enemyShield(1)), leave: both(enemyAt(400), enemyShield(2)) },
   { ship: 'red_marlin', slot: 'primary', type: 'projectile', decision: 'keeps holding a charged shot until the shield is about to end', press: both(enemyAt(400), charging(1), enemyShield(3)), leave: both(enemyAt(400), charging(1), enemyShield(0.2)) },
-  { ship: 'ragnarok_ark', slot: 'secondary', type: 'projectile', decision: 'puts no bomb beside an enemy whose shield outlasts it', press: both(enemyAt(500), enemyShield(1)), leave: both(enemyAt(500), enemyShield(2)) },
+  { ship: 'ragnarok_ark', slot: 'secondary', type: 'projectile', decision: 'puts no bomb beside an enemy whose shield outlasts it', press: both(enemyAt(500), enemyShield(1)), leave: both(enemyAt(500), enemyShield(3)) },
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'keeps throwing knives that circle it until a shield ends, but not where they would strike at once', press: both(enemyAt(700), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
   { ship: 'bastion_carrier', slot: 'primary', type: 'projectile', decision: 'bursts its flak for a shot coming in, not for a shielded enemy', press: both(enemyAt(200), enemyShield(5), shotAt(200)), leave: both(enemyAt(200), enemyShield(5)) },
   { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'holds its beam while the enemy is shielded', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(0.2)) },
@@ -322,7 +340,7 @@ const rows: Row[] = [
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a storm that outlasts its shield', press: both(shotAt(50, { zone: { radius: 150, damagePerSecond: 3, duration: 4 } }), shield(2)), leave: both(shotAt(50, { zone: { radius: 150, damagePerSecond: 3, duration: 4 } }), shield(5)) },
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a flak shell whose cloud outlasts its shield', press: both(shotAt(50, { flak: { radius: 45, damage: 1, duration: 0.6 } }), shield(0.5)), leave: both(shotAt(50, { flak: { radius: 45, damage: 1, duration: 0.6 } }), shield(1)) },
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a gravity well, which pulls a shielded ship too', press: both(shotAt(50, { well: { strength: 4e6, radius: 420, duration: 3.5 } }), shield(1)), leave: both(shotAt(50), shield(1)) },
-  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'judges a bomb on a timer by when it goes off, behind its shield', press: both(shotAt(50, { fuse: true, lifetime: 2, age: 0 }), shield(1)), leave: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.5 }), shield(1)) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'judges a bomb on a timer by when it goes off, behind its shield', press: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.81 }), shield(0.15)), leave: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.81 }), shield(1)) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'clears away shots that will outlast its shield', press: both(shotAt(80), shotAt(120), shield(0.05)), leave: both(shotAt(80), shotAt(120), shield(0.5)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'counts only shots that lightning can arc on to', press: both(enemyAt(150), shotAt(100, { shootable: true }), enemyShield(3)), leave: both(enemyAt(150), shotAt(100), enemyShield(3)) },
   { ship: withAbility('zealot_lantern', 'primary', { homing: { turnRate: 120, acceleration: 0, maxSpeed: 400 } }), slot: 'primary', type: 'projectile', decision: 'counts a homing shot without an engine as keeping its speed', press: both(enemyAt(700), enemyShield(2)), leave: both(enemyAt(700), enemyShield(2.6)) },
@@ -416,7 +434,8 @@ function whirlingRock(degreesOff: number): Setup {
     w.useAbility(s, 'secondary');
     Object.assign(w.projectiles[0], { whirl: { turned: 0, at: fromDegrees(degreesOff), radius: 90 }, returning: true, spun: true });
     rock.held = { by: w.projectiles[0].id, side: s.side, x: 30, y: 0 };
-    Object.assign(rock, { vx: -600 * sin(toRadians(degrees(degreesOff))), vy: 600 * cos(toRadians(degrees(degreesOff))) });
+    const speed = 120 * toRadians(ability(s.cfg, 'secondary', 'projectile').tether!.spin!.degPerSecond), off = toRadians(degrees(degreesOff));
+    Object.assign(rock, { vx: -speed * sin(off), vy: speed * cos(off) });
   };
 }
 function hooked({ s, t }: Scene): void { s.tether = { target: t, t: 2, reel: 0, minLength: 60, length: 300 }; }
@@ -1127,6 +1146,42 @@ test('in a melee the computer pilot does not throw a nova that another enemy wou
   // The one it throws at may fly on toward the nova, so its gun counts even from a little out of reach.
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other) => { other.angle = LEFT; }).secondary, false);
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other, near) => { other.angle = LEFT; near.angle = radians(Math.PI / 2); }).secondary, true);
+});
+
+test('a rock that the pilot lets fly hits an enemy that flies past, though it goes no faster than anything may once it is loose', () => {
+  let thrown = 0;
+  for (let off = 200; off < 360; off += 2) for (const vy of [-350, 350]) {
+    const at = scene(byId('scrap_krusha'));
+    enemyAt(500)(at); at.t.vy = vy; whirlingRock(off)(at);
+    const { w, s, t } = at, [rock] = w.asteroids;
+    if (!think(at).secondary) continue;
+    thrown++;
+    let nearest = Infinity;
+    w.onEvent = (e) => { if (e.type === 'bump') nearest = 0; };
+    w.step([{ secondary: true }]);
+    assert.equal(rock.held, undefined);
+    for (let i = 0; i < 1.3 / w.dt; i++) { w.step([{}]); nearest = Math.min(nearest, w.arena.distance(rock, t) - rock.r - t.r); }
+    assert.ok(nearest <= 1, `let go at ${off}, ${vy}: ${nearest} wide`);
+    assert.ok(s.alive);
+  }
+  assert.ok(thrown > 4, `${thrown}`);
+});
+
+test('a pilot of any skill thinks often enough to find the moment to let a rock fly', () => {
+  for (const [skill, share] of [['easy', 0.5], ['normal', 0.8], ['hard', 0.8]] as const) {
+    let thrown = 0, whirls = 0;
+    for (const distance of [300, 400, 500]) for (let off = 0; off < 360; off += 15) {
+      const at = scene(byId('scrap_krusha'));
+      enemyAt(distance, 40)(at); whirlingRock(off)(at);
+      const { w, s } = at, [rock] = w.asteroids, claw = w.projectiles[0], pilot = new AIPilot(w, s, skill);
+      Object.assign(s, { vx: 0, vy: 0 });
+      pilot.thinkTimer = (off / 360) * 0.1;
+      while (claw.whirl && rock.held) w.step([{ secondary: pilot.update().secondary }]);
+      whirls++;
+      if (!rock.held && rock.alive) thrown++;
+    }
+    assert.ok(thrown / whirls >= share, `${skill}: ${thrown} of ${whirls}`);
+  }
 });
 
 test('a pilot does not steer clear of a rock that hangs on a claw, which bumps into nothing', () => {

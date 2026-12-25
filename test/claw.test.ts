@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { duel, run, weightless, withAbility } from './arena.ts';
 import { ability } from './helpers.ts';
-import { FULL_TURN, normAngle, radians, toRadians } from '../src/angles.ts';
+import { courseOf, speedOf } from '../src/motion.ts';
+import { degrees, FULL_TURN, normAngle, radians, toRadians } from '../src/angles.ts';
 import { burstFlak, spawnProjectile } from '../src/sim/projectiles.ts';
 import { loadWorld, saveWorld, hashWorld } from '../src/netstate.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
@@ -205,7 +206,7 @@ test('nothing touches a claw that holds a ship, or a missile that hangs on one',
   assert.deepEqual([claw.alive, claw.grip, missile.alive], [true, t, true]);
 });
 
-test('pressing the key again during the spins lets the rocks fly, at the speed they went round, and keeps the rest', () => {
+test('pressing the key again during the spins lets the rocks fly along the circle, as fast as anything may go, and keeps the rest', () => {
   const { w, s, t, claw } = thrown('zealot_lantern');
   const missile = missileAt(w, t, s.x + 250, s.y);
   assert.ok(until(w, () => !!missile.held));
@@ -213,16 +214,27 @@ test('pressing the key again during the spins lets the rocks fly, at the speed t
   assert.ok(until(w, () => !!claw.whirl));
   run(w, 0.7);
   assert.ok(rock.held && missile.held);
-  const energy = s.energy, id = rock.id, { vx, vy } = rock;
+  const energy = s.energy, id = rock.id, was = courseOf(rock), top = w.game.physics.absoluteMaxSpeed;
   w.step([{ secondary: true }]);
   assert.equal(rock.held, undefined);
-  assert.ok(Math.hypot(rock.vx - vx, rock.vy - vy) < 60 && Math.hypot(vx, vy) > 450, 'along the circle, fast');
+  assert.ok(Math.abs(normAngle(courseOf(rock) - was)) < toRadians(degrees(15)) && Math.abs(speedOf(rock) - top) < 20, `along the circle, as fast as anything may go: ${speedOf(rock)}`);
   assert.ok(s.energy >= energy, 'for free');
   run(w, 0.5);
   assert.ok(w.arena.distance(s, rock) > 250 && rock.id === id && rock.alive);
   assert.equal(missile.held?.by, claw.id);
   assert.ok(until(w, () => !claw.alive));
   assert.equal(missile.alive, false);
+});
+
+test('the claw goes round the ship as fast as it was reeled in', () => {
+  const { w, s, claw } = thrown();
+  rockAhead(w, s, 250);
+  assert.ok(until(w, () => claw.returning));
+  w.step([{}]);
+  const reeled = speedOf(claw);
+  assert.ok(until(w, () => !!claw.whirl));
+  run(w, 0.5);
+  assert.ok(Math.abs(speedOf(claw) - reeled) < reeled * 0.02, `${speedOf(claw)} after ${reeled}`);
 });
 
 test('a key that is still down from the throw does not let the rocks fly', () => {
@@ -429,7 +441,7 @@ test('rocks of one size hang side by side, are crushed at the hull, and fly apar
     assert.ok(rocks.every((a) => a.held) && Math.abs(apart() - 28) < 1, `${apart()}`);
     if (letGo) {
       w.step([{ secondary: true }]);
-      run(w, 1);
+      run(w, 0.25); // before one meets the central body
       assert.ok(rocks.every((a) => a.alive && !a.held) && apart() > 30, `${apart()}`);
       continue;
     }
@@ -437,6 +449,23 @@ test('rocks of one size hang side by side, are crushed at the hull, and fly apar
     w.onEvent = (e) => { if (e.type === 'explosion') gaps.push(w.arena.distance(s, e) - s.r); };
     assert.ok(until(w, () => !claw.alive));
     assert.ok(gaps.length === 3 && Math.max(...gaps) < 40, `${gaps}`);
+  }
+});
+
+test('rocks of different sizes on one claw don\'t bump into each other when let go', () => {
+  for (let after = 0; after < 0.6; after += 0.05) {
+    const { w, s, claw } = thrown();
+    const rocks = [rockAhead(w, s, 300, 0, 12)];
+    assert.ok(until(w, () => claw.returning));
+    rocks.push(rockAhead(w, s, 200, 10, 30));
+    assert.ok(until(w, () => !!claw.whirl));
+    run(w, 0.5 + after);
+    assert.ok(rocks.every((a) => a.held));
+    const bumps: string[] = [];
+    w.onEvent = (e) => { if (e.type === 'bump') bumps.push(JSON.stringify(e)); };
+    w.step([{ secondary: true }]);
+    run(w, 0.15);
+    assert.deepEqual(bumps, [], `${after}`);
   }
 });
 
@@ -450,7 +479,7 @@ test('a rock let go across the arena\'s edge from the ship flies as fast as any 
     w.step([{}]);
     if (Math.abs(rock.x - s.x) < 1000) continue;
     across++;
-    assert.ok(Math.hypot(rock.vx, rock.vy) < 700, `${Math.hypot(rock.vx, rock.vy)}`);
+    assert.ok(Math.abs(speedOf(rock) / w.arena.distance(rock, s) - toRadians(ability(s.cfg, 'secondary', 'projectile').tether!.spin!.degPerSecond)) < 0.5, `${Math.hypot(rock.vx, rock.vy)}`);
   }
   assert.ok(across > 10);
 });
