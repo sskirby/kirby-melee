@@ -264,7 +264,7 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
 /** The middle of a charging beam's glow is this many hull radii ahead of the ship's. */
 export const GLOW_AT = 1.1;
 /** A glow that destroys things starts at this share of its radius. */
-const GLOW_START = 0.25;
+const GLOW_START = 0.5;
 
 /** How far a charging beam has got, from 0 to 1. */
 export const chargedShare = ({ ab, t }: NonNullable<Ship['charging']>): number => (ab.chargeTime > 0 ? 1 - t / ab.chargeTime : 1);

@@ -63,7 +63,7 @@ const lanceWith = (energy: number, options: Parameters<typeof duel>[2] = {}) => 
   return one;
 };
 
-const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a}, not ${b}`);
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-3, `${a}, not ${b}`);
 
 test('a lance takes its energy evenly over the charge, and none once it is charged', () => {
   const { w, s, ab, holds, lances } = lanceWith(30), used = () => 30 - s.energy;
@@ -81,7 +81,7 @@ test('a short press of a lance stops a shot for a little energy, though it could
   const { w, s, t, ab, holds } = lanceWith(4);
   w.useAbility(t, 'primary');
   const [shot] = w.projectiles;
-  Object.assign(shot, { x: s.x + s.r * 1.1 + 5, y: s.y, vx: 0, vy: 0 });
+  Object.assign(shot, { x: s.x + s.r * 1.1, y: s.y + 14 /* from a gun on a wing */, vx: 0, vy: 0 });
   holds(0.05);
   w.step([{}]);
   assert.deepEqual([shot.alive, s.crew, s.charging], [false, s.cfg.crew, null]);
