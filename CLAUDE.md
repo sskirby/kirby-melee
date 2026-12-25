@@ -26,7 +26,7 @@ mise and the GitHub Actions in the workflows, which are named by commit, as a ta
 Only a fix for a **critical** hole goes in sooner, once these are true: GitHub has reviewed the advisory (`npm audit` lists it), our
 version is in its range, the new one is the fix it names, and what changed in the package is that fix and nothing odd (a new install
 script, a new publisher, unreadable code). Name that package in the `.npmrc` beside its lockfile, `min-release-age-exclude[]=<name>`,
-and take the line out again once the version is a week old.
+in the same pull request: CI takes the line for that one only. Take it out again once the version is a week old, as npm still goes by it.
 
 ## TypeScript
 

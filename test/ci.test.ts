@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { globSync, readFileSync, readdirSync } from 'node:fs';
 import { checkFound, deal, slowIn } from '../tools/e2e-part.ts';
+import { FOLDERS } from '../tools/library-age.ts';
 import { STAMPS } from '../tools/stamp.ts';
 
 const root = new URL('../', import.meta.url);
@@ -225,4 +226,12 @@ test('every GitHub Action is named by its commit, as a tag can be moved to other
     for (const step of steps) assert.match(step, /with: \{ version: \d+\.\d+\.\d+ \}/, f);
   }
   assert.ok(found > 20);
+});
+
+test('CI checks the age of new library versions whenever a lockfile or its .npmrc changes', () => {
+  const job = /^  changes:\n(?:(?:    .*)?\n)+/m.exec(code('test.yml'))![0];
+  const files = FOLDERS.flatMap((f) => [`${f}package-lock.json`, `${f}.npmrc`]);
+  const listed = /id: libraries\n[^]*?git diff --quiet "\$BEFORE" -- (.*?) \|\| echo changed=true/.exec(job)![1].split(' ');
+  assert.deepEqual(listed.sort(), files.sort());
+  assert.match(job, /if: steps\.libraries\.outputs\.changed\n        env:\n          BEFORE: .*\n        run: node tools\/library-age\.ts "\$BEFORE"\n/);
 });
