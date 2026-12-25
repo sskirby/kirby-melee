@@ -56,8 +56,10 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#fleet li').nth(1).getByRole('button', { name: 'Lead' }).click();
   await expect(page.locator('#fleet li').first()).toContainText('Chrome Raider');
 
-  await page.evaluate(() => { const g = window.kirbyMelee; for (const f of g.campaign!.state.fleet.slice(0, 2)) f.crew -= 2; g.render(); });
+  await page.evaluate(() => { const g = window.kirbyMelee; for (const f of g.campaign!.state.fleet.slice(0, 2)) f.crew -= 2; g.campaignNews = { metal: 5, crew: 0, blueprints: [], lost: [] }; g.render(); });
+  const top = () => page.locator('#fleet li').first().evaluate((el) => el.getBoundingClientRect().top), before = await top();
   await page.getByRole('button', { name: 'Crew all +4' }).click();
+  expect(await top(), 'the news above stays').toBe(before);
   expect(await page.evaluate(() => { const c = window.kirbyMelee.campaign!; return c.state.fleet.map((f) => c.shortOf(f)); })).toEqual([0, 0, 0, 0]);
 
   await page.evaluate(() => {

@@ -222,8 +222,9 @@ test('a battle won: the ships that are lost are gone, crew stays as it is, and t
   assert.equal(game.overlay, 'campaign');
   assert.match(p.text('hex-info'), new RegExp(`^${planet.name} ?Yours\\.`));
   assert.match(p.text('map-news'), /^You got/);
-  const [, brawler] = game.campaign!.state.fleet; // (read again from what is kept)
-  game.onMap((x) => x.lead(brawler));
+  const [, brawler] = game.campaign!.state.fleet, came = p.text('map-news'); // (read again from what is kept)
+  game.onFleet((x) => x.lead(brawler));
+  assert.equal(p.text('map-news'), came, 'what came of the battle stays, and with it the place of the buttons');
   assert.match(p.text('fleet'), /2 of 6 docks ?Starwing Brawler.*You.*Iron Swarm5 \/ 8 Wing ?Crew \+3 ?Lead/);
 });
 
