@@ -15,7 +15,7 @@ import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beam
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
-import type { Ability, AreaAbility, BlinkAbility, ChannelAbility, Color, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
+import type { Ability, AreaAbility, BeamAbility, BlinkAbility, ChannelAbility, Color, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
 import type { Asteroid, Body, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
 /**
@@ -37,22 +37,64 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     const k = hc.maxTime > 0 ? ch.t / hc.maxTime : 1;
     const m = 1 + ((hc.maxMultiplier ?? 1) - 1) * k;
     // (Let go of in the middle of a jump or a charging beam, only its first volley comes out.)
-    fireShots(world, s, ab, slot, m * endCloak(world, s) * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m), !(s.spool || s.charging));
+    fireShots(world, s, ab, slot, m * endCloak(world, s) * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m), !isBusy(s));
     if (slot === 'secondary') layMine(world, s);
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look, charge: k });
     return;
   }
-  if (!held || s.heldShot[slot] || s.spool || s.charging || s.salvo[slot] || allOut(world, s, ab) || !hasTarget(world, s, ab)) return;
+  if (!held || s.heldShot[slot] || isBusy(s) || s.salvo[slot] || allOut(world, s, ab) || !hasTarget(world, s, ab)) return;
   if (!spend(world, s, slot, ab)) return;
   s.heldShot[slot] = true; // (A cloak stays on while it charges: letting go is the attack.)
   s.holdCharge = { ab, slot, t: 0 };
   world.emit({ type: 'charge', id: s.id, slot, time: hc.maxTime, color: ab.color });
 }
 
+/** Spooling up a jump, or charging a beam that goes off by itself: a ship can use nothing else until that is done. One that its pilot holds leaves the other ability free. */
+const isBusy = (s: Ship): boolean => !!s.spool || (!!s.charging && !s.charging.ab.firesOnRelease);
+
 /** Whether there is an enemy to beam this shot in beside, for one that needs that. */
 function hasTarget(world: World, s: Ship, ab: ProjectileAbility): boolean {
   return ab.spawnAt !== 'enemy' || inRange(world, s, world.enemyOf(s), ab.range ?? 0);
 }
+
+/**
+ * A beam that is charging goes off when its time is up. One that fires on release (firesOnRelease) waits for its key
+ * to be let go, and comes to nothing if that is too soon. It takes its energy bit by bit as it charges (paysByCharge),
+ * and comes to nothing as well once the battery can't pay for the next bit.
+ */
+export function chargeBeam(world: World, s: Ship, held: boolean): void {
+  const { charging } = s;
+  if (!charging) return;
+  const { ab } = charging, waits = ab.firesOnRelease;
+  if (!waits || held) {
+    if (paysByCharge(ab) && charging.t > 0) {
+      const cost = ab.energyCost * Math.min(1, world.dt / ab.chargeTime, charging.t / ab.chargeTime);
+      if (s.energy < cost - CHARGED) { s.charging = null; s.ranDry[charging.slot] = true; refuse(world, s, charging.slot, true); return; }
+      world.useEnergy(s, Math.min(cost, s.energy));
+    }
+    charging.t -= world.dt;
+    if (charging.t > CHARGED) return;
+    charging.t = 0;
+    if (waits) return;
+  }
+  s.charging = null;
+  if (charging.t > 0) return;
+  let mult = charging.mult ?? 1;
+  if (waits) mult *= endCloak(world, s) * statMultiplier(s, 'damageMultiplier'); // (letting go is the attack, as with a charged shot)
+  // A beam fed by the whole battery is wider as well as harder-hitting.
+  fireBeam(world, s, ab, turned(s.angle, swing(s, ab)), { mult, width: (ab.width ?? 3) * Math.sqrt(mult) });
+}
+/** Less left to charge than this is only rounding. */
+const CHARGED = 1e-9;
+
+/**
+ * Is this a beam that takes its energy evenly over the charge, so that a short one costs little? One that pours
+ * the whole battery in (scalesWithEnergy) does that as its key goes down.
+ */
+const paysByCharge = (ab: Ability): ab is BeamAbility => ab.type === 'beam' && ab.firesOnRelease && ab.chargeTime > 0 && !ab.scalesWithEnergy;
+
+/** A beam that pays as it charges needs the energy for this many seconds of that to start. */
+const SHORT_CHARGE = 0.05;
 
 /** An attack takes the ship's cloak off, if it has one on, and hits this many times as hard for coming out of it. */
 function endCloak(world: World, s: Ship): number {
@@ -95,30 +137,31 @@ function refuse(world: World, s: Ship, slot: Slot, pressed: boolean): void {
   if (pressed) world.emit({ type: 'refused', id: s.id, slot });
 }
 
-/** Is there the energy to use this ability now? For a held one, enough to run for a moment (TOO_SHORT). */
+/** Is there the energy to use this ability now? For a held one, enough to run for a moment (TOO_SHORT, SHORT_CHARGE). */
 function hasEnergyFor(s: Ship, ab: Ability): boolean {
+  if (paysByCharge(ab)) return s.energy >= ab.energyCost * Math.min(1, SHORT_CHARGE / ab.chargeTime);
   return s.energy >= (ab.type === 'channel' ? ab.drainPerSecond * TOO_SHORT : ab.energyCost);
 }
 
 /**
  * Whether an ability answers its key as far as energy goes: it is running (which may take the battery down to
  * nothing), a held shot is out there to burst or open on release, a claw has rocks to let fly, or there is the energy to use it. One cut out for want of
- * energy doesn't, for as long as its key is still held.
+ * energy doesn't, for as long as its key is still held. A beam that pays as it charges answers with less, but counts only with the energy to fire.
  */
 export function isPowered(world: World, s: Ship, slot: Slot): boolean {
   const ab = s.cfg[slot];
-  if (!ab || s.channel === ab || s.holdCharge?.slot === slot) return true;
+  if (!ab || s.channel === ab || s.holdCharge?.slot === slot || (s.charging?.slot === slot && s.charging.ab.firesOnRelease)) return true;
   if (ab.type === 'projectile' && ab.burstOnRelease && s.heldShot[slot] && countActive(world, s, ab)) return true;
   if (ab.type === 'projectile' && ab.tether && whirledRocks(world, s, ab).length) return true;
   if (s.prev[slot] && s.ranDry[slot]) return false;
-  return hasEnergyFor(s, ab);
+  return paysByCharge(ab) ? s.energy >= ab.energyCost : hasEnergyFor(s, ab);
 }
 
 /** Pay for an ability. False if it can't be used yet, or there isn't the energy. */
 export function spend(world: World, s: Ship, slot: Slot, ab: Ability, pressed = justPressed(s, slot)): boolean {
   if (!hasEnergyFor(s, ab)) { refuse(world, s, slot, pressed); return false; }
   if (s.cd[slot] > 0) return false;
-  world.useEnergy(s, ab.energyCost);
+  if (!paysByCharge(ab)) world.useEnergy(s, ab.energyCost); // (else see chargeBeam)
   // A transformation flips once per press, so it needs no slower rate to keep one press from
   // using it twice, and a quick second press to flip back should count.
   s.cd[slot] = world.repeatInterval[ab.type === 'transform' ? 'primary' : slot];
@@ -129,7 +172,14 @@ export function spend(world: World, s: Ship, slot: Slot, ab: Ability, pressed = 
 export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): boolean {
   const ab = s.cfg[slot];
   if (!ab) return false;
-  if (s.spool || s.charging) return false;
+  if (isBusy(s)) return false;
+  if (s.charging && (s.charging.slot === slot || ab.type === 'beam')) return false; // one beam at a time
+
+  // One that ran the battery dry waits for a new press, or for the energy to charge all the way.
+  if (paysByCharge(ab)) {
+    if (pressed || s.energy >= ab.energyCost) s.ranDry[slot] = false;
+    if (s.ranDry[slot]) return false;
+  }
 
   // A cloak comes off by attacking or when it runs out, never by its own key.
   if (ab.type === 'cloak' && s.cloak > 0) return false;
@@ -156,9 +206,10 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
 
   // Attacking reveals a cloaked ship; the first shot hits harder.
   let mult = 1;
-  if (['projectile', 'beam', 'summon'].includes(ab.type)) mult = endCloak(world, s);
+  const fires = !(ab.type === 'beam' && ab.firesOnRelease); // (or only starts to charge: see chargeBeam)
+  if (fires && ['projectile', 'beam', 'summon'].includes(ab.type)) mult = endCloak(world, s);
 
-  if (ab.type !== 'transform') mult *= statMultiplier(s, 'damageMultiplier');
+  if (fires && ab.type !== 'transform') mult *= statMultiplier(s, 'damageMultiplier');
   if (ab.type === 'beam' && ab.scalesWithEnergy) {
     // Pours the whole battery in: damage grows with the energy spent.
     mult *= (ab.energyCost + s.energy) / Math.max(1e-6, ab.energyCost);
@@ -181,7 +232,7 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
   switch (ab.type) {
     case 'projectile': fireShots(world, s, ab, slot, mult); break;
     case 'beam':
-      if (ab.chargeTime > 0) { endBursts(s); s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
+      if (ab.chargeTime > 0 || ab.firesOnRelease) { endBursts(s); s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
       else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult, ...(s.cfg.gear?.swing ? { off: swing(s, ab) } : {}) };
       else {
         const off = swing(s, ab);
