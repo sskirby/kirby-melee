@@ -75,6 +75,14 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   });
   await page.locator('#map-option-0').click();
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await expect(page.locator('#countdown')).toHaveText('3');
+  await tick(page, 190);
+  await expect(page.locator('#countdown')).toHaveText('Go!');
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 640, height: 480 });
+  const go = (await page.locator('#countdown span').boundingBox())!, card = (await page.locator('#hud .p1').boundingBox())!;
+  expect(go.x, 'clear of the ships\' cards in a small window').toBeGreaterThan(card.x + card.width);
+  await page.setViewportSize(size);
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!;
     w.ships.forEach((s, i) => { if (w.sides[i]) w.damageShip(s, 999); else s.invuln = 99; });

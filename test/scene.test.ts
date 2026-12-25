@@ -303,6 +303,7 @@ test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of
     k.newCampaign(7);
     k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
     k.onMap((c) => c.attackFlagship(), crewFlies);
+    k.startsIn = 0; // (past the countdown)
     k.setRendering(true);
     play(k, 1);
   };
