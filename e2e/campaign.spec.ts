@@ -54,20 +54,35 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await expect(tip).toContainText('Iron Swarm');
   await page.evaluate(() => document.querySelector('#turned-up')!.remove());
   await page.mouse.move(5, 5);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => { // Which docks move or light up, and from how far below. (With pictures at once: a ship without one doesn't fly.)
+    const { animate } = Element.prototype, g = window.kirbyMelee, canvas = document.createElement('canvas'), url = canvas.toDataURL();
+    Object.assign(g.portraits, { ship: () => ({ canvas, url }) });
+    document.title = 'Moved:';
+    Element.prototype.animate = function (frames, how) {
+      const dock = this.closest('#docks li'), up = /translate\(.*px, (\d+)/.exec(String((frames as Keyframe[])[0].transform))?.[1];
+      document.title += ` ${up ? `up ${up}` : 'lit'} ${[...document.querySelectorAll('#docks li')].indexOf(dock!)}`;
+      return animate.call(this, frames, how);
+    };
+  });
   await page.locator('#map-build').click();
   const build = page.getByRole('button', { name: 'Build the Iron Swarm' });
   await build.dblclick(); // not enough
   expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.length)).toBe(3);
   await build.focus(); // which the mouse takes away
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.evaluate(() => { // what moves, and from how far below where it ends
-    const { animate } = Element.prototype;
-    Element.prototype.animate = function (frames, how) { document.title += ` ${this.tagName} ${/translate\(.*px, (\d+)/.exec(String((frames as Keyframe[])[0].transform))?.[1] ?? ''}`; return animate.call(this, frames, how); };
-  });
   await hold(page, build);
-  // It flies up from its row to the fourth of the six docks, which then lights up.
-  await expect(page).toHaveTitle(/ (IMG|SPAN) [1-9]\d+ LI$/);
+  // It flies up from its row to the fourth of the six docks, which then lights up. Nothing flew as the list opened.
+  await expect(page).toHaveTitle(/^Moved: up [1-9]\d+ 3 lit 3$/);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await page.evaluate(() => {
+    const g = window.kirbyMelee, { fleet } = g.campaign!.state;
+    document.title = 'Moved:';
+    fleet.push({ id: 'iron_swarm', crew: 1 });
+    g.render();
+    fleet.pop();
+    g.render();
+    return document.title;
+  }), 'no flight with reduced motion').toBe('Moved: lit 4');
   await expect(page.locator('#docks li')).toHaveCount(6);
   await expect(page.locator('#docks li[title]')).toHaveCount(4);
   // No button moves from under the mouse when the ark runs out of people or metal, whatever font there is.
@@ -77,11 +92,18 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
     const tops = (has: { metal: number; crew: number }) => { Object.assign(state, has); g.render(); return [...document.querySelectorAll('[aria-label^="Build the"]')].map((b) => b.getBoundingClientRect().top); };
     state.blueprints = g.config.ships.map((s) => s.id);
     const before = tops({ metal: 500, crew: 500 }), after = [{ metal: 500, crew: 14 }, { metal: 40, crew: 5 }, { metal: 20, crew: 0 }, { metal: 0, crew: 0 }].map(tops);
+    tops({ metal: 500, crew: 500 });
+    // The docks stay in sight, and never over the button that Tab goes back to.
+    const buttons = [...document.querySelectorAll<HTMLElement>('[aria-label^="Build the"]')], docks = document.querySelector('#docks')!, panel = document.querySelector('#map-panel')!;
+    const hidden = buttons.reverse().filter((b) => { b.focus(); return b.getBoundingClientRect().top < docks.getBoundingClientRect().bottom; });
+    panel.scrollTop = 9999;
+    const away = docks.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.scrollTop = 0;
     state.blueprints = blueprints;
     tops({ metal, crew });
     document.body.style.letterSpacing = '';
-    return after.map((now) => now.filter((top, i) => Math.abs(top - before[i]) > 1).length);
-  }, letterSpacing)).toEqual([0, 0, 0, 0]);
+    return { moved: after.map((now) => now.filter((top, i) => Math.abs(top - before[i]) > 1).length), hidden: hidden.length, inSight: Math.abs(away) < 20 };
+  }, letterSpacing)).toEqual({ moved: [0, 0, 0, 0], hidden: 0, inSight: true });
   await page.locator('#map-build-done').click();
   await expect(page.locator('#fleet li')).toHaveCount(4);
   await page.locator('#fleet li').nth(1).getByRole('button', { name: 'Lead' }).click();

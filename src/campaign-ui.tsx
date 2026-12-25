@@ -280,10 +280,17 @@ const buildText = ({ ark: { docks }, state: { fleet, metal, crew } }: Campaign) 
 
 /** How long a new ship takes to its dock, in ms: until the clunk of its sound (dockShip in config/sound.json). */
 const DOCKING_MS = 500;
+/** The docks stay in sight while the list scrolls under them, unless there are more than this: they would take too much of the panel. */
+const MOST_IN_SIGHT = 12;
 
 /** The ark's docks with the ships in them, over the list of ships to build. One just built flies there from its row of the list. */
 function Docks({ g, c }: MapProps) {
-  const { fleet } = c.state, list = useRef<HTMLUListElement>(null), had = useRef(fleet.length), last = fleet.at(-1);
+  const { fleet } = c.state, list = useRef<HTMLUListElement>(null), had = useRef(fleet.length), last = fleet.at(-1), slots = Math.max(c.ark.docks, fleet.length), sticky = slots <= MOST_IN_SIGHT;
+  useLayoutEffect(() => { // A button that Tab goes back to comes out from under them.
+    const panel = list.current!.closest<HTMLElement>('#map-panel')!;
+    panel.style.scrollPaddingTop = sticky ? `${list.current!.offsetHeight + 4}px` : '';
+    return () => { panel.style.scrollPaddingTop = ''; };
+  });
   useLayoutEffect(() => {
     const built = fleet.length > had.current;
     had.current = fleet.length;
@@ -291,15 +298,15 @@ function Docks({ g, c }: MapProps) {
     if (!built || !dock || !ship) return;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const from = document.querySelector(`[data-builds="${CSS.escape(last!.id)}"]`)?.firstElementChild?.getBoundingClientRect(), to = ship.getBoundingClientRect();
-    if (from && !still) {
+    if (from && !still && ship.tagName === 'IMG' /* drawn by now */) {
       const x = from.x + from.width / 2 - to.x - to.width / 2, y = from.y + from.height / 2 - to.y - to.height / 2, k = from.width / to.width;
       ship.animate([{ transform: `translate(${x}px, ${y}px) scale(${k})` }, { transform: `translate(${x * 0.6}px, ${y * 0.45}px) scale(${k * 1.35})` }, { transform: 'none' }], { duration: DOCKING_MS, easing: 'ease-in-out' });
     }
     dock.animate([{ boxShadow: '0 0 0 2px var(--color-gold), 0 0 20px var(--color-gold)' }, { boxShadow: '0 0 0 0 transparent, 0 0 0 transparent' }], { duration: 900, delay: still ? 0 : DOCKING_MS, easing: 'ease-out' });
   }, [fleet.length]);
   return (
-    <ul ref={list} id="docks" aria-label="Your ships" className="sticky -top-3 z-1 -mx-1 m-0 flex list-none flex-wrap gap-1.5 bg-panel p-1 phone:-top-2">
-      {Array.from({ length: Math.max(c.ark.docks, fleet.length) }, (_, i) => {
+    <ul ref={list} id="docks" aria-label="Your ships" className={cx('-mx-1 m-0 flex list-none flex-wrap gap-1.5 bg-panel p-1', sticky && 'sticky -top-3 z-1 phone:-top-2')}>
+      {Array.from({ length: slots }, (_, i) => {
         const s = fleet[i] && g.shipById(fleet[i].id);
         return s ? <li key={i} title={fleet[i].name ?? s.name} className="size-11 rounded-md border border-card-hover bg-field p-0.5 phone:size-8"><ShipPicture g={g} s={s} className="block size-full" /></li>
           : <li key={i} aria-hidden="true" className="size-11 rounded-md border border-dashed border-edge phone:size-8" />;
@@ -317,7 +324,7 @@ function BuildList({ g, c }: MapProps) {
     <>
       <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Build ships</h2><Button id="map-build-done" onClick={() => g.showList(null)}>Done</Button></div>
       {/* (Two lines high whatever it says, and the rows and buttons below as large as they get: what is under the mouse stays there as the ark runs out.) */}
-      <p role="status" className="m-0 min-h-[2.8em] text-sm opacity-75 phone:text-2xs">{buildText(c)}</p>
+      <p className="m-0 min-h-[2.8em] text-sm opacity-75 phone:text-2xs">{buildText(c)}</p>
       <Docks g={g} c={c} />
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {ships.map((s) => {
