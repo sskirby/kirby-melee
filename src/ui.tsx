@@ -380,20 +380,20 @@ function Menu({ g }: GameProps) {
         </div>
         <FullScreenButton g={g} className="absolute top-3 right-3 phone:static" />
       </div>
-      {/* Fixed heights here and for what is under it, whatever the mode, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only the ship lists give way. */}
+      {/* Fixed heights here and for what is under it, whatever the mode, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only what scrolls in there gives way: the ship lists, and the campaign's box. */}
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
       {g.online && g.editor?.saving
         ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
         : melee
         ? (
-          // (The switch is beside the words where there is no room for it above them.)
-          <div className="flex h-14 w-[960px] max-w-[96vw] shrink-0 items-center justify-center gap-x-5 gap-y-1.5 narrow:flex-col narrow:gap-0 short:lg:h-10 min-[1000px]:not-short:flex-col phone:h-auto">
+          // (The switch is beside the words where there is no room for it above them. Above them it starts at the top, so it stays put however many lines they take.)
+          <div className="flex h-14 w-[960px] max-w-[96vw] shrink-0 items-center justify-center gap-x-5 gap-y-1 narrow:flex-col narrow:justify-start narrow:gap-0 short:lg:h-10 min-[1000px]:not-short:flex-col min-[1000px]:not-short:justify-start phone:h-auto">
             <SidesSwitch g={g} />
             <p className="intro m-0 text-center text-sm opacity-75 max-[1000px]:text-xs narrow:leading-[14px] phone:[display:none]">{g.twoTeams
               ? 'One fleet of random ships for each team. Whoever loses a ship flies the next one in the list. The last team with ships left wins.'
               : 'Everyone for themselves, each with random ships that fit their budget. When one is lost, the next comes in through a gate. The last with ships left wins.'}</p>
           </div>)
-        : <p className={cx('intro m-0 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 narrow:text-xs narrow:leading-[14px] phone:[display:none]', 'h-14 short:lg:h-10', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
+        : <p className={cx('intro m-0 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 narrow:text-xs narrow:leading-[14px] phone:[display:none] h-14 short:lg:h-10', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Keep the ships you like, and New team redraws the rest. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : campaign ? CAMPAIGN_INTRO
         : g.inCoop ? coopHelp(g.config.gauntlet.fights.length)
@@ -408,7 +408,7 @@ function Menu({ g }: GameProps) {
       {/* (In a narrow window there is no room beside those, so they stay above them.) */}
       <div id="menu-bar" className={cx('flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3', !g.touchUi && !g.online && 'max-[960px]:pb-8 phone:pb-0!' /* (a phone with a keyboard) */)}>
         <div className="flex items-center gap-3 phone:col-start-2">
-          {!g.spectating && <Button id="btn-fight" big className={cx(BAR_BUTTON, 'min-w-50 phone:min-w-0 aria-disabled:opacity-50')} /* (as wide whatever it says, so the buttons beside it stay) */ aria-disabled={(gauntlet && g.today && !g.todaysShips) || (campaign && g.campaignUnfit) || undefined} onClick={() => g.startMatch()}>{offlineOnline(g, campaign ? g.campaignUnfit || (g.keptCampaign && !g.keptCampaign.state.over) ? 'Continue' : 'Set off' : 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
+          {!g.spectating && <Button id="btn-fight" big className={cx(BAR_BUTTON, 'min-w-50 max-[481px]:min-w-0 phone:min-w-0 aria-disabled:opacity-50')} /* (as wide whatever it says, so the buttons beside it stay) */ aria-disabled={(gauntlet && g.today && !g.todaysShips) || (campaign && g.campaignUnfit) || undefined} onClick={() => g.startMatch()}>{offlineOnline(g, campaign ? g.campaignUnfit || (g.keptCampaign && !g.keptCampaign.state.over) ? 'Continue' : 'Set off' : 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
           <TakeSeat g={g} className={BAR_BUTTON} />
           {!g.online && <Button id="btn-online" className="phone:py-2" onClick={() => g.lobby.open()}>Play online</Button>}
           {/* Online, the host's tweaks are everyone's: only the host changes them. A phone has no room for the editor. */}
