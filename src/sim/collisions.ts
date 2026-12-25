@@ -194,7 +194,7 @@ function dronesLatchOn(world: World, ships: Ship[]): void {
   }
 }
 
-/** Shots against shots: flak, and missiles or mines that can be shot down, which uses up the shot that did it. */
+/** Shots against shots: flak, and those that can be shot down (missiles, mines, the Teardrop's needles), which uses up the shot that did it. */
 function shotsHitShots(world: World): void {
   const shots = world.projectiles;
   for (let i = 0; i < shots.length; i++) {
@@ -203,9 +203,9 @@ function shotsHitShots(world: World): void {
     for (let j = i + 1; j < shots.length; j++) {
       const b = shots[j];
       if (!isLoose(b) || b.tether || a.owner.side === b.owner.side) continue;
-      if (!(a.destroysProjectiles || b.destroysProjectiles || a.shootable || b.shootable)) continue;
+      const killB = a.destroysProjectiles || b.shootable || b.stoppedByShots, killA = b.destroysProjectiles || a.shootable || a.stoppedByShots;
+      if (!killA && !killB) continue;
       if (world.arena.touching(a, b, 2)) {
-        const killB = a.destroysProjectiles || b.shootable, killA = b.destroysProjectiles || a.shootable;
         world.emit({ type: 'impact', x: a.x, y: a.y, color: '#ffffff' });
         if (killB) shootDown(world, b);
         if (killA) shootDown(world, a);
