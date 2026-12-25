@@ -151,10 +151,18 @@ export class BareGame {
   /** Whether the element with this id is on the screen. */
   shows(id: string): boolean { return this.all(`id="${id}"`).length > 0; }
 
+  /** Destroy these players' ships, whatever protects them just now: a gate, or a power-up they drifted into. */
+  strike(...players: number[]): void {
+    const world = this.game.world!;
+    for (const i of players) {
+      Object.assign(world.ships[i], { arriving: 0, shield: 0, invuln: 0 });
+      world.damageShip(world.ships[i], 999);
+    }
+  }
+
   /** Destroy these players' ships, and play on until the match or duel is called. */
   destroy(...players: number[]): void {
-    const world = this.game.world!;
-    for (const i of players) world.damageShip(world.ships[i], 999);
+    this.strike(...players);
     this.tickUntil(() => this.game.state !== 'playing', 300);
   }
 }
