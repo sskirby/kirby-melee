@@ -22,6 +22,8 @@
 @custom-variant short (@media (max-height: 840px));
 /* A phone held sideways: a touch screen with no room to spare. */
 @custom-variant phone (@media (pointer: coarse) and (max-height: 500px));
+/* A window (not a phone) with little room for two columns side by side. */
+@custom-variant narrow (@media (max-width: 660px) and (not ((pointer: coarse) and (max-height: 500px))));
 
 @theme {
   /* Only the game's own colours, so bg-*, text-* and border-* name these. */

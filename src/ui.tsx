@@ -122,29 +122,33 @@ export function App({ g }: GameProps) {
   return (
     <>
       <Announcer g={g} />
-      <Hud g={g} hidden={!hud} low={paused} />
-      {g.practice && ov === null && <PracticeBar g={g} />}
-      {/* (It would lie over the pause menu and the result.) */}
-      {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
-      {g.sidePage ? <SidePages g={g} wait={paused && g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Screen g={g} paused={paused} />}
-      {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
-      {/* (While paused it has its place on that screen.) */}
-      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
-      {g.toastText && (
-        <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
-                                                             // While a room code is typed its box is at the top: the toast keeps out of the way, as long as the box is up.
-                                                             '[body:has(#join-code[data-typing])_&]:top-auto [body:has(#join-code[data-typing])_&]:bottom-3')}>
-          <span className="whitespace-pre-line">{g.toastText}</span>
-          {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
-        </Float>)}
-      <div className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
-        {gear && <SettingsGear g={g} />}
-        {g.sound.status !== 'off' && <SoundToggle g={g} short={gear} />}
+      {/* (Behind the config editor, which covers it all, neither Tab nor a screen reader gets to any of it: online, Leave is still there.) */}
+      <div className="contents" inert={ov === 'tweaks' && !!g.editor}>
+        <Hud g={g} hidden={!hud} low={paused} />
+        {g.practice && ov === null && <PracticeBar g={g} />}
+        {/* (It would lie over the pause menu and the result.) */}
+        {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
+        {g.sidePage ? <SidePages g={g} wait={paused && g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Screen g={g} paused={paused} />}
+        {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
+        {/* (While paused it has its place on that screen.) */}
+        {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
+        {g.toastText && (
+          <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
+                                                               // While a room code is typed its box is at the top: the toast keeps out of the way, as long as the box is up.
+                                                               '[body:has(#join-code[data-typing])_&]:top-auto [body:has(#join-code[data-typing])_&]:bottom-3')}>
+            <span className="whitespace-pre-line">{g.toastText}</span>
+            {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
+          </Float>)}
+        <div className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
+          {gear && <SettingsGear g={g} />}
+          {g.sound.status !== 'off' && <SoundToggle g={g} short={gear} />}
+        </div>
+        <ShipCards g={g} />
+        {flying && <TouchControls key={touchP} g={g} p={touchP} />}
+        {(ov ? ov === 'replay' : !g.onlinePaused) && <FrameRate className="fixed top-16 left-1/2 z-30 -translate-x-1/2" />}
       </div>
-      <ShipCards g={g} />
-      {flying && <TouchControls key={touchP} g={g} p={touchP} />}
+      {/* (It lies over the editor too, and has to stop a finger there.) */}
       <RotateNote />
-      {(ov ? ov === 'replay' : !g.onlinePaused) && <FrameRate className="fixed top-16 left-1/2 z-30 -translate-x-1/2" />}
     </>
   );
 }
@@ -331,7 +335,7 @@ function Menu({ g }: GameProps) {
         <Logo />
         <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 max-[1436px]:gap-x-4 phone:flex-nowrap phone:gap-x-3 phone:max-[740px]:gap-x-2">
           {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
-          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto phone:[&>button]:px-2 phone:max-[850px]:[&>button]:px-1.5 phone:max-[740px]:[&>button]:px-1', g.touchUi ? 'w-108' : 'w-108 min-[1436px]:w-128 min-[960px]:max-[1110px]:w-92 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
+          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] max-[481px]:w-auto max-[481px]:text-xs max-[481px]:[&>button]:px-1.5 phone:w-auto phone:[&>button]:px-2 phone:max-[850px]:[&>button]:px-1.5 phone:max-[740px]:[&>button]:px-1', g.touchUi ? 'w-108' : 'w-108 min-[1436px]:w-128 min-[960px]:max-[1110px]:w-92 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
             {g.modes.map((mode) => (
               <SwitchButton key={mode} pressed={g.mode === mode} disabled={!g.mayPickMode} onClick={() => g.setMode(mode)}>{MODE_NAMES[mode]}</SwitchButton>))}
             <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] max-[1436px]:[display:none]">{g.modeKey && !g.touchUi && g.mayPickMode ? `${keyLabel(g.modeKey)} switches` : ''}</span>
@@ -353,14 +357,14 @@ function Menu({ g }: GameProps) {
               ? 'One fleet of random ships for each team. Whoever loses a ship flies the next one in the list. The last team with ships left wins.'
               : 'Everyone for themselves, each with random ships that fit their budget. When one is lost, the next comes in through a gate. The last with ships left wins.'}</p>
           </div>)
-        : <p className={cx('intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 phone:[display:none]', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
+        : <p className={cx('intro m-0 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 narrow:text-xs narrow:leading-[14px] phone:[display:none]', campaign ? 'min-h-14 short:lg:min-h-10' /* (its text is the longest) */ : 'h-14 short:lg:h-10', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Keep the ships you like, and New team redraws the rest. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : campaign ? CAMPAIGN_HELP
         : g.inCoop ? coopHelp(g.config.gauntlet.fights.length)
         : gauntlet ? g.today ? DAILY_HELP : gauntletHelp(g.config.gauntlet.fights.length)
         : g.practising ? 'Try out a ship on a target that never shoots back. A new one comes for each that you destroy.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
-      <div id="players" className={cx('flex max-w-[96vw] gap-7 min-[960px]:max-[1435px]:gap-3 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2', melee && 'max-[1435px]:gap-3 max-[900px]:overflow-x-auto' /* four don\'t fit a small phone or window */)} style={{ minHeight: leastPickerHeight(g), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{melee
+      <div id="players" className={cx('flex max-w-[96vw] gap-7 narrow:gap-3 min-[960px]:max-[1435px]:gap-3 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2', melee && 'max-[1435px]:gap-3 max-[900px]:overflow-x-auto' /* four don\'t fit a small phone or window */)} style={{ minHeight: leastPickerHeight(g), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{melee
         ? <>{g.inTeams ? g.fleets.map((_, side) => <SideColumn key={side} g={g} side={side} />) : g.picks.map((_, i) => <SeatColumn key={i} g={g} i={i} />)}<OpenSeats g={g} /></>
         : campaign ? <CampaignPanel g={g} />
         : g.picks.map((_, i) => (gauntlet && i && !g.inCoop ? <GauntletPanel key="gauntlet" g={g} /> : <PlayerColumn key={i} g={g} i={i} />))}</div>
@@ -465,7 +469,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
   const gauntlet = g.mode === 'gauntlet', coop = g.inCoop, target = g.practising && i === 1, human = pick.human || gauntlet;
   const keys = 'm-0 mb-2 text-xs';
   return (
-    <Panel color={g.colors[i]} data-player={i} className={cx('player flex w-[380px] flex-col px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* room for the cards; in both modes, so that switching moves nothing */, pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
+    <Panel color={g.colors[i]} data-player={i} className={cx('player flex w-[380px] flex-col px-3.5 py-3 narrow:min-w-0 narrow:px-2.5 phone:min-w-0 phone:flex-1 phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* room for the cards; in both modes, so that switching moves nothing */, pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
       {/* On a phone these share a row. On one too narrow for that the skill has its own, which goes to the list while a person plays. */}
       <div className="phone:mb-1.5 phone:flex phone:shrink-0 phone:flex-wrap phone:items-center phone:gap-x-2 phone:gap-y-1">
         {/* Online your name goes beside it, in no more height than it takes offline. (A long name is cut short, rather than what is said of its player, which is less beside the READY tag.) */}
@@ -476,7 +480,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
         {!o && (
           <>
             {/* (Two in the gauntlet have nothing to switch: their lists take the room.) */}
-            {!coop && <div className="mb-1.5 flex phone:mb-0 phone:flex-1 phone:text-xs phone:[&>button]:px-2">
+            {!coop && <div className="mb-1.5 flex narrow:[&>button]:px-1 max-[481px]:[&>button]:px-0! narrow:text-xs max-[481px]:text-2xs! phone:mb-0 phone:flex-1 phone:text-xs phone:[&>button]:px-2">
               {gauntlet ? <DailySwitch g={g} /> : (
                 <>
                   <SwitchButton pressed={pick.human} onClick={() => g.setHuman(i, true)}>Human</SwitchButton>
@@ -540,7 +544,7 @@ function OwnTeam({ g, i }: PlayerProps) {
 const SkillPicker = ({ g, i, hidden, bare }: PlayerProps & { hidden: boolean; bare?: boolean }) => (
   <div className={cx('skill col-start-1 row-start-1 flex items-center gap-2.5', bare ? 'min-w-0 flex-1' : 'mb-2 phone:mb-0')} style={{ visibility: hidden ? 'hidden' : 'visible' }}>
     {!bare && <span className="text-xs opacity-75 phone:[display:none]">Skill</span>}
-    <div className={cx('flex flex-1', bare ? 'min-w-0 [&>button]:min-w-0 [&>button]:flex-auto [&>button]:px-0.5 phone:text-2xs phone:[&>button]:py-0.5' : 'phone:text-xs phone:[&>button]:px-2', !g.touchUi && 'text-xs [&>button]:py-0.5')}>
+    <div className={cx('flex flex-1', bare ? 'min-w-0 [&>button]:min-w-0 [&>button]:flex-auto [&>button]:px-0.5 phone:text-2xs phone:[&>button]:py-0.5' : 'narrow:[&>button]:px-1 phone:text-xs phone:[&>button]:px-2', !g.touchUi && 'text-xs [&>button]:py-0.5')}>
       {SKILLS.map((skill) => (
         <SwitchButton key={skill} data-skill={skill} pressed={g.picks[i].skill === skill} onClick={() => g.setSkill(i, skill)}>{SKILL_NAMES[skill]}</SwitchButton>))}
     </div>
@@ -615,11 +619,11 @@ function ShipList({ g, i }: PlayerProps) {
     <div className={cx('flex flex-col gap-2', g.inCoop ? COOP_LIST_HEIGHT : LIST_HEIGHT)}>
       {/* (A tablet's keyboard can leave the page as low as a phone's. Then the row must not go while someone uses it, or it takes the box away, or moves the list under a tap: most tablets are wider than 960 px, and the rest keep it for a box in use.) */}
       <div className={cx('find-row flex items-center gap-2', !isFilter(pick.filter) && 'phone:max-[960px]:not-focus-within:[display:none]')}>
-        <TextInput type="search" className="find w-0 flex-1 py-[3px]" placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}
+        <TextInput type="search" className="find w-0 flex-1 py-[3px] narrow:px-1.5" placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}
                    autoComplete="off" spellCheck="false" maxLength={40} value={pick.filter} onFocus={() => { if (isFilter(pick.filter)) showFirst(); }}
                    onChange={(e) => g.setFilter(i, e.target.value)} onKeyDown={(e) => filterKey(g, i, e)} />
         <span className="text-xs opacity-75 max-[700px]:hidden">Sort</span>
-        <div className="sort flex text-xs [&>button]:px-2 [&>button]:py-1">
+        <div className="sort flex text-xs [&>button]:px-2 [&>button]:py-1 narrow:[&>button]:px-1.5">
           {SHIP_SORTS.map((sort) => (
             <SwitchButton key={sort} data-sort={sort} pressed={pick.sort === sort} onClick={() => g.setSort(i, sort)}>{sort[0].toUpperCase() + sort.slice(1)}</SwitchButton>))}
         </div>
@@ -688,15 +692,15 @@ function TeamPick({ g, fleet, rows, narrow: melee, brief, budgets, draws, keeps:
   }, [String(rows)]);
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
-      <div ref={budget} className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', rows.includes(0) && 'on outline-2 outline-focus', melee ? 'phone:gap-1' : 'max-[700px]:gap-1.5 min-[960px]:max-[1110px]:gap-1.5')}>
-        {budgets && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Smaller budget" onClick={() => onStep(-1)}>−</Button>}
-        <span className={cx('val text-center phone:min-w-9 phone:text-xl font-extrabold text-(--pc)', melee ? 'min-w-9 text-2xl phone:min-w-8!' : 'min-w-14 text-3xl')}>{fleet.budget}</span>
-        {budgets && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Bigger budget" onClick={() => onStep(1)}>+</Button>}
+      <div ref={budget} className={cx('budget flex items-center gap-2 rounded-md outline-offset-2 phone:gap-1.5', rows.includes(0) && 'on outline-2 outline-focus', melee ? 'phone:gap-1' : 'max-[700px]:gap-1.5 narrow:gap-1! min-[960px]:max-[1110px]:gap-1.5')}>
+        {budgets && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] narrow:min-w-6 narrow:px-1.5 phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Smaller budget" onClick={() => onStep(-1)}>−</Button>}
+        <span className={cx('val text-center phone:min-w-9 phone:text-xl font-extrabold text-(--pc)', melee ? 'min-w-9 text-2xl phone:min-w-8!' : 'min-w-14 text-3xl narrow:min-w-8 narrow:text-xl')}>{fleet.budget}</span>
+        {budgets && <Button className={cx('phone:px-2.5', melee ? 'min-w-7 px-2 phone:min-w-7 phone:px-1.5!' : 'min-w-[34px] narrow:min-w-6 narrow:px-1.5 phone:min-w-8 min-[960px]:max-[1110px]:min-w-7 min-[960px]:max-[1110px]:px-2')} title="Bigger budget" onClick={() => onStep(1)}>+</Button>}
         <span className={cx('h-8 min-w-0 flex-1 text-xs opacity-70', melee && 'phone:[display:none]')}>
           <RoomLine words={[`${scoreText(teamScore(fleet.team, (id) => g.shipById(id)))} pts`, ...(melee ? [] : [' spent'])]} />
           <RoomLine words={[`${n} ship${n === 1 ? '' : 's'}`]} />
         </span>
-        {draws && <Button className={cx('phone:px-2.5', melee ? 'ml-auto px-2.5 phone:px-1.5! phone:text-xs' : 'min-[960px]:max-[1110px]:px-2.5')} title={kept.length ? 'Draw new ships for those you don\'t keep' : 'Draw a new random team'} onClick={onDraw}>New<span className={melee ? '[display:none]' : ROOMY}> team</span></Button>}
+        {draws && <Button className={cx('phone:px-2.5', melee ? 'ml-auto px-2.5 phone:px-1.5! phone:text-xs' : 'narrow:px-1.5 narrow:text-xs min-[960px]:max-[1110px]:px-2.5')} title={kept.length ? 'Draw new ships for those you don\'t keep' : 'Draw a new random team'} onClick={onDraw}>New<span className={melee ? '[display:none]' : ROOMY}> team</span></Button>}
       </div>
       <CardList ref={ships} className="team-list min-h-0 flex-1">
         {fleet.team.map((id, j) => (
