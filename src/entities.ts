@@ -169,8 +169,6 @@ export interface Drone extends Body {
   offY?: number;
   color: Color;
   returning: boolean;
-  /** Hanging on to a claw (src/sim/claw.ts). */
-  held?: Hold;
 }
 
 /** The settings a shot is made from: an ability, or a few fields for a burst shard or a drone's bolt. */
@@ -223,11 +221,9 @@ export interface Projectile extends Body {
   hitId?: number;
   color: Color;
   look: string;
-  /** Hanging on to a claw (src/sim/claw.ts). */
-  held?: Hold;
   /** The ship that this claw holds on to. */
   grip?: Ship | null;
-  /** A claw whirling its cargo round its ship: how far it has gone, in radians, which way it is from the ship, and how much chain is out. */
+  /** A claw whirling its rocks round its ship: how far it has gone, in radians, which way it is from the ship, and how much chain is out. */
   whirl?: { turned: number; at: Radians; radius: number } | null;
   /** This claw is back at its ship, and catches nothing more. */
   spun?: boolean;
@@ -322,7 +318,7 @@ export interface Hazard extends Point {
   alive: boolean;
 }
 
-/** What hangs on a claw (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. `firm`: the jaws shut on it, so it stays just there. */
+/** A rock on a claw (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. `firm`: the jaws shut on it, so it stays just there. */
 export interface Hold { by: number; side: number; x: number; y: number; firm?: boolean }
 
 /** Something for the ships to fight over: whichever touches it first has it (src/sim/power-ups.ts). */
@@ -338,8 +334,6 @@ export interface PowerUp extends Moving {
   t: number;
   duration: number;
   alive: boolean;
-  /** Hanging on to a claw (src/sim/claw.ts). */
-  held?: Hold;
   /** Somebody sent it (src/ark-help.ts): it is none of those that come by themselves, and doesn't keep them away. */
   sent?: boolean;
 }

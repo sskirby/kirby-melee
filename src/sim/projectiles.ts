@@ -19,7 +19,6 @@ import type { Blast, Body, CentralBody, ChainReaction, Projectile, Ship, Turns, 
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
-  if (p.held) return; // it goes where the claw goes
   p.age += dt;
   if (p.tether) {
     // A claw doesn't burst or fade at the end of its time: it goes home.

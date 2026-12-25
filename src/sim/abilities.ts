@@ -629,7 +629,7 @@ function sweepAway(world: World, s: Ship, ab: AreaAbility): void {
   };
   for (const t of world.ships) if (t.alive && t.side !== s.side && push(t)) applyStatus(world, t, ab.status, ab.color);
   for (const a of world.solidAsteroids()) push(a, 0.5);
-  const drones = world.drones.filter((d) => d.alive && !d.held && d.owner.side !== s.side), shots = world.projectiles.filter((p) => isLoose(p) && p.owner.side !== s.side);
+  const drones = world.drones.filter((d) => d.alive && d.owner.side !== s.side), shots = world.projectiles.filter((p) => isLoose(p) && p.owner.side !== s.side);
   if (ab.subvert) {
     // An effector turns them on a ship as it flies on from this step, pushed and all. (Two effectors turn each other's.)
     const caught = { drones: drones.filter(reaches), shots: shots.filter(reaches) };

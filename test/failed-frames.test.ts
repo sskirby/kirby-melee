@@ -38,6 +38,7 @@ function connect({ game }: BareGame, me: 0 | 1): string[] {
 test('a few failed frames do not stop a local match, and each error is reported once', async () => {
   const { p, k, stopped } = await running();
   k.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, true], seed: 1 });
+  k.startsIn = 0; // (past the countdown)
   const world = k.world!, { step } = world;
   let left = 3;
   world.step = function (inputs) { if (left-- > 0) fails()(); step.call(this, inputs); };

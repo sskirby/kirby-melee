@@ -342,6 +342,13 @@ export abstract class MatchFlow {
     return this.controllers.flatMap((c, i) => ('human' in c && (!this.online || (!this.spectating && i === this.online.flies)) ? [i] : []));
   }
 
+  /** The players that people fly, here or elsewhere: not the computer's, nor a target to practise on. One who is gone from an online gauntlet counts, though the computer flies on for them (OnlineSession.wingman). */
+  people(): number[] {
+    // (Online the computers' ships take their keys as people's do, from the host.)
+    const pilots = this.online?.start?.pilots;
+    return this.controllers.flatMap((c, i) => ('human' in c && !(this.coopRun && COOP_SIDES[i]) && (pilots?.[i]?.human ?? true) ? [i] : []));
+  }
+
   /** An online match paused by either player. */
   get onlinePaused(): boolean { return !!this.online?.paused && this.state === 'playing'; }
 
@@ -1065,9 +1072,15 @@ export abstract class MatchFlow {
     this.render();
   }
 
-  /** On to the fight, after a countdown of so many seconds. */
-  beginPlaying(countdown = 0) {
-    this.startsIn = countdown || -GO_SECONDS;
+  /** How many seconds are counted down before the fight on screen: when two people share a keyboard, to get ready and find their ships, and when a player flies a campaign's battle. */
+  private get countdownSeconds(): number {
+    const here = this.playersHere().length;
+    return !this.online && (here > 1 || (this.campaign && here)) ? this.config.campaign.countdown : 0;
+  }
+
+  /** On to the fight, after its countdown if it has one. */
+  beginPlaying() {
+    this.startsIn = this.countdownSeconds || -GO_SECONDS;
     this.waited = 0;
     this.state = 'playing';
     this.setOverlay(null);
@@ -1339,7 +1352,7 @@ export abstract class MatchFlow {
     this.newWorld(ships, humans, seed, start);
     this.fightNames = sides.map((side, i) => (side ? `Dominion ${places[i] + 1}` : humans[i] ? '' : `Wing ${places[i] + 1}`));
     this.fightCrowd = sides.map((side, i) => ({ ...this.firstChoice(1), side, human: humans[i], skill: skills[i], team: teamFleets[side].map((s) => s.id), filter: '' }));
-    this.beginPlaying(crewFlies ? 0 : this.config.campaign.countdown); // (time to get from the map's keys to the ship's)
+    this.beginPlaying();
   }
 
   /** Is the ark there to be called, by a player who flies and still has a ship in the battle or to come? */
@@ -1482,7 +1495,7 @@ export abstract class MatchFlow {
     }
     else if (this.state === 'paused') {
       if (this.startsIn > 0) { // all of it again: the fingers have left the keys
-        this.startsIn = this.config.campaign.countdown;
+        this.startsIn = this.countdownSeconds;
         this.waited = 0;
       }
       this.state = 'playing';

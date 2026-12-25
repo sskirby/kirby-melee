@@ -51,10 +51,10 @@ export function flyRun({ game }: BareGame, seed: number, rate = 60): void {
   }
 }
 
-/** The first of a few runs with at least two wins. `wins`: how many the player tries for. */
+/** The first of a few runs with at least two wins, in a game that knows of no other run. `wins`: how many the player tries for. */
 export async function goodRun(rate?: number, wins = ENOUGH_WINS): Promise<BareGame> {
-  const p = await openReleased(wins);
   for (let seed = 1; seed < 12; seed++) {
+    const p = await openReleased(wins); // (a new game each time: a run that fell short would stay in it, waiting to be sent)
     flyRun(p, seed, rate);
     if (p.game.gauntlet!.won >= ENOUGH_WINS) return p;
   }

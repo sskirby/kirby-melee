@@ -15,7 +15,7 @@ const spot = async (page: Page, h: { row: number; col: number }) => {
 
 test('a campaign by mouse: set off, move over the map, build a ship, fly a battle and go on after a reload', async ({ page }) => {
   await noPixels(page);
-  await openGame(page);
+  await openGame(page, { countdown: true });
   await page.getByRole('button', { name: 'Campaign' }).click();
   await expect(page.locator('#campaign-panel')).toContainText('A new campaign');
   await page.locator('#btn-fight').click();
@@ -171,7 +171,7 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await expect(page.locator('#countdown')).toHaveText('3');
   await tick(page, 190);
   await expect(page.locator('#countdown')).toHaveText('Go!');
-  const ship = await page.evaluate(() => window.kirbyMelee.launchSpot!), from = await page.locator('#countdown').evaluate((el: HTMLElement) => ['--dx', '--dy'].map((name) => parseFloat(el.style.getPropertyValue(name))));
+  const ship = await page.evaluate(() => window.kirbyMelee.launchSpot(0)!), from = await page.locator('[data-launch]').evaluate((el: HTMLElement) => ['--dx', '--dy'].map((name) => parseFloat(el.style.getPropertyValue(name))));
   const rest = (await page.locator('#countdown .launched').boundingBox())!; // (motion is reduced here: it is where it comes to rest)
   expect(Math.hypot(rest.x + rest.width / 2 + from[0] - ship.x, rest.y + rest.height / 2 + from[1] - ship.y), 'it comes out of the ship, which has hardly moved since').toBeLessThan(20);
   await expect(page.locator('#countdown .launched')).toHaveText('Go!');
