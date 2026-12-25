@@ -126,8 +126,9 @@ export function App({ g }: GameProps) {
       <div className="contents" inert={ov === 'tweaks' && !!g.editor}>
         <Hud g={g} hidden={!hud} low={paused} />
         {g.practice && ov === null && <PracticeBar g={g} />}
-        {/* (It would lie over the pause menu and the result.) */}
-        {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
+        {/* (They would lie over the pause menu, the result and the settings.) */}
+        {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
+        {ov === null && g.countdown && <StartCountdown text={g.countdown} />}
         {g.sidePage ? <SidePages g={g} wait={paused && g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Screen g={g} paused={paused} />}
         {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
         {/* (While paused it has its place on that screen.) */}
@@ -139,7 +140,7 @@ export function App({ g }: GameProps) {
             <span className="whitespace-pre-line">{g.toastText}</span>
             {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
           </Float>)}
-        <div className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
+        <div data-keep-clear className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
           {gear && <SettingsGear g={g} />}
           {g.sound.status !== 'off' && <SoundToggle g={g} short={gear} />}
         </div>
@@ -151,6 +152,14 @@ export function App({ g }: GameProps) {
       <RotateNote />
     </>
   );
+}
+
+/** 3, 2, 1, Go! over the arena as a fight begins. Each comes in large and settles. (Out of the way of fingers, and not for the Announcer.) */
+function StartCountdown({ text }: { text: string }) {
+  return (
+    <div id="countdown" aria-hidden className="pointer-events-none absolute inset-x-0 top-[22%] text-center">
+      <span key={text} className="inline-block text-[min(120px,12vw)] font-bold text-gold text-shadow-lg motion-safe:animate-count phone:text-5xl">{text}</span>
+    </div>);
 }
 
 /** What is up over the arena, if anything is. */
@@ -917,9 +926,9 @@ function ReplayBar({ g }: GameProps) {
   return (
     // (Above the online status line, and the buttons in the corner if the window is too narrow for both.)
     <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[800px]:bottom-3')}>
-      {note && <Note>{note}</Note>}
+      {note && <div data-keep-clear><Note>{note}</Note></div>}
       {/* (In one row where it fits, to cover little of the arena. Wide enough to drag in, and short of those buttons.) */}
-      <div className="flex w-4xl max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2 min-[800px]:max-w-[calc(100%-14.5rem)]">
+      <div data-keep-clear className="flex w-4xl max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2 min-[800px]:max-w-[calc(100%-14.5rem)]">
         <span className="mr-1 font-bold tracking-wide text-gold uppercase max-[900px]:hidden">Replay</span>
         {/* (As wide with either word, or the timeline would shift under the pointer.) */}
         <Button id="btn-replay-pause" className={g.touchUi ? 'min-w-18' : 'min-w-31'} onClick={() => g.pauseReplay()}>{r.paused ? 'Play' : 'Pause'} <Shortcut g={g}>Space</Shortcut></Button>
@@ -1187,7 +1196,7 @@ const practiceName = (g: Game, i: number): string => (g.practice ? ['You', 'Targ
 const PracticeBar = ({ g }: GameProps) => {
   const { before, next } = g.stepKeys, look = 'bg-space/60 px-3 py-1.5';
   return (
-    <div id="practice-bar" role="group" aria-label="Ship" className={cx('absolute left-1/2 z-11 flex -translate-x-1/2 items-center gap-2', g.touchUi ? 'top-26 phone:top-16' /* under the panels, with a power-up's line, which are small on a phone */ : 'bottom-3')}
+    <div id="practice-bar" data-keep-clear role="group" aria-label="Ship" className={cx('absolute left-1/2 z-11 flex -translate-x-1/2 items-center gap-2', g.touchUi ? 'top-26 phone:top-16' /* under the panels, with a power-up's line, which are small on a phone */ : 'bottom-3')}
          // (A click leaves no focus on them, or Space and Enter would press them in the fight.)
          onMouseDown={(e) => e.preventDefault()}>
       <Button id="btn-ship-before" className={look} aria-label="Previous ship" onClick={() => g.stepShip(-1)}>‹{!g.touchUi && <> Previous ship {before && <small>({keyLabel(before)})</small>}</>}</Button>
@@ -1259,7 +1268,7 @@ function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; l
     </div>);
 }
 
-/** At the edge of the screen: the name of a power-up that is out of view, or of the player whose ship is, and an arrow the way it is. Game.updateEdgePointers moves them. They are over a phone's controls, which have the edges there, and let touches through. */
+/** At the edge of the screen: the name of a power-up that is out of view, or of the player whose ship is, and an arrow the way it is. Game.updateEdgePointers moves them, clear of whatever is marked `data-keep-clear`: mark anything new that stays on screen in a fight. They are over a phone's controls, which have the edges there, and let touches through. */
 const EdgePointers = ({ g }: GameProps) => <><EdgePointer id="power-up-pointer" />{g.fightCrowd?.map((_, i) => <EdgePointer key={i} id={`ship-pointer-${i}`} brief />)}</>;
 
 /** A `brief` one is only the arrow on a phone, where a name would cover much of the fight. */
@@ -1272,7 +1281,7 @@ const EdgePointer = ({ id, brief }: { id: string; brief?: boolean }) => (
 function HudPanel({ i, color, right = i > 0, small, children }: { i: number; color: Color; right?: boolean; small?: boolean; children: ReactNode }) {
   const edge = right ? 'border-r-3 border-r-(--pc) text-right' : 'border-l-3 border-l-(--pc)';
   return (
-    <div className={cx(`p${i} rounded-md border border-line bg-space/60 px-2 ${small ? 'w-[230px] py-1 phone:w-[130px]' : 'w-[260px] py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px]'} phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
+    <div data-keep-clear className={cx(`p${i} rounded-md border border-line bg-space/60 px-2 ${small ? 'w-[230px] py-1 phone:w-[130px]' : 'w-[260px] py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px]'} phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
          style={playerColor(color)}>
       {children}
     </div>);

@@ -511,7 +511,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.teamColors` | The colours of the players in a melee of two teams, used wherever playerColors are in other fights. The orange team's rings are diamonds, too. |
 | `render.teamColors.blue` | The blue team's colours, one per player. |
 | `render.teamColors.orange` | The orange team's colours, one per player. |
-| `render.showPlayerRings` | The coloured ring under each ship that shows whose it is. |
+| `render.showPlayerRings` | The coloured ring under each ship that shows whose it is. In a campaign battle that you fly, your own ship has a bright one besides, and the others' are dimmed. |
 | `render.startHighlightSeconds` | At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). In a campaign battle that you fly, only your own ship has it. Needs showPlayerRings. |
 | `render.camera` | How the camera follows the fight. In a meteor shower, rocks that have crossed the arena leave where no camera sees them, so this can change those fights. |
 | `render.camera.minViewHeight` | The camera never zooms in closer than this much arena showing, top to bottom. |
@@ -717,6 +717,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `start.crew` | People aboard the ark, who crew new ships and take the place of those lost. |
 | `start.ships` | The ships of the fleet. Their blueprints are known too, so more of them can be built. |
 | `wing` | The most ships of each side that fight at the same time. The others wait in reserve. |
+| `countdown` | How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. |
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
 | `alarm.eachTurn` | How much it rises every turn. |

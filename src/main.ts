@@ -4,7 +4,7 @@
 
 import { loadConfig, readJsonWithin } from './config.ts';
 import { countFightFiles, tweakedReadJson } from './tweaks.ts';
-import { SIDE_GAP } from './framing.ts';
+import { placePointers } from './edge-pointers.ts';
 import type { ConfigEditor, ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
@@ -23,7 +23,7 @@ import { fightColors, starters, teamColors } from './sides.ts';
 import { shipAfter, shipsToCome } from './sim/gates.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { isPowered } from './sim/abilities.ts';
-import { times, turnIn, type Radians } from './angles.ts';
+import { angleOf, times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { forgetInvite, OnlineLobby } from './online.ts';
 import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedShip, reportError, reportMatch, reportPlayerProblem } from './telemetry.ts';
@@ -43,7 +43,7 @@ import { clamp, clock, notDownloaded } from './util.ts';
 import { $ } from './element.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
-import type { SimEvent } from './entities.ts';
+import type { Point, SimEvent } from './entities.ts';
 import type { ResultCue } from './fight-cues.ts';
 import type { Color, Config, ControlsConfig, Input, KeyCode, PlayerKeys, ShipConfig, Slot, TweakFiles } from './types.ts';
 
@@ -875,30 +875,32 @@ export class Game extends MatchFlow {
     }
   }
 
-  /** Show which way a power-up is that is out of view, and each ship of a crowd (EdgePointers in ui.tsx). */
+  /** Show which way a power-up is that is out of view, and each ship of a crowd (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
   updateEdgePointers() {
-    const p = this.shown?.powerUps[0], spot = p ? this.renderer.powerUpPointer(p, this.shown!) : null;
-    this.putPointer(document.getElementById('power-up-pointer'), spot, p?.what.color, p?.what.name);
-    const ships = this.shown ? this.renderer.shipPointers(this.shown, spot) : [];
-    this.world?.ships.forEach((s, i) => {
-      this.putPointer(document.getElementById(`ship-pointer-${i}`), ships.find((q) => q.player === i) ?? null, this.colors[i], this.pointerName(i));
-    });
+    const world = this.shown, out = world ? this.renderer.outOfView(world) : [], pointers: { el: HTMLElement; way: Point }[] = [];
+    const fill = (id: string, player: number | undefined, color = '', name = '') => {
+      const el = document.getElementById(id), way = out.find((p) => p.player === player)?.way;
+      if (!el) return;
+      el.hidden = !way;
+      if (!way) return;
+      el.style.color = color;
+      const label = el.querySelector('.name')!;
+      if (label.textContent !== name) label.textContent = name;
+      el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${angleOf(way.x, way.y)}rad)`;
+      pointers.push({ el, way });
+    };
+    const what = world?.powerUps[0]?.what;
+    fill('power-up-pointer', undefined, what?.color, what?.name);
+    world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, i, this.colors[i], this.pointerName(i)));
+    if (!pointers.length) return;
+    // Measure everything first and move the pointers after, so that the page is laid out once.
+    const taken = [...document.querySelectorAll('[data-keep-clear]')].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0);
+    const spots = placePointers(pointers.map(({ el, way }) => ({ way, width: el.offsetWidth, height: el.offsetHeight })), { width: window.innerWidth, height: window.innerHeight }, taken);
+    pointers.forEach(({ el }, i) => { el.style.transform = `translate(${spots[i].x}px, ${spots[i].y}px) translate(-50%, -50%)`; });
   }
 
   /** What to call player i in the little room there is at the edge of the screen. */
   pointerName(i: number): string { return i === this.you ? 'You' : this.fightNames[i] || `P${i + 1}`; }
-
-  private putPointer(el: HTMLElement | null, spot: { x: number; y: number; angle: Radians } | null, color = '', name = '') {
-    if (!el) return;
-    el.hidden = !spot;
-    if (!spot) return;
-    // (All of it on the screen, whatever its name: 50% is half its own width. Its size isn't read, which would lay the page out every frame.)
-    const half = `50% + ${SIDE_GAP}px`;
-    el.style.transform = `translate(clamp(${half}, ${spot.x}px, ${window.innerWidth}px - (${half})), ${spot.y}px) translate(-50%, -50%)`;
-    el.style.color = color;
-    el.querySelector('.name')!.textContent = name;
-    el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${spot.angle}rad)`;
-  }
 
   /** Dim the HUD's label of each ability there isn't the energy for (AbilityLabel in ui.tsx). */
   updateAbilityLabels() {
@@ -929,7 +931,7 @@ export class Game extends MatchFlow {
 
   frame(now: number): void {
     if (this.played && now - this.last < UP_WITHIN_MS) this.isUp();
-    if (this.matchStats && this.fighting) this.matchStats.frame(now - this.last);
+    if (this.matchStats && this.fighting && this.startsIn <= 0) this.matchStats.frame(now - this.last);
     const passed = (now - this.last) / 1000, dt = Math.min(0.1, passed);
     if (this.online) this.online.asleep += passed - dt;
     this.last = now;
@@ -1162,7 +1164,6 @@ export class Game extends MatchFlow {
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownSeats : NOBODY;
-    this.renderer.foot = this.replay ? 'timeline' : this.online && !this.playersHere().length ? 'status' : 'free';
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
     const world = this.shown, ahead = world !== this.world ? this.online!.ahead! : null;
     if (passed && this.world) this.stepShare = ahead ? ahead.share : rampUp(this.acc, this.world.dt);
@@ -1182,8 +1183,8 @@ export class Game extends MatchFlow {
       this.sound.update(world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) }, this.world?.ships, this.replay?.slow ? SLOW_MOTION : 1);
     }
     this.updateHud();
-    // Redraw the UI when something that changes on its own does: which ship each player has, what is held (Esc or a button), the countdown between duels, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
-    const live = [this.world?.ships.map((s) => s.id), this.onlinePaused, this.hold && this.holdProgress(this.hold.action), this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled]].join('|');
+    // Redraw the UI when something that changes on its own does: which ship each player has, the countdown to a fight, what is held (Esc or a button), the countdown between duels, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
+    const live = [this.world?.ships.map((s) => s.id), this.countdown, this.onlinePaused, this.hold && this.holdProgress(this.hold.action), this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 
