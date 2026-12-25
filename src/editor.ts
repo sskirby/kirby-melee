@@ -61,7 +61,7 @@ export class ConfigEditor implements EditsView {
   build(): void {
     const r = this.root;
     r.innerHTML = `
-      <div class="panel" tabindex="-1">
+      <div class="panel">
         <header>
           <h1>Config tweaks</h1>
           <p class="sub">Change anything, then <b class="save-name">Save &amp; reload</b>. Tweaks are saved in this browser only and apply on top of the game's own <code>config/</code> files.</p>
@@ -113,6 +113,12 @@ export class ConfigEditor implements EditsView {
     // The game listens for keys on window: typing here must not fly ships or drive the picker.
     for (const type of ['keydown', 'keyup']) r.addEventListener(type, (e) => e.stopPropagation());
     r.addEventListener('keydown', (e) => this.onKey(e));
+    // Nothing has the focus as the editor opens, nor after a click beside its buttons and boxes: the keys are for it all the same.
+    document.addEventListener('keydown', (e) => {
+      if (r.hidden || e.target !== document.body) return;
+      e.stopPropagation();
+      this.onKey(e);
+    });
     r.addEventListener('pointerdown', () => { this.tabbing = false; });
     $(r, '.ruler').addEventListener('click', (e) => this.rulerClick(e));
     $(r, '.btn-save').addEventListener('click', () => this.edits.save());
@@ -146,8 +152,6 @@ export class ConfigEditor implements EditsView {
 
   async open(): Promise<void> {
     this.root.hidden = false;
-    // The keys work only with the focus in here. (A click beside the buttons and boxes gives it to the panel, too.)
-    if (!this.root.contains(document.activeElement)) $(this.root, '.panel').focus({ preventScroll: true });
     for (const el of this.root.querySelectorAll('.save-name')) el.textContent = this.edits.saveName;
     await this.edits.open();
   }

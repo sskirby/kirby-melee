@@ -110,7 +110,6 @@ html:is([data-pointer='touch'], [data-pointer='pen']) button.sel:not([aria-press
 #tweaks header .sub { margin: 0; opacity: 0.8; font-size: 13px; }
 #tweaks footer button.big { background: var(--color-accent); border-color: var(--color-accent-edge); }
 #tweaks .panel { position: relative; width: min(1180px, 96vw); height: min(860px, 94vh); display: flex; flex-direction: column; gap: 10px; background: rgba(8, 13, 25, 0.96); border: 1px solid #263050; border-radius: 10px; padding: 14px 16px; }
-#tweaks .panel:focus { outline: none; }
 #tweaks .body { flex: 1; min-height: 0; display: flex; gap: 12px; }
 #tweaks .files { width: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 4px; }
 #tweaks .files h3 { margin: 8px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.55; }

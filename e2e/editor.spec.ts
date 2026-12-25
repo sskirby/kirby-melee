@@ -482,6 +482,14 @@ test('the search opens from anywhere in the editor, fits a short window, and lea
   await page.keyboard.press('Enter');
   await expect(page.locator('#tweaks .cm-searchMatch-selected')).toBeInViewport();
   expect((await page.locator('#tweaks .cm-scroller').boundingBox())!.height).toBeGreaterThan(75);
+  // A click beside things leaves the page keys to what was clicked: they scroll the column.
+  await page.keyboard.press('Escape');
+  const column = page.locator('#tweaks .file');
+  await column.evaluate((e) => { e.scrollTop = 0; });
+  await page.locator('#tweaks .path').click();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => column.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('ControlOrMeta+f');
   // Saving goes to the file that is broken, without the search.
   await page.keyboard.press('ControlOrMeta+s');
   await expect(page.locator('#tweaks .path')).toHaveText(TALON);
