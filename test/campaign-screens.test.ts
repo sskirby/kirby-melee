@@ -209,11 +209,60 @@ test('choosing an improvement: later, or one of them and the blueprint that gets
   p.game.improve(ship.id);
   assert.deepEqual(c.state.improved, { [ship.id]: ['bunks'] });
   assert.equal(p.game.improving, '', 'on to the second choice');
+  assert.match(p.text('announcer'), /The Iron Swarm has Extra bunks now\. Improve a blueprint\. Bigger engine: 25% more thrust/, 'a screen reader hears both');
   p.game.showImprovements('engine');
   p.game.improve(ship.id);
   assert.equal(p.game.improving, null);
+  assert.match(p.text('announcer'), /The Iron Swarm has Bigger engine now\. Turn 1\./);
+  p.game.onMap((x) => x.endTurn());
+  assert.doesNotMatch(p.text('announcer'), /has Bigger engine now/, 'once');
   assert.match(p.text('fleet'), /Extra bunks ?Bigger engine/, 'its card shows them');
   assert.equal(p.game.keptCampaign!.improvementsOf(ship.id).length, 2, 'and it is kept');
+});
+
+test('the list of improvements never stands in the way of a battle, a hex, or the end of the turn', async () => {
+  const { p, c } = await campaign(), planet = arkAt(p, c, 'planet');
+  c.state.offers = [['mass'], ['mass']];
+  c.state.improved = { chrome_raider: ['engine', 'gyros'], starwing_brawler: ['engine', 'gyros'] };
+  p.game.showImprovements('mass');
+  assert.match(p.text('improve-ships'), /Room for 3 more.*Room for 1, and it takes 2/);
+  p.game.pointAt({ row: 0, col: 0 });
+  assert.equal(p.game.improving, null, 'a click on the map closes it');
+  p.game.pointAt(planet);
+  p.press('Enter');
+  p.press('Escape');
+  p.game.quitMatch();
+  p.game.setMode('campaign');
+  p.press('Enter');
+  assert.match(p.text('campaign'), /Fly the battle/, 'a battle that waits comes first');
+  assert.ok(!p.html('id="campaign"').includes('id="map-improve"'));
+  p.game.campaign!.state.battle = null;
+  p.game.showImprovements('mass');
+  p.game.improve('iron_swarm');
+  assert.equal(p.game.improving, null, 'nothing can take the second one');
+  const { turn } = p.game.campaign!.state;
+  p.game.pointAt({ row: 0, col: 0 });
+  p.game.campaign!.state.acted = true;
+  p.press('Enter');
+  assert.equal(p.game.campaign!.state.turn, turn + 1);
+});
+
+test('why a blueprint can\'t take an improvement', async () => {
+  const { p, c } = await campaign();
+  c.state.offers = [['stripped']];
+  c.state.improved = { iron_swarm: ['stripped'], chrome_raider: ['mass', 'engine'] };
+  p.game.showImprovements('stripped');
+  assert.match(p.text('improve-ships'), /Iron Swarm.*Has it already.*Chrome Raider.*No room left/);
+});
+
+test('what a station gives, once the ark has been there', async () => {
+  const { p, c } = await campaign(), station = arkAt(p, c, 'station');
+  station.guards = [[]];
+  station.visited = true;
+  p.game.render();
+  assert.match(p.text('campaign'), /an improvement of a blueprint/);
+  p.game.pointAt(c.state.flagship);
+  assert.equal([...p.html('id="hex-info"').matchAll(/Scans: \d of 2/g)].length, c.state.escorts.filter((id) => c.scansOf(id)).length, 'the flagship can not be scanned');
 });
 
 test('the crew flies in the player\'s place, if they say so', async () => {

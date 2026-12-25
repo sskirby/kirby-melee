@@ -9,6 +9,7 @@ import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
 import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, outcomeText, scansText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
+import type { Improvement } from './improvements.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
 import type { Campaign, FleetShip } from './campaign.ts';
@@ -68,8 +69,9 @@ export function CampaignPanel({ g }: GameProps) {
 export function campaignNews(g: Game): string {
   const c = g.campaign;
   if (!c) return '';
+  if (g.improving !== null) return [g.improvedNow, news(g), 'Improve a blueprint.', ...c.choices.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
   const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id));
-  return [`Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => what === HEADED).map(([, where]) => `${HEADED} ${where}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
+  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => what === HEADED).map(([, where]) => `${HEADED} ${where}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
 }
 
 const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id)) : '');
@@ -198,8 +200,9 @@ function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: st
     <Card data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
       <ShipPicture g={g} s={g.shipById(f.id)!} className="size-9 phone:size-7" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5"><span className="truncate font-semibold">{s.name}</span><Improvements c={c} id={s.id} /></div>
+        <div className="truncate font-semibold">{s.name}</div>
         <div className="flex items-center gap-1.5 text-xs whitespace-nowrap phone:text-2xs"><span className="block h-1.5 w-14 min-w-4 overflow-hidden rounded-sm bg-track"><span className="block h-full bg-crew" style={{ width: `${(100 * f.crew) / s.crew}%` }} /></span>{f.crew} / {s.crew} <span className="opacity-60">{role}</span></div>
+        {c.improvementsOf(s.id).length > 0 && <div className="mt-0.5 leading-none"><Improvements c={c} id={s.id} /></div>}
       </div>
       <span data-no-tip className="flex flex-none gap-1">
         {short > 0 && !c.state.battle && <Button className={small} disabled={!c.state.crew} title={`Send up to ${short} people from the ark`} onClick={() => g.onMap((x) => x.fill(f))}>Crew +{Math.min(short, c.state.crew)}</Button>}
@@ -249,6 +252,10 @@ function ScanMark({ c, s }: { c: Campaign; s: ShipConfig }) {
 const Improvements = ({ c, id }: { c: Campaign; id: string }) => (
   <span className="flex-none text-gold">{c.improvementsOf(id).map((one, i) => <span key={i} title={`${one.name}: ${one.description}`} className="mr-0.5 inline-block align-middle"><Icon d={one.icon} className="block size-3.5 phone:size-3" /><span className="sr-only">{one.name}</span></span>)}</span>);
 
+/** Why a blueprint can't take an improvement. */
+const whyNotImproved = (one: Improvement, has: readonly Improvement[], room: number): string =>
+  room <= 0 ? 'No room left' : one.room > room ? `Room for ${room}, and it takes ${one.room}` : has.some((i) => i.id === one.id) ? 'Has it already' : 'Can\'t use it';
+
 /** The improvements there are to choose from, and the blueprints that can get the one that is picked. */
 function ImproveList({ g, c }: MapProps) {
   const { choices } = c, { room } = c.rules.blueprints, picked = choices.find((one) => one.id === g.improving);
@@ -274,7 +281,7 @@ function ImproveList({ g, c }: MapProps) {
             return (
               <Card key={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
                 <ShipPicture g={g} s={s} className="size-9 phone:size-7" />
-                <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Improvements c={c} id={s.id} /></div><Detail>{may ? `Room for ${room - used} more` : used + picked.room > room ? 'No room left' : 'Can\'t use it'}</Detail></div>
+                <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Improvements c={c} id={s.id} /></div><Detail>{may ? `Room for ${room - used} more` : whyNotImproved(picked, c.improvementsOf(s.id), room - used)}</Detail></div>
                 <span data-no-tip><Button disabled={!may} className="px-2.5 py-1 disabled:opacity-45" aria-label={`Give the ${s.name} ${picked.name}`} onClick={() => g.improve(s.id)}>Give</Button></span>
               </Card>);
           })}

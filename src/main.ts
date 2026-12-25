@@ -119,6 +119,8 @@ export class Game extends MatchFlow {
   mapCursor: Hex | null = null;
   /** The map's panel lists the ships that can be built. */
   buildList = false;
+  /** What a blueprint has just got, for a screen reader. */
+  improvedNow = '';
   /** The list of improvements to choose from is open, with this one (id) picked: '' for none yet. Null if it is closed. */
   improving: string | null = null;
   live?: string;
@@ -267,7 +269,7 @@ export class Game extends MatchFlow {
 
   setOverlay(name: Overlay): void {
     $('#tweaks').hidden = name !== 'tweaks' || !this.editor; // the config editor is drawn by editor.ts, not ui.tsx (but for LoadingEditor)
-    if (name === 'campaign') { this.mapCursor = null; this.buildList = false; this.improving = this.campaign?.choices.length ? '' : null; }
+    if (name === 'campaign') { this.mapCursor = null; this.buildList = false; this.improving = this.campaign?.choices.length && !this.campaign.battle ? '' : null; }
     if (name === 'pause') this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
     super.setOverlay(name);
   }
@@ -628,12 +630,14 @@ export class Game extends MatchFlow {
   improve(ship: string): void {
     const { campaign, improving } = this;
     if (!campaign || !improving || !campaign.canImprove(ship, improving)) return;
-    this.improving = campaign.state.offers!.length > 1 ? '' : null;
-    this.onMap((c) => c.improve(ship, improving));
+    const name = (one: { name: string } | undefined) => one?.name ?? '';
+    const news = `The ${name(this.shipById(ship))} has ${name(campaign.choices.find((i) => i.id === improving))} now.`;
+    this.onMap((c) => { this.improvedNow = news; c.improve(ship, improving); this.improving = c.choices.length ? '' : null; });
   }
 
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
     const at = this.campaign?.state.ark;
+    this.improvedNow = '';
     super.onMap(what, crewFlies);
     if (this.campaign && (this.campaign.state.ark !== at || this.campaign.caughtBy)) this.mapCursor = null; // on to where the ark is now, or who caught it
   }

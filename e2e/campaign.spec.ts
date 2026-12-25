@@ -99,6 +99,10 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await expect.poll(() => dots(true), { timeout: 30_000 }).toBeGreaterThan(90);
   await expect.poll(() => dots(false), { timeout: 30_000 }).toBeLessThan(60);
 
+  // A research station has a picture.
+  await page.evaluate(() => { const g = window.kirbyMelee, { state, rules: { map: { width } } } = g.campaign!; state.places = [{ ...state.places[0], kind: 'station', name: '', row: 8, col: 4, goal: undefined, guards: [[]] }]; state.seen.push(8 * width + 4); g.render(); });
+  await expect.poll(async () => { await tick(page, 8); return light({ row: 8, col: 4 }); }, { timeout: 30_000 }).toBeGreaterThan(120);
+
   for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {
     await page.setViewportSize({ width, height });
     const [room, panel] = await Promise.all(['#map-room', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
@@ -137,4 +141,13 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await expect(page.locator('#improve-engine')).toBeInViewport({ ratio: 1 });
   await page.locator('#improve-ships button').first().click();
   await expect(page.locator('#fleet')).toContainText('Bigger engine');
+  // Icons of improvements leave a ship its name, and its card tells what it is with them.
+  const names = page.locator('#fleet li .truncate'), cut = () => names.evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth));
+  const before = await cut();
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.improved = Object.fromEntries(g.campaign!.state.fleet.map((s) => [s.id, ['engine', 'gyros', 'bunks']])); g.render(); });
+  expect(await cut()).toEqual(before);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#fleet li').first().hover();
+  await expect(page.locator('#ship-tip')).toContainText('Bigger engine, Gyros, Extra bunks');
+  await expect(page.locator('#ship-tip')).toContainText(/Turn\s*300/);
 });

@@ -277,6 +277,7 @@ export class Campaign {
     state.metal += metal;
     state.crew += crew;
     state.blueprints.push(...blueprints);
+    this.tidy();
     this.offer(gives.improvements ?? 0);
     this.alert(kind.alarm);
     if (kind.alarm) state.trail = state.ark;
@@ -298,16 +299,27 @@ export class Campaign {
     return [...new Set([...fresh(beaten), ...fresh(this.ships.map((s) => s.id))])].slice(0, count);
   }
 
-  /** A scan of each of these ships that can't be built yet. Returns the blueprints that come of it, and the others. */
-  private scan(beaten: readonly string[]): { learnt: string[]; scanned: Scanned[] } {
-    const { state, rules: { blueprints: { scans: enough } } } = this, scans = state.scans ??= {}, learnt: string[] = [];
-    const fresh = beaten.filter((id) => !state.blueprints.includes(id));
-    for (const id of fresh) scans[id] = (scans[id] ?? 0) + 1;
-    for (const id of new Set(fresh)) if (scans[id] >= enough) learnt.push(id);
+  /** A scan of each of these ships that can't be built yet. Returns the blueprints that come of it. */
+  private scan(beaten: readonly string[]): string[] {
+    const scans = this.state.scans ??= {};
+    for (const id of beaten) if (!this.state.blueprints.includes(id)) scans[id] = (scans[id] ?? 0) + 1;
+    return this.tidy();
+  }
+
+  /** The scans there are of these ships that still can't be built. */
+  private scanned(beaten: readonly string[]): { scanned?: Scanned[] } {
+    const scanned = [...new Set(beaten)].flatMap((id) => this.scansOf(id) ?? []);
+    return scanned.length ? { scanned } : {};
+  }
+
+  /** Make blueprints of the scans that are enough for one, and let go of scans and choices that are of no use any more. Returns those blueprints. */
+  tidy(): string[] {
+    const { state, rules: { blueprints: { scans: enough } } } = this, { scans = {} } = state;
+    const learnt = Object.keys(scans).filter((id) => scans[id] >= enough && !state.blueprints.includes(id));
     state.blueprints.push(...learnt);
-    // (Blueprints that were found otherwise need no scans any more either.)
     for (const id of state.blueprints) delete scans[id];
-    return { learnt, scanned: [...new Set(fresh)].flatMap((id) => this.scansOf(id) ?? []) };
+    if (state.offers) state.offers = state.offers.filter((ids) => ids.some((id) => this.anyTakes(this.improvement(id)!)));
+    return learnt;
   }
 
   /** How many scans the ark has of a ship, out of how many it needs. Null if it can build it. */
@@ -371,10 +383,7 @@ export class Campaign {
     });
     state.crew += rescued;
     /** Nothing is won, but for scans of the ships that were beaten. */
-    const none = (): Outcome => {
-      const { learnt, scanned } = this.scan(beaten);
-      return { metal: 0, crew: rescued, blueprints: learnt, lost, ...(scanned.length ? { scanned } : {}) };
-    };
+    const none = (): Outcome => ({ metal: 0, crew: rescued, blueprints: this.scan(beaten), lost, ...this.scanned(beaten) });
     const left = <T>(ships: T[], crew: readonly number[]) => ships.filter((_, i) => crew[i] > 0);
     if (cause === 'flagship') {
       const [flagship, ...escorts] = theirs;
@@ -382,7 +391,8 @@ export class Campaign {
       if (!(flagship > 0)) state.over = 'won';
       else if (this.hunted && !state.fleet.length) state.over = 'lost';
       else { state.escorts = left(state.escorts, escorts); this.fallBack(); }
-      return none();
+      // (Nobody builds anything any more once it is over.)
+      return state.over ? { metal: 0, crew: rescued, blueprints: [], lost } : none();
     }
     const { place, option } = at!, guards = place.guards[option];
     place.guards[option] = left(guards, theirs);
@@ -390,8 +400,9 @@ export class Campaign {
       if ('caughtBy' in cause) this.getAway(place); else this.fallBack();
       return none();
     }
-    const gained = this.gain(place, option, guards), { learnt, scanned } = this.scan(beaten);
-    return { ...gained, crew: gained.crew + rescued, lost, blueprints: [...gained.blueprints, ...learnt], ...(scanned.length ? { scanned } : {}) };
+    // (The scans first: what the place gives may be for a ship that they make a blueprint of, or another than that.)
+    const learnt = this.scan(beaten), gained = this.gain(place, option, guards);
+    return { ...gained, crew: gained.crew + rescued, lost, blueprints: [...learnt, ...gained.blueprints], ...this.scanned(beaten) };
   }
 
   /** The ark leaves for the free hex beside it that is furthest from these ships. */
@@ -485,7 +496,8 @@ export class Campaign {
       ship.crew = crew;
     }
     // On to the next, if a blueprint can still take one of those.
-    state.offers = state.offers!.slice(1).filter((ids) => ids.some((next) => this.anyTakes(this.improvement(next)!)));
+    state.offers = state.offers!.slice(1);
+    this.tidy();
     return true;
   }
 
@@ -690,6 +702,7 @@ export function parseCampaign(text: string | null, rules: CampaignConfig, ships:
   const campaign = new Campaign(rules, ships, s, upgrades);
   // (A ship may have room for fewer than it had, after a tweak or in a newer release.)
   s.fleet = s.fleet.map(({ id, crew }) => ({ id, crew: Math.min(crew, campaign.builtOf(id).crew) }));
+  campaign.tidy(); // (as a tweak may ask for fewer scans, or leave less room)
   return campaign;
 }
 

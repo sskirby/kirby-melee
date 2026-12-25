@@ -735,6 +735,7 @@ export interface CampaignConfig {
     room: Count;
     /** @asType integer @minimum 1 @maximum 6 */
     choices: number;
+    /** @uniqueItems true */
     upgrades: string[];
   };
   improvements: CampaignImprovement[];

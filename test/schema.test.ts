@@ -230,6 +230,7 @@ test('a campaign has only whole amounts of metal and crew, and no more guards th
   const file = 'config/campaign.json', { campaign } = await load({}), [a] = campaign.places, [option] = a.options;
   await assert.rejects(load({ [file]: { ark: { eachTurn: { metal: 2.5 } } } }), /ark\.eachTurn\.metal must be a whole number/);
   await assert.rejects(load({ [file]: { start: { crew: 0.5 } } }), /start\.crew must be a whole number/);
+  await assert.rejects(load({ [file]: { blueprints: { upgrades: ['engine', 'engine'] } } }), /blueprints\.upgrades\[1\] is in the list twice/);
   await assert.rejects(load({ [file]: { places: [{ ...a, options: [{ ...option, guards: { ...option.guards, ships: [1, 1e9] } }] }] } }), /guards\.ships\[1\]/);
 });
 
@@ -247,6 +248,10 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'dominion[0] is "nobody", which is not a ship in the ship list',
     'flagship.ship is "ghost", which is not a ship in the ship list');
   await said({ raids: { by: 'mine' } }, 'raids.by is "mine", which is not a place with moves and guards, so no raiders come');
+  const [own] = campaign.improvements;
+  await said({ improvements: [{ ...own, id: 'engine' }, own, own] },
+    'improvements[0].id is "engine", which another improvement has, and that one is then used for both',
+    'improvements[2].id is "automation", which another improvement has, and that one is then used for both');
   await said({ ark: { ship: 'raft' } }, 'ark.ship is "raft", which is not a ship in the ship list');
 });
 

@@ -11,7 +11,7 @@ export type Improvement = GauntletUpgrade & { room: number; build?: CampaignImpr
 /** All that the campaign can offer. */
 export const improvementsOf = ({ blueprints, improvements }: CampaignConfig, upgrades: readonly GauntletUpgrade[]): Improvement[] => [
   ...blueprints.upgrades.flatMap((id) => upgrades.find((u) => u.id === id) ?? []).map((u) => ({ ...u, room: 1 })),
-  ...improvements.map((own) => ({ ...own, limit: 1 })),
+  ...improvements.filter(({ id }) => !blueprints.upgrades.includes(id)).map((own) => ({ ...own, limit: 1 })),
 ];
 
 /** Can a blueprint of this ship that has these improvements take one more, in a blueprint with room for `most`? */

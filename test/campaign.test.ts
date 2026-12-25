@@ -1,7 +1,7 @@
 // The rules of the campaign (src/campaign.ts), on small maps made for each test, and the shipped one played by a computer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Campaign, crewLeft, parseCampaign, type CampaignState, type DominionNews, type Place } from '../src/campaign.ts';
+import { Campaign, crewLeft, parseCampaign, type CampaignState, type DominionNews, type Outcome, type Place } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
@@ -588,7 +588,29 @@ test('the flagship\'s escorts give scans, and the flagship itself doesn\'t', () 
   c.state.alarm = c.rules.alarm.max;
   c.state.escorts = [LEECH, 'tomb_scythe'];
   c.attackFlagship();
-  assert.deepEqual(c.settle([[0, 0], [0, 0, 9]]).scanned?.map((s) => s.id), [LEECH]);
+  assert.deepEqual(c.settle([[5, 0], [9, 0, 9]]).scanned?.map((s) => s.id), [LEECH]);
+});
+
+test('a derelict\'s blueprint is another than the one its guard\'s second scan makes, and of no scans are left', () => {
+  const c = facing([LEECH], { places: [place({ options: [{ name: 'Fight', guards, gives: { blueprints: 1 } }] })] });
+  c.state.scans = { [LEECH]: 1 };
+  const { blueprints, scanned } = c.settle([all(c), [0]]);
+  assert.deepEqual([blueprints.length, new Set(blueprints).size, blueprints[0], scanned], [2, 2, LEECH, undefined]);
+  // Found where nobody was in the way, by a ship that had a scan of every other.
+  const d = there({ places: [place({ options: [{ name: 'Board', gives: { blueprints: 1 } }] })] });
+  d.state.scans = Object.fromEntries(ships.filter((s) => !d.state.blueprints.includes(s.id)).map((s) => [s.id, 1]));
+  const [found] = (d.act(0) as Outcome).blueprints;
+  assert.ok(!(found in d.state.scans!));
+});
+
+test('nothing is said of scans once the campaign is over', () => {
+  for (const flagship of [0, 9]) {
+    const c = there();
+    Object.assign(c.state, { alarm: c.rules.alarm.max, escorts: [LEECH, LEECH] });
+    c.attackFlagship();
+    assert.deepEqual(c.settle([[0, 0], [flagship, 0, 0]]), { metal: 0, crew: 0, blueprints: [], lost: ['iron_swarm', 'chrome_raider'] });
+    assert.ok(c.state.over);
+  }
 });
 
 test('a blueprint found otherwise makes its scans useless', () => {
@@ -597,6 +619,8 @@ test('a blueprint found otherwise makes its scans useless', () => {
   c.settle([all(c), [0]]);
   c.state.blueprints.push(LEECH);
   assert.equal(c.scansOf(LEECH), null);
+  c.tidy();
+  assert.deepEqual(c.state.scans, {});
 });
 
 /** A campaign with a choice of these improvements. */
@@ -652,6 +676,51 @@ test('people without a bunk after an improvement go back to the ark', () => {
   assert.ok(fewer < raider.crew);
   c.improve('chrome_raider', 'stripped');
   assert.deepEqual([c.state.fleet[1].crew, c.state.crew], [fewer, 60 + raider.crew - fewer]);
+});
+
+test('an improved ship keeps its extra crew after a battle, is refilled to it, and has it after a reload', () => {
+  const c = offered('bunks'), full = () => c.builtOf('iron_swarm').crew;
+  c.improve('iron_swarm', 'bunks');
+  const again = () => parseCampaign(JSON.stringify(c.state), rules(), ships, upgrades)!.state.fleet[0].crew;
+  assert.ok(full() > swarm.crew);
+  assert.equal(again(), full());
+  c.state.alarm = c.rules.alarm.max;
+  c.attackFlagship();
+  c.state.offers = [['gyros']];
+  assert.ok(!c.canImprove('iron_swarm', 'gyros'), 'not in the middle of a battle');
+  c.settle([[full(), 1], c.battle!.teamFleets[1].map(() => 9)]);
+  assert.equal(c.state.fleet[0].crew, full());
+  c.state.fleet[0].crew = 1;
+  c.fill(c.state.fleet[0]);
+  assert.equal(c.state.fleet[0].crew, full());
+});
+
+test('a blueprint takes only what is of use to it, as often as it may, and a choice has nothing else', () => {
+  const c = offered('swing', 'stripped');
+  c.state.blueprints = ['polite_disagreement', 'iron_swarm']; // (whose knives fly in circles)
+  assert.deepEqual(c.state.blueprints.map((id) => c.canImprove(id, 'swing')), [false, true]);
+  c.improve('iron_swarm', 'stripped');
+  c.state.offers = [['stripped']];
+  assert.ok(!c.canImprove('iron_swarm', 'stripped'), 'once only');
+  for (let turn = 1; turn < 30; turn++) {
+    const at = Campaign.start(rules({ places: [place({ options: [{ name: 'Learn', gives: { improvements: 1 } }] })] }), ships, 1, upgrades), { row, col } = at.state.places[0];
+    Object.assign(at.state, { ark: { row, col }, turn, blueprints: ['polite_disagreement'] });
+    at.act(0);
+    assert.ok(!at.choices.some((i) => i.id === 'swing'));
+  }
+});
+
+test('after a tweak a kept campaign has the blueprints its scans are enough for, and no choice that nothing can take', () => {
+  const c = offered('mass'), { blueprints } = shipped;
+  c.state.offers!.push(['engine']);
+  c.state.scans = { [LEECH]: 1 };
+  const { state } = parseCampaign(JSON.stringify(c.state), rules({ blueprints: { ...blueprints, scans: 1, room: 1 } }), ships, upgrades)!;
+  assert.deepEqual([state.offers, state.scans, state.blueprints.includes(LEECH)], [[['engine']], {}, true]);
+});
+
+test('an improvement with the id of an upgrade is offered once', () => {
+  const [own] = shipped.improvements, { improvements } = Campaign.start(rules({ improvements: [{ ...own, id: 'engine' }] }), ships, 1, upgrades);
+  assert.deepEqual(improvements.filter((i) => i.id === 'engine').map((i) => i.name), ['Bigger engine']);
 });
 
 test('a ship that is cheaper to build is as strong, and mass production takes the room of two', () => {
