@@ -987,7 +987,9 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- loop
 
-  frame(now: number): void {
+  /** `at`: when the browser says this frame began. That can be before the last thing here to look at the clock, and time never runs backwards. */
+  frame(at: number): void {
+    const now = Math.max(at, this.last);
     if (this.played && now - this.last < UP_WITHIN_MS) this.isUp();
     if (this.matchStats && this.fighting && this.startsIn <= 0) this.matchStats.frame(now - this.last);
     const passed = (now - this.last) / 1000, dt = Math.min(0.1, passed);

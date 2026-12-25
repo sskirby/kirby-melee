@@ -192,6 +192,7 @@ export interface Projectile extends Body {
   homing: ProjectileAbility['homing'] | null;
   drift: ProjectileAbility['drift'] | null;
   shootable: boolean;
+  stoppedByShots: boolean;
   destroysProjectiles: boolean;
   triggerRadius: number;
   burst: BurstConfig | null;
