@@ -12,6 +12,7 @@ import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isSkill } from './skill.ts';
 import { isShipSort } from './picks.ts';
 import { DAYS_KEPT } from './day.ts';
+import { parseCoopRuns, withCoopRun, type CoopRecord } from './coop.ts';
 import { parseRuns, withRun, type RunRecord } from './gauntlet.ts';
 import { isMode, type Mode } from './modes.ts';
 import { cleanName } from './player-name.ts';
@@ -24,6 +25,7 @@ const SHAKE_KEY = 'kirbyMelee.cameraShake';
 const VISITED_KEY = 'kirbyMelee.visited';
 const NAME_KEY = 'kirbyMelee.name';
 const RUNS_KEY = 'kirbyMelee.gauntlet';
+const COOP_RUNS_KEY = 'kirbyMelee.coopRuns';
 const DAY_RUNS_KEY = 'kirbyMelee.dayRuns';
 const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
 /** In the tab's own storage, which a reload keeps, and in the browser's, for a tab that was closed: another tab may play in another room. */
@@ -36,6 +38,8 @@ export interface LocalChoices {
   mode?: Mode;
   /** In the gauntlet, today's run rather than a ship of the player's own. */
   today?: boolean;
+  /** In the gauntlet, two players side by side (src/coop.ts). */
+  together?: boolean;
   /** A melee is between two teams, and how much more each side may spend than usual. */
   twoTeams?: boolean;
   extras?: number[];
@@ -74,6 +78,16 @@ export const loadBestRuns = (): RunRecord[] => parseRuns(read(RUNS_KEY));
 export function saveBestRun(run: RunRecord, known: readonly RunRecord[]): RunRecord[] {
   const runs = withRun([...known, ...loadBestRuns()].reduce<RunRecord[]>(withRun, []), run);
   write(RUNS_KEY, JSON.stringify(runs));
+  return runs;
+}
+
+/** The best runs for two played in this browser, best first. */
+export const loadCoopRuns = (): CoopRecord[] => parseCoopRuns(read(COOP_RUNS_KEY));
+
+/** The same once this run is in it, which is saved. `known`: as in saveBestRun. */
+export function saveCoopRun(run: CoopRecord, known: readonly CoopRecord[]): CoopRecord[] {
+  const runs = withCoopRun([...known, ...loadCoopRuns()].reduce<CoopRecord[]>(withCoopRun, []), run);
+  write(COOP_RUNS_KEY, JSON.stringify(runs));
   return runs;
 }
 
@@ -133,6 +147,7 @@ export function parseLocalChoices(text: string | null): LocalChoices {
   return {
     ...(isMode(saved?.mode) ? { mode: saved.mode } : {}),
     ...(saved?.today === true ? { today: true } : {}),
+    ...(saved?.together === true ? { together: true } : {}),
     ...(saved?.twoTeams === true ? { twoTeams: true } : {}),
     ...(Array.isArray(saved?.extras) && saved.extras.length === 2 && saved.extras.every(Number.isFinite) ? { extras: saved.extras.map(Math.round) } : {}),
     players: players.map((p: any) => ({

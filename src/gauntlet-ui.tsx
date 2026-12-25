@@ -10,6 +10,7 @@ import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Note, Over
 import { scrollToShow } from './ui-layout.ts';
 import { dayName } from './day.ts';
 import type { DayList } from './daily.ts';
+import type { CoopRecord, CoopRun } from './coop.ts';
 import { combined, type GauntletRun, type Offer, type RunRecord } from './gauntlet.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
 import { goesLater, mayPress, TRIES_ALONE, type Deleting, type Sending } from './leaderboard.ts';
@@ -21,8 +22,8 @@ import type { Result } from './ui.tsx';
 
 type GameProps = { g: Game };
 
-const pointsText = (points: number): string => `${points.toLocaleString('en')} point${points === 1 ? '' : 's'}`;
-const crewText = (crew: number): string => `${crew} crew`;
+export const pointsText = (points: number): string => `${points.toLocaleString('en')} point${points === 1 ? '' : 's'}`;
+export const crewText = (crew: number): string => `${crew} crew`;
 
 // ---------------------------------------------------------------- menu
 
@@ -138,7 +139,7 @@ const LIST_IN_PANEL = 'min-h-16 flex-1 phone:flex-none phone:overflow-visible';
 /** The repair's picture, a cross. (The upgrades' are in config/gauntlet.json.) */
 const REPAIR_ICON = 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z';
 
-const Icon = ({ d, className }: { d: string; className?: string }) => (
+export const Icon = ({ d, className }: { d: string; className?: string }) => (
   <svg className={cx('inline-block flex-none fill-current', className ?? 'size-[1.1em]')} viewBox="0 0 24 24" aria-hidden="true"><path fillRule="evenodd" d={d} /></svg>);
 
 /** Each thing once, in the order they first come, with how often it comes. (Not Map.groupBy: an iPhone on iOS 16 has none.) */
@@ -148,22 +149,22 @@ function counted<T>(things: readonly T[]): [thing: T, times: number][] {
   return [...times];
 }
 /** "Tuned reactor ×2", or "Gyros" for one. */
-const nameTimes = (name: string, times: number): string => (times > 1 ? `${name} ×${times}` : name);
+export const nameTimes = (name: string, times: number): string => (times > 1 ? `${name} ×${times}` : name);
 
 /** What was picked in a run: "Tuned reactor ×2, Gyros, 1 repair", with their icons. */
-function Picks({ g, run: { upgrades, repairs }, unknown }: GameProps & { unknown: string; run: Pick<RunRecord, 'upgrades' | 'repairs'> }) {
+function Picks({ g, run: { upgrades, repairs }, unknown, who }: GameProps & { unknown: string; who?: string; run: Pick<RunRecord, 'upgrades' | 'repairs'> }) {
   const known = (id: string) => g.config.gauntlet.upgrades.find((u) => u.id === id);
   const picks = counted(upgrades.map(known)).map(([u, times]) => ({ text: nameTimes(u?.name ?? unknown, times), icon: u?.icon }));
   if (repairs) picks.push({ text: `${repairs} repair${repairs === 1 ? '' : 's'}`, icon: REPAIR_ICON });
   return (
-    <span className="picks mt-0.5 block pl-7 text-xs opacity-80 phone:pl-5.5">
+    <span className="picks mt-0.5 block pl-7 text-xs opacity-80 phone:pl-5.5">{who && `${who}: `}
       {picks.length ? picks.map(({ text, icon }, i) => <Fragment key={text}>{i > 0 && ' '}<span className="inline-flex items-center gap-1">{icon && <Icon d={icon} />}{text}{i < picks.length - 1 && ','}</span></Fragment>) : 'No upgrades or repairs'}
     </span>);
 }
 
 /** This browser's best runs, of a day or of its own ships. The one just played stands out, and shows what was picked in it. */
 function BestRuns({ g, day, className }: GameProps & { day?: number; className: string }) {
-  const bestRuns = day === undefined ? g.bestRuns : g.bestOf(day), latest = g.gauntlet?.over ? bestRuns[g.runRank]?.at : undefined;
+  const bestRuns: readonly (RunRecord | CoopRecord)[] = g.coopRun ? g.coopRuns : day === undefined ? g.bestRuns : g.bestOf(day), latest = (g.gauntlet ?? g.coopRun)?.over ? bestRuns[g.runRank]?.at : undefined;
   if (!bestRuns.length && day !== undefined && day !== g.daily.today) return <NoRuns>None on that day.</NoRuns>;
   if (!bestRuns.length) return <NoRuns>{g.keepsRuns ? 'None yet. Win a fight to get on the list.' : NOT_KEPT}</NoRuns>;
   return <RunList g={g} className={cx('best-runs', className)} runs={bestRuns.map((r) => ({ ...r, id: r.at }))} marked={(r) => r.id === latest} first={latest} />;
@@ -244,7 +245,7 @@ const NoRuns = ({ children }: { children: ReactNode }) => <p className="none m-0
  * A list of runs, best first. A run pressed shows what was picked in it; `first`: the one that does from the start.
  * `sameShip`: they all flew the same, so it goes unsaid. `now`: the balance version of this game, which dims the runs flown on older ones.
  */
-function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<ShownRun, 'name' | 'balance'>>>({ g, runs, marked, first, now = null, sameShip, className }: GameProps & { runs: readonly R[]; sameShip?: boolean; marked: (run: R) => boolean; first?: number; now?: number | null; className: string }) {
+function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<ShownRun, 'name' | 'balance'> & Pick<CoopRecord, 'partner'>>>({ g, runs, marked, first, now = null, sameShip, className }: GameProps & { runs: readonly R[]; sameShip?: boolean; marked: (run: R) => boolean; first?: number; now?: number | null; className: string }) {
   const [open, setOpen] = useState(first);
   const list = useRef<HTMLUListElement>(null), shown = useRef<HTMLLIElement>(null);
   // Low in the list, what a press opens would be out of sight. (On a phone it is the whole panel that scrolls.)
@@ -253,6 +254,7 @@ function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<Sho
       if (box && shown.current) box.scrollTop += scrollToShow(shown.current.getBoundingClientRect(), box.getBoundingClientRect());
     }
   }, [open]);
+  const shipName = ({ ship, name }: { ship: string; name?: string }) => g.shipById(ship)?.name ?? (name ? 'A ship you don\'t have' : 'A ship you no longer have');
   return (
     <CardList ref={list} className={cx('m-0 pl-0', className)}>
       {runs.map((r, i) => {
@@ -264,13 +266,14 @@ function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<Sho
                   className={cx('block w-full px-2.5 py-1 text-left text-sm phone:py-0.5 phone:text-xs', marked(r) ? 'border-gold bg-white/6' : 'border-line bg-transparent')}>
             <span className={cx('flex items-baseline gap-2 tabular-nums', old && 'older opacity-55' /* (alone: what is faint in the others would be too faint to read) */)}>
               <span className={cx('w-5 flex-none text-right phone:w-3.5', !old && 'opacity-60')}>{i + 1}</span>
-              <span className="min-w-0 flex-1 wrap-anywhere">{r.name && <><bdi className="by font-bold">{r.name}</bdi> </>}{!sameShip && <span className={cx(r.name && 'text-xs', r.name && !old && 'opacity-70')}>{g.shipById(r.ship)?.name ?? (r.name ? 'A ship you don\'t have' : 'A ship you no longer have')}</span>}{version('ml-1 [display:none] @max-[300px]:[display:inline]' /* (in a narrow list it has no column of its own: that would break the ships' names) */)}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere">{r.name && <><bdi className="by font-bold">{r.name}</bdi> </>}{!sameShip && <span className={cx(r.name && 'text-xs', r.name && !old && 'opacity-70')}>{shipName(r)}{r.partner && <> &amp; {shipName({ ship: r.partner.ship })}</>}</span>}{version('ml-1 [display:none] @max-[300px]:[display:inline]' /* (in a narrow list it has no column of its own: that would break the ships' names) */)}</span>
               {version('flex-none @max-[300px]:[display:none]')}
               <span className={cx('flex-none text-xs', r.won >= r.of ? 'text-gold' : !old && 'opacity-70')}>{r.won >= r.of ? 'Cleared' : `${r.won} of ${r.of}`}</span>
               <b className="w-12 flex-none text-right phone:w-9">{r.points.toLocaleString('en')}</b>
               <span aria-hidden="true" className="flex-none text-xs opacity-60">{open === r.id ? '▾' : '▸'}</span>
             </span>
-            {open === r.id && <Picks g={g} run={r} unknown={r.name ? 'An upgrade you don\'t have' : 'An upgrade you no longer have'} />}
+            {open === r.id && <Picks g={g} run={r} who={r.partner && 'Player 1'} unknown={r.name ? 'An upgrade you don\'t have' : 'An upgrade you no longer have'} />}
+            {open === r.id && r.partner && <Picks g={g} run={r.partner} who="Player 2" unknown="An upgrade you no longer have" />}
           </Button>
         </li>);
       })}
@@ -282,15 +285,18 @@ const NOT_KEPT = 'Runs with tweaked ships or rules are not kept.';
 // ---------------------------------------------------------------- in a fight
 
 /** Between the two HUD panels: which fight this is, and the points so far. */
-export const RunLine = ({ g }: GameProps) => (g.gauntlet && !g.overlay
-  ? <div id="run-line" className={cx('absolute left-1/2 -translate-x-1/2 rounded-md bg-space/60 px-2.5 py-1 text-sm whitespace-nowrap tabular-nums max-[760px]:[display:none] phone:[display:none]', g.touchUi && 'top-15' /* below the pause button */)}>{fightName(g.gauntlet)} · {pointsText(g.gauntlet.points)}</div>
-  : null);
+export function RunLine({ g }: GameProps) {
+  const run = g.gauntlet ?? g.coopRun;
+  return run && !g.overlay
+  ? <div id="run-line" className={cx('absolute left-1/2 -translate-x-1/2 rounded-md bg-space/60 px-2.5 py-1 text-sm whitespace-nowrap tabular-nums max-[760px]:[display:none] phone:[display:none]', g.touchUi && 'top-15' /* below the pause button */)}>{fightName(run)} · {pointsText(run.points)}</div>
+    : null;
+}
 
-const fightName = (run: GauntletRun): string => `Fight ${run.fight.number} of ${run.length}`;
+const fightName = (run: GauntletRun | CoopRun): string => `Fight ${run.fight.number} of ${run.length}`;
 
 // ---------------------------------------------------------------- between two fights
 
-function offerText(run: GauntletRun, offer: Offer): { name: string; what: string; icon?: string } {
+export function offerText(run: GauntletRun, offer: Offer): { name: string; what: string; icon?: string } {
   if ('upgrade' in offer) return { name: offer.upgrade.name, what: offer.upgrade.description, icon: offer.upgrade.icon };
   if (!offer.repair) return { name: 'Carry on', what: 'On to the next fight' };
   return { name: 'Repair', what: `${crewText(offer.repair)} back aboard, for ${run.crew + offer.repair} of ${run.ship.crew}`, icon: REPAIR_ICON };
@@ -299,9 +305,9 @@ function offerText(run: GauntletRun, offer: Offer): { name: string; what: string
 /** What there is to pick from. (If the next fight failed to start, the pick is made and only that is left to try again.) */
 const offersOf = ({ offers }: GauntletRun): readonly Offer[] => (offers.length ? offers : [{ repair: 0 }]);
 
-const wonTitle = (run: GauntletRun): string => `Fight ${run.won} of ${run.length} won`;
-const wonSub = ({ gained, points }: GauntletRun): string => `+${pointsText(gained.points)}, ${points.toLocaleString('en')} in all`;
-const crewLine = ({ crew, ship, gained }: GauntletRun): string => `${ship.name}: ${crew} of ${ship.crew} crew${gained.crew ? `, ${gained.crew} of them just back` : ''}.`;
+export const wonTitle = (run: Pick<GauntletRun, 'won' | 'length'>): string => `Fight ${run.won} of ${run.length} won`;
+export const wonSub = (gained: number, points: number): string => `+${pointsText(gained)}, ${points.toLocaleString('en')} in all`;
+export const crewLine = ({ crew, ship, gained }: GauntletRun): string => `${ship.name}: ${crew} of ${ship.crew} crew${gained.crew ? `, ${gained.crew} of them just back` : ''}.`;
 const nextLine = ({ fight }: GauntletRun): string => `${fight.ship.name}, ${SKILL_NAMES[fight.skill]} pilot, balance score ${scoreText(fight.ship.score)}`;
 
 const STAT_NAMES: Record<keyof UpgradeStats, string> = {
@@ -309,7 +315,7 @@ const STAT_NAMES: Record<keyof UpgradeStats, string> = {
 };
 
 /** The upgrades the ship has, each with how often it was picked, and what they come to: "energy refill +56%, turning +6%". Null without any. */
-function builtIn({ upgrades, ship, base }: GauntletRun): { picked: [GauntletUpgrade, number][]; effects: string } | null {
+export function builtIn({ upgrades, ship, base }: GauntletRun): { picked: [GauntletUpgrade, number][]; effects: string } | null {
   if (!upgrades.length) return null;
   const all = { ...combined(upgrades), crew: ship.crew / base.crew, energy: ship.energy.max / base.energy.max }; // (whole numbers: each upgrade rounds them)
   const effects = (Object.keys(STAT_NAMES) as (keyof UpgradeStats)[]).flatMap((stat) => {
@@ -325,7 +331,7 @@ export function gauntletNews({ gauntlet: run }: Game): string {
   if (!run) return '';
   const offers = offersOf(run).map((o) => offerText(run, o)).map(({ name, what }) => `${name}: ${what}.`);
   const built = builtIn(run);
-  return `${wonTitle(run)}. ${wonSub(run)}. ${crewLine(run)}${built ? ` Your upgrades: ${built.picked.map(([u, times]) => nameTimes(u.name, times)).join(', ')}. In all: ${built.effects}.` : ''} Next: ${nextLine(run)}. Pick one: ${offers.join(' ')}`;
+  return `${wonTitle(run)}. ${wonSub(run.gained.points, run.points)}. ${crewLine(run)}${built ? ` Your upgrades: ${built.picked.map(([u, times]) => nameTimes(u.name, times)).join(', ')}. In all: ${built.effects}.` : ''} Next: ${nextLine(run)}. Pick one: ${offers.join(' ')}`;
 }
 
 type Press = (act: () => void) => { onPointerDown: (e: ReactPointerEvent) => void; onClick: (e: ReactMouseEvent) => void };
@@ -335,7 +341,7 @@ type Press = (act: () => void) => { onPointerDown: (e: ReactPointerEvent) => voi
  * screen has been there for a moment (Game.dialogGrace), and a finger's only if it came down on that button. One still
  * down from the fight may be lifted over it, and a browser can take that for a tap.
  */
-function useFreshPress(g: Game): Press {
+export function useFreshPress(g: Game): Press {
   const touched = useRef<EventTarget | null>(null);
   return (act) => ({
     onPointerDown: (e) => { touched.current = e.currentTarget; },
@@ -344,6 +350,21 @@ function useFreshPress(g: Game): Press {
       if (g.dialogGrace <= 0 && (!byTouch || touched.current === e.currentTarget)) act();
     },
   });
+}
+
+/** What is built into the ship so far, if anything: a picture of each upgrade, and what they come to. */
+export function Upgrades({ run, label = 'Your upgrades', className }: { run: GauntletRun; label?: string; className?: string }) {
+  const built = builtIn(run);
+  return built && (
+    <div className={cx('upgrades flex flex-col gap-1 text-sm phone:gap-0.5 phone:text-xs', className)}>
+      <ul aria-label={label} className="m-0 flex list-none flex-wrap gap-3 p-0">
+        {built.picked.map(([u, times]) => (
+          <li key={u.id} title={u.name} className="flex items-center gap-0.5">
+            <Icon d={u.icon} className="size-6 phone:size-4.5" /><span className="sr-only">{u.name}</span>{times > 1 && <b> ×{times}</b>}
+          </li>))}
+      </ul>
+      <span className="effects text-gold">{built.effects}</span>
+    </div>);
 }
 
 /** A fight is won: pick what the ship gets before the next. */
@@ -358,19 +379,10 @@ export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: Reac
   return (
     <Overlay id="gauntlet-between" dense>
       <Title small color={g.colors[0]}>{wonTitle(run)}</Title>
-      <p className="gained m-0 text-lg phone:text-md text-gold tabular-nums">{wonSub(run)}</p>
+      <p className="gained m-0 text-lg phone:text-md text-gold tabular-nums">{wonSub(run.gained.points, run.points)}</p>
       {roasts}
       <Sub>{crewLine(run)}</Sub>
-      {built && (
-        <div className="upgrades flex max-w-[min(96vw,44rem)] flex-col items-center gap-1 text-center text-sm phone:gap-0.5 phone:text-xs">
-          <ul aria-label="Your upgrades" className="m-0 flex list-none flex-wrap justify-center gap-3 p-0">
-            {built.picked.map(([u, times]) => (
-              <li key={u.id} title={u.name} className="flex items-center gap-0.5">
-                <Icon d={u.icon} className="size-6 phone:size-4.5" /><span className="sr-only">{u.name}</span>{times > 1 && <b> ×{times}</b>}
-              </li>))}
-          </ul>
-          <span className="effects text-gold">{built.effects}</span>
-        </div>)}
+      <Upgrades run={run} className="max-w-[min(96vw,44rem)] items-center text-center [&>ul]:justify-center" />
       <div className="offers flex max-w-[96vw] items-stretch justify-center gap-3 max-[500px]:flex-col phone:gap-2">
         {offersOf(run).map((offer, i) => {
           const { name, what, icon } = offerText(run, offer);
@@ -406,7 +418,10 @@ const RANKS = ['Your best run yet!', 'Your second best run.', 'Your third best r
 const rankText = (g: Game): string => (!g.keepsRuns ? NOT_KEPT : g.runRank >= 0 ? (g.runOf ? DAY_RANKS : RANKS)[g.runRank] ?? `Number ${g.runRank + 1} of your best runs${g.runOf ? ' of the day' : ''}.` : '');
 
 /** What the run was worth, for a screen reader. */
-export const runScoreNews = (g: Game): string => (g.gauntlet?.over ? `${pointsText(g.gauntlet.points)}. ${rankText(g)}` : '');
+export function runScoreNews(g: Game): string {
+  const run = g.gauntlet ?? g.coopRun;
+  return run?.over ? `${pointsText(run.points)}. ${rankText(g)}` : '';
+}
 
 /** How sending the run went. */
 const SENT: Record<NonNullable<Sending>, string> = {
@@ -527,7 +542,7 @@ function SendRun({ g }: GameProps) {
 
 /** What the run was worth, and the list it may have got into. */
 export function RunScore({ g }: GameProps) {
-  const run = g.gauntlet;
+  const run = g.gauntlet ?? g.coopRun;
   if (!run) return null;
   return (
     <>

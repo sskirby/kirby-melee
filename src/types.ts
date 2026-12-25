@@ -605,6 +605,11 @@ export interface GauntletConfig {
    * @minimum 0
    * @maximum 1
    */
+  towedCrew: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
   repair: number;
   /**
    * How many choices there are after a win: a repair and upgrades.
