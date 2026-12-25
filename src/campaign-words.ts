@@ -71,6 +71,15 @@ export interface HexInfo {
   quest?: boolean;
 }
 
+function headedFacts(c: Campaign, place: Place): [string, string][] {
+  const heading = headingText(c, place);
+  return heading ? [[HEADED, heading]] : [];
+}
+
+/** Where what is at a place is headed, and what there is to do there. */
+const workFacts = (c: Campaign, place: Place): [string, string][] =>
+  [...headedFacts(c, place), ...c.kindOf(place).options.flatMap((o, i): [string, string][] => (o.quest ? [] : [[o.name, optionText(c, place, o, i)]]))];
+
 /** What the player knows of a hex. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
   const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
@@ -86,11 +95,11 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
   const quest = questsOf(c).find((q) => !q.lent && sameHex(q.at, at));
   // (Ships that are on its hex come first from afar, and once the ark is there what there is to do.)
   if (quest && (!(place && seen) || sameHex(at, state.ark))) {
-    const { fight, choose: endings } = stepOf(c, quest), others = place && seen ? guardsOf(c, place) : [];
+    const { fight, choose: endings } = stepOf(c, quest), there = place && seen ? place : null;
     return {
       title: cardOf(c, quest.id).name, text: questText(c, quest, stepOf(c, quest).text), quest: true,
-      facts: [...(endings ?? []).map((e): [string, string] => [questText(c, quest, e.name), questText(c, quest, e.text)]), ...(others.length ? [[place!.name, `${shipsText(others.length)} to beat`] as [string, string]] : [])],
-      ships: named([...(fight?.ship ? [quest.ship!] : []), ...quest.guards ?? [], ...others]),
+      facts: [...(endings ?? []).map((e): [string, string] => [questText(c, quest, e.name), questText(c, quest, e.text)]), ...(there && !there.held ? workFacts(c, there) : [])],
+      ships: named([...(fight?.ship ? [quest.ship!] : []), ...quest.guards ?? [], ...(there ? guardsOf(c, there) : [])]),
     };
   }
   if (place?.quest && seen && c.isKnown(place)) {
@@ -99,7 +108,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
   }
   if (place && seen) {
     const kind = c.kindOf(place), each = goodsText(kind.eachTurn ?? {});
-    const [raider] = c.raidersOf(place), heading = headingText(c, place), goes: [string, string][] = heading ? [[HEADED, heading]] : [];
+    const [raider] = c.raidersOf(place), goes = headedFacts(c, place);
     if (place.held) {
       return {
         title: place.name, text: raider ? `Yours, but raiders get here in ${turnsText(c.turnsOf(raider))}. Meet them, or be here with your fleet.` : 'Yours.',
@@ -109,7 +118,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
     if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: goes, ships: named(guardsOf(c, place)) };
     return {
       title: place.name, text: kind.description,
-      facts: [...goes, ...kind.options.flatMap((o, i): [string, string][] => (o.quest ? [] : [[o.name, optionText(c, place, o, i)]])), ...(each ? [['Then every turn', each] as [string, string]] : [])],
+      facts: [...workFacts(c, place), ...(each ? [['Then every turn', each] as [string, string]] : [])],
       ships: named(guardsOf(c, place)),
     };
   }
