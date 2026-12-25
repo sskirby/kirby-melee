@@ -103,7 +103,7 @@ function clearSpot(world: World, lost: Ship): Point {
     const at = world.arena.pointAt(rng(), rng());
     if (world.arena.distance(at, world.centralBody) < world.centralBody.r + FROM_BODY) continue;
     const alone = nearestShip(world, at);
-    if (alone > FROM_SHIPS && world.asteroids.every((a) => world.arena.distance(at, a) > a.r + FROM_ROCKS)) return at;
+    if (alone > FROM_SHIPS && [...world.asteroids, ...world.platforms].every((a) => world.arena.distance(at, a) > a.r + FROM_ROCKS)) return at;
     if (alone > room) { room = alone; best = at; }
   }
   return best;

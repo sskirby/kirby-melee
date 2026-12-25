@@ -28,6 +28,12 @@ test('a look named like something every object has is drawn as any other unknown
   }
 });
 
+test('a beam flashes where a gun fires it, a ship\'s or not, but not where it only arcs on', () => {
+  const host: FxHost = { root: new THREE.Object3D(), sprite: new THREE.Texture(), rng: () => 0.5, particles: () => {}, arena: null as never, toHull };
+  const flares = (more: object) => { host.root.clear(); instantBeam(host, { x: 0, y: 0, angle: 0, length: 9, color: '#ff0000', width: 2, duration: 1, look: 'ion', ...more }); let n = 0; host.root.traverse((o) => { if (o instanceof THREE.Sprite) n++; }); return n; };
+  assert.deepEqual([flares({}), flares({ arc: true }), flares({ arc: true, flash: true })], [2, 1, 2]);
+});
+
 test('a held beam is drawn where it burns: out of the hull along its aim, and as wide as its look', async () => {
   const { game, ships } = await loadConfig(readJson);
   const w = new World(game, [ships.find((s) => s.id === 'concord_explorer')!, ships[0]], { seed: 1 }), [s] = w.ships;

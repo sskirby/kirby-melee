@@ -19,6 +19,7 @@ import { damage, damageShip, damageAsteroid, together } from './sim/damage.ts';
 import { followSight, framed, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
+import { placePlatforms, updatePlatforms, type PlatformGuard } from './sim/platforms.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { shipsToCome, updateGates } from './sim/gates.ts';
@@ -29,7 +30,7 @@ import { takeTurns, updateTether } from './sim/ships.ts';
 import { moveClaws } from './sim/claw.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Gate, Hazard, Moving, CentralBody, Point, PowerUp, Projectile, Ship, SimEvent, Target, Turns, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Gate, Hazard, Moving, CentralBody, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -53,6 +54,8 @@ export interface WorldOptions {
    * Whoever loses a ship flies the next that nobody of theirs has flown. Replaces `reserves`.
    */
   teamFleets?: readonly (readonly ShipConfig[])[];
+  /** Armed platforms that circle the central body for one side (default: none). */
+  platforms?: PlatformGuard;
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
   endless?: boolean;
   /** The most things there may be in it: creating more throws (default: no limit). */
@@ -72,9 +75,9 @@ export class WorldFullError extends Error {}
 const WALLS_PER_BODY = 10;
 
 /** How many things there are in a world, or a saved one. */
-export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'asteroidRespawnTimers', unknown[]>): number {
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'asteroidRespawnTimers', unknown[]>): number {
   return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
-    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length;
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length;
 }
 
 export class World {
@@ -125,6 +128,8 @@ export class World {
   powerUpTimer: number;
   /** The gates that ships are coming through. */
   gates: Gate[] = [];
+  /** Armed platforms on their way round the central body. */
+  platforms: Platform[] = [];
   asteroidRespawnTimers: number[] = [];
   /** Where the players' cameras are looking, followed here so shower rocks leave only out of sight (src/framing.ts). */
   sight: Sight;
@@ -196,6 +201,7 @@ export class World {
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
     this.powerUpTimer = powerUpWait(this, true);
+    if (opts.platforms) placePlatforms(this, opts.platforms);
   }
 
   /** A ship pays for an ability. One that has just come through a gate can be hurt from then on. */
@@ -374,11 +380,12 @@ export class World {
     return best;
   }
 
-  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side (bar a drone launched in this same turn, or held by that side's claw). */
+  /** Things an enemy weapon can damage: ships, platforms and drones not owned by `owner`'s side (bar a drone launched in this same turn, or held by that side's claw). */
   hostileTargets(owner: Ship): Target[] {
     const out: Target[] = [];
     for (const s of this.ships) if (s.alive && s.side !== owner.side) out.push(s);
     for (const d of this.drones) if (d.alive && d.owner.side !== owner.side && d.held?.side !== owner.side && !isNew(this, d)) out.push(d);
+    for (const p of this.platforms) if (p.alive && p.side !== owner.side) out.push(p);
     return out;
   }
 
@@ -401,6 +408,7 @@ export class World {
     takeTurns(this, inputs);
     together(this, () => { for (const p of this.projectiles) if (p.alive) updateProjectile(this, p); });
     together(this, () => { for (const d of this.drones) if (d.alive && !d.held) updateDrone(this, d); });
+    together(this, () => updatePlatforms(this));
     followSight(this.sight, this.arena, framed(this), this.camera, this.dt);
     moveAsteroids(this);
     updatePowerUps(this);
@@ -411,6 +419,7 @@ export class World {
 
     this.projectiles = this.projectiles.filter((p) => p.alive);
     this.drones = this.drones.filter((d) => d.alive);
+    this.platforms = this.platforms.filter((p) => p.alive);
     this.asteroids = this.asteroids.filter((a) => a.alive);
     this.walls = this.walls.filter((w) => w.alive);
     updateAsteroidSupply(this);
@@ -444,7 +453,7 @@ export class World {
 
   useAbility(s: Ship, slot: Slot, pressed = true): boolean { return useAbility(this, s, slot, pressed); }
   fireBeam(s: Ship, ab: BeamSpec, angle: Radians, opts?: Parameters<typeof fireBeam>[4]): number { return fireBeam(this, s, ab, angle, opts); }
-  autoTargets(s: Ship, ab: BeamAbility): (Projectile | Drone | Ship)[] { return autoTargets(this, s, ab); }
+  autoTargets(s: Ship, ab: BeamAbility): (Projectile | Target)[] { return autoTargets(this, s, ab); }
   lureOf(owner: Ship, from: Point = owner): Target | null { return lureOf(this, owner, from); }
   damage(t: Target, amount: number, x?: number, y?: number, source?: Ship): void { damage(this, t, amount, x, y, source); }
   damageShip(s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null): void { damageShip(this, s, amount, x, y, crash); }

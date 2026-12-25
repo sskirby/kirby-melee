@@ -26,6 +26,8 @@ const JUMPED = {
   front: (was: number, is: number) => is < was,
   /** The time a hazard, a cloud, a well or a wall has left. */
   t: (was: number, is: number) => is > was,
+  /** How long a platform still aims for. */
+  aim: (was: number, is: number) => is > was || is === 0,
   /** How far a held beam reaches: it may meet something else. */
   channelLength: (was: number, is: number) => Math.abs(is - was) > PUSH,
   /** Which way it points, off the nose: it may have locked on to something else. */

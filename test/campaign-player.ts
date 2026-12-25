@@ -12,8 +12,8 @@ import type { GameConfig } from '../src/types.ts';
 const MAX_SECONDS = 300;
 
 /** The world a battle is flown in. */
-export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting }: CampaignBattle): World =>
-  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, theme: battleTheme(game, hazards, seed, setting) });
+export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms }: CampaignBattle): World =>
+  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, theme: battleTheme(game, hazards, seed, setting) });
 
 /** Fly a battle with computers on both sides, and return the crew that is left, and how many of the first side came in. */
 export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {

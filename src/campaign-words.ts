@@ -28,6 +28,12 @@ export function optionText(c: Campaign, place: Place, option: CampaignOption, i:
   return [gives, danger].filter(Boolean).join(', ');
 }
 
+/** The platforms that circle a place, as a fact for the panel. */
+function platformFacts(c: Campaign, place: Place): [string, string][] {
+  const n = Math.max(0, ...c.kindOf(place).options.map((o, i) => (place.guards[i].length ? o.guards?.platforms ?? 0 : 0)));
+  return n ? [['Defenses', `${n} beam platform${n === 1 ? '' : 's'}. ${n === 1 ? 'It aims' : 'They aim'} before ${n === 1 ? 'it fires' : 'they fire'}: get out of the line.`]] : [];
+}
+
 /** The ships that are sure to be in the way of something at a place, as the player can see them. */
 export function guardsOf(c: Campaign, place: Place): string[] {
   return c.kindOf(place).options.flatMap((o, i) => (surelyGuarded(o) ? place.guards[i] : []));
@@ -134,10 +140,10 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
         facts: [...(each ? [['Every turn', each] as [string, string]] : []), ...lies], ships: raider ? named(guardsOf(c, raider)) : [],
       };
     }
-    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: [...goes, ...lies], ships: named(guardsOf(c, place)) };
+    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: [...goes, ...platformFacts(c, place), ...lies], ships: named(guardsOf(c, place)) };
     return {
       title: place.name, text: kind.description,
-      facts: [...workFacts(c, place), ...(each ? [['Then every turn', each] as [string, string]] : []), ...lies],
+      facts: [...workFacts(c, place), ...platformFacts(c, place), ...(each ? [['Then every turn', each] as [string, string]] : []), ...lies],
       ships: named(guardsOf(c, place)),
     };
   }
