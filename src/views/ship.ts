@@ -6,6 +6,7 @@ import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
 import { BOOST_GLOW, BoostRing } from '../fx/power-up.ts';
+import { OwnRing } from '../fx/own-ring.ts';
 import { RING_INSET, ringShape, shapedRing, type RingShape } from '../fx/ring-shape.ts';
 import { RamWave } from '../fx/ram.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
@@ -52,6 +53,11 @@ const GAUGE_WIDTH = RING_WIDTH / 2;
 /** The ring that shows how long a power-up still works, outside the gauges: its gap and thickness. */
 const BOOST_GAP = 4;
 const BOOST_WIDTH = 4;
+/** The gap between that and the bright ring of a ship that is pointed out. */
+const OWN_GAP = 2;
+/** While one ship is pointed out: how bright the others' player rings are at most, and their gauges next to usual. */
+const OTHERS_RING_OPACITY = 0.22;
+const OTHERS_GAUGES = 0.4;
 /** The gap left between the two gauges at the top and at the bottom of the circle, each side of the middle (radians). */
 const GAUGE_END_GAP = 0.32;
 /** How bright a gauge's filled part and its empty track are. */
@@ -146,6 +152,8 @@ export class ShipView implements EntityView<Ship> {
   sparks = new Emission();
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. Only on those that are to be pointed out. */
   highlight?: StartHighlight;
+  /** The bright ring that keeps a ship that is pointed out easy to find all through the fight. */
+  ownRing?: OwnRing;
   /** Shows a player stuck in the central body's well how to burn out of it, and which way round it last pointed. */
   arrow?: WayOutArrow;
   lastWay: LastWay = { shown: false };
@@ -184,6 +192,10 @@ export class ShipView implements EntityView<Ship> {
     this.reach = model.root.scale.x * shape.out(gaugesEnd);
     this.boost = new BoostRing(shape, gaugesEnd + BOOST_GAP, BOOST_WIDTH);
     model.root.add(this.boost.mesh);
+    if (r.showPlayerRings && host.pointedOut?.has(e.player)) {
+      this.ownRing = new OwnRing(shape, gaugesEnd + BOOST_GAP + BOOST_WIDTH + OWN_GAP, host.colors[e.player] ?? '#ffffff');
+      model.root.add(this.ownRing.mesh);
+    }
     const { ram } = e.cfg.gear ?? {};
     if (ram) {
       this.ram = new RamWave(toRadians(ram.arc));
@@ -236,16 +248,19 @@ export class ShipView implements EntityView<Ship> {
     // A holo-field makes the ship shimmer in and out of view.
     const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
     m.body.visible = !cloaked && !phasing;
-    const ringOpacity = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
+    const others = this.host.game.render.showPlayerRings && this.host.pointedOut !== null && !this.host.pointedOut.has(e.player);
+    const fullRing = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
+    const ringOpacity = others ? Math.min(fullRing, OTHERS_RING_OPACITY) : fullRing;
     if (m.ring) {
       m.ring.material.opacity = ringOpacity;
       m.ring.rotation.z = -e.angle; // undo the ship's turn, so a diamond stands on its corner
     }
     // A cloaked ship's gauges fade to no brighter than its ring, and so does a power-up's ring.
     if (m.gauges) m.gauges.mesh.visible = settings().shipGauges;
-    m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
+    m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : others ? OTHERS_GAUGES : 1, e.angle, frameDt);
     this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : 1, e.angle);
     this.ram?.update(world.time, speedOf(e), cloaked ? ringOpacity : null);
+    this.ownRing?.update(world.time, cloaked ? ringOpacity / RING_OPACITY : 1, e.angle);
     this.highlight?.update(world.time, !cloaked, e.angle);
     this.showCharge(e, world.time);
     this.showWayOut(e, world, cloaked, frameDt);
