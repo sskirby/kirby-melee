@@ -374,6 +374,7 @@ export interface GameConfig {
       orange: StartPosition[];
     };
     startOrbiting: boolean;
+    countdownSeconds: NonNegative;
     endDelay: NonNegative;
     replaySeconds: Positive;
     /** How a player's next ship comes into a fight that goes on. */
@@ -864,7 +865,6 @@ export interface CampaignConfig {
   };
   /** @asType integer @minimum 1 @maximum 3 */
   wing: number;
-  countdown: NonNegative;
   alarm: { max: Positive; eachTurn: NonNegative };
   patrols: { sight: Count; huntFrom: NonNegative };
   raids: {

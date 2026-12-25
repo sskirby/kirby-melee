@@ -272,3 +272,35 @@ test('the HUD bars show the crew and energy each ship has left', async ({ page }
   await expect(dead).toHaveCount(1);
   await expect(dead).toHaveClass(/^p0 /);
 });
+
+test('the countdown of two people at one keyboard has a number for each, which comes out of their ship, clear of the other and of the cards', async ({ page }) => {
+  await openGame(page, { countdown: true });
+  await clickPilot(page, 1, 'Human');
+  for (const together of [false, true]) { // (a run for two has both their cards on one side)
+    await page.evaluate((together) => {
+      const k = window.kirbyMelee;
+      k.showMenu();
+      if (together) { k.setMode('gauntlet'); k.together = true; }
+      k.render();
+    }, together);
+    await page.locator('#btn-fight').click();
+    const numbers = page.locator('[data-launch] span');
+    await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(true); k.tick(1 / 60); k.tick(1 / 60); });
+    await expect(numbers).toHaveText(['3', '3']);
+    const off = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-launch]')].map((el) => {
+      const { x, y, width, height } = el.querySelector('span')!.getBoundingClientRect(), ship = window.kirbyMelee.launchSpot(Number(el.dataset.launch))!;
+      return Math.hypot(x + width / 2 + parseFloat(el.style.getPropertyValue('--dx')) - ship.x, y + height / 2 + parseFloat(el.style.getPropertyValue('--dy')) - ship.y);
+    })); // (motion is reduced here: the number is where it comes to rest)
+    expect(Math.max(...off)).toBeLessThan(2);
+    await tick(page, 185);
+    await expect(numbers).toHaveText(['Go!', 'Go!']);
+    for (const [width, height] of [[1400, 900], [1000, 600], [640, 480]]) {
+      await page.setViewportSize({ width, height });
+      expect(await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll('[data-launch] span, #hud [data-keep-clear]')].map((el) => el.getBoundingClientRect());
+        return boxes.slice(0, 2).flatMap((a, i) => boxes.filter((b, j) => j > i && b.width && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length;
+      }), `${together ? 'a run for two' : 'a duel'} at ${width} x ${height}`).toBe(0);
+    }
+    await page.setViewportSize({ width: 1400, height: 900 });
+  }
+});

@@ -203,6 +203,8 @@ A rule about one situation is better as one from the start.
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only
   checks state.
+- A fight of two people at one keyboard, or a campaign's battle, begins at once in `openGame`'s page, unless it is given `countdown: true`. In a unit test, set
+  `game.startsIn = 0` to get past its countdown: the world stands still until then.
 - Call `noPixels(page)` before `openGame` when a test counts or measures what is drawn but reads
   no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
 - Call `plainPictures(page)` (`e2e/fakes/painter.ts`) before `openGame` when a test waits for the sky, a planet or the hulls' pictures

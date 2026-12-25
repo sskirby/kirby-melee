@@ -22,6 +22,7 @@ const NO_KEYS = { thrust: false, left: false, right: false, primary: false, seco
 /** A fight between two players who press nothing, with its scene kept. */
 function fight(k: Game, ships: [string, string], seed = 2): NonNullable<Game['world']> {
   k.startMatch({ ships, humans: [true, true], seed });
+  k.startsIn = 0; // (past the countdown)
   k.setRendering(true);
   return k.world!;
 }
@@ -337,7 +338,7 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   for (let i = 0; i < 48; i++) { play(k, 1); pulses.push(pulse()); }
   assert.ok(Math.max(...pulses) - Math.min(...pulses) > 0.2, 'the bright ring pulses meanwhile');
   assert.ok(ring().shown);
-  assert.deepEqual(k.launchSpot, k.renderer.shipSpots(k.world!)[0], 'the numbers come out of the player\'s ship');
+  assert.deepEqual(k.launchSpot(0), k.renderer.shipSpots(k.world!)[0], 'the numbers come out of the player\'s ship');
   assert.match(p.html('id="countdown"'), /<span class="[^"]* launched [^"]*">3</);
   near(ring().through, 0.5, 0.02);
   k.togglePause();
@@ -373,6 +374,19 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   assert.ok(ring().shown, 'a replay has no countdown');
   k.endReplay();
   assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'nor has a duel after it');
+});
+
+test('the numbers of a countdown for two come out of both ships, while the start rings close in', async () => {
+  const p = await openGame(), { game: k } = p;
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 5 });
+  k.setRendering(true);
+  play(k, 30);
+  const [one, two] = k.renderer.shipSpots(k.world!);
+  assert.deepEqual([k.launchSpot(0), k.launchSpot(1)], [one, two]);
+  assert.ok(Math.hypot(one.x - two.x, one.y - two.y) > 100);
+  for (const i of [0, 1]) assert.match(p.html(`data-launch="${i}"`), /<span class="[^"]* launched [^"]*">3</);
+  assert.equal(k.world!.time, 0);
+  assert.deepEqual(k.world!.ships.map((s) => k.renderer.shipView(s.id)!.highlight!.mesh.visible), [true, true]);
 });
 
 test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {
@@ -894,6 +908,7 @@ test('a hot exhaust is drawn as fire, which goes out', async () => {
 test('a player\'s next ship: its gate opens in their colour, the ship comes out with its own overlays, and the gate closes', async () => {
   const { game: k } = await openGame(), { ships, game: { match: { gate }, render } } = k.config;
   k.startMatch({ ships: [ships[0].id, ships[1].id], humans: [true, true], seed: 2 });
+  k.startsIn = 0; // (past the countdown)
   k.newWorld([ships[0], ships[1]], [true, true], 2, { reserves: [[ships[2], ships[3]], []] });
   k.setRendering(true);
   const w = k.world!, r = k.renderer;
@@ -937,6 +952,7 @@ test('in a fight with more ships to come, the next ones are built ahead, with th
   k.manual = false;
   k.newWorld([ships[0], ships[1]], [true, true], 2, { reserves: [[ships[2], ships[2]], []] });
   k.beginPlaying();
+  k.startsIn = 0; // (past the countdown)
   assert.deepEqual(have(), ids(0, 1, 2));
   play(k, 1);
   const w = k.world!;

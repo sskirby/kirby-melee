@@ -523,6 +523,7 @@
       ]
     },
     "startOrbiting": true,
+    "countdownSeconds": 3,
     "endDelay": 2.5,
     "replaySeconds": 10,
     "gate": {

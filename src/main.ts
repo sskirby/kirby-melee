@@ -644,9 +644,9 @@ export class Game extends MatchFlow {
     this.sound.joined();
   }
 
-  /** Where the ship of the player here is on the screen: the countdown's numbers come out of it. Null until it has been drawn. */
-  get launchSpot(): Spot | null {
-    const ship = this.world?.ships[0];
+  /** Where this player's ship is on the screen: the countdown's numbers come out of it. Null until it has been drawn. */
+  launchSpot(player: number): Spot | null {
+    const ship = this.world?.ships[player];
     return ship && this.rendering ? this.renderer.spotOf(ship) : null;
   }
 

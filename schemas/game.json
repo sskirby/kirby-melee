@@ -432,6 +432,9 @@
     "startOrbiting": {
      "type": "boolean"
     },
+    "countdownSeconds": {
+     "$ref": "#/definitions/NonNegative"
+    },
     "endDelay": {
      "$ref": "#/definitions/NonNegative"
     },
@@ -471,6 +474,7 @@
     "startPositions",
     "teamStartPositions",
     "startOrbiting",
+    "countdownSeconds",
     "endDelay",
     "replaySeconds",
     "gate"

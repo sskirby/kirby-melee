@@ -111,9 +111,6 @@
    "minimum": 1,
    "maximum": 3
   },
-  "countdown": {
-   "$ref": "#/definitions/NonNegative"
-  },
   "alarm": {
    "type": "object",
    "properties": {
@@ -356,7 +353,6 @@
   "ark",
   "start",
   "wing",
-  "countdown",
   "alarm",
   "patrols",
   "raids",
@@ -386,13 +382,13 @@
    "type": "string",
    "pattern": "^[A-Za-z0-9_-]{1,64}$"
   },
-  "NonNegative": {
-   "type": "number",
-   "minimum": 0
-  },
   "Positive": {
    "type": "number",
    "exclusiveMinimum": 0
+  },
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
   },
   "CampaignTerrain": {
    "type": "object",

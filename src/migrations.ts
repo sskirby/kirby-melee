@@ -366,6 +366,10 @@ export const MIGRATIONS: Migration[] = [
       m.transform(file, 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'shower-season') ? list : [...list, SHOWER_SEASON]));
     },
   },
+  {
+    note: 'the countdown of campaign battles is for two people at one keyboard too',
+    run: (m) => { m.move('config/campaign.json', 'countdown', 'config/game.json', 'match.countdownSeconds'); },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

@@ -114,14 +114,14 @@ test('a battle that the player flies counts down from 3 with everything standing
   p.game.quitMatch();
   p.game.setMode('duel');
   p.game.startMatch();
-  assert.ok(!p.shows('countdown'), 'nor in a duel');
+  assert.ok(!p.shows('countdown'), 'nor in a duel against the computer');
 });
 
 test('the countdown lasts as long as the config says, and is no part of the play that is reported', async (t) => {
   Object.assign(globalThis, { requestAnimationFrame: () => 0 });
   t.after(() => { Reflect.deleteProperty(globalThis, 'requestAnimationFrame'); });
   const start = async (countdown: number) => {
-    const p = await openGame({ tweaks: { 'config/campaign.json': { countdown } } });
+    const p = await openGame({ tweaks: { 'config/game.json': { match: { countdownSeconds: countdown } } } });
     p.game.setMode('campaign');
     p.game.newCampaign(7);
     p.game.campaign!.state.alarm = p.game.campaign!.rules.alarm.max;
