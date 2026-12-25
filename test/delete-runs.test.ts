@@ -3,9 +3,8 @@
 import { clearReports, counted, errors, logs } from './fakes/reports.ts'; // (first: see there)
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { openGame, words, type BareGame } from './bare-game.ts';
+import { htmlOf } from './react.ts';
 import { parseSecrets } from '../src/sent-runs.ts';
 import type { SentRun } from '../src/sent-run.ts';
 
@@ -14,7 +13,7 @@ const { DeleteRuns } = await import('../src/gauntlet-ui.tsx'); // (which only ba
 const KEY = 'kirbyMelee.sentRuns';
 const run = (seed: number): SentRun => ({ release: 'a'.repeat(40), ship: 'talon_interceptor', seed, picks: [0], keys: 'AAAA', points: 9 });
 const kept = (p: BareGame): any[] => JSON.parse(p.page.localStorage.getItem(KEY) ?? '[]');
-const shown = ({ game: g }: BareGame) => words(renderToStaticMarkup(createElement(DeleteRuns, { g })));
+const shown = ({ game: g }: BareGame) => words(htmlOf(DeleteRuns, { g }));
 const entry = (id: number) => ({ id, name: 'Ann', ship: 'talon_interceptor', points: 9, won: 1, of: 8, upgrades: [], repairs: 0, at: 1, balance: 1 });
 
 /** What was sent, and what the service says to the next. */
