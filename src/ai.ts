@@ -161,7 +161,7 @@ const DRONE_LAUNCH_DISTANCE = 1000;
 const DECOY_ENEMY_DISTANCE = 280;
 /** ...or when a homing or orbiting shot, or a mine that chases, is within this distance... */
 const DECOY_SHOT_DISTANCE = 500;
-/** ...or a drone that a decoy can draw off within this one. */
+/** ...or a drone worth drawing off (see `beingSought`) within this one. */
 const DECOY_DRONE_DISTANCE = 450;
 /** Change to the dogfighting form within this many times the distance we like to fight at. */
 const DOGFIGHT_RANGES = 1.5;

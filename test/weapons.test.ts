@@ -529,13 +529,18 @@ for (const [what, ship, slot] of [['a homing shot', 'talon_interceptor', 'second
   });
 }
 
-test('of two decoys a seeker takes the nearer, and none on a claw', () => {
+test('of two decoys a seeker takes the nearer, and none that is destroyed or on a claw', () => {
   const { w, s, t, decoy } = decoyFarOff('talon_interceptor');
   s.energy = 99; s.cd.secondary = 0;
   assert.ok(w.useAbility(s, 'secondary'));
   const near = w.drones[1], at = { x: 0, y: 900 };
   Object.assign(near, { x: -700, y: 900 });
   assert.equal(w.quarryOf(t, at), near);
+  near.x = -1100;
+  assert.equal(w.quarryOf(t, at), decoy, 'whichever was launched first');
+  decoy.alive = false;
+  assert.equal(w.quarryOf(t, at), near);
+  decoy.alive = true; near.x = -700;
   near.held = { by: -1, side: t.side, x: 0, y: 0 };
   assert.equal(w.quarryOf(t, at), decoy);
   decoy.held = near.held;
@@ -551,6 +556,28 @@ test('a decoy far off draws seekers from its own ship only, not from another ene
   assert.equal(w.quarryOf(t, at), other, 'the nearest enemy, which has no decoy');
   other.y = 200; // nearer to the ship that fired than the Marlin, but not to the seeker
   assert.equal(w.quarryOf(t, at), w.drones[0]);
+});
+
+test('between two ships with decoys on each other\'s side, a seeker keeps to one decoy', () => {
+  const w = new World(weightless, [byId('bastion_carrier'), byId('red_marlin'), byId('red_marlin')], { seed: 2, sides: [0, 1, 1] });
+  const [s, a, b] = w.ships;
+  for (const marlin of [a, b]) assert.ok(w.useAbility(marlin, 'secondary'));
+  const [far, farther] = w.drones;
+  Object.assign(a, { x: -200, y: 900 }); Object.assign(far, { x: 700, y: 900 });
+  Object.assign(b, { x: 200, y: 900 }); Object.assign(farther, { x: -750, y: 900 });
+  for (const x of [-20, 20, 100, 300, 600]) assert.equal(w.quarryOf(s, { x, y: 900 }), far, `${x}`);
+});
+
+test('a knife strikes an enemy in reach though a nearer one has a decoy out', () => {
+  const w = new World(weightless, [byId('polite_disagreement'), byId('red_marlin'), byId('iron_swarm')], { seed: 2, sides: [0, 1, 1] });
+  const [s, marlin, other] = w.ships;
+  assert.ok(w.useAbility(marlin, 'secondary'));
+  Object.assign(s, { x: 0, y: 900 }); Object.assign(marlin, { x: 120, y: 900 }); Object.assign(other, { x: -300, y: 900 });
+  Object.assign(w.drones[0], { x: 0, y: -900 });
+  assert.ok(w.useAbility(s, 'primary'));
+  const knife = w.projectiles[0];
+  hold(w, 0.5, [{}], s, marlin, other, w.drones[0]);
+  assert.equal(knife.launched, true);
 });
 
 test('a knife holds its circle while the enemy in reach has a decoy out of it', () => {

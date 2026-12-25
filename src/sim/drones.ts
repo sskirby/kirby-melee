@@ -16,6 +16,8 @@ const FIGHTER_BOLT_SPEED = 600;
 const FIGHTER_BOLT_LIFETIME = 0.6;
 /** A fighter shoots at a target nearer than this, if the bolt can reach it. */
 const FIGHTER_RANGE = 320;
+/** To whoever chooses a target, a decoy is this many times as far away as it really is. */
+const DECOY_LOUDNESS = 0.5;
 /** Room a drone leaves between itself and the central body when it flies round it on its way home: little enough to touch a ship right beside the body as it passes. */
 const ROUND_BODY_ROOM = 25;
 
@@ -29,24 +31,25 @@ export function lureOf(world: World, owner: Ship, from: Point = owner): Target |
   let bestD = best && !isCloaked(best) ? world.arena.distance(from, best) : Infinity;
   for (const d of world.drones) {
     if (!d.alive || d.held || d.type !== 'decoy' || d.owner.side === owner.side) continue;
-    const dd = world.arena.distance(from, d) * 0.5;
+    const dd = world.arena.distance(from, d) * DECOY_LOUDNESS;
     if (dd < bestD) { bestD = dd; best = d; }
   }
   return best;
 }
 
 /**
- * The enemy that something which steers itself (a homing shot, a mine that chases, a drone) goes for: as `lureOf`, but it never
- * goes for a ship that has a decoy out. It takes the nearest decoy of that ship instead, however far off.
+ * The enemy that something which steers itself (a homing shot, a mine that chases, a drone) goes for: as `lureOf`, but never a
+ * ship that has a decoy out, however far off that is. (The choice is among the decoys and the ships without one, so that another
+ * enemy close by still counts, and nothing turns back and forth between two ships whose decoys are elsewhere.)
  */
 export function quarryOf(world: World, owner: Ship, from: Point): Target | null {
-  const lure = lureOf(world, owner, from);
-  if (lure?.kind !== 'ship') return lure;
-  let best: Target = lure, bestD = Infinity;
-  for (const d of world.drones) {
-    if (!d.alive || d.held || d.type !== 'decoy' || d.owner !== lure) continue;
-    const dd = world.arena.distance(from, d);
-    if (dd < bestD) { bestD = dd; best = d; }
+  const decoys = world.drones.filter((d) => d.alive && !d.held && d.type === 'decoy' && d.owner.side !== owner.side);
+  if (!decoys.length) return world.enemyOf(owner, from);
+  let best: Target = decoys[0], bestD = Infinity;
+  const consider = (t: Target, distance: number) => { if (distance < bestD) { bestD = distance; best = t; } };
+  for (const d of decoys) consider(d, world.arena.distance(from, d) * DECOY_LOUDNESS);
+  for (const s of world.ships) {
+    if (s.alive && s.side !== owner.side && !isCloaked(s) && !decoys.some((d) => d.owner === s)) consider(s, world.arena.distance(from, s));
   }
   return best;
 }

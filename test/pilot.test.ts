@@ -256,6 +256,7 @@ const rows: Row[] = [
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a mine drifts after it', press: both(enemyAt(700), mineAt(400)), leave: enemyAt(700) },
   ...(['fighter', 'swarmer', 'boarder'] as const).map((type): Row => (
     { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: `launches a decoy against a ${type}, not a leech, which isn't worth one`, press: both(enemyAt(700), droneAt(300, type)), leave: both(enemyAt(700), droneAt(300, 'leech')) })),
+  { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy because of the enemy\'s', press: both(enemyAt(700), droneAt(400, 'fighter')), leave: both(enemyAt(700), droneAt(400, 'decoy')) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy against a boarder that is on it already', press: both(enemyAt(700), droneAt(300, 'boarder')), leave: both(enemyAt(700), droneAt(300, 'boarder'), ({ w, s }) => { Object.assign(w.drones[0], { attached: s, offX: 0, offY: 0 }); }) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy against a fighter on its way home', press: both(enemyAt(700), droneAt(300, 'fighter')), leave: both(enemyAt(700), droneAt(300, 'fighter', true)) },
   ...['bastion_carrier', 'hive_kraken', 'ravager_hulk', 'shard_lattice'].map((ship): Row => (
