@@ -61,6 +61,8 @@ export interface ViewHost {
   ownSeats: ReadonlySet<number>;
   /** The players that people fly, on any screen, rather than the computer: a ring closes in on their ships at the start of a fight. */
   people: ReadonlySet<number>;
+  /** The one of them who is gone, for whom the computer flies meanwhile (OnlineSession.wingman): the ring stays away from their ship. Someone who comes to watch hears of it only once the fight is there. */
+  wingman: number | null;
   /** The players whose ships are pointed out all through the fight, with a bright ring, while the others' are dimmed. Null: nobody's. */
   pointedOut: ReadonlySet<number> | null;
   /** Seconds counted down so far before the fight, with its clock standing still: what points out the ships plays meanwhile. */
