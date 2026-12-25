@@ -54,5 +54,5 @@ test('a release that changes only the game leaves players the libraries they hav
   for (const name of first) for (const more of before.find((f) => f.fileName === name)!.imports) first.add(more);
   const early = before.filter((f) => first.has(f.fileName)).flatMap(madeOf);
   assert.ok(early.some((id) => id.endsWith('/src/main.ts')));
-  assert.deepEqual(early.filter((id) => /\/src\/(editor|config-edits|config-docs|config-fields)\b|\/node_modules\/(?!three|react|scheduler)/.test(id)), []);
+  assert.deepEqual(early.filter((id) => /\/src\/(editor|config-edits|config-text|config-docs|config-fields)\b|\/node_modules\/(?!three|react|scheduler)/.test(id)), []);
 });
