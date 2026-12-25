@@ -13,7 +13,7 @@ import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility, ChannelAbility } from '../types.ts';
-import type { Asteroid, BeamLine, CentralBody, Point, Projectile, Ship, Target } from '../entities.ts';
+import type { Asteroid, BeamLine, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
 /** Which enemy shots a beam hits: usually those that can be shot down. */
 type ShotFilter = (p: Projectile) => boolean;
