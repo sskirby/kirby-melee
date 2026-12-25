@@ -10,6 +10,7 @@
 @source "./src/settings-ui.tsx";
 @source "./src/keys-ui.tsx";
 @source "./src/gauntlet-ui.tsx";
+@source "./src/coop-ui.tsx";
 @source "./src/campaign-ui.tsx";
 @source "./src/melee-ui.tsx";
 @source "./src/player-name-box.tsx";

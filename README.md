@@ -60,9 +60,10 @@ new commits after a `git pull`. To try it on a phone on the same Wi-Fi,
 `mise run serve --lan` also listens on the local network and prints the
 address to open (anyone on that network can reach it while it runs).
 
-`mise run build` writes the finished site to `dist/`: the page, one bundled
-script (three.js included; PeerJS in its own file, fetched the first time you go
-online), the stylesheet, and a plain copy of `config/`. Any static web server can
+`mise run build` writes the finished site to `dist/`: the page, the game's script,
+three.js and React in a file each (which players keep from most releases to the
+next), PeerJS and Sentry in files of their own that are fetched when needed, the
+stylesheet, and a plain copy of `config/`. Any static web server can
 serve `dist/`; `mise run preview` (or `node tools/serve.ts --built`) builds and
 serves it. Browsers won't load the JSON config from a `file://` page.
 
@@ -93,7 +94,7 @@ sticks to syntax that can simply be erased (no `enum` or `namespace`).
 
 Both players fly with the left hand and fire with the right. The Keys page has two other layouts: **With number pad** (player 2 has the arrows, and 1 and 2 on the number pad)
 and **Custom**, for which you click a key and press another. It draws the keys on a keyboard, and they are remembered between visits. Keys keep their places on every
-keyboard and are named after what is printed on them: Chrome and Edge know that by themselves, and elsewhere you can pick AZERTY or QWERTZ. The arrows also move the highlight in the pause menu, among the gauntlet's upgrades and on the campaign's map.
+keyboard and are named after what is printed on them: Chrome and Edge know that by themselves, and elsewhere you can pick AZERTY or QWERTZ. The arrows also move the highlight in the pause menu, among a lone player's upgrades in the gauntlet and on the campaign's map.
 
 In the ship picker each player uses their own keys: thrust (W / I) or left moves up
 the list, down (S / K) or right moves down, and special switches between human and computer (and for player 2 in a duel, a target). In a melee, whose seats have buttons, it switches sides if there are two teams. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
@@ -376,6 +377,12 @@ Change or clear the name above the leaderboard (it is the one you have in online
 the same points, usually within a few minutes ([how it works](leaderboard/README.md)). Only runs on the live site can be sent, and one you leave halfway can't.
 Below the leaderboard it says how many runs were sent from that browser: hold **Delete my runs** for a second to erase them. Once the browser's data is cleared, or on another device, the button can't find them.
 
+**Two players** can fly it side by side at one keyboard: press **Two** at the top of the menu, or player 2's special key. Eight pairs of computer ships come,
+both ships of a pair from the scores of that fight, or the nearest if those ships have all come. Each player keeps their own crew and picks their own repairs and upgrades: between fights each chooses with their own up and
+down keys and settles it with their fire key, and the next fight starts once both have. Their shots pass through each other, but hard bumps hurt. A ship that is lost
+in a fight its partner wins is towed home with about a quarter of its crew (`towedCrew` and `crewBackPerWin`). With both lost the run is over. The two have one score, the points of both together, and a list of best
+runs of their own on the result screen. There is no daily run and no leaderboard for two, and on a touch screen without a keyboard the gauntlet is for one.
+
 `config/gauntlet.json` sets the fights, the upgrades and the points. Every setting is in
 [docs/config-reference.md](docs/config-reference.md#configgauntletjson). The gauntlet isn't played online.
 
@@ -385,7 +392,7 @@ Pick **Campaign** at the top of the menu to lead an ark ship through a galaxy th
 campaign has a new map. It is saved in the browser after every step, and goes on from there; there is one at a time.
 
 - **The map** is dark where the ark hasn't been. A **?** is a signal: something is there. Click a hex, or move over the map with your flying keys, to read what
-  is known of it; Enter or the big button does what can be done there. The ark goes a few hexes a turn and works at one place a turn.
+  is known of it: who guards a place you can see from afar, what it gives only once the ark has been there. Enter or the big button does what can be done there. The ark goes a few hexes a turn and works at one place a turn.
 - **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Board derelicts and
   beat patrols to learn how to build more kinds.
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first

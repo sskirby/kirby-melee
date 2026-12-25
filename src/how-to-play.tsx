@@ -20,6 +20,11 @@ export const gauntletHelp = (fights: number): string =>
   (fights === 1 ? 'One computer ship. ' : `${fights} ever harder computer ships, until you lose yours. Crew carries over, and each win brings a repair or a lasting upgrade. `) +
   'Stronger opponents, a weaker ship and more crew left earn more points.';
 
+/** How it goes for two (src/coop.ts), against so many pairs. */
+export const coopHelp = (fights: number): string =>
+  `Two players side by side against ${fights === 1 ? 'a pair of computer ships' : `${fights} ever stronger pairs. Each has their own crew and upgrades`}. ` +
+  'A ship that is lost is towed home if its partner wins. With both lost, the run is over.';
+
 /** How the daily run differs (src/day.ts). */
 export const DAILY_HELP = 'Everyone flies the same ship today, against the same opponents and with the same upgrades to pick from. Fly it as often as you like: your best run counts.';
 

@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, hexInfo, outcomeText, whyNot, type MapAction } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hexInfo, outcomeText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { sameHex } from './hex.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
@@ -132,7 +132,7 @@ function GalaxyMap({ g, c }: MapProps) {
     <div ref={room} id="map-room" className="flex min-h-0 min-w-0 flex-1 overflow-auto">
       <canvas ref={canvas} id="map" role="img" aria-label="Map of the galaxy" className="m-auto block flex-none cursor-pointer"
               onClick={(e) => {
-                const box = e.currentTarget.getBoundingClientRect(), h = hexAt(c.rules.map, size.current!, e.clientX - box.left, e.clientY - box.top, c.state.places.filter((p) => c.isSeen(p)));
+                const box = e.currentTarget.getBoundingClientRect(), h = hexAt(c.rules.map, size.current!, e.clientX - box.left, e.clientY - box.top, placesWithFact(c));
                 if (h) g.pointAt(h);
               }}
               onDoubleClick={() => { if (c.canMove(g.cursor)) g.onMap((x) => x.move(g.cursor)); }} />

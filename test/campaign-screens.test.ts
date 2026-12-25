@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
 import { headingTo, hexAt, mapSize, placeOf } from '../src/campaign-map.ts';
+import { factOf, guardsOf, placesWithFact } from '../src/campaign-words.ts';
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { Config } from '../src/types.ts';
@@ -120,6 +121,29 @@ test('the panel tells what is known of a hex, and no more', async () => {
   const planet = arkAt(p, c, 'planet');
   assert.match(p.text('hex-info'), new RegExp(`^${planet.name}.*to beat`));
   assert.equal(p.all('data-tip-ship').length, planet.guards[0].length + c.state.fleet.length);
+});
+
+test('what a place gives is not told until the ark has been there, on the map or in the panel', async () => {
+  const { p, c } = await campaign(), told = /\d+ (metal|crew|blueprint)|fifth|Then every turn/;
+  c.state.seen.push(...hexesOf(c.rules.map).keys());
+  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length), 'a click over the others is one on the hex behind');
+  for (const place of c.state.places) {
+    p.game.pointAt(place);
+    assert.ok(p.text('hex-info').startsWith(place.name));
+    assert.doesNotMatch(p.text('hex-info'), told, place.kind);
+    assert.doesNotMatch(factOf(c, place)?.text ?? '', told, place.kind);
+    assert.equal([...p.html('id="hex-info"').matchAll(/data-tip-ship/g)].length, guardsOf(c, place).length, 'but who is in the way');
+  }
+  // Move there, look, and go on: it is known from then on.
+  const wreck = c.state.places.find((x) => c.kindOf(x).look === 'wrecks')!, before = { row: wreck.row, col: wreck.col ? wreck.col - 1 : 1 };
+  c.state.ark = before;
+  p.game.onMap((x) => x.move(wreck));
+  p.game.onMap((x) => x.move(before));
+  p.game.pointAt(wreck);
+  assert.match(p.text('hex-info'), /15 metal and 10 crew/);
+  assert.equal(factOf(c, wreck)!.text, '15 metal');
+  const again = await openGame({ saved: { [KEPT]: localStorage.getItem(KEPT)! } }), kept = again.game.keptCampaign!;
+  assert.deepEqual(kept.state.places.filter((x) => kept.isKnown(x)).map((x) => x.name), [wreck.name]);
 });
 
 test('a battle won: the ships that are lost are gone, crew stays as it is, and the planet is held', async () => {

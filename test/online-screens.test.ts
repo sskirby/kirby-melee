@@ -645,6 +645,8 @@ for (const me of [0, 1, SPECTATOR]) test(`a team battle on the screen of ${['the
   p.press('Escape');
   r.run(2);
   assert.doesNotMatch(p.text('between'), /paused/);
+  p.game.openSidePage('settings');
+  assert.deepEqual([p.shows('btn-settings'), p.shows('settings'), p.shows('between')], [false, false, true], 'the next duel waits for nobody at the settings');
   if (me === SPECTATOR) assert.match(p.text('between'), /Waiting for the players\.\.\./);
   else {
     assert.match(p.text('between'), /Hold Esc to leave\./);

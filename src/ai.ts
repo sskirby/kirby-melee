@@ -15,7 +15,7 @@ import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isLoose, isOwn } from './sim/common.ts';
-import { arcGap, arcsOnTo, trackedTarget } from './sim/beams.ts';
+import { arcGap, arcsOnTo, behindBody, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
@@ -1064,9 +1064,9 @@ export class AIPilot {
   /** Fire a beam? */
   wantBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
     const w = this.world, s = this.ship;
-    const { enemy, distance } = sit;
+    const { enemy, target, distance } = sit;
     if (ab.autoAim) {
-      const targets = affordable ? w.autoTargets(s, ab) : [];
+      const targets = affordable ? w.autoTargets(s, ab).filter((t) => !stopsOnBody(w, s, ab.range, w.arena.bearing(s, t), t)) : [];
       // Beams for every shot cost the same for one as for ten, so they wait until a shot is about to hit, or is nearly close enough for its blast to.
       // Not for a mine, which may never come nearer, nor with a drone about: either way, the shots in range keep them off the enemy.
       if (ab.everyShot && targets[0]?.kind === 'projectile') {
@@ -1076,12 +1076,13 @@ export class AIPilot {
       }
       return targets.length > 0;
     }
-    if (!enemy || !affordable) return false;
+    if (!enemy || !target || !affordable) return false;
     // A battery-draining superweapon waits for a full-ish battery.
     if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * this.cfg.superweaponCharge) return false;
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
     const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
-    if (distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance)) return true;
+    const hidden = ab.sweepArc ? behindBody(w, s, ab.range, target) : stopsOnBody(w, s, ab.range, s.angle, target);
+    if (distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance) && !hidden) return true;
     // Lightning gets to it as well from a rock, a drone, a shot or the central body, which is no use while it is shielded.
     return guardLeft(enemy) <= 0 && arcsOnTo(w, s, ab, s.angle, ab.width, enemy);
   }
@@ -1091,18 +1092,18 @@ export class AIPilot {
 
   /** Hold a channelled ability (light wall, burn, web or tractor)? */
   wantChannel(ab: ChannelAbility, sit: Situation): boolean {
-    const s = this.ship;
-    const { enemy, distance } = sit;
-    if (!enemy || !this.canHold(ab)) return false;
+    const w = this.world, s = this.ship;
+    const { enemy, target, distance } = sit;
+    if (!enemy || !target || !this.canHold(ab)) return false;
     // A light wall goes up when the enemy is behind us.
     if (ab.trail) return distance < TRAIL_DISTANCE && sit.noseBeyond(TRAIL_ANGLE);
     if (ab.damagePerSecond > 0 && ab.trackArc > 0) {
       // It aims itself at what is in its arc. That may be a drone, which isn't worth the energy.
-      const target = trackedTarget(this.world, s, ab)?.target;
-      if (target) return target.kind === 'ship' ? guardLeft(target) <= 0 : target.type === 'decoy';
+      const tracked = trackedTarget(w, s, ab);
+      if (tracked) return (tracked.target.kind === 'ship' ? guardLeft(tracked.target) <= 0 : tracked.target.type === 'decoy') && !stopsOnBody(w, s, ab.range, turned(s.angle, tracked.aim), tracked.target);
       // With nothing to track (it can't see a cloaked ship, as we may close by) it goes straight ahead.
     }
-    if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
+    if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r)) && !stopsOnBody(w, s, ab.range, s.angle, target);
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
     // Both grip the enemy itself, never the decoy we may be aiming at.
     const gap = this.world.arena.distance(s, enemy);
@@ -1152,7 +1153,8 @@ export class AIPilot {
     return (['primary', 'secondary'] as const).some((slot) => {
       const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !burns(beam)) return false;
-      const touches = distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance) && ((isBeam(beam) && beam.pierces) || !this.behindAShip(enemy, distance)); // it starts at the enemy's nose
+      const hidden = enemy.charging?.ab !== beam && behindBody(w, enemy, beam.range, s); // (one that is charging may come round the central body before it fires)
+      const touches = !hidden && distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance) && ((isBeam(beam) && beam.pierces) || !this.behindAShip(enemy, distance)); // it starts at the enemy's nose
       // (Lightning can also get to us from whatever it hits first.)
       if (!touches && !(isBeam(beam) && this.lightningFinds(enemy, beam))) return false;
       if (enemy.charging?.ab === beam) return true;

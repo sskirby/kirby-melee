@@ -437,7 +437,7 @@ test('the player\'s keys take the focus back from "End the run"', async ({ page 
   expect(await state(page)).toBe('playing');
 });
 
-for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [1024, 768], [768, 1024], [1180, 820]]], [false, [[960, 640], [1024, 640], [1280, 720], [1400, 900], [1920, 1080]]]] as const) {
+for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [1024, 768], [768, 1024], [1180, 820]]], [false, [[960, 640], [960, 800], [1024, 640], [1280, 720], [1400, 900], [1920, 1080]]]] as const) {
   test.describe(hasTouch ? 'on a phone or tablet' : 'on a computer', () => {
     test.use({ hasTouch, isMobile: hasTouch });
 
@@ -462,13 +462,13 @@ for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [10
         expect(await layout(), `today's run at ${width}x${height}`).toEqual(picking);
         expect(await page.locator('#players > *').evaluateAll((panels) => panels.filter((p) => p.scrollWidth > p.clientWidth + 1).map((p) => p.id || p.className)), `nothing is wider than its panel at ${width}x${height}`).toEqual([]);
         await page.evaluate(() => window.kirbyMelee.setToday(false));
-        const covered = await page.evaluate(() => {
+        const covering = () => page.evaluate(() => {
           const k = window.kirbyMelee, range = document.createRange(), hit: string[] = [];
           let cards = 0;
           range.selectNodeContents(document.querySelector('#menu .intro')!);
           const text = range.getBoundingClientRect();
           for (const { id } of k.config.ships) {
-            k.choose(0, id);
+            for (const i of k.inCoop ? [0, 1] : [0]) k.choose(i, id);
             for (const card of document.querySelectorAll('.picked-sheet')) {
               const c = card.getBoundingClientRect();
               if (c.width) cards++;
@@ -478,7 +478,18 @@ for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [10
           return { hit, cards: cards / k.config.ships.length };
         });
         // (By touch there is no card beside the list to cover anything.)
-        expect(covered, `${width}x${height}`).toEqual({ hit: [], cards: hasTouch ? 0 : 1 });
+        expect(await covering(), `${width}x${height}`).toEqual({ hit: [], cards: hasTouch ? 0 : 1 });
+        // For two nothing moves either. (By touch alone it is for one.)
+        await expect(page.locator('#players-switch')).toHaveCount(hasTouch ? 0 : 1);
+        if (hasTouch) continue;
+        await page.locator('#players-switch button', { hasText: 'Two' }).click();
+        await expect(page.locator('#players .player')).toHaveCount(2);
+        const two = (await layout()).filter((box, i) => box.some((v, j) => typeof v === 'number' && Math.abs(v - (picking[i][j] as number)) > 2));
+        expect(two, `for two at ${width}x${height}`).toEqual([]);
+        const box = await page.locator('#menu .intro').evaluate((el) => el.scrollHeight - el.clientHeight);
+        expect(box, `the text for two fits at ${width}x${height}`).toBeLessThanOrEqual(0);
+        expect(await covering(), `for two at ${width}x${height}`).toEqual({ hit: [], cards: 2 });
+        await page.locator('#players-switch button', { hasText: 'One' }).click();
       }
       if (!hasTouch) return;
       await page.locator('#btn-fight').tap();
@@ -584,4 +595,57 @@ test.describe('on a small phone', () => {
       expect(await state(page)).not.toBe('between');
     });
   }
+});
+
+for (const [width, height] of [[960, 640], [1280, 720]] as const) {
+  test(`two players pick between fights with the mouse or their keys, all of it in view at ${width}x${height}`, async ({ page }) => {
+    await noPixels(page);
+    await page.setViewportSize({ width, height });
+    await openGame(page);
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.setMode('gauntlet');
+      k.setTogether(true);
+      k.startMatch({ seed: 5 });
+      // As much on the screen as there can be: upgrades that all differ on both sides, and a ship that was lost.
+      while (k.coopRun!.won < 6) { k.coopRun!.record([9, 0]); for (const i of [0, 1]) k.coopRun!.pick(i, k.coopRun!.offers(i).length - 1); }
+      for (const s of k.world!.ships.slice(1)) k.world!.damageShip(s, 999);
+      while (k.state === 'playing') k.tick(1 / 60);
+      while (k.dialogGrace > 0) k.tick(1 / 60);
+    });
+    const between = page.locator('#gauntlet-between'), column = (i: number) => between.locator(`[data-player="${i}"]`);
+    await expect(column(1)).toContainText('towed home');
+    const { scrollHeight, clientHeight } = await between.evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }));
+    expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
+    await column(0).locator('.offers button').nth(1).click();
+    await expect(column(0).locator('.state')).toHaveText('Ready');
+    // (The button that was clicked must not keep player 2's keys, or Enter.)
+    await page.keyboard.press('KeyK');
+    await tick(page);
+    await expect(column(1).locator('.offers button').nth(1)).toHaveClass(/\bsel\b/);
+    await page.keyboard.press('Semicolon');
+    await tick(page);
+    expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+    await expect(page.locator('#run-line')).toContainText('Fight 8 of 8');
+    const boxes = await page.locator('#hud [class*="p0 "], #hud [class*="p1 "], #hud [class*="p2 "], #hud [class*="p3 "], #run-line').evaluateAll((els) => els.map((el) => { const { left, right, top, bottom } = el.getBoundingClientRect(); return { left, right, top, bottom }; }));
+    expect(boxes.length).toBe(5);
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, 'no box of the HUD lies over another').toBe(true)));
+  });
+}
+
+test('with more choices than a small window holds, what the keys move to is in view', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 560 });
+  await openGame(page, { tweaks: { 'config/gauntlet.json': { choices: 6 } } });
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setMode('gauntlet');
+    k.setTogether(true);
+    k.startMatch({ seed: 5 });
+    for (const s of k.world!.ships.slice(2)) k.world!.damageShip(s, 999);
+    while (k.state === 'playing') k.tick(1 / 60);
+  });
+  const last = page.locator('#gauntlet-between [data-offer="1.5"]');
+  for (let i = 0; i < 5; i++) await press(page, 'KeyK');
+  await expect(last).toHaveClass(/\bsel\b/);
+  await expect(last).toBeInViewport({ ratio: 1 });
 });

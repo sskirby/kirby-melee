@@ -5,7 +5,7 @@
 import { loadConfig, readJsonWithin } from './config.ts';
 import { countFightFiles, tweakedReadJson } from './tweaks.ts';
 import { SIDE_GAP } from './framing.ts';
-import { ConfigEditor, type ConfigEditorOptions } from './editor.ts';
+import type { ConfigEditor, ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
 import { Renderer, type Gpu } from './render.ts';
@@ -26,11 +26,12 @@ import { isPowered } from './sim/abilities.ts';
 import { times, turnIn, type Radians } from './angles.ts';
 import { Sound } from './audio.ts';
 import { forgetInvite, OnlineLobby } from './online.ts';
-import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedShip, reportMatch } from './telemetry.ts';
+import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedShip, reportError, reportMatch, reportPlayerProblem } from './telemetry.ts';
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
 import { MatchFlow, percent, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
+import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
 import { isSolo } from './modes.ts';
 import { actionsAt, END_TURN } from './campaign-words.ts';
@@ -38,7 +39,7 @@ import { sameHex, type Hex } from './hex.ts';
 import { Portraits } from './portraits.ts';
 import type { Campaign } from './campaign.ts';
 import { rampUp } from './curves.ts';
-import { clamp, clock } from './util.ts';
+import { clamp, clock, notDownloaded } from './util.ts';
 import { $ } from './element.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
@@ -77,6 +78,7 @@ export class Game extends MatchFlow {
   get colors(): readonly Color[] {
     const { render } = this.config.game;
     if (this.fightCrowd && this.world) return fightColors(this.world);
+    if (this.inCoop) return teamColors(render, COOP_SIDES);
     return this.inTeams && this.fleets.length ? teamColors(render, this.crowd.map((p) => p.side!)) : render.playerColors;
   }
   renderer: Renderer;
@@ -91,7 +93,10 @@ export class Game extends MatchFlow {
   /** The page's own title, while the tab says something else (notify). */
   ownTitle: string | null = null;
   ui: Ui;
-  editor: ConfigEditor;
+  /** The config editor, once it has been opened: most players never do, so its code is a file of its own. */
+  editor: ConfigEditor | undefined;
+  /** Fetches that file. */
+  loadEditor: () => Promise<Pick<typeof import('./editor.ts'), 'ConfigEditor'>> = () => import('./editor.ts');
   last = 0;
   onStopped?: (err: unknown) => void;
   /** Called once the game runs well enough to be used. */
@@ -158,8 +163,7 @@ export class Game extends MatchFlow {
     this.sound = new Sound(config.sound);
     this.lobby = new OnlineLobby(this);
     this.ui = standIns?.ui ?? mountUi($('#ui'), this);
-    const options = this.editorOptions();
-    this.editor = standIns ? standIns.editor(options) : new ConfigEditor(options);
+    this.editor = standIns?.editor(this.editorOptions());
     this.sound.onChange = () => this.render();
     window.addEventListener('pagehide', (e) => {
       if (this.played < 2 && performance.now() - this.last < LEFT_WITHIN_MS) this.isUp(); // (from the second frame on, `frame` knows better)
@@ -200,8 +204,10 @@ export class Game extends MatchFlow {
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
   nextShips(): ShipConfig[] {
     if (this.gauntlet && this.state === 'between') return [this.gauntlet.ship, this.gauntlet.fight.ship];
+    if (this.coopRun && this.state === 'between') return this.coopRun.start.ships;
     if (this.mode === 'campaign') return this.keptCampaign?.wing ?? [];
     if (this.mode === 'gauntlet' && this.today) return this.todaysShips ? [this.todaysShips.ship, this.todaysShips.opponents[0]] : [];
+    if (this.inCoop) return [0, 1].map((i) => this.ship(this.upcoming(i)));
     if (this.mode === 'gauntlet') return [this.ship(this.upcoming(0))]; // (who comes is drawn as the run starts)
     // (On the way back to the menu, the battle is gone before the state changes.)
     if (this.state === 'between' && this.teamMatch) return this.teamMatch.nextDuel().ids.map((id) => this.ship(id));
@@ -324,7 +330,7 @@ export class Game extends MatchFlow {
   }
 
   setOverlay(name: Overlay): void {
-    $('#tweaks').hidden = name !== 'tweaks'; // the config editor is drawn by editor.ts, not ui.tsx
+    $('#tweaks').hidden = name !== 'tweaks' || !this.editor; // the config editor is drawn by editor.ts, not ui.tsx (but for LoadingEditor)
     if (name === 'campaign') { this.mapCursor = null; this.buildList = false; }
     if (name === 'pause') this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
     super.setOverlay(name);
@@ -337,11 +343,11 @@ export class Game extends MatchFlow {
     return {
       root: $('#tweaks'),
       readJson: savingReadJson,
-      ships: this.config.ships,
+      ships: this.ownConfig.ships,
       apply: (files) => this.applyTweaks(files),
       // The 'online' overlay: hosting or joining, perhaps with a connection on its way.
       mayReload: () => !this.online && this.state === 'menu' && this.overlay !== 'online',
-      onClose: () => { if (this.stoppedBehindEditor) this.stoppedBehindEditor(); else this.showMenu(); },
+      onClose: () => this.editorClosed(),
       onFailed: (reason) => this.saveFailed(reason),
       onSettled: () => { this.online?.maybeStart(); this.render(); },
     };
@@ -357,11 +363,48 @@ export class Game extends MatchFlow {
   /** The config editor. Online only the host has it (in the picker), and saving there applies the tweaks without reloading. */
   openEditor() {
     if (this.online && this.online.me !== 0) return;
-    this.editor.edits.live = !!this.online;
     // Online, no match starts while the host edits, or until what it saved applies (OnlineSession.maybeStart). Its "ready" is off until it's back in the picker.
     if (this.online) { this.picks[0].ready = false; this.online.sendPick(); }
     this.setOverlay('tweaks');
-    this.editor.open();
+    if (this.editor) this.showEditor(this.editor);
+    else void this.firstOpenEditor();
+  }
+
+  private showEditor(editor: ConfigEditor): void {
+    editor.edits.live = !!this.online;
+    void editor.open();
+  }
+
+  /** A screen of the UI's says that the editor is loading (LoadingEditor) until it has come. */
+  private async firstOpenEditor(): Promise<void> {
+    try {
+      const code = await this.loadEditor();
+      this.editor ??= new code.ConfigEditor(this.editorOptions());
+    } catch (cause) {
+      const missing = notDownloaded(cause); // or the editor has a bug
+      if (missing) reportPlayerProblem(new Error('The config editor did not load', { cause }), {});
+      else reportError(cause, { where: 'config editor' });
+      if (this.overlay !== 'tweaks') return;
+      this.closeEditor();
+      // (The file is gone, too, once a new release has replaced the one this page is from.)
+      this.toast(!missing ? 'Something went wrong in the config editor, so it could not open.'
+        : `Could not load the config editor. Check your internet connection, ${this.online ? 'and after this room, ' : ''}reload the page and try again.`, 15000, missing && !this.online);
+      return;
+    }
+    if (this.overlay !== 'tweaks') return; // the player has gone elsewhere meanwhile
+    this.render();
+    this.showEditor(this.editor);
+  }
+
+  /** Close the editor, or stop waiting for it. */
+  closeEditor(): void {
+    if (this.editor) this.editor.close();
+    else this.editorClosed();
+  }
+
+  private editorClosed(): void {
+    if (this.stoppedBehindEditor) this.stoppedBehindEditor();
+    else this.showMenu();
   }
 
   /**
@@ -380,7 +423,7 @@ export class Game extends MatchFlow {
       this.useGameConfig(this.ownConfig);
       if (this.overlay !== 'tweaks') this.startDemo(); // the editor has closed: the menu shows a demo again
     }
-    this.editor.edits.ships = loaded.ships;
+    if (this.editor) this.editor.edits.ships = loaded.ships;
     // Sounds and connection settings are set up once, as the page loads.
     const later = (['sound', 'net'] as const).some((k) => JSON.stringify(loaded[k]) !== JSON.stringify(this.config[k]));
     if (later && this.overlay !== 'tweaks') this.toast('Your changes to sound or online play take effect when you next load the page.'); // the editor is not there to say it
@@ -427,7 +470,7 @@ export class Game extends MatchFlow {
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
-    const humans = isSolo(this.mode) ? Number(!this.campaign || !this.crewFlies) : this.picks.filter((p) => p.human).length;
+    const humans = this.inCoop ? 2 : isSolo(this.mode) ? Number(!this.campaign || !this.crewFlies) : this.picks.filter((p) => p.human).length;
     const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
     countEvent(`match/${this.mode}${this.inTeams ? '-teams' : ''}/${who}`);
@@ -598,6 +641,21 @@ export class Game extends MatchFlow {
     }
     if (choice !== this.gauntletChoice) { this.gauntletChoice = choice; this.render(); }
     if (enter) this.chooseOffer(choice);
+  }
+
+  /**
+   * Two players choose at once, each with their own keys, and their fire key settles it. A fight may have ended under a finger
+   * on that, so it only counts once the screen has been up for a moment, and the same key takes a pick back as long as the other hasn't made theirs.
+   */
+  coopKeys(run: CoopRun): void {
+    this.config.controls.players.forEach((k, i) => {
+      const { [i]: was } = this.coopChoice, fire = this.keys.consumeForScreen(k.primary) && this.dialogGrace <= 0;
+      let choice = was;
+      if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
+      if (this.keys.consume(k.right) || (k.down && this.keys.consume(k.down))) choice = Math.min(run.offers(i).length - 1, choice + 1);
+      if (run.picked[i] === null && choice !== was) { this.coopChoice[i] = choice; this.render(); }
+      if (fire) this.chooseCoop(i, this.coopChoice[i]);
+    });
   }
 
   /** On the practice range a key changes ships. */
@@ -866,8 +924,11 @@ export class Game extends MatchFlow {
     if (!stopped) return true;
     this.sound.reset();
     const stop = () => { this.online?.close(); this.onStopped?.(err); };
-    if (this.editor.isOpen) this.stoppedBehindEditor = stop; // there may be unsaved edits in it
-    else stop();
+    if (this.overlay === 'tweaks' && this.editor) this.stoppedBehindEditor = stop; // there may be unsaved edits in it
+    else {
+      if (this.overlay === 'tweaks') this.overlay = 'menu'; // or it would still open once it has come (not drawn: that may be what fails)
+      stop();
+    }
     return false;
   }
 
@@ -970,8 +1031,8 @@ export class Game extends MatchFlow {
 
   tick(dt: number): void {
     // The config editor owns the keyboard (it closes itself on Esc).
-    if (this.editor.isOpen) {
-      if (this.pausePressed()) this.editor.close();
+    if (this.overlay === 'tweaks') {
+      if (this.pausePressed()) this.closeEditor();
       this.keys.clearPressed();
     }
     if (this.overlay === 'online' && !this.sidePage) {
@@ -1008,6 +1069,7 @@ export class Game extends MatchFlow {
     }
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
     if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
+    if (this.coopRun && this.choosing) { this.dialogGrace -= dt; this.coopKeys(this.coopRun); }
     if (this.campaign && this.choosing) this.campaignKeys(this.campaign);
     if (this.state === 'menu' || this.state === 'over') { if (this.keys.consumeEnter()) this.startMatch(); }
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();

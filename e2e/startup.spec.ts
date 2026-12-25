@@ -33,11 +33,14 @@ test('when the code itself does not arrive, the page says so and offers a reload
 
 test.describe('code that does not run', () => {
   test.use({ allowedErrors: /Invalid or unexpected token/ });
-  test('is said so, not waited for', async ({ page }) => {
-    await page.route(/\/assets\/index.*\.js$/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'let a = @;' }));
-    await openGame(page, { wait: false });
-    await expect(page.locator('#loading')).toHaveText(/^\s*STAR MELEE\s*The game does not run in this browser.*Reload\s*$/s, { useInnerText: true });
-  });
+  // The game's own file, and those of three.js and React.
+  for (const file of ['index', 'three', 'react']) {
+    test(`is said so, not waited for (${file})`, async ({ page }) => {
+      await page.route(new RegExp(`/assets/${file}.*\\.js$`), (route) => route.fulfill({ contentType: 'text/javascript', body: 'let a = @;' }));
+      await openGame(page, { wait: false });
+      await expect(page.locator('#loading')).toHaveText(/^\s*STAR MELEE\s*The game does not run in this browser.*Reload\s*$/s, { useInnerText: true });
+    });
+  }
 });
 
 test('opened from disk, the page says how to serve it', async ({ page }) => {

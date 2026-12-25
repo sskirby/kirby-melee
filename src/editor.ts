@@ -56,8 +56,6 @@ export class ConfigEditor implements EditsView {
     this.build();
   }
 
-  get isOpen(): boolean { return !this.root.hidden; }
-
   /** Tweaks are being saved: what the game plays with may be about to change, even if the editor has closed. */
   get saving(): boolean { return this.edits.saving; }
 

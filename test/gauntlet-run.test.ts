@@ -274,8 +274,8 @@ test('what else is on the page keeps out of a run, and a run out of it', async (
   const p = await gauntlet(), { game } = p;
   const them = () => { const { ship, human } = game.picks[1]; return { ship, human }; }, before = them();
   const [, two] = game.config.controls.players;
-  for (const key of [two.thrust, two.down!, two.down!, two.primary, two.secondary]) p.press(key);
-  assert.deepEqual(them(), before, 'player 2\'s keys do nothing');
+  for (const key of [two.thrust, two.down!, two.down!, two.primary]) p.press(key);
+  assert.deepEqual(them(), before, 'player 2\'s keys do nothing (but for the one that brings them in: test/coop-run.test.ts)');
   // Tweaks saved now count from the next run.
   t.mock.method(globalThis, 'fetch', async (path: string) => new Response(await readFile(path)));
   await game.applyTweaks({ 'config/gauntlet.json': { choices: 2 } });
