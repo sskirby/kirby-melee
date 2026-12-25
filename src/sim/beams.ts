@@ -7,6 +7,7 @@ import { shootDown } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { evades, damage, damageAsteroid, isGuarded, together, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
+import { structures } from './platforms.ts';
 import { angleOf, angularRadius, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
 import { clamp } from '../util.ts';
 import { Ray } from '../ray.ts';
@@ -257,7 +258,7 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   };
   const shots = inReach(world.projectiles.filter(isLoose));
   if (ab.everyShot && shots.length) return shots;
-  for (const list of [shots, inReach(world.drones.filter((d) => d.held?.side !== s.side)), inReach(world.ships), inReach(world.platforms)]) if (list.length) return list.slice(0, 1);
+  for (const list of [shots, inReach(world.drones.filter((d) => d.held?.side !== s.side)), inReach(world.ships), inReach(structures(world))]) if (list.length) return list.slice(0, 1);
   return [];
 }
 

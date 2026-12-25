@@ -9,6 +9,7 @@ import { glowsBurn } from './beams.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
 import { banks, builtInRam } from './gear.ts';
+import { structures } from './platforms.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
@@ -147,9 +148,9 @@ function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
   }
 }
 
-/** Ships and rocks bounce off a platform, which nothing moves. Only an enemy's ram hurts it. */
+/** Ships and rocks bounce off a platform or a transport, which nothing moves. Only an enemy's ram hurts it. */
 function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
-  for (const p of world.platforms) {
+  for (const p of structures(world)) {
     for (const a of rocks) if (a.alive) bounce(world, a, p, world.game.collisions.restitution);
     for (const s of ships) {
       if (!s.alive || !p.alive) continue;
@@ -163,11 +164,11 @@ function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
   }
 }
 
-/** Drones bounce off asteroids and platforms. */
+/** Drones bounce off asteroids, platforms and transports. */
 function dronesBump(world: World, rocks: Asteroid[]): void {
   for (const d of world.drones) {
     if (!d.alive || d.attached || d.held) continue;
-    for (const a of [...rocks, ...world.platforms]) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
+    for (const a of [...rocks, ...structures(world)]) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
   }
 }
 
@@ -257,7 +258,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
     }
   }
   if (!p.alive) return;
-  for (const d of world.platforms) {
+  for (const d of structures(world)) {
     if (!d.alive || d.side === p.owner.side || p.hits?.has(d.id) || !world.arena.touching(p, d)) continue;
     if (p.explode || p.flak) { goOff(world, p); break; }
     damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));

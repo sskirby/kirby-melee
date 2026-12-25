@@ -126,7 +126,7 @@ export function App({ g }: GameProps) {
       <div className="contents" inert={ov === 'tweaks' && !!g.editor}>
         <Hud g={g} hidden={!hud} low={paused} />
         {g.practice && ov === null && <PracticeBar g={g} />}
-        {hud && ov === null && g.shown?.holdOut && <HoldClock g={g} />}
+        {hud && ov === null && (g.shown?.holdOut || !!g.shown?.convoys.length) && <HoldClock g={g} />}
         {g.mayAskArk && ov === null && <ArkBar g={g} />}
         {/* (They would lie over the pause menu, the result and the settings.) */}
         {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
@@ -1304,8 +1304,8 @@ function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; l
     </div>);
 }
 
-/** At the edge of the screen: the name of a power-up that is out of view, or of the player whose ship is, and an arrow the way it is. Game.updateEdgePointers moves them, clear of whatever is marked `data-keep-clear`: mark anything new that stays on screen in a fight. They are over a phone's controls, which have the edges there, and let touches through. */
-const EdgePointers = ({ g }: GameProps) => <><EdgePointer id="power-up-pointer" />{g.world?.ships.map((_, i) => <EdgePointer key={i} id={`ship-pointer-${i}`} brief />)}</>;
+/** At the edge of the screen: the name of a power-up or a transport that is out of view, or of the player whose ship is, and an arrow the way it is. Game.updateEdgePointers moves them, clear of whatever is marked `data-keep-clear`: mark anything new that stays on screen in a fight. They are over a phone's controls, which have the edges there, and let touches through. */
+const EdgePointers = ({ g }: GameProps) => <><EdgePointer id="power-up-pointer" /><EdgePointer id="transport-pointer" />{g.world?.ships.map((_, i) => <EdgePointer key={i} id={`ship-pointer-${i}`} brief />)}</>;
 
 /** A `brief` one is only the arrow on a phone, where a name would cover much of the fight. */
 const EdgePointer = ({ id, brief }: { id: string; brief?: boolean }) => (

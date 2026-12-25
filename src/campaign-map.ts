@@ -420,6 +420,7 @@ export class MapPainter {
     else if (kind.look === 'station') station(g, x, y, s * 0.62);
     else if (kind.look === 'shipyard') shipyard(g, x, y, s * 0.72);
     else if (kind.look === 'gate') gate(g, x, y, s * 0.72);
+    else if (kind.look === 'convoy') convoy(g, x, y, s * 0.8);
     else if (kind.look === 'call') beacon(g, x, y, s * 0.6);
     else if (kind.look === 'derelict') { g.globalAlpha *= 0.6; picture(g, ship(wreck), x, y, s * 1.2, own); }
     else if (kind.look === 'wrecks') for (const [k, dx, dy] of [[0, -0.32, -0.12], [1, 0.3, 0.2], [2, 0.12, -0.36]] as const) { g.globalAlpha = here ? 0.35 : 0.6; picture(g, ship(c.rules.dominion[(own + k) % Math.max(1, c.rules.dominion.length)]), x + dx * s, y + dy * s, s * 0.62, own + k * 2); }
@@ -467,6 +468,33 @@ function gate(g: CanvasRenderingContext2D, x: number, y: number, r: number): voi
   ring(0.95, '#d3dbe7', 0.04, FULL_TURN * 0.5, FULL_TURN * 0.85);
   g.fillStyle = '#ff9a80';
   for (let k = 0; k < 6; k++) { const a = (FULL_TURN * (k + 0.5)) / 6; g.beginPath(); g.arc(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.86, r * 0.07, 0, FULL_TURN); g.fill(); }
+  g.restore();
+}
+
+/** A convoy: three freighters in a row, loaded with containers. `r`: half its width. */
+function convoy(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const block = (dx: number, dy: number, w: number, h: number, color: string) => { g.fillStyle = color; g.fillRect(dx * r, dy * r, w * r, h * r); };
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.18);
+  for (const [dx, dy] of [[-0.62, -0.34], [0.12, -0.06], [-0.5, 0.34]]) {
+    g.save();
+    g.translate(dx * r, dy * r);
+    const flame = g.createLinearGradient(-r * 0.62, 0, -r * 0.4, 0);
+    flame.addColorStop(0, 'rgba(255,190,110,0)');
+    flame.addColorStop(1, 'rgba(255,215,150,0.95)');
+    g.fillStyle = flame;
+    g.fillRect(-r * 0.62, -r * 0.07, r * 0.22, r * 0.14);
+    block(-0.42, -0.1, 0.12, 0.2, '#5d6675');
+    block(-0.32, -0.04, 0.7, 0.08, '#75839b');
+    for (const [k, at] of [-0.28, -0.08, 0.12].entries()) for (const side of [-1, 1]) {
+      block(at, side < 0 ? -0.17 : 0.02, 0.18, 0.15, (k + (side > 0 ? 1 : 0)) % 2 ? '#8a93a3' : '#c98a3a');
+      block(at, side < 0 ? -0.17 : 0.02, 0.18, 0.03, 'rgba(255,255,255,0.28)');
+    }
+    block(0.35, -0.12, 0.17, 0.24, '#aeb9ca');
+    block(0.45, -0.07, 0.05, 0.14, '#bfe6ff');
+    g.restore();
+  }
   g.restore();
 }
 

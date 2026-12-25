@@ -11,6 +11,7 @@ import { countActive } from './abilities.ts';
 import { updateClaw } from './claw.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, together, BLAST } from './damage.ts';
+import { structures } from './platforms.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import { proximityOf, volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
@@ -319,7 +320,7 @@ function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void 
   for (const d of world.drones) {
     if (d.alive && !hurt.has(d.id) && d.owner.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
-  for (const d of world.platforms) {
+  for (const d of structures(world)) {
     if (d.alive && !hurt.has(d.id) && d.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
   for (const q of world.projectiles) {

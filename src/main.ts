@@ -922,11 +922,11 @@ export class Game extends MatchFlow {
     }
   }
 
-  /** Show which way a power-up is that is out of view, and each ship (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
+  /** Show which way a power-up or a transport is that is out of view, and each ship (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
   updateEdgePointers() {
     const world = this.shown, out = world ? this.renderer.outOfView(world) : [], pointers: { el: HTMLElement; way: Point }[] = [];
-    const fill = (id: string, player: number | undefined, color = '', name = '') => {
-      const el = document.getElementById(id), way = out.find((p) => p.player === player)?.way;
+    const fill = (id: string, at: (typeof out)[number] | undefined, color = '', name = '') => {
+      const el = document.getElementById(id), way = at?.way;
       if (!el) return;
       el.hidden = !way;
       if (!way) return;
@@ -936,9 +936,10 @@ export class Game extends MatchFlow {
       el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${angleOf(way.x, way.y)}rad)`;
       pointers.push({ el, way });
     };
-    const what = out.find((p) => p.what)?.what;
-    fill('power-up-pointer', undefined, what?.color, what?.name);
-    world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, i, this.colors[i], this.pointerName(i)));
+    const sent = out.find((p) => p.what), transport = out.find((p) => p.transport);
+    fill('power-up-pointer', sent, sent?.what!.color, sent?.what!.name);
+    fill('transport-pointer', transport, transport?.transport, 'Transport');
+    world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, out.find((p) => p.player === i), this.colors[i], this.pointerName(i)));
     if (!pointers.length) return;
     // Measure everything first and move the pointers after, so that the page is laid out once.
     const taken = [...document.querySelectorAll('[data-keep-clear]')].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0);

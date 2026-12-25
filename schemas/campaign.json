@@ -251,6 +251,9 @@
   "platforms": {
    "$ref": "#/definitions/PlatformConfig"
   },
+  "convoys": {
+   "$ref": "#/definitions/ConvoyConfig"
+  },
   "help": {
    "$ref": "#/definitions/CampaignHelp"
   },
@@ -366,6 +369,7 @@
   "improvements",
   "refits",
   "platforms",
+  "convoys",
   "help",
   "aces",
   "quests",
@@ -725,6 +729,46 @@
    "type": "string",
    "pattern": "^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
   },
+  "ConvoyConfig": {
+   "type": "object",
+   "properties": {
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "hp": {
+     "$ref": "#/definitions/Positive"
+    },
+    "speed": {
+     "$ref": "#/definitions/Positive"
+    },
+    "first": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "every": {
+     "$ref": "#/definitions/Positive"
+    },
+    "aside": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    }
+   },
+   "required": [
+    "radius",
+    "hp",
+    "speed",
+    "first",
+    "every",
+    "aside",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "The transports of a convoy, and the way they go (src/sim/convoy.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "CampaignHelp": {
    "type": "object",
    "properties": {
@@ -854,44 +898,7 @@
      "maxItems": 3
     },
     "gives": {
-     "type": "object",
-     "additionalProperties": false,
-     "properties": {
-      "ship": {
-       "type": "boolean"
-      },
-      "blueprint": {
-       "type": "boolean"
-      },
-      "weakens": {
-       "$ref": "#/definitions/Positive",
-       "maximum": 1
-      },
-      "alarm": {
-       "$ref": "#/definitions/NonNegative"
-      },
-      "blueprints": {
-       "$ref": "#/definitions/Count"
-      },
-      "improvements": {
-       "$ref": "#/definitions/Count"
-      },
-      "refits": {
-       "$ref": "#/definitions/Count"
-      },
-      "plans": {
-       "$ref": "#/definitions/Count"
-      },
-      "metal": {
-       "$ref": "#/definitions/Count"
-      },
-      "crew": {
-       "$ref": "#/definitions/Count"
-      }
-     },
-     "patternProperties": {
-      "^_": {}
-     }
+     "$ref": "#/definitions/CampaignGift"
     },
     "failed": {
      "type": "string"
@@ -977,49 +984,13 @@
         "type": "string"
        },
        "gives": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-         "ship": {
-          "type": "boolean"
-         },
-         "blueprint": {
-          "type": "boolean"
-         },
-         "weakens": {
-          "$ref": "#/definitions/Positive",
-          "maximum": 1
-         },
-         "alarm": {
-          "$ref": "#/definitions/NonNegative"
-         },
-         "blueprints": {
-          "$ref": "#/definitions/Count"
-         },
-         "improvements": {
-          "$ref": "#/definitions/Count"
-         },
-         "refits": {
-          "$ref": "#/definitions/Count"
-         },
-         "plans": {
-          "$ref": "#/definitions/Count"
-         },
-         "metal": {
-          "$ref": "#/definitions/Count"
-         },
-         "crew": {
-          "$ref": "#/definitions/Count"
-         }
-        },
-        "patternProperties": {
-         "^_": {}
-        }
+        "$ref": "#/definitions/CampaignGift"
        }
       },
       "required": [
        "name",
-       "text"
+       "text",
+       "gives"
       ],
       "additionalProperties": false,
       "patternProperties": {
@@ -1136,6 +1107,47 @@
     "hard"
    ]
   },
+  "CampaignGift": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "ship": {
+     "type": "boolean"
+    },
+    "blueprint": {
+     "type": "boolean"
+    },
+    "weakens": {
+     "$ref": "#/definitions/Positive",
+     "maximum": 1
+    },
+    "alarm": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "blueprints": {
+     "$ref": "#/definitions/Count"
+    },
+    "improvements": {
+     "$ref": "#/definitions/Count"
+    },
+    "refits": {
+     "$ref": "#/definitions/Count"
+    },
+    "plans": {
+     "$ref": "#/definitions/Count"
+    },
+    "metal": {
+     "$ref": "#/definitions/Count"
+    },
+    "crew": {
+     "$ref": "#/definitions/Count"
+    }
+   },
+   "description": "What a quest brings at its end.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "UpgradeStats": {
    "type": "object",
    "properties": {
@@ -1227,6 +1239,10 @@
      "$ref": "#/definitions/Count",
      "description": "Hexes a turn, for ships that go about."
     },
+    "peaceful": {
+     "type": "boolean",
+     "description": "They look for nobody, and let the ark come to them."
+    },
     "gate": {
      "type": "boolean"
     }
@@ -1257,6 +1273,7 @@
     "station",
     "call",
     "patrol",
+    "convoy",
     "gate",
     "shipyard"
    ],
@@ -1269,34 +1286,89 @@
      "type": "string"
     },
     "guards": {
-     "$ref": "#/definitions/CampaignGuards"
-    },
-    "gives": {
      "type": "object",
      "additionalProperties": false,
      "properties": {
-      "blueprints": {
-       "$ref": "#/definitions/Count"
+      "convoy": {
+       "$ref": "#/definitions/ConvoyGuard"
       },
-      "improvements": {
-       "$ref": "#/definitions/Count"
+      "chance": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
       },
-      "refits": {
-       "$ref": "#/definitions/Count"
+      "ships": {
+       "$ref": "#/definitions/CountRange",
+       "description": "How many there are: near where the ark starts, and near the flagship."
       },
-      "plans": {
-       "$ref": "#/definitions/Count"
+      "score": {
+       "$ref": "#/definitions/NonNegativeRange",
+       "description": "The balance scores they may have."
       },
-      "metal": {
-       "$ref": "#/definitions/Count"
+      "skill": {
+       "$ref": "#/definitions/Skill"
       },
-      "crew": {
-       "$ref": "#/definitions/Count"
+      "hazards": {
+       "$ref": "#/definitions/HazardLevel"
+      },
+      "platforms": {
+       "$ref": "#/definitions/Count",
+       "maximum": 6
+      },
+      "holdOut": {
+       "type": "object",
+       "properties": {
+        "seconds": {
+         "$ref": "#/definitions/Positive"
+        },
+        "first": {
+         "$ref": "#/definitions/NonNegative"
+        },
+        "every": {
+         "$ref": "#/definitions/NonNegative"
+        },
+        "toTheEnd": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "seconds",
+        "first",
+        "every"
+       ],
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      },
+      "setting": {
+       "type": "object",
+       "properties": {
+        "shower": {
+         "type": "boolean"
+        },
+        "asteroids": {
+         "$ref": "#/definitions/Positive"
+        }
+       },
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
       }
      },
+     "required": [
+      "hazards",
+      "score",
+      "ships",
+      "skill"
+     ],
      "patternProperties": {
       "^_": {}
      }
+    },
+    "gives": {
+     "$ref": "#/definitions/PlaceGift"
     },
     "holds": {
      "type": "boolean"
@@ -1310,6 +1382,86 @@
    ],
    "additionalProperties": false,
    "description": "Something to do at a place of the campaign.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ConvoyGuard": {
+   "type": "object",
+   "properties": {
+    "transports": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 12
+    },
+    "all": {
+     "$ref": "#/definitions/ConvoyGift"
+    }
+   },
+   "required": [
+    "transports"
+   ],
+   "additionalProperties": false,
+   "description": "Transports that the guards escort: what the option gives is for each one that is stopped, and there is more for all of them.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ConvoyGift": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "aces": {
+     "$ref": "#/definitions/Count"
+    },
+    "blueprints": {
+     "$ref": "#/definitions/Count"
+    },
+    "improvements": {
+     "$ref": "#/definitions/Count"
+    },
+    "refits": {
+     "$ref": "#/definitions/Count"
+    },
+    "plans": {
+     "$ref": "#/definitions/Count"
+    },
+    "metal": {
+     "$ref": "#/definitions/Count"
+    },
+    "crew": {
+     "$ref": "#/definitions/Count"
+    }
+   },
+   "description": "What stopping a whole convoy brings: ace pilots too.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "PlaceGift": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "blueprints": {
+     "$ref": "#/definitions/Count"
+    },
+    "improvements": {
+     "$ref": "#/definitions/Count"
+    },
+    "refits": {
+     "$ref": "#/definitions/Count"
+    },
+    "plans": {
+     "$ref": "#/definitions/Count"
+    },
+    "metal": {
+     "$ref": "#/definitions/Count"
+    },
+    "crew": {
+     "$ref": "#/definitions/Count"
+    }
+   },
+   "description": "What something at a place brings.",
    "patternProperties": {
     "^_": {}
    }

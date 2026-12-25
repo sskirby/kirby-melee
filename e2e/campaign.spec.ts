@@ -240,6 +240,7 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   const dots = async (inSight: boolean) => {
     await page.evaluate((inSight) => {
       const g = window.kirbyMelee, { state, rules: { map: { width } } } = g.campaign!, [patrol] = g.campaign!.patrols;
+      state.terrain = []; // (nothing that they go round)
       state.places = [Object.assign(patrol, { row: 8, col: 8, goal: { row: 8, col: 4 } })];
       state.seen = state.seen.filter((i) => i < 8 * width).concat(inSight ? [8 * width + 8] : []);
       g.render();

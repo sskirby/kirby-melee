@@ -20,7 +20,7 @@ const FIGHTER_RANGE = 320;
 const ROUND_BODY_ROOM = 25;
 
 /**
- * The enemy a seeker goes for: the enemy ship nearest to it, unless a decoy
+ * The enemy a seeker goes for: the enemy ship, or transport of a convoy, nearest to it, unless a decoy
  * is louder. Decoys count as half their real distance away, and one on a claw not at all. Distances are
  * measured from `from`: the seeker itself (a homing shot, a fighter), or the
  * `owner` ship when it is the pilot choosing where to aim.
@@ -32,6 +32,11 @@ export function lureOf(world: World, owner: Ship, from: Point = owner): Target |
     if (!d.alive || d.held || d.type !== 'decoy' || d.owner.side === owner.side) continue;
     const dd = world.arena.distance(from, d) * 0.5;
     if (dd < bestD) { bestD = dd; best = d; }
+  }
+  // (A platform is no lure: it is not what the fight is about.)
+  for (const t of world.transports) {
+    const d = world.arena.distance(from, t);
+    if (t.alive && t.side !== owner.side && d < bestD) { bestD = d; best = t; }
   }
   return best;
 }

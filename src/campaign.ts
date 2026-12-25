@@ -12,6 +12,7 @@ import { suits, upgraded, withUpgrade } from './gauntlet.ts';
 import { hexDistance, hexesOf, hexToward, wayTo, sameHex, type Hex } from './hex.ts';
 import { placesInTeam, starters } from './sides.ts';
 import { lastFlown } from './sim/gates.ts';
+import type { ConvoyPlan } from './sim/convoy.ts';
 import type { HoldOut } from './sim/hold-out.ts';
 import { clamp, makeRng, shuffled, type Rng } from './util.ts';
 import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsHere, questsOf, type QuestState, stepOf, stillCalled, takeOn } from './quests.ts';
@@ -20,7 +21,7 @@ import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Te
 import type { HazardLevel } from './hazard-level.ts';
 import type { World } from './sim.ts';
 import type { Skill } from './skill.ts';
-import type { CampaignHelp, CampaignConfig, CampaignGift, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, CampaignRefit, CampaignTerrain, FittedShip, GauntletUpgrade, ShipConfig } from './types.ts';
+import type { CampaignHelp, CampaignConfig, CampaignGift, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, CampaignRefit, CampaignTerrain, ConvoyGift, FittedShip, GauntletUpgrade, ShipConfig } from './types.ts';
 
 /** A ship of the ark's fleet, with the crew it has left. */
 export interface FleetShip {
@@ -132,6 +133,8 @@ export interface CampaignBattle {
   /** What is special about the arena, if it is in terrain. */
   setting?: BattleSetting;
   platforms?: PlatformGuard;
+  /** The transports to stop, whoever else is left. */
+  convoy?: ConvoyPlan;
   /** The battle is won by lasting this long, and when the first ship of each player comes in. */
   holdOut?: HoldOut;
   arrivals?: number[];
@@ -157,6 +160,8 @@ export interface Outcome {
   offer?: boolean;
   /** Ships (ids) that are in the fleet from now on. */
   joined?: string[];
+  /** The transports of a convoy: how many were stopped, of how many. */
+  convoy?: { stopped: number; of: number };
   /** The name of a place whose guards are weaker now. */
   weakened?: string;
   /** The battle was won, even if nobody of the ark's is left of it: the end of a quest's. */
@@ -598,24 +603,31 @@ export class Campaign {
     this.state.busy = true;
   }
 
-  /** What an option brings, once nobody is in the way. `beaten`: the ships that were. */
-  private gain(place: Place, option: number, beaten: string[]): Outcome {
-    const { state } = this, kind = this.kindOf(place), { gives = {}, holds } = kind.options[option];
-    const came = this.give({ ...gives, alarm: kind.alarm }, beaten);
+  /** What an option brings, once nobody is in the way. `beaten`: the ships that were. `stopped`: how many transports were, if it is a convoy, each of which brings that. */
+  private gain(place: Place, option: number, beaten: string[], stopped?: number): Outcome {
+    const { state } = this, kind = this.kindOf(place), { gives = {}, holds, guards } = kind.options[option], { transports, all = {} } = guards?.convoy ?? {};
+    const each = Object.fromEntries(Object.entries(gives).map(([what, n]) => [what, n * (transports ? stopped ?? transports : 1)])) as CampaignGift;
+    let came = this.give({ ...each, alarm: kind.alarm }, beaten);
+    if (transports) {
+      came = { ...came, convoy: { stopped: stopped ?? transports, of: transports } };
+      if (came.convoy!.stopped >= transports) came = both(came, this.give(all, beaten))!;
+    }
     if (kind.alarm) state.trail = state.ark;
     if (holds) place.held = true; else this.remove(place);
     return came;
   }
 
   /** Bring this to the ark. Blueprints are of these ships first, and there are `more` than it says. */
-  give({ metal = 0, crew = 0, blueprints: count = 0, improvements = 0, refits = 0, plans = 0, alarm = 0 }: CampaignGift, ships: string[], more = 0): Outcome {
+  give({ metal = 0, crew = 0, blueprints: count = 0, improvements = 0, refits = 0, plans = 0, aces: pilots = 0, alarm = 0 }: CampaignGift & ConvoyGift, ships: string[], more = 0): Outcome {
     const { state } = this, blueprints = this.learn(count + more, ships);
     state.metal += metal;
     state.crew += crew;
     state.blueprints.push(...blueprints);
     this.tidy();
     this.offer(improvements);
-    return both({ metal, crew, blueprints, lost: [], ...(improvements && state.offers?.length ? { offer: true } : {}), ...this.alert(alarm) }, this.find(refits, plans))!;
+    // (A pilot takes over the first ship that has no ace yet.)
+    const aces = state.fleet.filter((s) => !s.name).slice(0, pilots).map((s) => this.honour(s));
+    return both({ metal, crew, blueprints, lost: [], ...(aces.length ? { aces } : {}), ...(improvements && state.offers?.length ? { offer: true } : {}), ...this.alert(alarm) }, this.find(refits, plans))!;
   }
 
   private remove(place: Place): void {
@@ -694,7 +706,7 @@ export class Campaign {
   get battle(): CampaignBattle | null {
     const { battle, fleet, escorts, seed, battles } = this.state;
     if (!battle) return null;
-    const at = this.foughtAt(battle), quest = this.questOf(battle), fight = quest && stepOf(this, quest).fight!;
+    const at = this.foughtAt(battle), quest = this.questOf(battle), fight = quest && stepOf(this, quest).fight!, convoy = at && this.kindOf(at.place).options[at.option].guards!.convoy;
     const { skill, hazards, platforms = 0, holdOut, setting: arena }: Pick<CampaignGuards, 'skill' | 'hazards' | 'platforms' | 'holdOut' | 'setting'> = fight ? fight.guards : at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
     const flown = (ships: readonly FleetShip[]): FittedShip[] => ships.map((s) => ({ ...this.builtAs(s), aboard: s.crew }));
     let mine = flown(fleet), theirs: FittedShip[];
@@ -714,7 +726,8 @@ export class Campaign {
     return {
       ships: starters(teamFleets, sides), sides, teamFleets, hazards: level, seed: (seed + battles * SEED_STEP) >>> 0, ...(Object.keys(setting).length ? { setting } : {}),
       ...(platforms ? { platforms: { side: 1, count: platforms, spec: this.rules.platforms } } : {}),
-      ...(holdOut ? { holdOut: { side: 0, seconds: holdOut.seconds, ...(holdOut.toTheEnd ? { toTheEnd: true } : {}) }, arrivals: sides.map((side, i) => (side ? holdOut.first + holdOut.every * placesInTeam(sides)[i] : 0)) } : {}),
+      ...(convoy ? { convoy: { side: 1, count: convoy.transports, spec: this.rules.convoys } } : {}),
+      ...(holdOut && !convoy ? { holdOut: { side: 0, seconds: holdOut.seconds, ...(holdOut.toTheEnd ? { toTheEnd: true } : {}) }, arrivals: sides.map((side, i) => (side ? holdOut.first + holdOut.every * placesInTeam(sides)[i] : 0)) } : {}),
       ...(fight?.fly ? {} : { help: this.rules.help }), ...(spareSeat ? { spareSeat } : {}),
       skills: sides.map((side) => (side ? skill : 'normal')),
     };
@@ -737,14 +750,14 @@ export class Campaign {
     return typeof cause === 'object' && 'quest' in cause ? questsOf(this).find((q) => q.id === cause.quest)! : null;
   }
 
-  /** The battle is over, with this much crew left in each ship of both sides (`crewLeft`), after this many of ours came in (`flewIn`). `held`: ours lasted, whoever of theirs is left. Returns what came of it. */
-  settle([ours, theirs]: readonly (readonly number[])[], flew = this.rules.wing, held = false): Outcome {
+  /** The battle is over, with this much crew left in each ship of both sides (`crewLeft`), after this many of ours came in (`flewIn`). `held`: ours lasted, or the convoy is through, whoever of theirs is left. `stopped`: how many of its transports ours have stopped. Returns what came of it. */
+  settle([ours, theirs]: readonly (readonly number[])[], flew = this.rules.wing, held = false, stopped = 0): Outcome {
     const { state } = this, cause = state.battle;
     if (!cause) throw new Error('There is no battle to settle.');
     const quest = this.questOf(cause);
     if (quest) return this.settleQuest(quest, ours, theirs, flew, held);
     state.battle = null;
-    const at = this.foughtAt(cause), { lost, rescued, ...home } = this.comeHome(ours, flew, held || theirs.every((n) => !(n > 0)));
+    const at = this.foughtAt(cause), convoy = at && this.kindOf(at.place).options[at.option].guards!.convoy, { lost, rescued, ...home } = this.comeHome(ours, flew, convoy ? held && stopped > 0 : held || theirs.every((n) => !(n > 0)));
     const beaten = (at ? at.place.guards[at.option] : state.escorts).filter((_, i) => !(theirs[at ? i : i + 1] > 0));
     /** Nothing is won, but for scans of the ships that were beaten. */
     const none = (): Outcome => ({ metal: 0, crew: rescued, blueprints: this.scan(beaten), lost, ...home, ...this.scanned(beaten) });
@@ -761,12 +774,13 @@ export class Campaign {
     const { place, option } = at!, guards = place.guards[option];
     place.guards[option] = held ? [] : left(guards, theirs);
     delete place.weak; // (the next battle finds them with a full crew again)
-    if (!state.fleet.length || place.guards[option].length) {
+    if (convoy ? !held : !state.fleet.length || place.guards[option].length) {
+      if (convoy && !place.guards[option].length) this.remove(place); // (nobody is left to stop the transports, or to guard them: they are off)
       const came = 'caughtBy' in cause ? this.getAway(place) : this.fallBack();
       return both(none(), came)!;
     }
     // (The scans first: what the place gives may be for a ship that they make a blueprint of, or another than that.)
-    const learnt = this.scan(beaten), gained = this.gain(place, option, guards);
+    const learnt = this.scan(beaten), gained = this.gain(place, option, guards, stopped);
     // (Ships that were in the way of a quest's own battle don't keep the ark from it. It goes no further all the same.)
     if (state.acted && this.kindOf(place).moves && questsHere(this).some((q) => stepOf(this, q).fight)) {
       state.moved += this.movesUnused;
@@ -1036,11 +1050,12 @@ export class Campaign {
     const { state } = this, news: DominionNews = { taken: [], raids: [], caught: false }, known = this.patrols.filter((p) => this.isSeen(p));
     for (const p of this.patrols) {
       for (let left = this.kindOf(p).moves!; left > 0; left--) {
-        const next = this.wayOf(p)[0], hunts = !p.raid && !this.hidden && !next && sameHex(p, state.ark) && sameHex(p.goal ?? p, state.ark);
+        const next = this.wayOf(p)[0], peaceful = this.kindOf(p).peaceful, hunts = !p.raid && !this.hidden && !next && sameHex(p, state.ark) && sameHex(p.goal ?? p, state.ark);
         // (They pass an ark by that they don't see, but not if it is where they are to raid.)
         const meets = !!next && sameHex(next, state.ark) && (!this.hidden || (!!p.raid && sameHex(next, p.goal!)));
         // (An ark without ships gets out of their way.)
-        if ((meets || hunts) && state.fleet.length) {
+        if (peaceful && next && sameHex(next, state.ark)) break; // (they wait for it to go away)
+        if ((meets || hunts) && !peaceful && state.fleet.length) {
           if (!state.battle) this.begin({ caughtBy: { row: p.row, col: p.col } });
           break;
         }
@@ -1095,12 +1110,13 @@ export class Campaign {
     const { state, rules: { patrols } } = this, { huntFrom } = patrols, { ark } = state, wanted = questsOf(this).some((q) => cardOf(this, q.id).hunted);
     const sight = Math.max(Math.min(1, patrols.sight), this.refits.reduce((n, r) => n - (r.unseen ?? 0), patrols.sight));
     // (Seen by those who look for it now, or gone from where they looked.)
-    if (!this.hidden && (wanted || this.patrols.some((p) => hexDistance(p, ark) <= sight))) state.trail = ark;
-    else if (state.trail && this.patrols.some((p) => hexDistance(p, state.trail!) <= 1)) state.trail = null;
+    const hunters = this.patrols.filter((p) => !this.kindOf(p).peaceful);
+    if (!this.hidden && (wanted || hunters.some((p) => hexDistance(p, ark) <= sight))) state.trail = ark;
+    else if (state.trail && hunters.some((p) => hexDistance(p, state.trail!) <= 1)) state.trail = null;
     for (const p of this.patrols) {
       if (p.raid && this.placeAt(p.goal!)?.held) continue;
       if (p.raid) { p.raid = false; p.goal = undefined; }
-      if ((wanted || state.alarm >= huntFrom) && state.trail) { p.goal = { ...state.trail }; continue; }
+      if (hunters.includes(p) && (wanted || state.alarm >= huntFrom) && state.trail) { p.goal = { ...state.trail }; continue; }
       if (p.goal && !this.isTaken(p.goal) && !this.keepsOut(p.goal) && this.wayOf(p).length) continue;
       const rng = makeRng(state.seed + state.turn * SEED_STEP + p.row * 101 + p.col + PATROL_SEED);
       p.goal = shuffled(this.hexes.filter((h) => hexDistance(h, p) >= PATROL_LEG && !this.isTaken(h) && !this.keepsOut(h)), rng)[0] ?? { row: p.row, col: p.col };
