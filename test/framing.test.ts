@@ -433,6 +433,20 @@ test('after a long jump in a duel a player\'s own ship is soon back in view', ()
   }
 });
 
+test('a short jump in a duel, within the view, does not have the view chase it', () => {
+  const arena = new Arena(config.arena.width, config.arena.height), cam = config.render.camera, all: View = { x: 0, y: 0, h: 0 }, own = new OwnView();
+  const me = { id: 0, x: -700, y: 0, r: 35, alive: true }, enemy = { id: 1, x: 700, y: 0, r: 35, alive: true }, seen: number[] = [];
+  for (let i = 0; i < 3 * 60; i++) {
+    if (i === 30) me.x -= 360;
+    follow(all, arena, [me, enemy], cam, 16 / 9, 1 / 60, !i);
+    own.update(all, arena, me, cam, 16 / 9, 1 / 60, !i, false);
+    seen.push(own.x);
+  }
+  const steps = seen.map((x, i) => x - seen[Math.max(0, i - 1)]);
+  assert.ok(Math.min(...seen) > seen.at(-1)! - 1, 'it never goes further than where it ends up');
+  assert.ok(Math.max(...steps.map(Math.abs)) < 25, 'nor does it lurch');
+});
+
 test('after a long jump a player\'s own ship is soon back in view', () => {
   const { w, look, out } = crowd([{ x: -200, y: -850 }, { x: 100, y: 850 }, { x: 0, y: 0 }]);
   w.ships[0].x = 2300;

@@ -210,7 +210,7 @@ export class OwnView implements View {
   /** The ship it moved along with in the last frame (nothing: it did with the view of everyone), and where that was. */
   private held: number | undefined;
   private was: View = { x: 0, y: 0, h: 0 };
-  /** The player's own ship in a duel: where it was, and whether it has jumped and the view is still catching up with it. */
+  /** The player's own ship in a duel: where it was, and whether it has jumped out of view and the view is still catching up with it. */
   private mine: Place & { jumped: boolean } | undefined;
 
   /**
@@ -225,8 +225,8 @@ export class OwnView implements View {
     // The view of everyone zooms as it should already: whoever sees that keeps up with it.
     else this.h = Math.min(maxViewHeight(arena, aspect), zoomed(!ship && same ? this.h * height / this.was.h : this.h, height, k, cam, dt));
     // How far off the middle of its own view the ship may be. Within that, the view is the middle of `all`.
-    // In a duel a ship that has jumped is brought well into view, and quickly.
-    const jumped = !snap && !!own && !crowd && this.mine?.id === own.id && (this.mine.jumped || !flew(arena, this.mine, own, dt));
+    // In a duel a ship that has jumped far out of view is brought well into it, and quickly. (After a short jump, zooming out does.)
+    const jumped = !snap && !!own && !crowd && this.mine?.id === own.id && (this.mine.jumped || (!flew(arena, this.mine, own, dt) && (Math.abs(arena.dx(this, own)) > this.h * aspect / 2 + cam.margin || Math.abs(arena.dy(this, own)) > this.h / 2 + cam.margin)));
     const kept = (own?.r ?? 0) + (crowd || jumped ? cam.margin : 0), roomX = Math.max(0, this.h * aspect / 2 - kept), roomY = Math.max(0, this.h / 2 - kept);
     const from = ship ?? all, along = same && (!ship || flew(arena, this.was, ship, dt)) ? this.was : from;
     let at = { x: arena.dx(along, this), y: arena.dy(along, this) }, to = { x: 0, y: 0 }, fastest = cam.swingSpeed;
