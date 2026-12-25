@@ -383,7 +383,7 @@ function whirlingRock(degreesOff: number): Setup {
     rockAt(120, degreesOff)(at);
     const { w, s } = at, rock = w.asteroids[0];
     w.useAbility(s, 'secondary');
-    Object.assign(w.projectiles[0], { whirl: { turned: 0, radius: 90 }, returning: true, spun: true });
+    Object.assign(w.projectiles[0], { whirl: { turned: 0, at: fromDegrees(degreesOff), radius: 90 }, returning: true, spun: true });
     rock.held = { by: w.projectiles[0].id, side: s.side, x: 30, y: 0 };
     Object.assign(rock, { vx: -600 * sin(toRadians(degrees(degreesOff))), vy: 600 * cos(toRadians(degrees(degreesOff))) });
   };

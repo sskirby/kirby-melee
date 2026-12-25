@@ -6,6 +6,7 @@ import { copyShipModel, type ShipModel } from '../models.ts';
 import { buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from '../props.ts';
 import { flicker, wave } from '../curves.ts';
 import { freeMaterial, freeTree } from '../dispose.ts';
+import { normAngle, type Radians } from '../angles.ts';
 import type { Drone, Projectile, World } from '../sim.ts';
 import type { Color } from '../types.ts';
 import { launcherOf, type EntityView, type ViewHost } from './view.ts';
@@ -66,10 +67,13 @@ export class PropView implements EntityView<Drone | Projectile> {
   owner?: Color;
   /** The parts that spin, blink or twitch (see animateParts). */
   moving?: THREE.Object3D[];
+  /** Which way the thing pointed when last seen. */
+  angle: Radians;
 
   constructor(host: ViewHost, e: Drone | Projectile) {
     this.host = host;
     this.color = e.color;
+    this.angle = e.angle;
     this.owner = this.ownerOf(e);
     this.obj = this.make(e);
   }
@@ -110,11 +114,12 @@ export class PropView implements EntityView<Drone | Projectile> {
     if (e.color !== this.color || this.ownerOf(e) !== this.owner) this.recolor(e);
     if (e.kind === 'projectile' && e.look === 'mine') {
       // A mine doesn't point anywhere: it turns slowly and throbs.
-      this.obj.rotation.z += frameDt * 2;
+      this.obj.rotation.z += e.held ? normAngle(e.angle - this.angle) : frameDt * 2; // (in the jaws of a claw it turns as that does)
       this.obj.scale.setScalar(shotSize(e) * (1 + 0.15 * wave(world.time, 8, e.id)));
     } else {
       this.obj.rotation.set(0, 0, e.angle);
     }
+    this.angle = e.angle;
     if (this.moving) animateParts(this.moving, world.time, frameDt, e.id);
   }
 

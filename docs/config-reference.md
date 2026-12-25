@@ -337,7 +337,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `physics.timestep` | Seconds of game time per simulation step (0.008333 is 120 steps a second). Smaller is more precise and costs more. |
 | `physics.gravitationalConstant` | Gravity's strength: the central body's pull is this times its mass, over the distance squared. |
 | `physics.gravitySoftening` | Softens gravity close to the centre: the pull is worked out as if the distance were √(distance² + this²), so nothing gets an endless kick passing through the middle. |
-| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do. |
+| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain. |
 | `arena` | The arena's size. It wraps around: fly off one edge and you come back on the opposite one. |
 | `arena.width` | Arena width. |
 | `arena.height` | Arena height. |

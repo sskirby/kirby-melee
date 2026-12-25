@@ -854,3 +854,28 @@ test('a klaw goes out on its chain with its jaws open, shuts them on what it cat
   play(k, 60);
   assert.deepEqual([claw.alive, chain.mesh.visible, onCrane()], [false, false, 0]);
 });
+
+test('a mine turns slowly, but in the jaws of a claw only as that does', async () => {
+  const { k, w, r } = await fighting(['scrap_krusha', 'mire_leech']);
+  use(w, w.ships[1], 'secondary');
+  const [mine] = w.projectiles;
+  Object.assign(mine, { held: { by: -1, side: 0, x: 0, y: 0 } });
+  const turnsBy = (move: () => void) => { r.render(w, 0); const { obj } = r.views.get(mine.id)!, was = obj.rotation.z; move(); r.render(w, 0.1); return obj.rotation.z - was; };
+  near(turnsBy(() => {}), 0, 1e-9);
+  near(turnsBy(() => { (mine as { angle: number }).angle += 0.3; }), 0.3, 1e-9);
+  delete mine.held;
+  near(turnsBy(() => {}), 0.2, 1e-9);
+
+  // A rock that is let go, and caught again by a claw that has turned meanwhile, doesn't snap round to it.
+  use(w, w.ships[0], 'secondary');
+  const claw = w.projectiles.find((p) => p.tether)! as { id: number; angle: number }, rock = w.asteroids[0], held = { by: claw.id, side: 0, x: 0, y: 0 };
+  rock.held = held;
+  r.render(w, 0);
+  delete rock.held;
+  r.render(w, 0);
+  const { quaternion } = rockOf(k, rock.id).obj, was = quaternion.clone();
+  claw.angle += 2;
+  rock.held = held;
+  r.render(w, 0);
+  assert.ok(quaternion.angleTo(was) < 1e-6);
+});

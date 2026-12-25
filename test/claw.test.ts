@@ -524,3 +524,60 @@ test('what the jaws shut on keeps its place in them, and turns only as the claw 
   }));
   assert.ok(most < 0.2, `no jump of the claw itself: ${most}`);
 });
+
+test('a claw comes into line with its chain by and by when that is suddenly elsewhere, but keeps up with it in the whirl', () => {
+  const { w, s, claw } = thrown();
+  rockAhead(w, s, 400);
+  assert.ok(until(w, () => claw.returning));
+  s.y += 300;
+  const off = () => Math.abs(normAngle(w.arena.bearing(s, claw) - claw.angle)), was = claw.angle;
+  w.step([{}]);
+  assert.ok(off() > 0.3 && Math.abs(normAngle(claw.angle - was)) < 0.12, `${off()}`);
+  assert.ok(until(w, () => !!claw.whirl));
+  run(w, 0.3);
+  while (claw.whirl) { w.step([{}]); assert.ok(off() < 1e-6, `${off()}`); }
+});
+
+test('the claw goes round evenly however fast its ship flies', () => {
+  for (const vx of [0, 260, 600]) {
+    const { w, s, claw } = thrown();
+    rockAhead(w, s, 250);
+    assert.ok(until(w, () => !!claw.whirl));
+    w.step([{}]);
+    let at = w.arena.bearing(s, claw), round = 0;
+    while (claw.whirl) {
+      s.vx = vx;
+      w.step([{}]);
+      const now = w.arena.bearing(s, claw), step = normAngle(now - at);
+      if (claw.whirl) assert.ok(Math.abs(step - toRadians(ability(s.cfg, 'secondary', 'projectile').tether!.spin!.degPerSecond) * w.dt) < 1e-6, `${step} at ${vx}`);
+      round += step; at = now;
+    }
+    assert.ok(Math.abs(round - 3 * FULL_TURN) < 0.2, `${round}`);
+  }
+});
+
+test('a claw flies as fast and as far from a ship that flies after it as from one at rest', () => {
+  const reach = (vx: number) => {
+    const { w, s, claw } = thrown();
+    s.vx = claw.vx = vx; claw.vx += claw.speed;
+    let far = 0;
+    assert.ok(until(w, () => { s.vx = vx; far = Math.max(far, w.arena.distance(s, claw)); return claw.returning; }));
+    return far;
+  };
+  assert.ok(Math.abs(reach(260) - reach(0)) < 5, `${reach(260)}, not ${reach(0)}`);
+});
+
+test('a drone in the jaws turns as the claw does, and what comes after hangs beside the first', () => {
+  const scene = thrown('bastion_carrier'), { w, s, claw } = scene;
+  const drone = caughtDrone(scene, 'bastion_carrier'), before = normAngle(drone.angle - claw.angle);
+  assert.ok(until(w, () => !!claw.whirl));
+  run(w, 0.5);
+  assert.ok(Math.abs(normAngle(drone.angle - claw.angle) - before) < 1e-6);
+  const again = thrown(), first = rockAhead(again.w, again.s, 300, 5, 20);
+  assert.ok(until(again.w, () => again.claw.returning));
+  const later = rockAhead(again.w, again.s, 150, 2, 20);
+  assert.ok(until(again.w, () => !!again.claw.whirl));
+  run(again.w, 1);
+  assert.ok(later.held && again.w.arena.distance(first, later) > 39, `${again.w.arena.distance(first, later)}`);
+  assert.ok(s.alive);
+});

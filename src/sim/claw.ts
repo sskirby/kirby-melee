@@ -48,7 +48,7 @@ export function updateClaw(world: World, p: Projectile): void {
     p.spun = true;
     const cargo = cargoOf(world, p);
     for (const c of cargo) if (c.kind === 'powerUp') bringIn(world, p, c);
-    if (cargo.some((c) => c.kind !== 'powerUp')) { p.whirl = { turned: 0, radius: d }; return; }
+    if (cargo.some((c) => c.kind !== 'powerUp')) { p.whirl = { turned: 0, at: arena.bearing(o, p), radius: d }; return; }
   }
   if (d <= o.r + p.r + speed * world.dt) {
     p.alive = false;
@@ -64,6 +64,7 @@ export function updateClaw(world: World, p: Projectile): void {
 function whirlOn(world: World, p: Projectile): void {
   const spin = p.tether!.spin!, w = p.whirl!;
   w.turned += turnIn(spin.degPerSecond, world.dt);
+  w.at = turned(w.at, turnIn(spin.degPerSecond, world.dt));
   w.radius += clamp(spin.radius - w.radius, -SETTLE * world.dt, SETTLE * world.dt);
   if (w.turned >= spin.turns * FULL_TURN || !cargoOf(world, p).length) p.whirl = null;
 }
@@ -78,7 +79,7 @@ export function moveClaws(world: World): void {
       arena.placeFrom(p, p.grip, at, p.grip.r);
       p.vx = p.grip.vx; p.vy = p.grip.vy;
     } else if (p.whirl) {
-      arena.placeFrom(p, p.owner, turned(arena.bearing(p.owner, p), turnIn(p.tether.spin!.degPerSecond, dt)), p.whirl.radius);
+      arena.placeFrom(p, p.owner, p.whirl.at, p.whirl.radius);
       Object.assign(p, whirling(world, p, p));
     }
     const was = p.angle;

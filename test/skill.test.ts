@@ -166,7 +166,7 @@ test('a pilot that spares its energy still lets the rocks on its claw fly, as th
   const [claw] = w.projectiles, rock = w.spawnAsteroid({ x: 90, y: 1100, r: 14, vx: 0, vy: 0 });
   pilot.holdingFire = true;
   assert.equal(pilot.mayUse('secondary', sit), false, 'no throwing');
-  Object.assign(claw, { whirl: { turned: 0, radius: 90 }, returning: true, spun: true });
+  Object.assign(claw, { whirl: { turned: 0, at: radians(0), radius: 90 }, returning: true, spun: true });
   rock.held = { by: claw.id, side: s.side, x: 14, y: 0 };
   assert.equal(pilot.mayUse('secondary', sit), true);
 });
