@@ -121,7 +121,7 @@ test('the countdown lasts as long as the config says, and is no part of the play
   Object.assign(globalThis, { requestAnimationFrame: () => 0 });
   t.after(() => { Reflect.deleteProperty(globalThis, 'requestAnimationFrame'); });
   const start = async (countdown: number) => {
-    const p = await openGame({ tweaks: { 'config/game.json': { match: { countdownSeconds: countdown } } } });
+    const p = await openGame({ tweaks: { 'config/campaign.json': { countdown } } });
     p.game.setMode('campaign');
     p.game.newCampaign(7);
     p.game.campaign!.state.alarm = p.game.campaign!.rules.alarm.max;

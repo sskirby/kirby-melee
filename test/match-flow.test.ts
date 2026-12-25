@@ -293,6 +293,15 @@ test('a fight of two people at one keyboard counts down first, for each of them,
   p.press('Escape');
   p.press('Escape');
   assert.deepEqual(numbers(), [], 'a pause in the fight brings no other');
+  game.config.campaign.countdown = 5;
+  game.startMatch({ ships: [a, b], humans: [true, true], seed: 1 });
+  p.tick(150);
+  assert.deepEqual(numbers(), ['0: 3', '1: 3']);
+  p.press('Escape');
+  assert.deepEqual([game.state, numbers()], ['paused', []]);
+  p.press('Escape');
+  assert.deepEqual([numbers(), game.world!.time], [['0: 5', '1: 5'], 0], 'a pause in the countdown starts it again');
+  game.config.campaign.countdown = 3;
   for (const humans of [[true, false], [false, true], [false, false]]) {
     game.startMatch({ ships: [a, b], humans, seed: 1 });
     none(`a duel of ${humans}`);

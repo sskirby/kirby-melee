@@ -679,12 +679,6 @@ test('a config file that is missing or broken is not asked for again', async (t)
   }
 });
 
-test('the campaign\'s countdown is a setting of every match now', () => {
-  const before = 1 + MIGRATIONS.findIndex(({ note }) => note.startsWith('the countdown of campaign battles')); // (the version)
-  const { files, warnings } = migrateTweaks({ 'config/campaign.json': { countdown: 5, wing: 2 }, 'config/game.json': { match: { endDelay: 1 } } }, before);
-  assert.deepEqual([files, warnings], [{ 'config/campaign.json': { wing: 2 }, 'config/game.json': { match: { endDelay: 1, countdownSeconds: 5 } } }, []]);
-});
-
 test('keys saved as a tweak become the player\'s own, as they were, but not from someone else\'s file', () => {
   const one = { thrust: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', primary: 'KeyF', secondary: 'KeyG' };
   const two = { thrust: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', primary: 'Period', secondary: 'Slash' };

@@ -397,9 +397,22 @@ test('the numbers of a countdown for two come out of both ships, while the start
   const [one, two] = k.renderer.shipSpots(k.world!);
   assert.deepEqual([k.launchSpot(0), k.launchSpot(1)], [one, two]);
   assert.ok(Math.hypot(one.x - two.x, one.y - two.y) > 100);
-  for (const i of [0, 1]) assert.match(p.html(`data-launch="${i}"`), /<span class="[^"]* launched [^"]*">3</);
+  /** Whose number is on the left and whose on the right, if each is in the colour of its player. */
+  const sides = () => [35, 65].map((left) => [0, 1].filter((i) => { const html = p.html(`data-launch="${i}"`); return html.includes(`left-[${left}%]`) && html.includes(`--pc:${k.colors[i]}`) && / launched [^"]*">3</.test(html); }));
+  assert.deepEqual(sides(), [[0], [1]]);
   assert.equal(k.world!.time, 0);
   assert.deepEqual(k.world!.ships.map((s) => k.renderer.shipView(s.id)!.highlight!.mesh.visible), [true, true]);
+
+  // Player 1 on the orange team, which starts on the right.
+  k.showMenu();
+  k.setMode('melee');
+  k.setTwoTeams(true);
+  k.addSeat('player 2');
+  k.crowd.forEach((s, i) => { s.side = i ? 0 : 1; });
+  k.startMatch({ seed: 5 });
+  play(k, 2);
+  assert.ok(k.launchSpot(0)!.x > k.launchSpot(1)!.x);
+  assert.deepEqual(sides(), [[1], [0]], 'each on the side of their ship');
 });
 
 test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {

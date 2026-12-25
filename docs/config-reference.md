@@ -480,7 +480,6 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `match.teamStartPositions.orange[].y` | Start position, up. |
 | `match.teamStartPositions.orange[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
 | `match.startOrbiting` | Ships start on a circular orbit round the central body (counter-clockwise), so nobody falls straight in. |
-| `match.countdownSeconds` | How many seconds are counted down (3, 2, 1, Go!) before a fight begins, while the ships stand still: in every fight with two people at one keyboard, and in a campaign battle that you fly (0: none). There is none against the computer or online. |
 | `match.endDelay` | Seconds the match keeps running after the loss that decides it, before the result shows. |
 | `match.replaySeconds` | How long before that loss "Watch replay" on the result screen starts, in seconds. Its timeline goes back to the rest of the fight. |
 | `match.gate` | How a player's next ship comes into a fight that goes on, when each player brings several: a gate opens somewhere clear, away from the other ships, and the ship shoots out of it towards the nearest enemy in sight. |
@@ -726,6 +725,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `start.crew` | People aboard the ark, who crew new ships and take the place of those lost. |
 | `start.ships` | The ships of the fleet. Their blueprints are known too, so more of them can be built. |
 | `wing` | The most ships of each side that fight at the same time. The others wait in reserve. |
+| `countdown` | How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. In the other modes, every fight of two people at one keyboard has it too. |
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
 | `alarm.eachTurn` | How much it rises every turn. |

@@ -168,7 +168,8 @@ const LAUNCHED_PAIR = ['left-[35%]', 'left-[65%]'].map((left) => `top-[max(40%,m
  * for the Announcer. Below the HUD's cards in a small window.)
  */
 function StartCountdown({ g }: GameProps) {
-  const own = g.playersHere();
+  const own = g.playersHere(), [one, two] = own.map((p) => g.launchSpot(p));
+  if (one && two && one.x - two.x > window.innerWidth / 4) own.reverse(); // (each on the side of their ship; one above the other, player 1 is on the left)
   return <div id="countdown" aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">{own.map((p, k) => <Launch key={p} g={g} p={p} at={own.length > 1 ? LAUNCHED_PAIR[k] : LAUNCHED_ALONE} />)}</div>;
 }
 

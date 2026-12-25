@@ -16,7 +16,7 @@ const FIRST = 'e6b0ffb7e9a17036329b9ae9a452809a595f2a4a';
 const DECIDES = ['test/golden/replays.json', 'src/gauntlet.ts', 'config/gauntlet.json', 'config/game.json', 'config/ships'];
 /** Settings that only change what is seen, heard or read, wherever they are in those config files, or that only count in a run for two, which is on no leaderboard. */
 const LOOKS = new Set([
-  '$schema', 'name', 'inspiration', 'role', 'description', 'icon', 'model', 'color', 'sound', 'shellScale', 'render', 'roasts', 'replaySeconds', 'countdownSeconds',
+  '$schema', 'name', 'inspiration', 'role', 'description', 'icon', 'model', 'color', 'sound', 'shellScale', 'render', 'roasts', 'replaySeconds',
   // A central body's (variety, in config/game.json).
   'names', 'palettes', 'nebulaPalettes', 'atmosphereColors', 'asteroidColors', 'cloudColor', 'clouds', 'land', 'iceCaps', 'glow', 'rings', 'rotationSpeed',
   // The gauntlet's, for two players.

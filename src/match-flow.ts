@@ -1075,7 +1075,7 @@ export abstract class MatchFlow {
   /** How many seconds are counted down before the fight on screen: when two people share a keyboard, to get ready and find their ships, and when a player flies a campaign's battle. */
   private get countdownSeconds(): number {
     const here = this.playersHere().length;
-    return !this.online && (here > 1 || (this.campaign && here)) ? this.config.game.match.countdownSeconds : 0;
+    return !this.online && (here > 1 || (this.campaign && here)) ? this.config.campaign.countdown : 0;
   }
 
   /** On to the fight, after its countdown if it has one. */

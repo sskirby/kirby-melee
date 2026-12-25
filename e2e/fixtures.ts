@@ -91,7 +91,7 @@ export async function waitForGame(page: Page, countdown = false): Promise<void> 
   await page.evaluate((countdown) => {
     const k = window.kirbyMelee;
     k.setManual(true);
-    if (!countdown) k.config.game.match.countdownSeconds = 0;
+    if (!countdown) k.config.campaign.countdown = 0;
   }, countdown);
 }
 
