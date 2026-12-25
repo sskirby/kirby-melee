@@ -8,7 +8,7 @@ import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { ABILITY_TYPES } from '../src/abilities/index.ts';
 import { ability } from './helpers.ts';
-import { config, still, byId, duel, ships, withAbility } from './arena.ts';
+import { config, still, byId, duel, ships, withAbility, hold, weightless } from './arena.ts';
 import { degrees, fromDegrees, radians, toRadians, turned } from '../src/angles.ts';
 import { makeRng } from '../src/util.ts';
 import { cos, sin } from '../src/trig.ts';
@@ -121,6 +121,7 @@ const rows: Row[] = [
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova that would catch itself', press: enemyAt(420), leave: enemyAt(300) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy rushing in, which it would meet close by', press: enemyAt(420), leave: both(enemyAt(420), comingAtUs(150)) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'throws a nova that will pass near enough to trip on the enemy, not one that will pass wide', press: enemyAt(420, 18), leave: enemyAt(420, 35) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova that will pass the enemy while its trigger still waits for us to get clear', press: enemyAt(350, 24), leave: both(enemyAt(350, 24), drifting(210)) },
   { ship: withAbility('nova_ascendant', 'secondary', { explode: { radius: 240, damage: 9, push: 300, hurtsOwner: true } }), slot: 'secondary', type: 'projectile', decision: 'aims a nova with no trigger to touch', press: enemyAt(420, 3), leave: enemyAt(420, 18) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova with a rock in the way close by', press: both(enemyAt(420), rockAt(200, 90)), leave: both(enemyAt(420), rockAt(200)) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova into an enemy shot', press: both(enemyAt(420), shotAt(100)), leave: both(enemyAt(420), shotAhead(300)) },
@@ -1036,12 +1037,43 @@ test('the computer pilot reacts to a shot that will hurt it, not to one that wil
   assert.equal(threat(200, { x: s.x + 900, explode: { radius: 240, damage: 5 } }), false, 'a bomb still too far off to touch us');
   assert.equal(threat(200, { x: s.x + 550, explode: { radius: 240, damage: 5, proximity: 220 } }), true, 'one whose trigger we reach sooner than its hull');
   assert.equal(threat(200, { x: s.x + 550, explode: { radius: 240, damage: 5 } }), false, 'the same with no trigger');
+  assert.equal(threat(200, { x: s.x + 550, triggerRadius: 40, explode: { radius: 240, damage: 5, proximity: 220 } }), true, 'one with a mine\'s trigger too: the wider counts');
   assert.equal(threat(100, { zone: { radius: 150 } }), true, 'a shot that leaves a storm');
   assert.equal(threat(100, { well: { radius: 150 } }), true, 'a shot that leaves a gravity well');
   assert.equal(threat(100, { homing: { turnRate: 90 } }), true, 'a homing shot');
   assert.equal(threat(100, { drift: { acceleration: 100 } }), true, 'a drifting shot');
   assert.equal(threat(100, { orbit: { radius: 50 } }), true, 'an orbiting shot');
   assert.equal(threat(100, { returns: { after: 1 } }), true, 'a disc that comes back');
+});
+
+test('the computer pilot knows when a nova that waits for its owner to get clear goes off', () => {
+  /** A nova thrown at an enemy this far ahead: when does it hurt it, and what do both pilots make of that? */
+  const thrown = (distance: number, patch: object = {}) => {
+    const { w, s, t } = duel('nova_ascendant', 'dominion_wedge', { aCfg: withAbility('nova_ascendant', 'secondary', patch), rules: weightless });
+    t.x = s.x + distance;
+    const expected = new AIPilot(w, s).flightTime(ability(s.cfg, 'secondary', 'projectile'), t);
+    w.step([{ secondary: true }]);
+    const bomb = w.projectiles[0], pilot = new AIPilot(w, t);
+    hold(w, 0.3, [{}], s, t);
+    const from = w.time, stops = (shield: number) => { t.shield = shield; const is = pilot.shieldStops(bomb); t.shield = 0; return is; };
+    const [short, long] = [stops(0.3), stops(2)];
+    while (t.crew === t.cfg.crew) hold(w, w.dt, [{}], s, t);
+    return { expected, took: w.time, left: w.time - from, short, long };
+  };
+  for (const distance of [380, 450, 600]) {
+    const { expected, took, left, short, long } = thrown(distance);
+    assert.ok(Math.abs(expected - took) < 0.1, `${distance} away: expected after ${expected}, went off after ${took}`);
+    assert.ok(left > 0.3);
+    assert.deepEqual([short, long], [false, true], `${distance} away: only the shield that is still up then stops it`);
+  }
+  // Without the wait it goes off as soon as the enemy is near enough, and with a timer only at the end.
+  const { hurtsOwner: _, ...harmless } = ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!;
+  const { expected, took } = thrown(450, { explode: harmless });
+  assert.ok(Math.abs(expected - took) < 0.1 && took < 0.9, `expected after ${expected}, went off after ${took}`);
+  const { w, s, t } = duel('nova_ascendant', 'dominion_wedge', { rules: weightless });
+  const nova = ability(s.cfg, 'secondary', 'projectile');
+  t.x = 600;
+  assert.ok(new AIPilot(w, s).flightTime({ ...nova, fuse: true }, t) > new AIPilot(w, s).flightTime(nova, t) + 0.5, 'a timer takes no notice of the trigger');
 });
 
 test('the computer brawler reverses course when rushing into a close enemy, not when drawing away', () => {

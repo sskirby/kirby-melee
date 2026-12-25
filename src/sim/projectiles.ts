@@ -12,7 +12,7 @@ import { updateClaw } from './claw.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, together, BLAST } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
-import { volleyGroups } from '../abilities/projectile.ts';
+import { proximityOf, volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Blast, Body, CentralBody, ChainReaction, Projectile, Ship, Turns, Zone } from '../entities.ts';
@@ -92,12 +92,16 @@ export function updateProjectile(world: World, p: Projectile): void {
   if (p.alive && proximityTripped(world, p)) goOff(world, p);
 }
 
-/** Is an enemy near enough to set off this bomb's proximity trigger? One that hurts its owner waits until the owner is out of its blast. */
+/** Is an enemy near enough to set off this bomb's proximity trigger? */
 function proximityTripped(world: World, p: Projectile): boolean {
-  const { proximity, hurtsOwner } = p.explode ?? {}, { owner } = p;
-  if (!proximity || p.fuse || p.age <= world.game.combat.projectileArmTime) return false;
-  if (hurtsOwner && owner.alive && inBlast(world, { x: p.x, y: p.y, radius: p.explode!.radius }, owner)) return false;
-  return world.hostileTargets(owner).some((t) => world.arena.distance(p, t) < proximity + t.r);
+  const reach = proximityOf(p);
+  if (!reach || p.age <= world.game.combat.projectileArmTime || sparesOwnerYet(world, p)) return false;
+  return world.hostileTargets(p.owner).some((t) => world.arena.distance(p, t) < reach + t.r);
+}
+
+/** Does this bomb's proximity trigger still wait, because its blast would catch the ship that threw it? */
+export function sparesOwnerYet(world: World, p: Projectile): boolean {
+  return !!p.explode?.hurtsOwner && p.owner.alive && inBlast(world, { x: p.x, y: p.y, radius: p.explode.radius }, p.owner);
 }
 
 /** A shot's flight ends of itself, with its time up or its key let go: it bursts, opens or sets off what it carries. */

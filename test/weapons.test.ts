@@ -556,9 +556,38 @@ test('a nova bomb goes off near an enemy that it would miss, once its own ship i
   assert.ok(near.at > near.clear && near.at < near.clear + 10, `holds until we are out of its blast (${near.at})`);
   assert.deepEqual([near.own, near.theirs], [0, damage]);
 
+  // A tweak can leave the blast smaller than the trigger distance.
+  const small = throwPast(-20, 450, { explode: { ...ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!, radius: 100 } });
+  assert.deepEqual([small.own, small.theirs], [0, damage], 'never goes off out of its own reach');
+
   const { hurtsOwner: _, ...harmless } = ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!;
   assert.ok(throwPast(proximity! - 60, 250, { explode: harmless }).at < near.clear - 50, 'one that spares its owner need not wait');
   assert.ok(throwPast(proximity! - 60, 300, { fuse: true }).at > 500, 'nor does one on a timer go off early');
+});
+
+test('what sets off a nova bomb\'s trigger: enemy ships and drones, not allies, once it is armed', () => {
+  /** A bomb level with us and `ahead` of us, that old, with a talon (or a decoy) 100 above it. Does it go off in the next step? */
+  const trips = ({ age = 1, ahead = 600, ally = false, drone = false, dead = false }) => {
+    const { w, s, t } = duel('nova_ascendant', 'talon_interceptor', { rules: weightless });
+    w.step([{ secondary: true }]);
+    const bomb = w.projectiles[0];
+    Object.assign(bomb, { x: s.x + ahead, y: s.y, vx: 0, vy: 0, age });
+    Object.assign(t, { x: bomb.x, y: bomb.y + 100 + t.r });
+    if (ally) t.side = s.side;
+    if (dead) s.alive = false;
+    if (drone) {
+      w.drones.push({ kind: 'drone', type: 'decoy', id: w.nextId++, owner: t, x: bomb.x, y: bomb.y + 100, vx: 0, vy: 0, r: 7, crew: 1, life: 9, alive: true, ab: {} } as unknown as World['drones'][number]);
+      Object.assign(t, { x: bomb.x + 1500 });
+    }
+    w.step([]);
+    return !bomb.alive;
+  };
+  assert.equal(trips({}), true, 'an enemy ship');
+  assert.equal(trips({ age: 0.1 }), false, 'just thrown');
+  assert.equal(trips({ ally: true }), false, 'an ally');
+  assert.equal(trips({ drone: true }), true, 'a drone');
+  assert.equal(trips({ ahead: 250 }), false, 'with our own ship in the blast');
+  assert.equal(trips({ ahead: 250, dead: true }), true, 'with only its wreck there');
 });
 
 test('an identity disc comes back to be caught and refunds energy', () => {

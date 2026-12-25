@@ -244,7 +244,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     if (ab?.type === 'projectile' && ab.explode?.proximity) {
       const { proximity, radius } = ab.explode, where = `config/ships/${id}.json: ${slot}.explode.proximity`;
       if (ab.fuse) problems.push({ where, message: 'does nothing with a fuse', harmless: true });
-      if (proximity > radius) problems.push({ where, message: `(${proximity}) must not be more than explode.radius (${radius}), or it goes off out of reach of the enemy`, harmless: true });
+      if (proximity > radius) problems.push({ where, message: `(${proximity}) must not be more than explode.radius (${radius}); the rest does nothing`, harmless: true });
     }
   }
   // A power-up that touches the central body is gone. The smallest body has its orbit nearest.

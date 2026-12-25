@@ -457,7 +457,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `roasts.asteroid` | Lines for crashing into an asteroid. |
 | `combat` | Rules every ship fights by. |
 | `combat.friendlyFire` | Whether a ship's own shots can hit it (once they are projectileArmTime old). |
-| `combat.projectileArmTime` | Seconds before a shot can hit the ship that fired it. Mines arm after twice this. |
+| `combat.projectileArmTime` | Seconds before a shot can hit the ship that fired it. A bomb's proximity trigger arms after this too, and mines after twice this. |
 | `combat.repeatsPerSecond` | The most times a second a ship can use its primary ability, held down or tapped, the same for every ship. Energy is the only other limit: there are no per-ability cooldowns. |
 | `combat.secondaryRepeatsPerSecond` | The same for the secondary ability. Keep it low: a press that lasts longer than one turn of it uses the ability twice. A transformation flips once per press, at up to repeatsPerSecond. |
 | `combat.heldRestartSeconds` | An ability that works while its key is held (tractor beam, stasis web, held beam, light wall) cuts out when the battery is empty. With the key still down, it comes back once the battery holds this many seconds of its drain, or is full. Pressing the key again brings it back at once, for as long as the energy lasts. The ship's other ability uses the same battery, so holding a gun down too can keep it from ever charging that far. At 0 it flickers on every bit of regen. |

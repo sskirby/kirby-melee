@@ -54,7 +54,7 @@
       "radius": 240,
       "damage": 9,
       "push": 300,
-      "proximity": 120,
+      "proximity": 200,
       "hurtsOwner": true
     }
   },
