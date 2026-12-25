@@ -174,6 +174,12 @@ const rows: Row[] = [
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'does not fire at harmless shots for a bomb that its lasers do not reach yet', press: both(shotAt(200), shotAt(260, NOVA)), leave: both(shotAt(200), shotAt(330, NOVA)) },
   { ship: withAbility('nova_ascendant', 'primary', { everyShot: false }), slot: 'primary', type: 'beam', decision: 'fires a beam for one shot at any in range', press: shotAt(200), leave: shotAt(400) },
   { ship: 'dawnstar_battleship', slot: 'secondary', type: 'beam', decision: 'saves its superweapon for a nearly full battery', press: both(enemyAt(600), energy(35)), leave: both(enemyAt(600), energy(28)) },
+  ...([['ragnarok_ark', 'primary', 'beam', 440], ['nova_ascendant', 'primary', 'beam', 320], ['umbral_weaver', 'primary', 'beam', 350], ['fold_navigator', 'primary', 'beam', 400], ['concord_explorer', 'primary', 'channel', 440], ['zealot_lantern', 'secondary', 'channel', 420]] as const).map(([ship, slot, type, distance]): Row => (
+    { ship, slot, type, decision: 'does not fire its beam into the central body at an enemy behind it', press: pastTheBody(distance, 20), leave: pastTheBody(distance, -20) })),
+  ...([['ragnarok_ark', 'primary', 'beam'], ['umbral_weaver', 'primary', 'beam'], ['concord_explorer', 'primary', 'channel'], ['zealot_lantern', 'secondary', 'channel']] as const).map(([ship, slot, type]): Row => (
+    { ship, slot, type, decision: 'does not fire its beam at an enemy behind an asteroid', press: both(enemyAt(250), rockAt(320)), leave: both(enemyAt(320), rockAt(200)) })),
+  { ship: 'fold_navigator', slot: 'primary', type: 'beam', decision: 'fires a beam that pierces through an asteroid', press: both(enemyAt(320), rockAt(200)), leave: rockAt(200) },
+  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'does not fire at a mine behind the central body', press: mineAcrossTheBody(20), leave: mineAcrossTheBody(-20) },
 
   // Held abilities
   { ship: 'grid_lightjet', slot: 'secondary', type: 'channel', decision: 'lays a light wall in front of a pursuer', press: enemyAt(400, 180), leave: enemyAt(400) },
@@ -502,6 +508,22 @@ function byTheBody(aside: number): Setup {
     w.arena.placeFrom(s, centralBody, fromDegrees(180), centralBody.r + 200);
     const strikes = w.arena.pointFrom(centralBody, fromDegrees(180), centralBody.r);
     w.arena.placeFrom(t, strikes, fromDegrees(aside > 0 ? 120 : 60), Math.abs(aside));
+  };
+}
+/** The enemy is this far to our right, and the line to it passes the central body, half way, with this much room (or, if negative, goes this deep into it). */
+function pastTheBody(distance: number, room: number): Setup {
+  return ({ w, s, t }) => {
+    const y = w.centralBody.r + room;
+    Object.assign(s, { x: -distance / 2, y });
+    Object.assign(t, { x: distance / 2, y });
+  };
+}
+/** The enemy is far away, but a mine of its is 300 to our right, past the central body as above. */
+function mineAcrossTheBody(room: number): Setup {
+  return (at) => {
+    pastTheBody(300, room)(at);
+    shotAt(0, { vx: 0, vy: 0, triggerRadius: 40, x: at.t.x, y: at.t.y })(at);
+    at.t.x = 1500;
   };
 }
 /** One of the enemy's drones beyond it, with this much room between their hulls. */

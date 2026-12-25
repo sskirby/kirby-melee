@@ -215,6 +215,14 @@ export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians,
   return false;
 }
 
+/** Would the central body (or an asteroid, unless the beam `pierces`) stop a beam that leaves the nose this way before it gets to this target? */
+export function stoppedShort(world: World, s: Ship, ab: Pick<BeamSpec, 'range' | 'pierces'>, angle: Radians, target: Point & { r: number }): boolean {
+  const ray = fromNose(world, s, angle), reach = (t: Point & { r: number }) => ray.entry(t, t.r, ab.range);
+  const there = reach(target) ?? Math.max(0, ray.along(target)); // (level with one that it only grazes, as in beamHits)
+  const before = (t: Point & { r: number }): boolean => (reach(t) ?? Infinity) < there;
+  return before(world.centralBody) || (!ab.pierces && world.solidAsteroids().some((a) => a.held?.side !== s.side && before(a)));
+}
+
 export function inRange(world: World, s: Ship, t: Target | null, range: number): boolean {
   return !!t && t.alive && !isCloaked(t) && world.arena.distance(s, t) <= range + t.r;
 }
