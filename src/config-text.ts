@@ -1,9 +1,9 @@
 // The text box of the config editor: CodeMirror showing one file as JSON, with a mark on each line that differs from the
 // game's own file or from what is saved. What the marks are for a text (`marksOf`) needs no page; the rest of the editor is in editor.ts.
-import { defaultKeymap, history, historyKeymap, indentMore, isolateHistory } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentMore, isolateHistory, redoSelection, undoSelection } from '@codemirror/commands';
 import { json } from '@codemirror/lang-json';
 import { bracketMatching, syntaxHighlighting } from '@codemirror/language';
-import { search, searchKeymap } from '@codemirror/search';
+import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Annotation, Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, gutter, GutterMarker, keymap, type DecorationSet } from '@codemirror/view';
 import { classHighlighter } from '@lezer/highlight';
@@ -89,6 +89,9 @@ class LineNumber extends GutterMarker {
   }
 }
 
+/** Undo and redo, but not of where the cursor was: past the last such place that changes the text, even while it is read-only. */
+const HISTORY_KEYS = historyKeymap.filter(({ run }) => run !== undoSelection && run !== redoSelection);
+
 export interface ConfigTextOptions {
   parent: HTMLElement;
   /** The player changed the text. */
@@ -123,9 +126,9 @@ export class ConfigText {
     const { on } = this;
     const markAt = (view: EditorView, at: number) => view.state.field(markedField).marks.get(view.state.doc.lineAt(at).number - 1);
     return EditorState.create({ doc, extensions: [
-      json(), syntaxHighlighting(classHighlighter), bracketMatching(), history(), search({ top: true }),
+      json(), syntaxHighlighting(classHighlighter), bracketMatching(), history(), search({ top: true }), EditorState.tabSize.of(2),
       // (Esc closes the editor, whatever is selected, but the search first.)
-      keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap.filter((k) => k.key !== 'Escape')]),
+      keymap.of([...searchKeymap, ...HISTORY_KEYS, ...defaultKeymap.filter((k) => k.key !== 'Escape')]),
       markedField,
       gutter({
         class: 'numbers',
@@ -170,11 +173,20 @@ export class ConfigText {
   show(text: string, { label, originals, afresh }: { label: string; originals: Originals; afresh: boolean }): void {
     this.label = label;
     const { view, locked } = this, same = this.text === text;
-    if (afresh) { view.setState(this.stateOf(text)); this.locked = locked; }
-    view.dispatch({ effects: setOriginals.of(originals), annotations: shown.of(true), changes: same || afresh ? undefined : { from: 0, to: view.state.doc.length, insert: text } });
+    if (afresh) {
+      const focused = view.dom.contains(document.activeElement); // (perhaps in the search, which goes)
+      view.setState(this.stateOf(text));
+      this.locked = locked;
+      if (focused) view.focus();
+    }
+    // (An edit of its own for Undo.)
+    view.dispatch({ effects: setOriginals.of(originals), annotations: [shown.of(true), isolateHistory.of('full')], changes: same || afresh ? undefined : { from: 0, to: view.state.doc.length, insert: text } });
     // (The same text again, saved while it is being edited, stays where it was scrolled to.)
     if (afresh || !same) view.scrollDOM.scrollTop = 0;
   }
+
+  /** Search the text. */
+  search(): void { openSearchPanel(this.view); }
 
   /** Indent, as Tab does: the lines selected, or the text after the cursor. */
   indent(): void {

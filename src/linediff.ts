@@ -8,9 +8,15 @@ import { diff } from '@codemirror/merge';
  */
 export interface Hunk { start: number; end: number; old: string[] }
 
+/**
+ * About how many lines can differ before CodeMirror stops looking for the few that are the same between them, and says
+ * that all of it changed: every line of a long file indented another way, say. Finding them would hold up each key typed.
+ */
+const MOST_CHANGED = 3000;
+
 /** The changes that made `after` out of `before`, in order. */
 export function diffHunks(before: string, after: string): Hunk[] {
-  // CodeMirror compares characters, so each different line gets one to stand for it. (Its own comparison by line looks
+  // CodeMirror compares characters, so each different line gets one to stand for it: there are 65,536, ten times what any file needs. (Its own comparison by line looks
   // into the lines as well, and takes seconds over a long file with little left as it was.)
   const letters = new Map<string, string>();
   const spell = (lines: string[]) => lines.map((line) => {
@@ -18,7 +24,7 @@ export function diffHunks(before: string, after: string): Hunk[] {
     return letters.get(line);
   }).join('');
   const old = before.split('\n');
-  const changes = diff(spell(old), spell(after.split('\n'))).filter((c) => c.fromA < c.toA || c.fromB < c.toB); // (it lists an empty one now and then)
+  const changes = diff(spell(old), spell(after.split('\n')), { scanLimit: MOST_CHANGED }).filter((c) => c.fromA < c.toA || c.fromB < c.toB); // (it lists an empty one now and then)
   return changes.map(({ fromA, toA, fromB, toB }) => ({ start: fromB, end: toB, old: old.slice(fromA, toA) }));
 }
 

@@ -65,7 +65,16 @@ test('a saved edit changes the game, survives a reload and is highlighted', asyn
   await expect(line).toHaveCount(1);
   await expect(page.locator('#tweaks .ruler .marks .tweak')).toHaveCount(1);
   await line.hover();
-  await expect(page.locator('#tweaks .tip')).toContainText('"crew": 12');
+  const tip = page.locator('#tweaks .tip');
+  await expect(tip).toContainText('"crew": 12');
+  // It goes when the text scrolls, and when the mouse does.
+  await page.locator('#tweaks .cm-scroller').evaluate((t) => { t.scrollTop = 20; });
+  await expect(tip).toBeHidden();
+  await page.locator('#tweaks .path').hover();
+  await line.hover();
+  await expect(tip).toBeVisible();
+  await page.locator('#tweaks .path').hover();
+  await expect(tip).toBeHidden();
 });
 
 test('one change can be put back without touching the others', async ({ page }) => {
@@ -81,6 +90,15 @@ test('one change can be put back without touching the others', async ({ page }) 
   // Undo brings it back.
   await page.keyboard.press('ControlOrMeta+z');
   expect(await editorText(page)).toMatch(/"crew": 30,/);
+  // On its own, not with what was typed just before.
+  await page.evaluate(() => {
+    const { text } = window.kirbyMelee.editor!, { view } = text;
+    view.dispatch({ changes: { from: view.state.doc.length, insert: ' ' }, userEvent: 'input.type' });
+    text.restore([...text.marks.values()].find((m) => m.hunk?.old[0].includes('crew'))!.hunk!);
+  });
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await editorText(page)).toMatch(/"crew": 30,[^]*} *\n $/);
+  await page.keyboard.press('ControlOrMeta+z');
   await first.hover();
   await first.locator('.undo').click();
   await saveAndReload(page);
@@ -332,18 +350,20 @@ test('a browser that blocks saved data still starts the game, and saving tweaks 
   await expect(page.locator(`#tweaks .files button.draft[title^="${TALON}"]`)).toBeVisible(); // still there to save
 });
 
-test('Tab and the restore arrow do nothing while a file loads', async ({ page }) => {
+test('Tab, typing, Undo and the restore arrow do nothing while a file loads', async ({ page }) => {
   await openGame(page, { tweaks: { [TALON]: { crew: 30 } } });
   await openEditor(page, TALON);
+  await setEditorText(page, `${await editorText(page)} `);
   const before = await editorText(page);
   const release = await holdConfig(page);
   await page.locator('#tweaks .files button[title^="config/ships/dominion_wedge.json"]').click();
   await page.locator('#tweaks .cm-content').press('Tab');
+  for (const keys of ['x', 'ControlOrMeta+z', 'ControlOrMeta+u', 'ControlOrMeta+u', 'Alt+u']) await page.locator('#tweaks .cm-content').press(keys);
   await page.locator('#tweaks .numbers .undo').first().dispatchEvent('click');
   expect(await editorText(page)).toBe(before);
   await release();
   await expect(page.locator('#tweaks .path')).toHaveText('config/ships/dominion_wedge.json');
-  await expect(page.locator('#tweaks .files button.draft')).toHaveCount(0);
+  await expect(page.locator('#tweaks .files button.draft')).toHaveAttribute('title', new RegExp(TALON)); // and no other
 });
 
 test('Ctrl+S saves, also after picking another file', async ({ page }) => {
@@ -432,8 +452,32 @@ test('Ctrl+F searches the text, and Esc closes the search before the editor', as
   await page.keyboard.press('Escape');
   await expect(page.locator('#tweaks .cm-search')).toHaveCount(0);
   await expect(page.locator('#tweaks')).toBeVisible();
+  // Tab indents again, whatever it did in the search. (The match is selected: its line is indented.)
+  await page.keyboard.press('ControlOrMeta+f');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#tweaks .cm-content')).toBeFocused();
+  expect(await editorText(page)).toContain('\n    "masterVolume": ');
   await page.keyboard.press('Escape');
   await expect(page.locator('#tweaks')).toBeHidden();
+});
+
+test('the search opens from anywhere in the editor, fits a short window, and leaves the keyboard in the editor when it goes', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openGame(page);
+  await openEditor(page, TALON);
+  await setEditorText(page, '{ broken');
+  await selectFile(page, 'config/teams.json');
+  await page.keyboard.press('ControlOrMeta+f'); // (from the list of files)
+  await page.keyboard.type('budget');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#tweaks .cm-searchMatch-selected')).toBeInViewport();
+  expect((await page.locator('#tweaks .cm-scroller').boundingBox())!.height).toBeGreaterThan(75);
+  // Saving goes to the file that is broken, without the search.
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.locator('#tweaks .path')).toHaveText(TALON);
+  await expect(page.locator('#tweaks .cm-content')).toBeFocused();
 });
 
 test('Undo takes back Restore default, but not the opening of a file', async ({ page }) => {
@@ -442,11 +486,18 @@ test('Undo takes back Restore default, but not the opening of a file', async ({ 
   const tweaked = await editorText(page), undo = async () => { await page.locator('#tweaks .cm-content').click(); await page.keyboard.press('ControlOrMeta+z'); };
   await undo();
   expect(await editorText(page)).toBe(tweaked);
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type(' '); // (just before, but an edit of its own)
   await page.click('#tweaks .btn-default');
   await expect.poll(() => editorText(page)).toContain('"crew": 12,');
   await undo();
+  expect(await editorText(page)).toBe(` ${tweaked}`);
+  await expect(page.locator('#tweaks .numbers .tweak')).toHaveCount(2);
+  // The same text shown again (it was saved, say) keeps the cursor, and what can be undone.
+  const cursor = await page.evaluate(() => { const e = window.kirbyMelee.editor!; e.text.goToLine(5); const at = e.text.cursor; e.showFile(); return [at, e.text.cursor]; });
+  expect(cursor[1]).toBe(cursor[0]);
+  await page.keyboard.press('ControlOrMeta+z');
   expect(await editorText(page)).toBe(tweaked);
-  await expect(page.locator('#tweaks .numbers .tweak')).toHaveCount(1);
 });
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {

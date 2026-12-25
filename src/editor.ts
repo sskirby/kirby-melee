@@ -126,11 +126,12 @@ export class ConfigEditor implements EditsView {
 
   onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape') {
-      if (e.defaultPrevented) return; // (it closed the search in the text box)
+      if (e.defaultPrevented) { this.tabbing = false; return; } // (it closed the search in the text box, which has the focus again)
       e.preventDefault();
       this.close();
     }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.edits.save(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.defaultPrevented) { e.preventDefault(); this.text.search(); } // (the browser's own finds only the lines on screen)
     else if (e.key === 'Tab' && (e.shiftKey || !this.text.is(e.target))) this.tabbing = true; // (the browser moves the focus)
     else if (e.key === 'Tab') {
       // Tab types an indent, but not for someone on their way through with the keyboard, who has done nothing here yet.

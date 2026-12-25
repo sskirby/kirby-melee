@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { marksOf } from '../src/config-text.ts';
+import { readJson } from './helpers.ts';
 
 const SHIP = '{\n  "crew": 12,\n  "mass": 6,\n  "thrust": 260\n}\n';
 const kinds = (marks: ReturnType<typeof marksOf>) => Object.fromEntries([...marks].map(([line, m]) => [line, m.kinds.join(' ')]));
@@ -31,8 +32,14 @@ test('a ship of the player\'s own is new all through, with nothing to put back',
   for (const { kinds, tip, hunk } of marks.values()) assert.deepEqual([kinds, tip, hunk], [['tweak'], 'Not in the game\'s files (new)', undefined]);
 });
 
-test('a long file that is different throughout is compared at once', () => {
-  const lines = Array.from({ length: 3000 }, (_, i) => `  "n${i % 700}": ${i % 13},`), before = performance.now();
-  marksOf([...lines].reverse().join('\n'), { shipped: lines.join('\n'), saved: '' });
-  assert.ok(performance.now() - before < 3000);
+test('a long file that is different throughout is compared without holding up the typing', async () => {
+  const sound = await readJson('config/sound.json');
+  // Each key typed waits for this, so where every line differs it is one change: looking for some that are the same would take about 0.6 s.
+  const text = JSON.stringify(sound, null, 2), wider = JSON.stringify(sound, null, 4);
+  const marks = marksOf(wider, { shipped: text, saved: text });
+  assert.ok(marks.size > 3000);
+  assert.equal(new Set([...marks.values()].map((m) => m.hunk)).size, 1);
+  // Still line by line where hundreds changed.
+  const numbers = marksOf(text.replace(/\d+/g, '7'), { shipped: text, saved: text });
+  assert.ok(new Set([...numbers.values()].map((m) => m.hunk)).size > 300);
 });

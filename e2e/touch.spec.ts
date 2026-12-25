@@ -853,6 +853,11 @@ test('the config editor is offered on a tablet, not on a phone, which still says
   await page.setViewportSize({ width: 844, height: 390 });
   await change.tap();
   await expect(page.locator('#tweaks')).toBeVisible();
+  // Typing in it, on the screen's own keyboard, does not say that there is a real one.
+  await page.locator('#tweaks .cm-content').tap();
+  await page.keyboard.type(' ');
+  await expect(page.locator('#tweaks .files button.draft')).toHaveCount(1);
+  expect(await page.evaluate(() => [window.kirbyMelee.touchOnly, document.documentElement.dataset.pointer])).toEqual([true, 'touch']);
 });
 
 test('text boxes have letters big enough that an iPhone does not zoom in on them', async ({ page }) => {
