@@ -62,12 +62,12 @@ address to open (anyone on that network can reach it while it runs).
 
 `mise run build` writes the finished site to `dist/`: the page, the game's script,
 three.js and React in a file each (which players keep from most releases to the
-next), PeerJS and Sentry in files of their own that are fetched when needed, the
-stylesheet, and a plain copy of `config/`. Any static web server can
+next), PeerJS, Sentry and the config editor with its CodeMirror in files of their own
+that are fetched when needed, the stylesheet, and a plain copy of `config/`. Any static web server can
 serve `dist/`; `mise run preview` (or `node tools/serve.ts --built`) builds and
 serves it. Browsers won't load the JSON config from a `file://` page.
 
-three.js and PeerJS come from npm at the exact versions in `package-lock.json`
+All libraries come from npm at the exact versions in `package-lock.json`
 and are bundled into the build, so the game never loads code from a CDN.
 
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.

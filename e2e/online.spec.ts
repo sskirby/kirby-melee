@@ -3,7 +3,7 @@
 // much faster in test/online-screens.test.ts, the host's tweaks in test/online-tweaks.test.ts, and the rules behind
 // it all in test/online-session.test.ts: put a test here only if it needs the page.
 // The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
-import { test, expect, hold, openGame, noPixels } from './fixtures.ts';
+import { test, expect, hold, openGame, noPixels, editorText, setEditorText } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
@@ -588,9 +588,9 @@ async function saveTalonAndClose(h: Page, change: (talon: Record<string, unknown
   await h.click('#btn-tweaks');
   await h.locator(`#tweaks .files button[title^="${TALON}"]`).click();
   await expect(h.locator('#tweaks .path')).toHaveText(TALON);
-  const talon = JSON.parse(await h.locator('#tweaks textarea').inputValue());
+  const talon = JSON.parse(await editorText(h));
   const release = await holdConfig(h);
-  await h.locator('#tweaks textarea').fill(JSON.stringify(change(talon), null, 2));
+  await setEditorText(h, JSON.stringify(change(talon), null, 2));
   await h.click('#tweaks .btn-save');
   await h.click('#tweaks .btn-close');
   await expect(h.locator('#tweaks')).toBeHidden();
@@ -671,7 +671,7 @@ test('the host\'s config editor: saved and closed while it loads, the picker say
   const host = await player(browser), guest = await player(browser);
   await connect(host, guest);
   await run(host, guest, 2);
-  const h = host.page, text = h.locator('#tweaks textarea');
+  const h = host.page, text = h.locator('#tweaks .cm-content'), scroller = h.locator('#tweaks .cm-scroller');
   const release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 30 }));
   await expect(h.locator('#menu .saving')).toHaveText(/Loading your saved tweaks/); // why nothing starts
   await h.setViewportSize({ width: 1280, height: 720 }); // and nothing covers it
@@ -681,15 +681,15 @@ test('the host\'s config editor: saved and closed while it loads, the picker say
   })).toBe(true);
 
   await h.click('#btn-tweaks');
-  await expect(text).toHaveValue(/"crew": 30/);
-  await expect(text).toBeEditable();
-  const edited = (await text.inputValue()).replace(/"mass": [\d.]+/, '"mass": 9.5');
-  await text.fill(edited);
-  await text.evaluate((t) => { t.scrollTop = 200; });
+  await expect(text).toContainText('"crew": 30');
+  await expect(text).not.toHaveAttribute('aria-readonly', 'true');
+  const edited = (await editorText(h)).replace(/"mass": [\d.]+/, '"mass": 9.5');
+  await setEditorText(h, edited);
+  await scroller.evaluate((t) => { t.scrollTop = 200; });
   release();
   await expect(h.locator('#tweaks .status')).toHaveText(/Saved\. Sent to your opponent/);
-  expect(await text.inputValue()).toBe(edited);
-  expect(await text.evaluate((t) => t.scrollTop)).toBe(200); // typing goes on where it was
+  expect(await editorText(h)).toBe(edited);
+  expect(await scroller.evaluate((t) => t.scrollTop)).toBe(200); // typing goes on where it was
   await expect(h.locator(`#tweaks .files button.draft[title^="${TALON}"]`)).toHaveCount(1);
   await expect(h.locator('#tweaks .btn-save')).toContainText('Save & apply');
   await h.click('#tweaks .btn-save');
