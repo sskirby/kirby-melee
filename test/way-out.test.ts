@@ -166,22 +166,24 @@ test('round a body so heavy that a slow engine beats gravity only in the middle 
   }
 });
 
-test('a ship resting on the surface has an arrow only if gravity beats its engine there or further out, whatever the body', () => {
+test('a ship at rest has an arrow only if gravity beats its engine there or further out, whatever the body', () => {
   const seen = { arrow: 0, none: 0 };
-  for (let seed = 1; seed <= 40; seed++) {
-    const theme = rollTheme(config, seed);
-    for (const cfg of ships) {
-      const w = new World(still, [cfg], { seed, theme }), [s] = w.ships;
-      w.hazards = [];
-      const surface = w.centralBody.r + s.r;
-      Object.assign(s, { x: surface, y: 0, vx: 0, vy: 0 });
-      const way = wayOut(w, s);
-      /** Whether a ship at rest here sinks, engine on. */
-      const sinks = (d: number) => { const e = { x: d, y: 0, vx: 0, vy: 0 }; w.applyGravity(e); return -e.vx > engineThrust(w, s, d) * w.dt; };
-      let held = false;
-      for (let d = surface; d < 1200 && !held; d += 2) held = sinks(d);
-      assert.equal(!!way, held, `${cfg.id}, body ${seed}`);
-      seen[way ? 'arrow' : 'none']++;
+  // (The last body is one round which the slowest engines only just win at the zone's edge.)
+  const themes = [...Array.from({ length: 40 }, (_, i) => rollTheme(config, i + 1)), rollTheme(withHazardLevel(config, 'low'), 597)];
+  for (const [body, theme] of themes.entries()) for (const cfg of ships) {
+    const w = new World(still, [cfg], { seed: 1, theme }), [s] = w.ships, surface = w.centralBody.r + s.r;
+    w.hazards = [];
+    /** Whether a ship at rest here sinks, engine on. */
+    const sinks = (d: number) => { const e = { x: d, y: 0, vx: 0, vy: 0 }; w.applyGravity(e); return -e.vx > engineThrust(w, s, d) * w.dt; };
+    let last = 0; // the furthest out that it does
+    for (let d = surface; d < 1200; d += 1) if (sinks(d)) last = d;
+    for (const gap of [0, 50, 180, 350]) {
+      const d = surface + gap;
+      if (gap && Math.abs(d - last) < 2) continue; // too near the line to call
+      Object.assign(s, { x: d, y: 0, vx: 0, vy: 0 });
+      const arrow = !!wayOut(w, s);
+      assert.equal(arrow, d <= last, `${cfg.id}, body ${body + 1}, ${gap} up`);
+      seen[arrow ? 'arrow' : 'none']++;
     }
   }
   assert.ok(seen.arrow > 100 && seen.none > 100, JSON.stringify(seen));
