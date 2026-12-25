@@ -136,6 +136,13 @@ test('a modifier is taken as it comes up, so AltGr can be, and leaving the page 
   game.startMatch({ ships: ['red_marlin', 'iron_swarm'], humans: [true, true], seed: 1 });
   for (const code of ['ControlLeft', 'AltRight', 'KeyI']) p.down(code);
   assert.deepEqual([game.keys.player(0).primary, game.keys.player(1).thrust], [true, true]);
+  // As well while AltGr is held on from a screen where it settled something.
+  p.up('KeyI');
+  p.up('AltRight');
+  p.down('AltRight');
+  assert.ok(game.keys.consumeForScreen('AltRight'));
+  p.down('KeyI');
+  assert.deepEqual([game.keys.player(0).primary, game.keys.player(1).thrust], [false, true]);
   for (const code of ['ControlLeft', 'AltRight', 'KeyI']) p.up(code);
   assert.ok(!game.keys.player(0).primary);
   p.press('Escape');

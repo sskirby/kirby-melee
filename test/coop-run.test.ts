@@ -180,11 +180,12 @@ test('a run for two: both fly and choose with their own keys, one is lost and co
   p.down('Semicolon');
   p.tick(20);
   assert.equal(game.state, 'playing');
-  assert.equal(game.world!.projectiles.length, 0, 'the key that settled it doesn\'t fire');
+  const fired = () => game.world!.projectiles.filter((s) => s.owner === game.world!.ships[1]).length; // (the enemy may have by now)
+  assert.equal(fired(), 0, 'the key that settled it doesn\'t fire');
   p.up('Semicolon');
   p.down('Semicolon');
   p.tick(2);
-  assert.ok(game.world!.projectiles.length, 'until it is pressed again');
+  assert.ok(fired(), 'until it is pressed again');
   p.up('Semicolon');
   assert.equal(p.text('run-line'), `Fight 2 of 8 · ${run.points} points`);
   assert.deepEqual([run.runs[0].upgrades.length, run.runs[1].repairs], [1, 1]);

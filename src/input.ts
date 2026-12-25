@@ -19,6 +19,8 @@ export class Keyboard {
   /** Ctrl and Cmd belong to the browser, unless a player flies with them. */
   private ctrlIsShortcut = true;
   private metaIsShortcut = true;
+  /** AltGr is held. Windows says that Ctrl is too, which is no shortcut if a player flies with AltGr. */
+  private altGr = false;
   /** Who gets the next key, while it wants one, as the Keys page does. The key does nothing else until it is let go. */
   capture: { wants(): boolean; take(code: string): void } | null = null;
   private captured = new Set<string>();
@@ -44,9 +46,8 @@ export class Keyboard {
       const { gameKeys, ctrlIsShortcut, metaIsShortcut } = this;
       if (this.captures(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       // Ctrl+F or Cmd+D is for the browser, not a press of F or D (unless a player flies with Ctrl or Cmd itself).
-      // (Windows says that Ctrl is down with AltGr, which a player may fly with.)
-      const altGr = gameKeys.has('AltRight') && (e.code === 'AltRight' || this.down.has('AltRight'));
-      if ((e.ctrlKey && ctrlIsShortcut && !altGr) || (e.metaKey && metaIsShortcut)) {
+      if (e.code === 'AltRight') this.altGr = true;
+      if ((e.ctrlKey && ctrlIsShortcut && !(this.altGr && gameKeys.has('AltRight'))) || (e.metaKey && metaIsShortcut)) {
         if (!e.metaKey) this.shortcutKeys.add(e.code);
         return;
       }
@@ -63,13 +64,14 @@ export class Keyboard {
       if (this.captured.delete(e.code)) e.preventDefault(); // or Space presses the button that has the focus
       if (this.modifier === e.code) { this.modifier = null; if (this.capture?.wants()) this.capture.take(e.code); }
       this.released.add(e.code);
+      if (e.code === 'AltRight') this.altGr = false;
       for (const keys of [this.down, this.shortcutKeys, this.spent]) keys.delete(e.code);
       // Ctrl comes up with a flight key still down: from now on it flies.
       if (e.code.startsWith('Control') && !e.ctrlKey) { for (const code of this.shortcutKeys) this.down.add(code); this.shortcutKeys.clear(); }
       // Browsers on a Mac never say that a key came up while Cmd was down: take it that all did.
       if (e.code.startsWith('Meta') && this.metaIsShortcut) this.down.clear();
     });
-    window.addEventListener('blur', () => { this.modifier = null; this.captured.clear(); this.down.clear(); this.shortcutKeys.clear(); this.touch = []; });
+    window.addEventListener('blur', () => { this.modifier = null; this.altGr = false; this.captured.clear(); this.down.clear(); this.shortcutKeys.clear(); this.touch = []; });
   }
 
   /** Does this press go to `capture`? */
