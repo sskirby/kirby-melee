@@ -126,8 +126,8 @@ export function App({ g }: GameProps) {
       <div className="contents" inert={ov === 'tweaks' && !!g.editor}>
         <Hud g={g} hidden={!hud} low={paused} />
         {g.practice && ov === null && <PracticeBar g={g} />}
-        {/* (It would lie over the pause menu and the result.) */}
-        {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
+        {/* (They would lie over the pause menu, the result and the settings.) */}
+        {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
         {g.sidePage ? <SidePages g={g} wait={paused && g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Screen g={g} paused={paused} />}
         {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
         {/* (While paused it has its place on that screen.) */}
@@ -290,7 +290,7 @@ const waitReason = (g: Game, short?: boolean): string =>
  * way to do so now. `row`: the last two side by side, in fewer words. `leave`: with a button to leave. Esc makes it a box with a way to leave (Game.waitMenu).
  */
 const NetWait = ({ g, className, row, leave }: GameProps & { className: string; row?: boolean; leave?: boolean }) => (
-  <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]',
+  <div id="net-wait" data-keep-clear className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]',
                                    g.waitMenu && 'rounded-md border border-edge bg-space/90 px-6 py-4', className)}>
     {/* (Paused, this stands where the pause's own note was, so it also says why Resume is off.) */}
     {waitReason(g, row)}
@@ -1264,7 +1264,7 @@ const EdgePointers = ({ g }: GameProps) => <><EdgePointer id="power-up-pointer" 
 
 /** A `brief` one is only the arrow on a phone, where a name would cover much of the fight. */
 const EdgePointer = ({ id, brief }: { id: string; brief?: boolean }) => (
-  <div id={id} className="pointer-events-none absolute top-0 left-0 z-15 flex items-center gap-1.5 rounded-md border border-current bg-space/85 px-2 py-0.5 text-2xs font-bold whitespace-nowrap motion-safe:transition-transform motion-safe:duration-100" /* it slides past a button that it keeps clear of, rather than jump */ hidden>
+  <div id={id} className="pointer-events-none absolute top-0 left-0 z-15 flex items-center gap-1.5 rounded-md border border-current bg-space/85 px-2 py-0.5 text-2xs font-bold whitespace-nowrap" hidden>
     <span className={cx('name max-w-40 truncate', brief && 'phone:[display:none]')}></span><span className="arrow leading-none">➤</span>
   </div>);
 

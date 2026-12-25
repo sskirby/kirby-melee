@@ -25,6 +25,8 @@ test('it is further in only where something is in its way', () => {
   assert.ok(x - 50 > 270 || y - 10 > 160, `${x}, ${y}`);
   assert.ok(x - 50 < 280 || y - 10 < 170, 'just clear of it');
   assert.deepEqual(place([label(0, 5)], [box(500, 740, 600, 50)]), [[800, 740 - 4 - 10]], 'above a bar at the foot');
+  assert.deepEqual(place([label(0, 5)], [box(500, 690, 600, 60)]), [[800, 780]], 'or under it, where there is room');
+  assert.deepEqual(place([label(0, 5)], [box(500, 690, 600, 50), box(700, 760, 200, 30)]), [[800, 676]], 'above both of two bars');
   assert.deepEqual(place([label(0, 5)], [box(750, 380, 100, 40)]), [[800, 780]], 'what lies over the middle of the window is no reason to stay there');
 });
 
@@ -47,12 +49,13 @@ test('all the way round, on big and small windows, a pointer lies over nothing, 
   }
 });
 
-test('pointers that would lie over each other are moved apart: down, or up at the foot of the window, and clear of what is there', () => {
+test('pointers that would lie over each other are moved apart, the nearer way that is clear of what is there', () => {
   const ys = (pointers: Pointer[], taken: Box[] = []) => place(pointers, taken).map(([, y]) => y);
-  assert.deepEqual(ys([label(5, 0), label(5, 0), label(5, 0)]), [400, 421, 442]);
+  assert.deepEqual(ys([label(5, 0), label(5, 0), label(5, 0)]), [400, 421, 379]);
   assert.deepEqual(ys([label(0, 5), label(0, 5)]), [780, 759]);
   assert.deepEqual(place([label(0, -5, 30), label(200, -780, 30)]).map(([, y]) => y), [20, 20], 'side by side, where they fit');
-  assert.deepEqual(ys([label(5, 0), label(5, 0)], [box(1500, 415, 90, 50)]), [400, 475], 'below that box');
-  assert.deepEqual(ys([label(5, 0), label(5, 0)], [box(1500, 415, 90, 385)]), [400, 379], 'no room below');
+  assert.deepEqual(ys([label(5, 0), label(5, 0)], [box(1500, 415, 90, 50)]), [400, 379], 'up: that box is below');
+  assert.deepEqual(ys([label(5, 0), label(5, 0)], [box(1500, 415, 90, 50), box(1500, 200, 90, 185)]).map(Math.round), [400, 479], 'past it, and as clear of it as the first would be');
+  assert.deepEqual(ys([label(5, 0), label(5, 0)], [box(1500, 415, 90, 385), box(1500, 0, 90, 385)]), [400, 400], 'nowhere to go');
   assert.deepEqual(ys([label(5, 0), label(-5, 0)]), [400, 400]);
 });
