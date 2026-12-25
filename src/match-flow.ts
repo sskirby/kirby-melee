@@ -223,6 +223,8 @@ export abstract class MatchFlow {
   countdownPaused = false;
   /** Seconds until the fight on screen begins. The ships stand still until then. For GO_SECONDS after that it goes on below 0, for the "Go!". */
   startsIn = -GO_SECONDS;
+  /** Seconds counted down so far before the fight on screen. */
+  waited = 0;
   /** What Esc, or a button, is being held for, and for how many seconds so far. `letGo`: a button was let go too early, so many seconds ago. */
   hold: { action: HeldAction; by: 'Esc' | 'button'; seconds: number; letGo?: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
@@ -1055,6 +1057,7 @@ export abstract class MatchFlow {
   /** On to the fight, after a countdown of so many seconds. */
   beginPlaying(countdown = 0) {
     this.startsIn = countdown || -GO_SECONDS;
+    this.waited = 0;
     this.state = 'playing';
     this.setOverlay(null);
     this.keys.clearPressed();
@@ -1377,6 +1380,7 @@ export abstract class MatchFlow {
     const world = this.world;
     if (!this.running || !world) return;
     if (this.state === 'playing' && this.startsIn > -GO_SECONDS) {
+      if (this.startsIn > 0) this.waited += Math.min(dt, this.startsIn);
       this.startsIn -= dt;
       if (this.startsIn > 0) return;
     }
@@ -1430,7 +1434,10 @@ export abstract class MatchFlow {
       this.setOverlay('pause');
     }
     else if (this.state === 'paused') {
-      if (this.startsIn > 0) this.startsIn = this.config.campaign.countdown; // all of it again: the fingers have left the keys
+      if (this.startsIn > 0) { // all of it again: the fingers have left the keys
+        this.startsIn = this.config.campaign.countdown;
+        this.waited = 0;
+      }
       this.state = 'playing';
       this.holdSound();
       this.setOverlay(null);

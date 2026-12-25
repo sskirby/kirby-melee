@@ -296,6 +296,54 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
   assert.deepEqual(shown(startRings(k, 0.1, undefined, [true, false])), [true, true], 'and both in a duel against the computer after it');
 });
 
+test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
+  const { game: k } = await openGame();
+  k.setMode('campaign');
+  k.newCampaign(7);
+  k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+  k.onMap((c) => c.attackFlagship(), false);
+  k.setRendering(true);
+  const ring = () => { const { mesh } = k.renderer.shipView(k.world!.ships[0].id)!.highlight!; return { shown: mesh.visible, through: mesh.material.uniforms.uK.value as number }; };
+  const pulse = () => k.renderer.shipView(k.world!.ships[0].id)!.ownRing!.mesh.material.uniforms.opacity.value as number, pulses: number[] = [];
+  for (let i = 0; i < 48; i++) { play(k, 1); pulses.push(pulse()); }
+  assert.ok(Math.max(...pulses) - Math.min(...pulses) > 0.2, 'the bright ring pulses meanwhile');
+  assert.ok(ring().shown);
+  near(ring().through, 0.5, 0.02);
+  k.togglePause();
+  play(k, 60);
+  near(ring().through, 0.5, 0.02);
+  k.togglePause();
+  play(k, 24);
+  near(ring().through, 0.25, 0.02);
+  play(k, 100);
+  assert.deepEqual([ring().shown, k.countdown, k.world!.time], [false, '1', 0], 'gone before the fight begins');
+  play(k, 90);
+  assert.ok(k.world!.time > 0 && !ring().shown, 'and it does not come again');
+  k.world!.ships.forEach((s, i) => { if (i > 2) k.world!.damageShip(s, 999); });
+  for (let i = 0, last = pulse(); i < 400 && k.state !== 'over'; i++, last = pulse()) {
+    play(k, 1);
+    near(pulse(), last, 0.02); // (without a jump as the result comes up)
+  }
+  assert.equal(k.state, 'over');
+  let clock = performance.now();
+  const slow = t.mock.method(performance, 'now', () => clock += 1000); // (a slow device, on which a replay of the fight's end takes more than a frame to get ready)
+  const before = pulse(), { match } = k.config.game, { replaySeconds } = match;
+  match.replaySeconds = -match.endDelay; // (from the very end)
+  k.watchReplay();
+  play(k, 1);
+  assert.notEqual(k.overlay, 'replay');
+  near(pulse(), before, 0.02);
+  slow.mock.restore();
+  k.endReplay();
+  match.replaySeconds = replaySeconds;
+  k.watchReplay();
+  for (let i = 0; i < 400 && k.overlay !== 'replay'; i++) { play(k, 1); await new Promise((done) => { setImmediate(done); }); }
+  play(k, 6);
+  assert.ok(ring().shown, 'a replay has no countdown');
+  k.endReplay();
+  assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'nor has a duel after it');
+});
+
 test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {
   const { game: k } = await openGame(), { render } = k.config.game;
   const battle = (crewFlies = false) => {
