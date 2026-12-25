@@ -59,6 +59,8 @@ export interface ViewHost {
   teamed: boolean;
   /** The players flying from this screen. */
   ownSeats: ReadonlySet<number>;
+  /** The players whose ships have a ring closing in on them at the start of a fight. Null: everyone's. */
+  pointedOut: ReadonlySet<number> | null;
   /** Those of them who can steer now: none in a replay or once the duel is over. */
   steered: ReadonlySet<number>;
   /** Ability looks on and around ships (src/fx/auras.ts). */
