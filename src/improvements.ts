@@ -9,10 +9,13 @@ import type { CampaignConfig, CampaignImprovement, FittedShip, GauntletUpgrade, 
 export type Improvement = GauntletUpgrade & { room: number; build?: CampaignImprovement['build'] };
 
 /** All that the campaign can offer. */
-export const improvementsOf = ({ blueprints, improvements }: CampaignConfig, upgrades: readonly GauntletUpgrade[]): Improvement[] => [
-  ...blueprints.upgrades.flatMap((id) => upgrades.find((u) => u.id === id) ?? []).map((u) => ({ ...u, room: 1 })),
-  ...improvements.filter(({ id }) => !blueprints.upgrades.includes(id)).map((own) => ({ ...own, limit: 1 })),
-];
+export function improvementsOf({ blueprints, improvements }: CampaignConfig, upgrades: readonly GauntletUpgrade[]): Improvement[] {
+  const found = blueprints.upgrades.flatMap((id) => upgrades.find((u) => u.id === id) ?? []);
+  return [
+    ...found.map((u) => ({ ...u, room: 1 })),
+    ...improvements.filter(({ id }, i) => !found.some((u) => u.id === id) && improvements.findIndex((one) => one.id === id) === i).map((own) => ({ ...own, limit: 1 })),
+  ];
+}
 
 /** Can a blueprint of this ship that has these improvements take one more, in a blueprint with room for `most`? */
 export function takes(ship: ShipConfig, has: readonly Improvement[], one: Improvement, most: number): boolean {

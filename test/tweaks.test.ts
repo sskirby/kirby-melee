@@ -494,6 +494,8 @@ test('migration 15: tweaked places of the campaign get research stations, and pa
   for (const id of flying) assert.deepEqual(of(campaign.places, id), { ...of(places, id), count: 2 });
   assert.equal(of(campaign.places, 'derelict').options[0].gives?.blueprints, of(places, 'derelict').options[0].gives?.blueprints);
   assert.deepEqual(problems, []);
+  const own = [{ id: 'patrol', options: [{ gives: { blueprints: 2 } }] }, null] as Json[];
+  assert.deepEqual((migrateTweaks({ [file]: { places: own } }, 14).files[file] as { places: Json[] }).places.slice(0, 2), own, 'a number of the player\'s own stays');
   assert.deepEqual(migrateTweaks(files, 14).files, files, 'and those that have them keep their own');
 });
 

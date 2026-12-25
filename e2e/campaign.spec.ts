@@ -144,10 +144,10 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   // Icons of improvements leave a ship its name, and its card tells what it is with them.
   const names = page.locator('#fleet li .truncate'), cut = () => names.evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth));
   const before = await cut();
-  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.improved = Object.fromEntries(g.campaign!.state.fleet.map((s) => [s.id, ['engine', 'gyros', 'bunks']])); g.render(); });
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.improved = Object.fromEntries(g.campaign!.state.fleet.map((s) => [s.id, ['engine', 'gyros', 'focus']])); g.render(); });
   expect(await cut()).toEqual(before);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('#fleet li').first().hover();
-  await expect(page.locator('#ship-tip')).toContainText('Bigger engine, Gyros, Extra bunks');
+  await expect(page.locator('#ship-tip')).toContainText('Bigger engine, Gyros, Efficient weapons');
   await expect(page.locator('#ship-tip')).toContainText(/Turn\s*300/);
 });

@@ -214,7 +214,8 @@ test('choosing an improvement: later, or one of them and the blueprint that gets
   p.game.improve(ship.id);
   assert.equal(p.game.improving, null);
   assert.match(p.text('announcer'), /The Iron Swarm has Bigger engine now\. Turn 1\./);
-  p.game.onMap((x) => x.endTurn());
+  p.press('Escape');
+  p.press('Enter');
   assert.doesNotMatch(p.text('announcer'), /has Bigger engine now/, 'once');
   assert.match(p.text('fleet'), /Extra bunks ?Bigger engine/, 'its card shows them');
   assert.equal(p.game.keptCampaign!.improvementsOf(ship.id).length, 2, 'and it is kept');
@@ -250,9 +251,12 @@ test('the list of improvements never stands in the way of a battle, a hex, or th
 test('why a blueprint can\'t take an improvement', async () => {
   const { p, c } = await campaign();
   c.state.offers = [['stripped']];
-  c.state.improved = { iron_swarm: ['stripped'], chrome_raider: ['mass', 'engine'] };
+  c.state.improved = { iron_swarm: ['stripped'], chrome_raider: ['mass', 'engine'], starwing_brawler: ['mass'] };
   p.game.showImprovements('stripped');
   assert.match(p.text('improve-ships'), /Iron Swarm.*Has it already.*Chrome Raider.*No room left/);
+  c.state.offers = [['mass']];
+  p.game.showImprovements('mass');
+  assert.match(p.text('improve-ships'), /Starwing Brawler.*Has it already/);
 });
 
 test('what a station gives, once the ark has been there', async () => {

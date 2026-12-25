@@ -254,7 +254,7 @@ const Improvements = ({ c, id }: { c: Campaign; id: string }) => (
 
 /** Why a blueprint can't take an improvement. */
 const whyNotImproved = (one: Improvement, has: readonly Improvement[], room: number): string =>
-  room <= 0 ? 'No room left' : one.room > room ? `Room for ${room}, and it takes ${one.room}` : has.some((i) => i.id === one.id) ? 'Has it already' : 'Can\'t use it';
+  room <= 0 ? 'No room left' : has.filter((i) => i.id === one.id).length >= one.limit ? 'Has it already' : one.room > room ? `Room for ${room}, and it takes ${one.room}` : 'Can\'t use it';
 
 /** The improvements there are to choose from, and the blueprints that can get the one that is picked. */
 function ImproveList({ g, c }: MapProps) {

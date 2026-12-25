@@ -249,6 +249,7 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'flagship.ship is "ghost", which is not a ship in the ship list');
   await said({ raids: { by: 'mine' } }, 'raids.by is "mine", which is not a place with moves and guards, so no raiders come');
   const [own] = campaign.improvements;
+  await said({ blueprints: { upgrades: ['engine', 'mass'] } });
   await said({ improvements: [{ ...own, id: 'engine' }, own, own] },
     'improvements[0].id is "engine", which another improvement has, and that one is then used for both',
     'improvements[2].id is "automation", which another improvement has, and that one is then used for both');
