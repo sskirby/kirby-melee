@@ -64,7 +64,7 @@ export function collide(world: World): void {
   shipsBump(world, ships);
   const rocks = world.solidAsteroids().filter((a) => !a.held); // (what a claw carries bumps into nothing)
   rocksBump(world, ships, rocks);
-  dronesBumpRocks(world, rocks);
+  dronesBump(world, rocks);
   platformsBump(world, ships, rocks);
   dronesLatchOn(world, ships);
   together(world, () => {
@@ -161,11 +161,11 @@ function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
   }
 }
 
-/** Drones bounce off asteroids. */
-function dronesBumpRocks(world: World, rocks: Asteroid[]): void {
+/** Drones bounce off asteroids and platforms. */
+function dronesBump(world: World, rocks: Asteroid[]): void {
   for (const d of world.drones) {
     if (!d.alive || d.attached || d.held) continue;
-    for (const a of rocks) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
+    for (const a of [...rocks, ...world.platforms]) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
   }
 }
 
@@ -256,11 +256,11 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const d of world.platforms) {
-    if (!d.alive || d.side === p.owner.side || p.hits?.has(d.id) || !world.arena.touching(p, d)) continue;
+    if (!d.alive || d.side === p.owner.side || p.hits?.has(d.id) || (p.returning && p.hitId === d.id) || !world.arena.touching(p, d)) continue;
     if (p.explode || p.flak) { goOff(world, p); break; }
     damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
     if (p.pierces) { p.hits!.add(d.id); continue; }
-    if (p.returns) { p.returning = true; break; }
+    if (p.returns) { p.returning = true; p.hitId = d.id; break; }
     endShot(world, p);
     break;
   }

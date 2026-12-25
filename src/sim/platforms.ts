@@ -65,7 +65,7 @@ export function updatePlatforms(world: World): void {
 }
 
 /** Is the central body in the way of its beam? */
-const isBlocked = (world: World, p: Platform): boolean => aimingLine(world, p).entry(world.centralBody, world.centralBody.r, p.spec.range) !== null;
+const isBlocked = (world: World, p: Platform): boolean => reachOf(world, p) < p.spec.range;
 
 export function damagePlatform(world: World, p: Platform, amount: number): void {
   if (!p.alive) return;
@@ -75,6 +75,9 @@ export function damagePlatform(world: World, p: Platform, amount: number): void 
   world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.r * 4, color: p.spec.color, what: 'ship' });
 }
 
+/** How far its beam gets: the central body stops it. */
+export const reachOf = (world: World, p: Platform): number => aimingLine(world, p).entry(world.centralBody, world.centralBody.r, p.spec.range) ?? p.spec.range;
+
 /** Could a beam of this platform, which is aiming, hit a thing here, with `room` round it? */
 export const isAimedAt = (world: World, p: Platform, { x, y, r }: { x: number; y: number; r: number }, room: number): boolean =>
-  p.alive && p.aim > 0 && aimingLine(world, p).entry({ x, y }, r + p.spec.width / 2 + room, p.spec.range) !== null;
+  p.alive && p.aim > 0 && aimingLine(world, p).entry({ x, y }, r + p.spec.width / 2 + room, reachOf(world, p)) !== null;

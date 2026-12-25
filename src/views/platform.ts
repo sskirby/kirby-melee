@@ -6,8 +6,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp01, wave } from '../curves.ts';
 import { freeTree } from '../dispose.ts';
+import { BEAM_HEIGHT } from '../fx/beams.ts';
 import { kit } from '../models.ts';
-import { aimingLine } from '../sim/platforms.ts';
+import { reachOf } from '../sim/platforms.ts';
 import { hot, type EntityView, type ViewHost } from './view.ts';
 import type { Platform, World } from '../sim.ts';
 
@@ -15,8 +16,8 @@ import type { Platform, World } from '../sim.ts';
 const DASH = 16, GAP = 11, LINE_WIDTH = 2.6;
 /** The bar, in radii of the platform: how wide and high it is, and how far below the middle. */
 const BAR = { width: 1.7, height: 0.16, below: 1.75 };
-/** Drawn over the ships that pass, so that nobody misses the line. */
-const LINE_HEIGHT = 60;
+/** The line is as high as the beam (any higher, and the camera would show it beside the beam), but shows over the ships that pass. */
+const ON_TOP = { depthTest: false }, IN_FRONT = 10;
 
 const box = (length: number, width: number, height: number, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(length, width, height).translate(x, y, z);
 /** A flat-lying drum. */
@@ -37,7 +38,7 @@ export class PlatformView implements EntityView<Platform> {
   constructor(host: ViewHost, e: Platform) {
     const { color, range } = e.spec, body = new THREE.Group(), { hull, dark, plain } = kit;
     const add = (to: THREE.Object3D, material: THREE.Material, parts: THREE.BufferGeometry[]) => { const m = new THREE.Mesh(mergeGeometries(parts), material); for (const p of parts) p.dispose(); to.add(m); return m; };
-    const flat = (opacity: number, tint = 2) => new THREE.MeshBasicMaterial({ color: hot(color, tint), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending });
+    const flat = (opacity: number, tint = 2, more = {}) => new THREE.MeshBasicMaterial({ color: hot(color, tint), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, ...more });
     const steel = hull('#8b95a8');
     add(body, steel, [drum(0.86, 0.42, 0), drum(0.8, 0.14, 0.27, 8, 0.6), ...onArms(() => box(0.7, 0.16, 0.12, 1.1)), ...onArms(() => box(0.1, 0.92, 0.1, 1.42))]);
     add(body, dark({ color: '#30384a' }), [drum(1, 0.16, -0.02, 24), drum(0.5, 0.2, 0.36, 20), ...onArms(() => box(0.2, 0.34, 0.26, 0.95))]);
@@ -50,12 +51,13 @@ export class PlatformView implements EntityView<Platform> {
     body.add(this.gun);
     body.scale.setScalar(e.r);
 
-    const dashes = mergeGeometries(Array.from({ length: Math.ceil(range / (DASH + GAP)) }, (_, i) => new THREE.PlaneGeometry(DASH, LINE_WIDTH).translate(i * (DASH + GAP) + DASH / 2, 0, LINE_HEIGHT)));
-    this.line = new THREE.Mesh(dashes, flat(0.6));
-    this.fill = new THREE.Mesh(new THREE.PlaneGeometry(1, LINE_WIDTH).translate(0.5, 0, LINE_HEIGHT), flat(1, 3)); // (as long as its scale)
+    const dashes = mergeGeometries(Array.from({ length: Math.ceil(range / (DASH + GAP)) }, (_, i) => new THREE.PlaneGeometry(DASH, LINE_WIDTH).translate(i * (DASH + GAP) + DASH / 2, 0, BEAM_HEIGHT)));
+    this.line = new THREE.Mesh(dashes, flat(0.6, 2, ON_TOP));
+    this.fill = new THREE.Mesh(new THREE.PlaneGeometry(1, LINE_WIDTH).translate(0.5, 0, BEAM_HEIGHT), flat(1, 3, ON_TOP)); // (as long as its scale)
     const { width, height, below } = BAR, bar = (w: number, material: THREE.Material, z: number) => new THREE.Mesh(new THREE.PlaneGeometry(w * e.r, height * e.r).translate((w * e.r) / 2, 0, z), material);
-    const back = bar(width, new THREE.MeshBasicMaterial({ color: '#141c2d', transparent: true, opacity: 0.8 }), LINE_HEIGHT);
-    this.left = bar(width, new THREE.MeshBasicMaterial({ color }), LINE_HEIGHT + 1);
+    const back = bar(width, new THREE.MeshBasicMaterial({ color: '#141c2d', transparent: true, opacity: 0.8, ...ON_TOP }), BEAM_HEIGHT);
+    this.left = bar(width, new THREE.MeshBasicMaterial({ color, transparent: true, ...ON_TOP }), BEAM_HEIGHT);
+    [this.line, this.fill, back, this.left].forEach((m, i) => { m.renderOrder = IN_FRONT + i; });
     for (const m of [back, this.left]) m.position.set((-width / 2) * e.r, -below * e.r, 0);
     this.obj.add(body, this.line, this.fill, back, this.left);
     host.root.add(this.obj);
@@ -68,7 +70,7 @@ export class PlatformView implements EntityView<Platform> {
     this.lights.color.copy(hot(spec.color, aiming ? 2.6 : 1.2 + 0.4 * wave(world.time, 2, e.id)));
     this.charge.visible = aiming;
     // (It stops at the central body, as the beam will.)
-    const line = aimingLine(world, e), length = line.entry(world.centralBody, world.centralBody.r, spec.range) ?? spec.range;
+    const length = reachOf(world, e);
     for (const m of [this.line, this.fill]) {
       m.visible = aiming;
       m.position.set(Math.cos(e.angle) * e.r, Math.sin(e.angle) * e.r, 0);

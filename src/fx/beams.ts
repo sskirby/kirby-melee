@@ -233,7 +233,10 @@ export interface FxHost {
 export interface BeamEffect { obj: THREE.Object3D; duration: number; update: (k: number) => void; dispose: () => void }
 
 /** The fields of a 'beam' event this needs. */
-export interface BeamShot { x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; look?: string; arc?: boolean }
+/** How high above the arena a beam is drawn. */
+export const BEAM_HEIGHT = 6;
+
+export interface BeamShot { x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; look?: string; arc?: boolean; flash?: boolean }
 
 
 function flare(host: FxHost, color: Color, size: number): THREE.Sprite {
@@ -246,7 +249,7 @@ function flare(host: FxHost, color: Color, size: number): THREE.Sprite {
 export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
   const style = lookUp(LOOKS, e.look ?? 'laser') ?? LOOKS.laser;
   const g = new THREE.Group();
-  g.position.set(e.x, e.y, 6);
+  g.position.set(e.x, e.y, BEAM_HEIGHT);
   g.rotation.z = e.angle;
   const mat = beamMaterial(e.color, style);
   const u = mat.uniforms;
@@ -294,7 +297,7 @@ export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
     layRibbon(ribbon(e.look === 'slice' || style.ripple || style.bands ? 24 : 2), straight(len, e.look === 'slice' || style.ripple || style.bands ? 23 : 1), () => hw);
   }
 
-  const muzzle = e.arc ? null : flare(host, e.color, e.width * style.muzzle);
+  const muzzle = e.arc && !e.flash ? null : flare(host, e.color, e.width * style.muzzle);
   const impact = flare(host, e.color, e.width * style.impact);
   impact.position.x = len;
   if (muzzle) g.add(muzzle);

@@ -785,7 +785,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `refits[].unseen` | The Dominion's ships see the ark from this many hexes less, but always from beside it (patrols.sight). |
 | `refits[].soonerAces` | How many wins less a ship needs to be an ace, but always one. |
 | `refits[].saves` | The part of the crew lost in a battle that comes back to the ark (0.5 is half). |
-| `platforms` | Armed platforms that circle a world and fight for whoever holds it (places[].options[].guards.platforms). They aim for a while, along a line that all can see, and then fire a heavy beam. A battle is won without beating them. |
+| `platforms` | Armed platforms that circle a world and fight for the guards of the Dominion (places[].options[].guards.platforms). They aim for a while, along a line that all can see, and then fire a heavy beam. A battle is won without beating them. |
 | `platforms.radius` | How big one is. |
 | `platforms.hp` | How much damage it takes. |
 | `platforms.height` | How far above the surface they circle. |

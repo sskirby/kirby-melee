@@ -282,7 +282,7 @@ export function goOff(world: World, p: Projectile): void {
 
 /**
  * One blast of a bomb's explosion (explode {radius, damage, push, hurtsOwner, chain}): the bomb's own, or one that its chain reaction set off.
- * Hurts enemy ships and drones in it, except those in `hurt`, which another blast of the same bomb has reached; cracks rocks, or
+ * Hurts enemy ships, drones and platforms in it, except those in `hurt`, which another blast of the same bomb has reached; cracks rocks, or
  * with chain destroys them; and wipes out enemy shots.
  */
 function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void {
@@ -304,6 +304,9 @@ function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void 
   }
   for (const d of world.drones) {
     if (d.alive && !hurt.has(d.id) && d.owner.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
+  }
+  for (const d of world.platforms) {
+    if (d.alive && !hurt.has(d.id) && d.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
   for (const q of world.projectiles) {
     if (!isLoose(q) || q === p || q.owner.side === owner.side || !inBlast(world, at, q)) continue;

@@ -660,7 +660,9 @@ export interface PlatformConfig {
   hp: Positive;
   height: Positive;
   orbitSpeed: Degrees;
+  /** @minimum 0 */
   turnRate: Degrees;
+  /** @minimum 0 */
   aimTurnRate: Degrees;
   aimSeconds: Positive;
   restSeconds: Positive;

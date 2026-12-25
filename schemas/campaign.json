@@ -667,10 +667,12 @@
      "$ref": "#/definitions/Degrees"
     },
     "turnRate": {
-     "$ref": "#/definitions/Degrees"
+     "$ref": "#/definitions/Degrees",
+     "minimum": 0
     },
     "aimTurnRate": {
-     "$ref": "#/definitions/Degrees"
+     "$ref": "#/definitions/Degrees",
+     "minimum": 0
     },
     "aimSeconds": {
      "$ref": "#/definitions/Positive"

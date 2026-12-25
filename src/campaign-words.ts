@@ -30,8 +30,8 @@ export function optionText(c: Campaign, place: Place, option: CampaignOption, i:
 
 /** The platforms that circle a place, as a fact for the panel. */
 function platformFacts(c: Campaign, place: Place): [string, string][] {
-  const n = Math.max(0, ...c.kindOf(place).options.map((o) => o.guards?.platforms ?? 0));
-  return n ? [['Defenses', `${n} beam platform${n === 1 ? '' : 's'} round the planet. ${n === 1 ? 'It aims' : 'They aim'} before ${n === 1 ? 'it fires' : 'they fire'}: get out of the line.`]] : [];
+  const n = Math.max(0, ...c.kindOf(place).options.map((o, i) => (place.guards[i].length ? o.guards?.platforms ?? 0 : 0)));
+  return n ? [['Defenses', `${n} beam platform${n === 1 ? '' : 's'}. ${n === 1 ? 'It aims' : 'They aim'} before ${n === 1 ? 'it fires' : 'they fire'}: get out of the line.`]] : [];
 }
 
 /** The ships that are sure to be in the way of something at a place, as the player can see them. */
