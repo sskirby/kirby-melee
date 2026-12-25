@@ -767,9 +767,11 @@ export class OnlineSession {
 
   /** The players of a gauntlet, as this fight has them. */
   private get flyers(): string[] {
-    const gone = this.me === 1 ? 0 : 1;
-    return this.names.map((name, i) => (this.covered && i === gone ? WINGMAN : name));
+    return this.names.map((name, i) => (i === this.wingman ? WINGMAN : name));
   }
+
+  /** Gauntlets: the player who is gone, for whom the computer flies on. */
+  get wingman(): number | null { return this.covered && this.game.coopRun ? (this.me === 1 ? 0 : 1) : null; }
 
   /** A match is under way (or we are back for one, and have yet to get it): a guest lost now has something to come back to. */
   get inMatch(): boolean {
