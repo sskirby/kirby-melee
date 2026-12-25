@@ -6,15 +6,17 @@ import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
-import { angleOf, type Radians } from '../angles.ts';
+import { angleOf, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
+import { clamp } from '../util.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
-import type { BeamAbility } from '../types.ts';
+import type { BeamAbility, ChannelAbility } from '../types.ts';
 import type { Asteroid, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
 /** Which enemy shots a beam hits: usually those that can be shot down. */
 type ShotFilter = (p: Projectile) => boolean;
+type OnBounce = (angle: Radians, length: number) => void;
 const canBeShot: ShotFilter = (p) => p.shootable;
 
 /**
@@ -22,21 +24,22 @@ const canBeShot: ShotFilter = (p) => p.shootable;
  * opts: hitSet (a sweeping beam hits each target once), visualDuration,
  * mult (damage multiplier), width, emit (false for held beams, drawn by the renderer),
  * stops (which enemy shots it hits, and so ends on, rather than passing through),
- * dodged (ships that dodge it are added; it passes those already there).
+ * dodged (ships that dodge it are added; it passes those already there),
+ * onBounce (told which way a bank shot went on, and how far; a held beam bounces only if it is given).
  */
 export function fireBeam(
   world: World,
   s: Ship, ab: BeamSpec, angle: Radians,
-  { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, stops = canBeShot, dodged = new Set() }:
-    { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; stops?: ShotFilter; dodged?: Set<number> } = {},
+  { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, stops = canBeShot, dodged = new Set(), onBounce }:
+    { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; stops?: ShotFilter; dodged?: Set<number>; onBounce?: OnBounce } = {},
 ): number {
-  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, stops }, dodged);
+  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, stops, onBounce }, dodged);
 }
 
 /** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off`. */
 function shine(
   world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians,
-  { hitSet, visualDuration, mult, width, emit, stops }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; stops: ShotFilter },
+  { hitSet, visualDuration, mult, width, emit, stops, onBounce }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; stops: ShotFilter; onBounce?: OnBounce },
   dodged: Set<number>, // ships that dodged this beam, or one it goes with, which its arcs can't hit either
   off: Asteroid | CentralBody | null = null,
 ): number {
@@ -76,12 +79,13 @@ function shine(
   if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look, ...(off ? { arc: true } : {}) });
   if (off) return stopT;
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, met, dodged);
-  if (stopped && emit && s.cfg.gear?.bankShot) {
+  if (stopped && (emit || onBounce) && s.cfg.gear?.bankShot) {
     const at = ray.pointAt(stopT), way = bankCourse(world, s, at, stopped);
     if (way !== null) {
       const missed = new Set(passes);
-      shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops }, missed, stopped);
+      const length = shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops }, missed, stopped);
       for (const id of missed) dodged.add(id);
+      onBounce?.(way, length);
     }
   }
   return stopT;
@@ -115,14 +119,18 @@ function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, 
   const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...world.projectiles.filter((p) => stops(p) && !isNew(world, p) && isLoose(p) && p.owner.side !== s.side)];
   for (const t of targets) {
     if (t.kind !== 'centralBody' && !t.alive) continue;
-    // A beam hurts whatever the bright part of its drawn band touches; only its line stops on the central body.
-    const reach = t.kind === 'centralBody' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
-    if (ray.entry(t, t.r + reach, ab.range) === null) continue;
+    if (!touches(ray, t, ab, drawn)) continue;
     // It stops where its line meets the target, or level with one it only grazes, not at the edge of its glow.
     const at = ray.entry(t, t.r, ab.range) ?? Math.max(0, Math.min(ab.range, ray.along(t)));
     hits.push({ t, at });
   }
   return hits.sort((a, b) => a.at - b.at);
+}
+
+/** Does this beam, `drawn` this wide, reach that? It hurts whatever the bright part of its drawn band touches; only its line stops on the central body. */
+function touches(ray: Ray, t: BeamTarget, ab: Pick<BeamSpec, 'look' | 'range'>, drawn: number): boolean {
+  const reach = t.kind === 'centralBody' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
+  return ray.entry(t, t.r + reach, ab.range) !== null;
 }
 
 /** What an arc leaves from: a thing that lightning struck, or the place where it struck the central body. */
@@ -220,4 +228,30 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   if (ab.everyShot && shots.length) return shots;
   for (const list of [shots, inReach(world.drones.filter((d) => d.held?.side !== s.side)), inReach(world.ships)]) if (list.length) return list.slice(0, 1);
   return [];
+}
+
+/** A held beam that burns is drawn as this unless its `look` says otherwise, so it hits as wide as one. */
+export const HELD_LOOK = 'projector';
+
+/**
+ * What a held beam that tracks (trackArc) stays on, and how far off the nose that has it point (`aim`): the nearest
+ * enemy ship or decoy that it can touch without leaving the arc, else the nearest other drone. Null if there is none.
+ * (Something in between may still stop it.)
+ */
+export function trackedTarget(world: World, s: Ship, ab: ChannelAbility): { target: Target; aim: Radians } | null {
+  if (!(ab.trackArc > 0)) return null;
+  const half = times(toRadians(ab.trackArc), 0.5);
+  let best: { target: Target; aim: Radians } | null = null, bestShip = false, bestD = Infinity;
+  for (const t of world.hostileTargets(s)) {
+    if (isCloaked(t)) continue;
+    const d = world.arena.distance(s, t), off = normAngle(world.arena.bearing(s, t) - s.angle);
+    const aim = radians(clamp(off, -half, half));
+    if (!touches(fromNose(world, s, turned(s.angle, aim)), t, { look: ab.look ?? HELD_LOOK, range: ab.range }, ab.width)) continue;
+    const ship = t.kind === 'ship' || t.type === 'decoy';
+    if (bestShip && !ship) continue;
+    if (ship === bestShip && d >= bestD) continue;
+    best = { target: t, aim };
+    bestShip = ship; bestD = d;
+  }
+  return best;
 }

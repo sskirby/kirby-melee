@@ -6,7 +6,7 @@ import { parseLocalChoices } from '../src/choices.ts';
 import { loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
 import { ability, readJson, shipById } from './helpers.ts';
-import type { FittedShip, GauntletConfig, GauntletUpgrade, ShipConfig, UpgradeStats } from '../src/types.ts';
+import type { ChannelAbility, FittedShip, GauntletConfig, GauntletUpgrade, ShipConfig, UpgradeStats } from '../src/types.ts';
 
 const { ships, gauntlet } = await loadConfig(readJson);
 const talon = shipById(ships, 'talon_interceptor');
@@ -227,13 +227,18 @@ test('upgrades that change how a ship plays are built into it side by side, and 
   assert.ok(!('gear' in talon));
 });
 
-test('every shipped upgrade suits every ship, but for a gun with no aim to swing, and none is offered that would do nothing', () => {
-  for (const u of gauntlet.upgrades) for (const ship of ships) assert.equal(suits(ship, u), !(u.id === 'swing' && ship.id === 'polite_disagreement'), `${u.id} on ${ship.id}`);
+test('every shipped upgrade suits every ship, but for a gun with no aim to swing or a beam that is held on, and none is offered that would do nothing', () => {
+  const without: Record<string, string[]> = { swing: ['polite_disagreement', 'concord_explorer'] };
+  for (const u of gauntlet.upgrades) for (const ship of ships) assert.equal(suits(ship, u), !without[u.id]?.includes(ship.id), `${u.id} on ${ship.id}`);
   const layer = ability(shipById(ships, 'mire_leech'), 'secondary', 'projectile');
   const bare: ShipConfig = { ...talon, primary: layer, secondary: undefined }; // its only weapon lays mines
   const useless = gauntlet.upgrades.filter((u) => !suits(bare, u)).map((u) => u.id);
   assert.deepEqual(useless, ['bank', 'mines']);
   assert.deepEqual(gauntlet.upgrades.filter((u) => !suits({ ...talon, primary: undefined }, u)).map((u) => u.id), ['swing']);
+  const bank = gauntlet.upgrades.find((u) => u.id === 'bank')!;
+  for (const held of [{ damagePerSecond: 0 }, { damagePerSecond: 4, trail: { duration: 1, damage: 1 } }]) {
+    assert.ok(!suits({ ...bare, primary: { ...ABILITY_DEFAULTS.channel, ...held, type: 'channel' } as ChannelAbility }, bank));
+  }
   const swing = { ...gauntlet.upgrades.find((u) => u.id === 'swing')!, multiply: undefined };
   assert.ok(suits(talon, swing));
   for (const primary of [{ ...ABILITY_DEFAULTS.channel, type: 'channel' as const }, shipById(ships, 'ragnarok_ark').secondary, undefined]) assert.ok(!suits({ ...talon, primary }, swing));

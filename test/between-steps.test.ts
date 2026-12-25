@@ -39,16 +39,18 @@ test('a turn is drawn part-way, the short way round, and so are a flare, a held 
   const { w, s, t, between } = setup();
   w.hazards.push({ id: 900, kind: 'hazard', type: 'flare', phase: 'firing', x: 0, y: 0, t: 1, duration: 1, angle: radians(0), front: 100, caught: [], color: '#ffffff', alive: true });
   s.angle = radians(Math.PI - 0.01);
-  s.channelLength = 200;
+  s.channelLength = 200; s.channelAim = radians(0.1); s.channelBounce = { angle: radians(2), length: 60 };
   s.tether = { target: t, t: 1, reel: 0, minLength: 0, length: 80 };
   between.remember();
   s.angle = radians(-Math.PI + 0.01);
-  s.channelLength = 204;
+  s.channelLength = 204; s.channelAim = radians(0.2); Object.assign(s.channelBounce, { angle: 2.1, length: 64 });
   s.tether.length = 78;
   w.hazards[0].front = 102;
   w.hazards[0].t = 0.5;
   assert.ok(Math.abs(Math.cos(drawn(between, 0.5, () => s.angle)) + 1) < 1e-9);
   assert.equal(drawn(between, 0.5, () => s.channelLength), 202);
+  assert.ok(Math.abs(drawn(between, 0.5, () => s.channelAim) - 0.15) < 1e-9);
+  assert.deepEqual(drawn(between, 0.5, () => [Math.round(s.channelBounce!.angle * 1000), s.channelBounce!.length]), [2050, 62]);
   assert.equal(drawn(between, 0.5, () => s.tether!.length), 79);
   assert.deepEqual(drawn(between, 0.5, () => [w.hazards[0].front, w.hazards[0].t]), [101, 0.75]);
   // However fast the config has a flare go. The next one starts afresh.
@@ -73,8 +75,9 @@ test('what jumps is drawn where it went, never in between', () => {
   const from = s.x;
   s.x = from + 300; s.angle = radians(Math.PI * 0.9); s.channelLength = 400;
   for (const share of [0, 0.5]) assert.deepEqual(drawn(between, share, () => [s.x, s.angle, s.channelLength]), [from + 300, Math.PI * 0.9, 400]);
-  // A flip on the spot too, and a beam's new length.
-  s.x = from;
+  // A flip on the spot too, and a beam's new length and target.
+  s.x = from; s.channelAim = radians(0.3);
+  assert.equal(drawn(between, 0.5, () => s.channelAim), 0.3);
   assert.deepEqual(drawn(between, 0.5, () => [s.angle, s.channelLength]), [Math.PI * 0.9, 400]);
 });
 

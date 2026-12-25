@@ -155,8 +155,15 @@ const rows: Row[] = [
   { ship: 'talon_interceptor', slot: 'secondary', type: 'projectile', decision: 'keeps enough energy for its gun when using its second weapon', press: both(enemyAt(500), energy(10)), leave: both(enemyAt(500), energy(9)) },
 
   // Beams
-  { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires a beam at an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 30) },
-  { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires a beam within its range', press: enemyAt(400), leave: enemyAt(600) },
+  { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'fires a beam at an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 30) },
+  { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'fires a beam within its range', press: enemyAt(400), leave: enemyAt(600) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'holds a beam that tracks on an enemy anywhere in its arc', press: enemyAt(400, 13), leave: enemyAt(400, 25) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'holds a beam that tracks only within its range', press: enemyAt(400), leave: enemyAt(600) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'burns no shield with a beam that tracks', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(1)) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'burns a cloaked enemy that it can see close by, straight ahead', press: both(enemyAt(150), cloaked), leave: both(enemyAt(150, 60), cloaked) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'spends no energy on a fighter that its beam would track', press: both(enemyAt(600), droneAt(250, 'decoy')), leave: both(enemyAt(600), droneAt(250, 'fighter')) },
+  { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'keeps enough energy for a burn with its beam when it pushes', press: both(enemyAt(120), energy(17)), leave: both(enemyAt(120), energy(16)) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that tracks anywhere in its arc, or clips its hull', press: beamBears(180 - 14, 'concord_explorer'), leave: beamBears(180 - 21, 'concord_explorer') },
   { ship: 'umbral_weaver', slot: 'primary', type: 'beam', decision: 'sweeps a beam across an enemy inside its arc', press: enemyAt(250, 25), leave: enemyAt(250, 40) },
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'fires a beam that aims itself when anything is in range', press: enemyAt(300, 180), leave: enemyAt(500) },
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'keeps its lasers for every shot until one is about to hit', press: shotAt(80), leave: shotAt(200) },
@@ -197,8 +204,8 @@ const rows: Row[] = [
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that sweeps anywhere in its arc, or clips its hull', press: beamBears(180 - 37, 'umbral_weaver'), leave: beamBears(180 - 40, 'umbral_weaver') },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a sweep that has hit it already', press: sweeping(false, 0), leave: sweeping(true, 0) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields after a sweep has hit it if the enemy has the energy for the next', press: sweeping(true, 7), leave: sweeping(true, 6) },
-  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam it is only just in reach of, which starts at the enemy\'s nose', press: beamBears(180, 'concord_explorer', 505), leave: beamBears(180, 'concord_explorer', 525) },
-  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that would clip its hull from right beside it', press: beamBears(180 - 35, 'concord_explorer', 60), leave: beamBears(180 - 45, 'concord_explorer', 60) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam it is only just in reach of, which starts at the enemy\'s nose', press: beamBears(180, 'ragnarok_ark', 545), leave: beamBears(180, 'ragnarok_ark', 565) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that would clip its hull from right beside it', press: beamBears(180 - 35, 'ragnarok_ark', 60), leave: beamBears(180 - 45, 'ragnarok_ark', 60) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that is wider for charging with a whole battery', press: waveCannon(4), leave: waveCannon(1) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'counts a beam with a tiny sweep like a straight one', press: tinySweep(171), leave: tinySweep(169) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that aims itself at one of our shots, when we are in the way', press: aimedAtOurShot(0), leave: aimedAtOurShot(90) },
@@ -287,7 +294,7 @@ const rows: Row[] = [
   { ship: 'ragnarok_ark', slot: 'secondary', type: 'projectile', decision: 'puts no bomb beside an enemy whose shield outlasts it', press: both(enemyAt(500), enemyShield(1)), leave: both(enemyAt(500), enemyShield(3)) },
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'keeps throwing knives that circle it until a shield ends, but not where they would strike at once', press: both(enemyAt(700), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
   { ship: 'bastion_carrier', slot: 'primary', type: 'projectile', decision: 'bursts its flak for a shot coming in, not for a shielded enemy', press: both(enemyAt(200), enemyShield(5), shotAt(200)), leave: both(enemyAt(200), enemyShield(5)) },
-  { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'holds its beam while the enemy is shielded', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(0.2)) },
+  { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'holds its beam while the enemy is shielded', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(0.2)) },
   { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'starts charging its beam in time for the end of a shield', press: both(enemyAt(400), enemyShield(0.7)), leave: both(enemyAt(400), enemyShield(0.9)) },
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'fires a beam that aims itself past a shielded enemy at its drone', press: both(enemyAt(200), enemyShield(5), droneAt(150, 'fighter')), leave: both(enemyAt(200), enemyShield(5)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'does not burn a shield', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(1)) },
@@ -320,7 +327,7 @@ const rows: Row[] = [
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'does not fire its lightning by way of an asteroid at a shield while it is after a decoy', press: both(enemyAt(330, 40), rockAt(250), decoyAside), leave: both(enemyAt(330, 40), rockAt(250), decoyAside, enemyShield(3)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a missile that it would arc on to the enemy from', press: both(enemyAt(330, 40), missileAhead(true)), leave: both(enemyAt(330, 40), missileAhead(false)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at the central body when it would arc on to the enemy from there', press: byTheBody(130), leave: byTheBody(-130) },
-  { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires its beam at a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
+  { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'fires its beam at a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches its decoy near a shielded enemy too', press: both(enemyAt(200), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
   { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'rams an enemy whose shield ends before it gets there', press: both(enemyAt(500), enemyShield(0.3)), leave: both(enemyAt(500), enemyShield(5)) },
@@ -432,8 +439,8 @@ function whirlingRock(degreesOff: number): Setup {
   };
 }
 function hooked({ s, t }: Scene): void { s.tether = { target: t, t: 2, reel: 0, minLength: 60, length: 300 }; }
-/** An enemy with a beam (a Concord Explorer, unless another is named) 300 to our right (or as far as given), its nose `degreesOff` from pointing the way we face, or as far off as given. */
-function beamBears(degreesOff: number, foe = 'concord_explorer', distance = 300): Setup {
+/** An enemy with a beam (a Ragnarok Ark, unless another is named) 300 to our right (or as far as given), its nose `degreesOff` from pointing the way we face, or as far off as given. */
+function beamBears(degreesOff: number, foe = 'ragnarok_ark', distance = 300): Setup {
   return ({ w, s, t }) => {
     Object.assign(t, { cfg: byId(foe), r: byId(foe).radius, angle: fromDegrees(degreesOff) });
     w.arena.placeFrom(t, s, radians(0), distance);
@@ -467,7 +474,7 @@ function waveCannon(mult: number): Setup {
 }
 /** An enemy whose beam sweeps a mere 2 degrees. */
 function tinySweep(degreesOff: number): Setup {
-  return both(beamBears(degreesOff), ({ t }) => { t.cfg = withAbility('concord_explorer', 'primary', { sweepArc: degrees(2) }); });
+  return both(beamBears(degreesOff), ({ t }) => { t.cfg = withAbility('ragnarok_ark', 'primary', { sweepArc: degrees(2) }); });
 }
 /** A Nova Ascendant 200 to our right, facing away, and a shot of ours a little further from it than we are, this far round from behind us. */
 function aimedAtOurShot(degreesRound: number): Setup {
@@ -478,7 +485,7 @@ function aimedAtOurShot(degreesRound: number): Setup {
 }
 /** An enemy whose sweeping beam that aims itself has to charge first, so that it fires straight ahead. */
 function chargesFirst(degreesOff: number): Setup {
-  return both(beamBears(degreesOff), ({ t }) => { t.cfg = withAbility('concord_explorer', 'primary', { chargeTime: 0.5, sweepArc: degrees(60), autoAim: true }); });
+  return both(beamBears(degreesOff), ({ t }) => { t.cfg = withAbility('ragnarok_ark', 'primary', { chargeTime: 0.5, sweepArc: degrees(60), autoAim: true }); });
 }
 /** A Mire Leech's mine this far from us, coming at us at 250. */
 function mineAt(distance: number): Setup {
@@ -602,7 +609,7 @@ test('the forecast of where a bomb goes off stays short, however long the bomb l
 });
 
 test('the computer shields against a beam in either slot of the enemy', () => {
-  const beam = ability(byId('concord_explorer'), 'primary', 'beam'), short = { ...beam, range: 100 };
+  const beam = ability(byId('ragnarok_ark'), 'primary', 'beam'), short = { ...beam, range: 100 };
   const shields = (primary: typeof beam, secondary: typeof beam) => { const at = scene(byId('tomb_scythe')); beamBears(180)(at); at.t.cfg = { ...at.t.cfg, primary, secondary }; return think(at).secondary; };
   assert.deepEqual([shields(beam, short), shields(short, beam), shields(short, short)], [true, true, false]);
 });
@@ -773,7 +780,7 @@ test('the computer shields against a beam in range of itself, wherever the enemy
     const at = scene(byId('tomb_scythe')), { w, s, t } = at;
     t.cfg = byId('red_marlin');
     assert.ok(w.useAbility(t, 'secondary'));
-    beamBears(180, 'concord_explorer', shipAt)(at);
+    beamBears(180, 'ragnarok_ark', shipAt)(at);
     w.arena.placeFrom(w.drones[0], s, fromDegrees(90), decoyAt);
     return think(at).secondary;
   };
@@ -1186,4 +1193,31 @@ test('a pilot does not steer clear of a rock that hangs on a claw, which bumps i
     return left || right;
   };
   assert.deepEqual([dodges(false), dodges(true)], [true, false]);
+});
+
+/** A ship `id` at (0, 1100) facing right, and the others: which ship, on which side, how far off and how many degrees round from its nose. */
+function crowd(id: string, ...others: { id: string; side: number; at: number; degreesOff: number }[]) {
+  const w = new World(exact, [byId(id), ...others.map((o) => byId(o.id))], { seed: 2, sides: [0, ...others.map((o) => o.side)] });
+  w.time = 10;
+  const [s, ...rest] = w.ships;
+  Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+  rest.forEach((o, i) => { w.arena.placeFrom(o, s, fromDegrees(others[i].degreesOff), others[i].at); o.vx = o.vy = 0; });
+  return { w, s, rest };
+}
+
+test('the computer judges a beam that tracks by the shield of the ship it would track, not of the nearest', () => {
+  const burns = (shielded: number) => {
+    const { w, s, rest } = crowd('concord_explorer', { id: 'dominion_wedge', side: 1, at: 200, degreesOff: 80 }, { id: 'dominion_wedge', side: 1, at: 300, degreesOff: 5 });
+    rest[shielded].shield = 3;
+    return new AIPilot(w, s).think().primary;
+  };
+  assert.deepEqual([burns(0), burns(1)], [true, false]);
+});
+
+test('the computer does not shield against a beam that tracks somebody else', () => {
+  const shields = (friendAt: number) => {
+    const { w, rest: [scythe] } = crowd('concord_explorer', { id: 'tomb_scythe', side: 1, at: 300, degreesOff: 14 }, { id: 'dominion_wedge', side: 1, at: friendAt, degreesOff: -14 });
+    return new AIPilot(w, scythe).think().secondary;
+  };
+  assert.deepEqual([shields(200), shields(500)], [false, true]);
 });

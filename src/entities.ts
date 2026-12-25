@@ -86,6 +86,10 @@ export interface Ship extends Body {
   channelAcc: number;
   /** How far a held beam reaches this step (for drawing). */
   channelLength: number;
+  /** How far off the nose a held beam points this step: one that tracks swings to stay on its target. */
+  channelAim: Radians;
+  /** Which way it goes on from there, and how far, if it bounced off something (a bank shot). */
+  channelBounce: { angle: Radians; length: number } | null;
   /** A grapple line this ship fired. */
   tether: Tether | null;
   /** Status effects put on this ship by enemy weapons, in seconds left. */

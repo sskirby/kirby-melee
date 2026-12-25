@@ -15,7 +15,7 @@ import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isLoose, isOwn } from './sim/common.ts';
-import { arcGap, arcsOnTo } from './sim/beams.ts';
+import { arcGap, arcsOnTo, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
@@ -119,6 +119,8 @@ const AREA_STATUS_REACH = 0.9;
 const AREA_PUSH_REACH = 0.8;
 /** A second ability leaves energy for this many shots of the main weapon. */
 const RESERVE_SHOTS = 1.5;
+/** ...and for a held beam, a burn of this many seconds counts as a shot. */
+const SHORT_BURN = 0.5;
 /** Defend ourselves when a shot is this many seconds from hitting: a shield or a stroke of improbability first... */
 const SHIELD_WARNING = 0.3;
 /** ...beams that shoot down every shot in range at once as late, so that they catch more of them... */
@@ -575,8 +577,8 @@ export class AIPilot {
     const dx = w.arena.dx(s, target), dy = w.arena.dy(s, target);
     const distance = hypot(dx, dy);
     // A beam that is charging goes off where the nose points when it's ready, so aim that and not the main gun.
-    // A held beam goes straight ahead, and burns only what it touches: with the enemy in its range (and the energy for it), aim that.
-    const burn = [c.primary, c.secondary].find((a): a is ChannelAbility => a?.type === 'channel' && a.damagePerSecond > 0);
+    // A held beam goes straight ahead (or nearly), and burns only what it touches: with the enemy in its range (and the energy for it), aim that.
+    const burn = [c.primary, c.secondary].find(burns);
     const weapon = s.charging?.ab ?? (burn && this.canHold(burn) && distance < burn.range + target.r ? burn : isWeapon(c.primary) ? c.primary : c.secondary);
 
     let aim = this.leadFor(weapon, target);
@@ -706,7 +708,7 @@ export class AIPilot {
     const other = s.cfg[slot === 'primary' ? 'secondary' : 'primary'];
     // A second ability leaves enough energy for a shot and a half of the main weapon, unless it is there to save us
     // or changes how we fly and hit from then on.
-    const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) && ab.type !== 'transform' ? other.energyCost * RESERVE_SHOTS : 0;
+    const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) && ab.type !== 'transform' ? shotCost(other) * RESERVE_SHOTS : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
     if (affordable && this.burnsAtOnce(ab)) return false;
     if (this.wastedOnShield(slot, ab, sit)) return false;
@@ -780,7 +782,7 @@ export class AIPilot {
         if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
         return guard > ab.chargeTime && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
       case 'channel':
-        return ab.damagePerSecond > 0 && !ab.trail && aimed;
+        return ab.damagePerSecond > 0 && !ab.trail && aimed && !trackedTarget(w, s, ab); // (see wantChannel for one that tracks somebody)
       case 'summon':
         if (ab.drone === 'decoy' || ab.drone === 'leech') return false;
         return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (only boarders pass over a decoy)
@@ -1094,6 +1096,12 @@ export class AIPilot {
     if (!enemy || !this.canHold(ab)) return false;
     // A light wall goes up when the enemy is behind us.
     if (ab.trail) return distance < TRAIL_DISTANCE && sit.noseBeyond(TRAIL_ANGLE);
+    if (ab.damagePerSecond > 0 && ab.trackArc > 0) {
+      // It aims itself at what is in its arc. That may be a drone, which isn't worth the energy.
+      const target = trackedTarget(this.world, s, ab)?.target;
+      if (target) return target.kind === 'ship' ? guardLeft(target) <= 0 : target.type === 'decoy';
+      // With nothing to track (it can't see a cloaked ship, as we may close by) it goes straight ahead.
+    }
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
     // Both grip the enemy itself, never the decoy we may be aiming at.
@@ -1143,7 +1151,7 @@ export class AIPilot {
     const distance = w.arena.distance(s, enemy);
     return (['primary', 'secondary'] as const).some((slot) => {
       const beam = enemy.cfg[slot];
-      if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
+      if (!isBeam(beam) && !burns(beam)) return false;
       const touches = distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance) && ((isBeam(beam) && beam.pierces) || !this.behindAShip(enemy, distance)); // it starts at the enemy's nose
       // (Lightning can also get to us from whatever it hits first.)
       if (!touches && !(isBeam(beam) && this.lightningFinds(enemy, beam))) return false;
@@ -1176,7 +1184,7 @@ export class AIPilot {
 
   /**
    * Would this beam, fired now from an enemy this far off, touch us? Most go where the enemy's nose points,
-   * and one that sweeps covers its arc to each side of it. One that aims itself picks its own target, which may
+   * and one that sweeps, or tracks and has found nobody yet, covers its arc to each side of it. One that aims itself picks its own target, which may
    * be a shot or a drone of ours, with us in the way. (One that charges first does neither, as in `useAbility`.)
    */
   beamBears(enemy: Ship, beam: BeamAbility | ChannelAbility, distance: number): boolean {
@@ -1189,7 +1197,9 @@ export class AIPilot {
     if (instant?.autoAim && !instant.sweepArc) {
       return this.world.autoTargets(enemy, instant).some((target) => target === s || (arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull)));
     }
-    const arc = toRadians(degrees((instant?.sweepArc ?? 0) / 2));
+    const tracked = beam.type === 'channel' ? trackedTarget(this.world, enemy, beam) : null;
+    if (tracked) return tracked.target === s || within(normAngle(toUs - enemy.angle - tracked.aim), hull);
+    const arc = toRadians(degrees((instant?.sweepArc ?? (beam.type === 'channel' ? beam.trackArc : 0)) / 2));
     return within(normAngle(toUs - enemy.angle), Math.max(BEAM_THREAT_AIM, arc + hull));
   }
 
@@ -1261,8 +1271,8 @@ function harmReach(p: Projectile): number {
   return Math.max(NEAR_MISS_MARGIN, p.triggerRadius, p.explode?.radius ?? 0, p.zone?.radius ?? 0, p.flak?.radius ?? 0, p.well?.radius ?? 0);
 }
 
-function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility {
-  return !!ab && (ab.type === 'beam' || (ab.type === 'projectile' && !ab.triggerRadius));
+function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility | ChannelAbility {
+  return !!ab && (ab.type === 'beam' || burns(ab) || (ab.type === 'projectile' && !ab.triggerRadius));
 }
 
 /** This ship's storm, if it throws one. */
@@ -1277,6 +1287,16 @@ function stormOf(s: Ship): ProjectileAbility | undefined {
  */
 function isDefence(ab: Ability): boolean {
   return (ab.type === 'area' && !!ab.subvert) || (ab.type === 'buff' && !!ab.zeroVelocity) || (ab.type === 'teleport' && ab.destination !== 'behindEnemy');
+}
+
+/** Is this a held beam that burns? */
+function burns(ab: Ability | undefined): ab is ChannelAbility {
+  return ab?.type === 'channel' && ab.damagePerSecond > 0;
+}
+
+/** The energy one shot of this weapon takes, or a short burn with a held beam. */
+function shotCost(ab: Ability): number {
+  return ab.type === 'channel' ? ab.drainPerSecond * SHORT_BURN : ab.energyCost;
 }
 
 function isBeam(ab: Ability | undefined): ab is BeamAbility {

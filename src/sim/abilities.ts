@@ -11,7 +11,7 @@ import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type Ju
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
-import { fireBeam, inRange, autoTargets } from './beams.ts';
+import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -291,7 +291,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   if (held && s.energy < cost) s.ranDry[slot] = true;
   if (!held || s.ranDry[slot]) return;
   world.useEnergy(s, cost);
-  if (!running) s.wallLast = null; // a wall starts afresh
+  if (!running) s.wallLast = s.channelBounce = null; // a wall and a bank shot start afresh
   s.channel = ab;
   if (slot === 'secondary') layMine(world, s);
   s.tractorTarget = null;
@@ -300,7 +300,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   else tractor(world, s, ab);
 }
 
-/** A held beam burns whatever is in front of the ship, as long as it is held. */
+/** A held beam burns whatever is in front of the ship, as long as it is held. One that tracks (trackArc) swings to stay on an enemy there. */
 function burn(world: World, s: Ship, ab: ChannelAbility): void {
   if (s.cloak > 0) afterTurns(world, () => decloak(world, s));
   // Damage is paid out in whole crew as it builds up. What is left over on release counts
@@ -309,8 +309,15 @@ function burn(world: World, s: Ship, ab: ChannelAbility): void {
   const whole = Math.floor(s.channelAcc);
   s.channelAcc -= whole;
   const { type: _, ...beam } = ab;
-  // It is drawn as a projector unless it says otherwise, so it hits as wide as one.
-  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? 'projector', damage: 1 }, s.angle, { mult: whole, emit: false });
+  s.channelAim = trackedTarget(world, s, ab)?.aim ?? radians(0);
+  let bounced = false;
+  const onBounce = (angle: Radians, length: number) => {
+    bounced = true;
+    // (The same object for as long as it bounces, which is what is drawn between steps.)
+    s.channelBounce = Object.assign(s.channelBounce ?? {}, { angle, length });
+  };
+  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? HELD_LOOK, damage: 1 }, turned(s.angle, s.channelAim), { mult: whole, emit: false, onBounce });
+  if (!bounced) s.channelBounce = null;
 }
 
 /** The enemy an ability of `s` that seeks one out, starting `from` a point, finds: none while it is cloaked. */

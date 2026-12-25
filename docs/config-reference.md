@@ -137,7 +137,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 
 ### `channel`
 
-Works while the key is held, draining energy every second, and cuts out when the battery is empty until it has charged up a little (`combat.heldRestartSeconds` in `config/game.json`). It locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag); with damagePerSecond it is a beam that burns whatever is in front; with trail it lays a light wall behind the ship. A ship with one in each slot works one at a time: the primary's, while both keys are held.
+Works while the key is held, draining energy every second, and cuts out when the battery is empty until it has charged up a little (`combat.heldRestartSeconds` in `config/game.json`). It locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag); with damagePerSecond it is a beam that burns whatever is in front, and with trackArc too it swings to stay on an enemy there; with trail it lays a light wall behind the ship. A ship with one in each slot works one at a time: the primary's, while both keys are held.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -148,11 +148,12 @@ Works while the key is held, draining energy every second, and cuts out when the
 | `drainPerSecond` | `5` | Energy it uses per second while held. |
 | `range` | `350` | How far it reaches. |
 | `damagePerSecond` | `0` | Makes it a held beam that burns whatever is in front of the ship, this much per second. |
+| `trackArc` | `0` | With damagePerSecond: the beam swings to stay on the nearest enemy ship or decoy (or else drone) in range within this many degrees at the front of the ship, half to each side of the nose. Something in between still stops it. 0 = always straight ahead. |
 | `pullForce` | `8000` | How hard it pulls the locked-on enemy toward the ship. |
 | `drag` | `0` | How much of the locked-on enemy's speed it bleeds off. |
 | `trail` |  | Lays a light wall behind the ship instead: { duration (s), damage, spacing }. |
 | `width` | `4` | How thick it is drawn. |
-| `look` |  | How it is drawn: tractor, web or projector. |
+| `look` |  | How it is drawn: tractor, web, projector or phaser. |
 
 ### `shield`
 
@@ -678,8 +679,8 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].fit.swing` | The aim of the main gun swings from side to side in a sine wave, a step with each volley. The first goes straight. An upgrade with it isn't offered to a ship whose main gun has no aim to swing, such as knives that circle the ship. |
 | `upgrades[].fit.swing.angle` | How far to each side it swings, in degrees. |
 | `upgrades[].fit.swing.shots` | How many volleys (or beams) it takes to swing to both sides and back. |
-| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body. A shot that has bounced can't hurt the ship that fired it. Mines, held beams and shots that open a storm or a gravity well do not. |
-| `upgrades[].fit.bankShot.bounces` | How many times a shot can do that. A beam does it once. |
+| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body. A shot that has bounced can't hurt the ship that fired it. Mines, tractor beams, and shots that open a storm or a gravity well do not. |
+| `upgrades[].fit.bankShot.bounces` | How many times a shot can do that. A beam does it once, a held one for as long as it is held. |
 | `upgrades[].fit.mineLayer` | Using the special leaves a mine behind the ship, which hangs where it was laid. |
 | `upgrades[].fit.mineLayer.damage` | Crew a mine kills on each enemy ship or drone near it when it goes off. |
 | `upgrades[].fit.mineLayer.triggerRadius` | How near an enemy sets it off, and how far it reaches. |

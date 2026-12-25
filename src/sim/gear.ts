@@ -63,8 +63,8 @@ export function swing(s: Ship, ab: Ability): Radians {
 
 // ---------------------------------------------------------------- bank shots
 
-/** Whether an ability's shots can bank: beams, and shots that don't lie in wait, come back on a chain or open something where they stop. */
-export const canBank = (ab: Ability): boolean => ab.type === 'beam' || (ab.type === 'projectile' && !ab.tether && !ab.triggerRadius && !ab.well && !ab.zone && ab.spawnAt !== 'enemy');
+/** Whether an ability's shots can bank: beams, held ones too, and shots that don't lie in wait, come back on a chain or open something where they stop. */
+export const canBank = (ab: Ability): boolean => ab.type === 'beam' || (ab.type === 'channel' && ab.damagePerSecond > 0 && !ab.trail) || (ab.type === 'projectile' && !ab.tether && !ab.triggerRadius && !ab.well && !ab.zone && ab.spawnAt !== 'enemy');
 
 /**
  * Whether a shot banks off this body. What goes through rocks still does, as does breaking them with a bomb made for that:

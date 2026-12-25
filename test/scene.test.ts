@@ -157,8 +157,9 @@ test('each beam, held beam and cable draws and is cleared', async () => {
     return { effects: effects > 0 && r.effects.length === 0, held: view.held.group.visible, chain: view.chain.mesh.visible };
   };
   // One ship per kind of path: straight laser, lightning, tendril, sweep.
-  for (const ship of ['concord_explorer', 'psion_arbiter', 'mire_leech', 'umbral_weaver']) assert.equal(fire(ship, 'primary', 3).effects, true, ship);
+  for (const ship of ['ragnarok_ark', 'psion_arbiter', 'mire_leech', 'umbral_weaver']) assert.equal(fire(ship, 'primary', 3).effects, true, ship);
   for (const ship of ['dominion_wedge', 'stasis_warden', 'zealot_lantern']) assert.equal(fire(ship, 'secondary', 10).held, true, ship);
+  assert.equal(fire('concord_explorer', 'primary', 10).held, true);
   assert.equal(fire('scrap_krusha', 'secondary', 40).chain, true);
   const w = fight(k, ['grid_lightjet', 'formic_breaker'], 1);
   k.keys.player = (h: number) => (h === 0 ? { ...NO_KEYS, secondary: true, thrust: true } : NO_KEYS);
