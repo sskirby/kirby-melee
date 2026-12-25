@@ -932,16 +932,19 @@ test('a held beam is drawn up to the hull it burns, not to the edge of the circl
   near(end(3).x, t.x - t.r, 1, 'a shield stops it at its bubble');
 });
 
-test('an instant beam and its sparks reach the hull it hits', async () => {
+for (const what of ['hit', 'deflect', 'impact'] as const) test(`an instant beam and its sparks reach the hull it strikes: ${what}`, async () => {
   const { w, r } = await fighting(['ragnarok_ark', 'dominion_wedge']), [s, t] = w.ships;
   Object.assign(s, { x: 700, y: 540, vx: 0, vy: 0, angle: 0 });
   Object.assign(t, { x: 940, y: 540, vx: 0, vy: 0, angle: Math.PI / 2 });
   r.runOn(w, 1 / 60);
   const sparks: number[] = [], spawn = r.spawnParticles.bind(r);
   r.spawnParticles = (x, ...rest) => { sparks.push(x); spawn(x, ...rest); };
+  if (what === 'deflect') t.invuln = 9;
   use(w, s, 'primary');
-  const events = w.drainEvents().filter((e) => e.type === 'beam' || e.type === 'hit');
-  assert.deepEqual(events.map((e) => e.type).sort(), ['beam', 'hit']);
+  const events = w.drainEvents().filter((e) => e.type === 'beam' || e.type === 'hit' || e.type === 'deflect');
+  // (A decoy is struck with an 'impact', which carries the same.)
+  if (what === 'impact') for (const e of events) if (e.type === 'hit') Object.assign(e, { type: 'impact', color: '#ffffff' });
+  assert.deepEqual(events.map((e) => e.type).sort(), ['beam', what].sort());
   r.handleEvents(events, w);
   const { obj } = r.effects.at(-1)!, tip = obj.localToWorld(obj.children.at(-1)!.position.clone()), { hull } = r.shipView(t.id)!;
   assert.ok(covers(hull, tip.x + 1, tip.y) && !covers(hull, tip.x - 1, tip.y), `ends at ${tip.x}`);

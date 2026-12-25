@@ -42,7 +42,7 @@ import { apart, crowdRoom, duelRoom, edgeSpot, follow, followWorld, heldBy, isCr
 import { FULL_TURN, fromDegrees, type Radians } from './angles.ts';
 import { fightColors } from './sides.ts';
 import type { PowerUp, Ship, SimEvent, World } from './sim.ts';
-import type { BeamLine, Point } from './entities.ts';
+import type { BeamLine, HitBy, Point } from './entities.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
@@ -513,9 +513,8 @@ export class Renderer {
           this.explode(e, world);
           break;
         case 'hit': {
-          // A beam hits at the edge of the ship's circle: its sparks fly from the hull, where it is drawn to end.
-          const beam = e.by?.beam, on = beam ? this.beamLength(beam) - beam.length : 0, angle = beam?.angle ?? 0;
-          this.spawnParticles(e.x + Math.cos(angle) * on, e.y + Math.sin(angle) * on, 10 + e.amount * 6, '#ffcf8a', 120, 0.45);
+          const { x, y } = this.struckAt(e);
+          this.spawnParticles(x, y, 10 + e.amount * 6, '#ffcf8a', 120, 0.45);
           this.shakeAtLeast(Math.min(6, e.amount * 1.5));
           this.shipView(e.id)?.hit(e.amount, e.by?.look === 'beam');
           break;
@@ -524,13 +523,16 @@ export class Renderer {
           if (world.ships.some((s) => s.id === e.id && this.ownSeats.has(s.player))) this.shipView(e.id)?.refuse();
           break;
         case 'deflect': {
+          const { x, y } = this.struckAt(e);
           const s = world.ships.find((sh) => sh.id === e.id);
-          this.spawnParticles(e.x, e.y, 14, (s && ((s.shield > 0 && abilityOfType(s.cfg, 'shield')) || s.cfg.secondary)?.color) ?? '#88bbff', 140, 0.4);
+          this.spawnParticles(x, y, 14, (s && ((s.shield > 0 && abilityOfType(s.cfg, 'shield')) || s.cfg.secondary)?.color) ?? '#88bbff', 140, 0.4);
           break;
         }
-        case 'impact':
-          this.spawnParticles(e.x, e.y, 8, e.color, 80, 0.35);
+        case 'impact': {
+          const { x, y } = this.struckAt(e);
+          this.spawnParticles(x, y, 8, e.color, 80, 0.35);
           break;
+        }
         case 'fizzle':
           this.spawnParticles(e.x, e.y, 3, e.color, 30, 0.25);
           break;
@@ -658,6 +660,14 @@ export class Renderer {
     return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), arena: this.arena, toHull: (...a) => this.toHull(...a) };
   }
   _fxHost?: FxHost;
+
+  /** Where the sparks of something struck fly from. A beam strikes at the edge of a thing's circle: they fly from the hull, where the beam is drawn to end. */
+  private struckAt({ x, y, by }: Point & { by?: HitBy }): Point {
+    const beam = by?.beam;
+    if (!beam) return { x, y };
+    const on = this.beamLength(beam) - beam.length;
+    return { x: x + Math.cos(beam.angle) * on, y: y + Math.sin(beam.angle) * on };
+  }
 
   /** How long to draw a beam that was fired. */
   beamLength({ on, x, y, angle, length }: BeamLine): number { return this.toHull(on?.id, x, y, angle, length, on); }
