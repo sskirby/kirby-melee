@@ -250,6 +250,14 @@ test('the flagship has any number of escorts between the least and the most', ()
   assert.deepEqual([...new Set(numbers)].sort(), [1, 2, 3]);
 });
 
+test('a ship tweaked to have half a crew member can be built, and the campaign goes on later', () => {
+  const c = there(), odd = ships.map((s) => (s.id === swarm.id ? { ...s, crew: 7.5 } : s)), tweaked = parseCampaign(JSON.stringify(c.state), c.rules, odd)!;
+  tweaked.state.crew = tweaked.state.metal = 100;
+  assert.ok(tweaked.build(swarm.id));
+  assert.equal(tweaked.state.crew, 92.5);
+  assert.ok(parseCampaign(JSON.stringify(tweaked.state), c.rules, ships));
+});
+
 test('a ship that has room for fewer people since the campaign was kept is full, no more', () => {
   const c = there(), smaller = ships.map((s) => (s.id === swarm.id ? { ...s, crew: 5 } : s));
   assert.deepEqual(parseCampaign(JSON.stringify(c.state), c.rules, smaller)!.state.fleet.map((s) => s.crew), [5, raider.crew]);
@@ -328,7 +336,7 @@ test('a kept campaign that makes no sense is refused', () => {
   for (const text of [null, '', '{', '7', '[]', '{}']) assert.equal(parseCampaign(text, r, ships), null, String(text));
   for (const key of Object.keys(state) as (keyof CampaignState)[]) assert.equal(parseCampaign(JSON.stringify(without(state, key)), r, ships), null, `without ${key}`);
   for (const wrong of [
-    { version: 2 }, { metal: -1 }, { crew: 1.5 }, { alarm: 'x' }, { ark: { row: 99, col: 0 } }, { fleet: [{ id: 'nobody', crew: 1 }] }, { fleet: [{ id: 'iron_swarm', crew: 0 }] },
+    { version: 2 }, { metal: -1 }, { crew: -0.5 }, { crew: '5' }, { alarm: 'x' }, { ark: { row: 99, col: 0 } }, { fleet: [{ id: 'nobody', crew: 1 }] }, { fleet: [{ id: 'iron_swarm', crew: 0 }] },
     { blueprints: ['nobody'] }, { seen: [9999] }, { noticed: [1] }, { places: [{ ...state.places[0], kind: 'gone' }] }, { places: [{ ...state.places[0], guards: [] }] },
     { over: 'maybe' }, { battle: { option: 4 } }, { battle: 'flagship', fleet: [] },
   ]) assert.equal(parse(wrong), null, JSON.stringify(wrong));

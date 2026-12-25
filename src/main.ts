@@ -594,6 +594,8 @@ export class Game extends MatchFlow {
     this.setOverlay('over');
   }
 
+  clearFight(): void { this.renderer.reset(); }
+
   /** Show another world of the same match. */
   switchWorld(world: World): void {
     this.world = world;

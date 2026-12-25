@@ -209,7 +209,10 @@ test('the alarm full and no ship left: the ark is lost without a battle', async 
   const { state } = p.game.campaign!;
   Object.assign(state, { alarm: c.rules.alarm.max, fleet: [] });
   p.game.render();
+  let cleared = false;
+  p.game.renderer.reset = () => { cleared = true; };
   p.press('Enter');
+  assert.ok(cleared, 'the ships of the last battle are gone from behind the result');
   assert.match(p.text('over'), /^The ark is lost/);
   assert.doesNotMatch(p.text('over'), /Your fleet|Watch replay/);
   assert.deepEqual([p.game.world, cues.at(-1)], [null, 'over.loss']);
@@ -255,9 +258,14 @@ test('a campaign that the rules in use don\'t allow stays kept, and the menu say
   const { p } = await campaign(), { game } = p, text = localStorage.getItem(KEPT), own = game.config;
   game.showMenu();
   play(p, { ...own, campaign: { ...own.campaign, map: { ...own.campaign.map, width: 15 } } });
-  assert.match(p.text('campaign-panel'), /doesn't fit the ships and rules in use now\. It stays kept/);
+  assert.match(p.text('campaign-panel'), /doesn't fit the ships and rules in use now\. It stays kept, but the game has changed/);
+  game.tweaks = { ...game.tweaks, saved: 1 };
+  game.render();
+  assert.match(p.text('campaign-panel'), /goes on with the tweaks you had then/);
   p.tick(60);
+  const demo = game.world;
   p.press('Enter');
+  assert.equal(game.world, demo, 'the fight behind the menu goes on');
   assert.deepEqual([game.overlay, localStorage.getItem(KEPT)], ['menu', text]);
   play(p, own);
   assert.match(p.text('campaign-panel'), /Turn 1\. 3 ships/);
@@ -325,12 +333,22 @@ test('the map fits its room, and the hex under the pointer is the one drawn ther
     const size = mapSize(map, room);
     assert.ok(size.width >= room.width && size.height >= room.height);
     for (const h of hexesOf(map)) {
-      const { x, y } = placeOf(h, size);
-      assert.ok(x > 0 && x < size.width && y > 0 && y < size.height);
-      assert.deepEqual(hexAt(map, size, x + size.hex * 0.4, y - size.hex * 0.4), h);
+      const { x, y, hex, flat } = placeOf(h, size);
+      assert.ok(x - hex * 0.8 > 0 && x + hex * 0.8 < size.width && y - hex * flat > 0 && y + hex * flat < size.height);
+      for (const [dx, dy] of [[0, 0], [0.4, -0.4], [-0.7, 0], [0, 0.8]]) assert.deepEqual(hexAt(map, size, x + dx * hex, y + dy * hex * flat), h);
     }
     assert.equal(hexAt(map, size, -size.hex, 0), null);
   }
+});
+
+test('the map lies tilted: its far side is smaller and flatter, its rows closer together and level', () => {
+  const size = mapSize({ width: 14, height: 9 }, { width: 940, height: 620 }), at = (row: number, col = 0) => placeOf({ row, col }, size);
+  for (let row = 1; row < 9; row++) assert.ok(at(row).hex > at(row - 1).hex && at(row).flat > at(row - 1).flat && at(row).flat < 1);
+  for (let row = 2; row < 9; row++) assert.ok(at(row).y - at(row - 1).y > at(row - 1).y - at(row - 2).y);
+  assert.equal(at(4, 0).y, at(4, 13).y);
+  // What is in line on the map is in line on screen.
+  const [a, b, c] = [at(0, 2), at(4, 2), at(8, 2)];
+  assert.ok(Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) < 1e-6);
 });
 
 test('the ark points where it goes on the map, straight up too', () => {

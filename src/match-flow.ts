@@ -256,6 +256,8 @@ export abstract class MatchFlow {
   }
   /** `world` is a new fight, about to be shown. */
   abstract fightReady(world: World): void;
+  /** Take the last fight off the screen: what comes has none. */
+  abstract clearFight(): void;
   /** Something happened in the fight on screen. */
   abstract happened(ev: SimEvent, world: World): void;
   /** A duel of a match was fought to the end; the ships began it with `crewStart` percent of their crews. */
@@ -320,8 +322,8 @@ export abstract class MatchFlow {
     return !!this.online && this.state === 'playing' && this.online.waitShown > 0;
   }
 
-  /** For reports: whether the rules, ships or teams played with are tweaked. */
-  get fightTweaked(): 'yes' | 'no' { return this.tweaksInUse ? 'yes' : 'no'; }
+  /** For reports: whether the rules, ships or teams played with are tweaked, or those of the campaign in one. */
+  get fightTweaked(): 'yes' | 'no' { return this.tweaksInUse || (this.mode === 'campaign' && this.tweaks.files?.['config/campaign.json']) ? 'yes' : 'no'; }
 
   /** A ship id that is known to exist (picked from this config's own list). */
   ship(id: string): ShipConfig {
@@ -1084,7 +1086,7 @@ export abstract class MatchFlow {
   }
 
   /** Are runs kept in the list of best runs? Not with tweaked rules or ships: they could be made as easy as you like. */
-  get keepsRuns(): boolean { return this.fightTweaked === 'no'; }
+  get keepsRuns(): boolean { return !this.tweaksInUse; }
 
   private saveRun({ base, points, won, length, upgrades, repairs }: GauntletRun): void {
     if (!won || !this.keepsRuns) return;
@@ -1151,7 +1153,11 @@ export abstract class MatchFlow {
   /** To the map: of the campaign under way, or of a new one if there is none or it is over. */
   private openCampaign(seed?: number): void {
     this.readCampaign(); // (it may have gone on in another tab)
-    if (this.campaignUnfit) { this.showMenu(); return; } // which says so
+    if (this.campaignUnfit) { // which the menu says
+      if (this.state !== 'menu') this.showMenu();
+      else this.render();
+      return;
+    }
     if (!this.keptCampaign || this.keptCampaign.state.over) { this.newCampaign(seed); return; }
     this.showMap(this.keptCampaign);
   }
@@ -1222,6 +1228,7 @@ export abstract class MatchFlow {
     countEvent(`campaign/${state.over}`);
     this.state = 'over';
     this.world = this.recording = this.resultWorld = null; // (there is no fight to look at)
+    this.clearFight();
     this.fightNames = NO_NAMES;
     this.setOverlay('over');
     this.playResult(resultCue([1], [0]));

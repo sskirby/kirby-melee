@@ -1,4 +1,4 @@
-// Paints the campaign's map: the galaxy under a grid of hexes, dark cloud over what is unexplored, and every place the
+// Paints the campaign's map: the galaxy under a grid of hexes that lies tilted, its far side smaller, dark cloud over what is unexplored, and every place the
 // player knows of with its name and the fact that matters written on it. It draws on a canvas of its own with the plain
 // 2D context, and only when something changed. What the pictures show: src/portraits.ts and src/skygen.ts.
 // src/campaign-ui.tsx puts it on the page.
@@ -25,10 +25,14 @@ export interface MapView {
   portraits: Portraits;
 }
 
-/** The least size of a hex, in CSS pixels from its middle to a corner: a finger has to hit it, and its words to fit. A map that needs more room than there is can be scrolled. */
-const LEAST_HEX = 23;
-/** Around the map, in hexes. */
-const MARGIN = 0.35;
+/** The least size of a hex, in CSS pixels from its middle to a corner: a finger has to hit it, and its words to fit. (At the front, where the map is largest.) A map that needs more room than there is can be scrolled. */
+const LEAST_HEX = 27;
+/** Around the map, in hexes, and what more there is above it for what stands on the farthest row. */
+const MARGIN = 0.35, HEADROOM = 0.35;
+/** How large the far side is drawn, the near one being 1, and how much of its depth the tilt leaves. */
+const FAR = 0.78, TILT = 0.92;
+/** How far above its hex a thing hovers, in hexes, which its shadow shows. */
+const HOVER = 0.16;
 /** How fast fog goes and the ark flies, as the rate of `approach`. */
 const RATE = 5;
 /** How many rows of pixels the sky is painted in: it is small, and dimmed. */
@@ -39,33 +43,45 @@ const OURS = '#5fd68a', DANGER = '#ff9a80', GOODS = '#ffd27a', REACH = '#7fbeff'
 const TONES = { ours: OURS, danger: DANGER, goods: GOODS } as const;
 
 export interface MapSize {
+  /** The size of a hex in the front row. */
   hex: number;
   width: number;
   height: number;
   /** Where the hexes start: they are in the middle of a room with some to spare. */
-  left: number;
   top: number;
+  /** How many hexes' sizes the map is across and deep, before it is tilted. */
+  across: number;
+  deep: number;
 }
+
+/** A spot on the tilted map, in CSS pixels, with the size of a hex there and how flat what lies on the map looks. */
+export interface Spot { x: number; y: number; hex: number; flat: number }
 
 /** How big the map is drawn in this much room: all of it, or more, which can be scrolled. */
-export function mapSize({ width: across, height: down }: { width: number; height: number }, room: { width: number; height: number }): MapSize {
-  const wide = Math.sqrt(3) * (across + 0.5) + 2 * MARGIN, high = 1.5 * down + 0.5 + 2 * MARGIN;
-  const hex = Math.max(LEAST_HEX, Math.min(room.width / wide, room.height / high));
-  const width = Math.max(room.width, Math.floor(hex * wide)), height = Math.max(room.height, Math.floor(hex * high));
-  return { hex, width, height, left: (width - hex * wide) / 2, top: (height - hex * high) / 2 };
+export function mapSize(map: { width: number; height: number }, room: { width: number; height: number }): MapSize {
+  const across = Math.sqrt(3) * (map.width + 0.5) + 2 * MARGIN, deep = 1.5 * map.height + 0.5 + 2 * MARGIN, high = deep * FAR * TILT + HEADROOM;
+  const hex = Math.max(LEAST_HEX, Math.min(room.width / across, room.height / high));
+  const width = Math.max(room.width, Math.floor(hex * across)), height = Math.max(room.height, Math.floor(hex * high));
+  return { hex, width, height, across, deep, top: (height - hex * high) / 2 + hex * HEADROOM };
 }
 
-/** Where a hex's middle is on the map, in CSS pixels. */
-export const placeOf = (h: Hex, size: MapSize): { x: number; y: number } => spotOf(hexCentre(h), size);
+/** Where a hex's middle is on the map. */
+export const placeOf = (h: Hex, size: MapSize): Spot => spotOf(hexCentre(h), size);
 
-/** The same for a spot between hexes. */
-const spotOf = ({ x, y }: { x: number; y: number }, { hex, left, top }: MapSize) => ({ x: left + (x + Math.sqrt(3) / 2 + MARGIN) * hex, y: top + (y + 1 + MARGIN) * hex });
+/** The same for a spot between hexes. Straight lines stay straight, as on a table seen from its near side. */
+function spotOf({ x, y }: { x: number; y: number }, { hex, width, top, across, deep }: MapSize): Spot {
+  const down = (y + 1 + MARGIN) / deep, scale = FAR / (1 - (1 - FAR) * down);
+  return { x: width / 2 + (x + Math.sqrt(3) / 2 + MARGIN - across / 2) * scale * hex, y: top + down * scale * deep * FAR * TILT * hex, hex: scale * hex, flat: scale * TILT };
+}
 
 /** The hex at a spot on the map, or null outside it. */
 export function hexAt(map: { width: number; height: number }, size: MapSize, x: number, y: number): Hex | null {
-  let best: Hex | null = null, least = size.hex;
+  // spotOf the other way round
+  const { hex, width, top, across, deep } = size, far = (y - top) / (deep * FAR * TILT * hex), down = far / (FAR + (1 - FAR) * far), scale = FAR / (1 - (1 - FAR) * down);
+  const flat = { x: (x - width / 2) / (scale * hex) + across / 2 - Math.sqrt(3) / 2 - MARGIN, y: down * deep - 1 - MARGIN };
+  let best: Hex | null = null, least = 1;
   for (const h of hexesOf(map)) {
-    const at = placeOf(h, size), d = Math.hypot(at.x - x, at.y - y);
+    const at = hexCentre(h), d = Math.hypot(at.x - flat.x, at.y - flat.y);
     if (d < least) { least = d; best = h; }
   }
   return best;
@@ -79,7 +95,7 @@ export function headingTo(from: { x: number; y: number }, to: { x: number; y: nu
 
 export class MapPainter {
   private readonly canvas: HTMLCanvasElement;
-  private size: MapSize = { hex: LEAST_HEX, width: 1, height: 1, left: 0, top: 0 };
+  private size: MapSize = mapSize({ width: 1, height: 1 }, { width: 1, height: 1 });
   private view: MapView | null = null;
   /** How far each hex is uncovered on screen, 0 to 1, and where the ark is on its way: in units of hexes. */
   private uncovered: number[] = [];
@@ -109,7 +125,7 @@ export class MapPainter {
     const first = this.view?.campaign !== view.campaign;
     this.view = view;
     const goal = hexCentre(view.campaign.state.ark);
-    this.ark.turn = first ? QUARTER_TURN : headingTo(this.goal, goal) ?? this.ark.turn;
+    this.ark.turn = first ? QUARTER_TURN : headingTo(spotOf(this.goal, this.size), spotOf(goal, this.size)) ?? this.ark.turn;
     if (first) this.settle();
     this.goal = goal;
     this.paintSky(view);
@@ -167,9 +183,9 @@ export class MapPainter {
   // -------------------------------------------------------------- painting
 
   private paint(): void {
-    const g = this.canvas.getContext('2d'), { view, size: { hex: s, width, height } } = this;
+    const g = this.canvas.getContext('2d'), { view, size, size: { width, height } } = this;
     if (!g || !view) return;
-    const { campaign: c, cursor } = view, { state } = c, hexes = hexesOf(c.rules.map), at = (h: Hex) => placeOf(h, this.size);
+    const { campaign: c, cursor } = view, { state } = c, hexes = hexesOf(c.rules.map), at = (h: Hex) => placeOf(h, size);
     const ratio = this.canvas.width / width;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.fillStyle = EMPTY_SPACE;
@@ -183,38 +199,39 @@ export class MapPainter {
     this.paintCloud(g, hexes);
 
     hexes.forEach((h, i) => {
-      const reach = c.canMove(h), boss = sameHex(h, state.flagship), { x, y } = at(h);
-      outline(g, x, y, s * 0.97);
+      const reach = c.canMove(h), boss = sameHex(h, state.flagship);
+      outline(g, h, size, 0.97);
       if (reach || boss) { g.fillStyle = boss ? 'rgba(255,90,70,0.2)' : 'rgba(95,168,255,0.12)'; g.fill(); }
       g.strokeStyle = reach ? REACH : `rgba(190,210,255,${0.09 + 0.22 * this.uncovered[i]})`;
       g.lineWidth = reach ? 1.6 : 1;
       g.stroke();
     });
-    const chosen = at(cursor);
-    outline(g, chosen.x, chosen.y, s * 0.9);
+    outline(g, cursor, size, 0.9);
     g.strokeStyle = GOODS;
     g.lineWidth = 2.5;
     g.stroke();
 
-    state.places.forEach((place, i) => {
-      const { x, y } = at(place);
-      if (c.isSeen(place)) this.paintPlace(g, place, i, x, y);
+    for (const place of [...state.places].sort((a, b) => a.row - b.row)) { // (what is nearer goes over what is behind it)
+      const spot = at(place), { x, y, hex: s } = spot;
+      if (c.isSeen(place)) this.paintPlace(g, place, spot);
       else if (c.isNoticed(place)) write(g, '?', x, y + s * 0.28, s * 0.85, GOODS, true);
-    });
+    }
     const home = at(state.flagship);
-    picture(g, view.portraits.ship(c.flagship), home.x, home.y, s * 1.6, -QUARTER_TURN);
-    write(g, 'Flagship', home.x, home.y + s * 0.82, s * 0.32, DANGER, true);
+    shadow(g, home, 0.6);
+    picture(g, view.portraits.ship(c.flagship), home.x, home.y - home.hex * HOVER, home.hex * 1.6, -QUARTER_TURN);
+    write(g, 'Flagship', home.x, home.y + home.hex * 0.82, home.hex * 0.32, DANGER, true);
 
     // (In the corner of a place it is at, which stays in sight.)
-    const ark = spotOf(this.ark, this.size), own = c.rules.ark.ship, look = view.ships.find((q) => q.id === own);
-    glow(g, ark.x, ark.y, s * 1.1, 'rgba(95,168,255,0.45)');
-    if (look) picture(g, view.portraits.ship(look), ark.x, ark.y, s * 1.5, this.ark.turn);
+    const ark = spotOf(this.ark, size), { hex: s } = ark, own = c.rules.ark.ship, look = view.ships.find((q) => q.id === own);
+    onMap(g, ark, () => glow(g, s * 1.1, 'rgba(95,168,255,0.45)'));
+    shadow(g, ark, 0.55);
+    if (look) picture(g, view.portraits.ship(look), ark.x, ark.y - s * HOVER, s * 1.5, this.ark.turn);
     if (!c.placeAt(state.ark)) write(g, 'Ark', ark.x, ark.y + s * 0.88, s * 0.34, '#bfe0ff', true);
   }
 
   /** Dark cloud with soft edges over what is unexplored. */
   private paintCloud(g: CanvasRenderingContext2D, hexes: Hex[]): void {
-    const { hex: s, width, height } = this.size, cloud = document.createElement('canvas');
+    const { width, height } = this.size, cloud = document.createElement('canvas');
     cloud.width = width / 2; // (soft anyway)
     cloud.height = height / 2;
     const q = cloud.getContext('2d');
@@ -226,22 +243,23 @@ export class MapPainter {
     hexes.forEach((h, i) => {
       const seen = this.uncovered[i];
       if (seen <= 0) return;
-      const { x, y } = placeOf(h, this.size), reach = s * 1.75;
-      const hole = q.createRadialGradient(x, y, 0, x, y, reach);
+      const spot = placeOf(h, this.size), reach = spot.hex * 1.75, hole = q.createRadialGradient(0, 0, 0, 0, 0, reach);
       hole.addColorStop(0, `rgba(0,0,0,${seen})`);
       hole.addColorStop(0.45, `rgba(0,0,0,${seen * 0.85})`);
       hole.addColorStop(1, 'rgba(0,0,0,0)');
       q.fillStyle = hole;
-      q.fillRect(x - reach, y - reach, reach * 2, reach * 2);
+      onMap(q, spot, () => q.fillRect(-reach, -reach, reach * 2, reach * 2));
     });
     g.drawImage(cloud, 0, 0, width, height);
   }
 
-  private paintPlace(g: CanvasRenderingContext2D, place: Place, i: number, x: number, y: number): void {
-    const { campaign: c, portraits, game, ships } = this.view!, { hex: s } = this.size, kind = c.kindOf(place), here = sameHex(place, c.state.ark);
+  private paintPlace(g: CanvasRenderingContext2D, place: Place, spot: Spot): void {
+    const { campaign: c, portraits, game, ships } = this.view!, { x, hex: s } = spot, y = spot.y - s * HOVER, kind = c.kindOf(place), here = sameHex(place, c.state.ark);
     // (The number of a place changes when another is used up, its spot on the map doesn't.)
     const own = c.state.seed % 1000 + place.row * 31 + place.col * 7, ship = (id?: string) => { const cfg = ships.find((q) => q.id === id); return cfg ? portraits.ship(cfg) : null; };
     const wreck = c.rules.dominion[own % Math.max(1, c.rules.dominion.length)];
+    if (place.held) onMap(g, spot, () => { g.beginPath(); g.arc(0, 0, s * 0.74, 0, FULL_TURN); g.strokeStyle = OURS; g.lineWidth = 2; g.stroke(); });
+    shadow(g, spot, 0.5);
     if (here) g.globalAlpha = 0.55; // the ark is over it
     if (kind.look === 'planet') picture(g, portraits.planet(game, own, kind.planet), x, y, s * 1.35);
     else if (kind.look === 'mine') for (const [k, dx, dy, big] of [[0, -0.3, -0.05, 0.72], [1, 0.32, 0.14, 0.6], [2, 0.1, -0.42, 0.42]] as const) picture(g, portraits.rock(own + k), x + dx * s, y + dy * s, big * s, own + k);
@@ -249,10 +267,9 @@ export class MapPainter {
     else if (kind.look === 'wrecks') for (const [k, dx, dy] of [[0, -0.32, -0.12], [1, 0.3, 0.2], [2, 0.12, -0.36]] as const) { g.globalAlpha = here ? 0.35 : 0.6; picture(g, ship(c.rules.dominion[(own + k) % Math.max(1, c.rules.dominion.length)]), x + dx * s, y + dy * s, s * 0.62, own + k * 2); }
     else guardsOf(c, place).slice(0, 2).forEach((id, k) => picture(g, ship(id), x + (k ? 0.34 : -0.26) * s, y + (k ? 0.18 : -0.12) * s, s * (k ? 0.75 : 0.95), -QUARTER_TURN));
     g.globalAlpha = 1;
-    if (place.held) { g.beginPath(); g.arc(x, y, s * 0.72, 0, FULL_TURN); g.strokeStyle = OURS; g.lineWidth = 2; g.stroke(); }
     const fact = factOf(c, place);
     if (fact) write(g, fact.text, x, y - s * 0.56, s * 0.28, TONES[fact.tone], true);
-    write(g, place.name, x, y + s * 0.82, s * 0.3, place.held ? OURS : INK, false, s * 1.75);
+    write(g, place.name, x, spot.y + s * 0.82, s * 0.3, place.held ? OURS : INK, false, s * 1.75);
   }
 }
 
@@ -282,14 +299,28 @@ function skyPicture(bands: Uint8ClampedArray[]): HTMLCanvasElement | null {
   return canvas;
 }
 
-function outline(g: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+/** The line around a hex that lies on the map, `size` of the way to its edge. */
+function outline(g: CanvasRenderingContext2D, h: Hex, map: MapSize, size: number): void {
+  const { x, y } = hexCentre(h);
   g.beginPath();
   for (let i = 0; i < 6; i++) {
-    const a = (FULL_TURN * (i + 0.5)) / 6;
-    g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * size, y + Math.sin(a) * size);
+    const a = (FULL_TURN * (i + 0.5)) / 6, corner = spotOf({ x: x + Math.cos(a) * size, y: y + Math.sin(a) * size }, map);
+    g[i ? 'lineTo' : 'moveTo'](corner.x, corner.y);
   }
   g.closePath();
 }
+
+/** Draw something around a spot that lies flat on the map, as if seen from above. */
+function onMap(g: CanvasRenderingContext2D, { x, y, flat }: Spot, draw: () => void): void {
+  g.save();
+  g.translate(x, y);
+  g.scale(1, flat);
+  draw();
+  g.restore();
+}
+
+/** Under a thing that hovers over the map: `size` is how far it reaches, in hexes. */
+const shadow = (g: CanvasRenderingContext2D, spot: Spot, size: number): void => onMap(g, spot, () => glow(g, spot.hex * size, 'rgba(0,0,0,0.75)'));
 
 /** A portrait `size` across, turned clockwise from nose up. Nothing until it is there. */
 function picture(g: CanvasRenderingContext2D, what: { canvas: HTMLCanvasElement } | null, x: number, y: number, size: number, turn = 0): void {
@@ -301,12 +332,13 @@ function picture(g: CanvasRenderingContext2D, what: { canvas: HTMLCanvasElement 
   g.restore();
 }
 
-function glow(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: Color): void {
-  const light = g.createRadialGradient(x, y, 0, x, y, r);
+/** Light, or shade, that fades out over `r`. */
+function glow(g: CanvasRenderingContext2D, r: number, color: Color): void {
+  const light = g.createRadialGradient(0, 0, 0, 0, 0, r);
   light.addColorStop(0, color);
-  light.addColorStop(1, 'rgba(95,168,255,0)');
+  light.addColorStop(1, 'transparent');
   g.fillStyle = light;
-  g.fillRect(x - r, y - r, r * 2, r * 2);
+  g.fillRect(-r, -r, r * 2, r * 2);
 }
 
 /** Words around a spot, with a dark edge so that they can be read over anything. `within`: a long name is drawn narrower to fit. */

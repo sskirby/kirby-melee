@@ -305,12 +305,12 @@ function Menu({ g }: GameProps) {
       {/* On a phone the name, the switches and the full-screen button share one row, beside the How to play button. */}
       <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[850px]:gap-2 phone:pr-2 phone:pl-13 phone:max-[660px]:[&_button]:text-xs">
         <Logo />
-        <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 max-[1280px]:gap-x-4 phone:flex-nowrap phone:gap-x-3 phone:max-[740px]:gap-x-2">
+        <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 max-[1436px]:gap-x-4 phone:flex-nowrap phone:gap-x-3 phone:max-[740px]:gap-x-2">
           {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
-          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto phone:[&>button]:px-2 phone:max-[850px]:[&>button]:px-1.5 phone:max-[740px]:[&>button]:px-1', g.touchUi ? 'w-108' : 'w-108 min-[1280px]:w-128 min-[960px]:max-[1110px]:w-92 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
+          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto phone:[&>button]:px-2 phone:max-[850px]:[&>button]:px-1.5 phone:max-[740px]:[&>button]:px-1', g.touchUi ? 'w-108' : 'w-108 min-[1436px]:w-128 min-[960px]:max-[1110px]:w-92 min-[960px]:max-[1110px]:[&>button]:px-2' /* room for the key hint */)}>
             {g.modes.map((mode) => (
               <SwitchButton key={mode} pressed={g.mode === mode} disabled={!g.mayPickMode} onClick={() => g.setMode(mode)}>{MODE_NAMES[mode]}</SwitchButton>))}
-            <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] max-[1280px]:[display:none]">{g.modeKey && !g.touchUi && g.mayPickMode ? `${keyLabel(g.modeKey)} switches` : ''}</span>
+            <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] max-[1436px]:[display:none]">{g.modeKey && !g.touchUi && g.mayPickMode ? `${keyLabel(g.modeKey)} switches` : ''}</span>
           </div>
           <HazardPicker g={g} />
         </div>

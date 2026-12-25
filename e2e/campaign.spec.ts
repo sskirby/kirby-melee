@@ -2,14 +2,15 @@
 // test/campaign-screens.test.ts; its rules: test/campaign.test.ts.)
 import { test, expect, noPixels, openGame, waitForGame } from './fixtures.ts';
 import { plainPictures } from './fakes/painter.ts';
+import { mapSize, placeOf } from '../src/campaign-map.ts';
 import type { Page } from '@playwright/test';
 
 const tick = (page: Page, n = 1) => page.evaluate((n) => { for (let i = 0; i < n; i++) window.kirbyMelee.tick(1 / 60); }, n);
 /** Where a hex is on the page. */
 const spot = async (page: Page, h: { row: number; col: number }) => {
-  const box = (await page.locator('#map').boundingBox())!, { width, height } = await page.evaluate(() => window.kirbyMelee.campaign!.rules.map);
-  const wide = Math.sqrt(3) * (width + 0.5), hex = box.width / (wide + 0.7), top = (box.height - hex * (1.5 * height + 0.5)) / 2;
-  return { x: box.x + ((h.col + (h.row % 2) / 2 + 0.5) * Math.sqrt(3) + 0.35) * hex, y: box.y + top + (h.row * 1.5 + 1) * hex };
+  const box = (await page.locator('#map').boundingBox())!, map = await page.evaluate(() => window.kirbyMelee.campaign!.rules.map);
+  const { x, y } = placeOf(h, mapSize(map, box));
+  return { x: box.x + x, y: box.y + y };
 };
 
 test('a campaign by mouse: set off, move over the map, build a ship, fly a battle and go on after a reload', async ({ page }) => {

@@ -446,11 +446,12 @@ export function parseCampaign(text: string | null, rules: CampaignConfig, ships:
 function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfig[]): boolean {
   const { width, height } = rules.map;
   const count = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
+  const amount = (n: unknown) => Number.isFinite(n) && (n as number) >= 0; // (a tweaked ship may take half a crew member)
   const onMap = (h: Hex) => count(h.row) && count(h.col) && h.row < height && h.col < width;
   const shipIds = (ids: string[]) => ids.every((id) => ships.some((ship) => ship.id === id));
   const kind = (p: Place) => rules.places.find((k) => k.id === p.kind);
   const here = s.places.find((p) => sameHex(p, s.ark));
-  return s.version === 1 && s.width === width && [s.seed, s.turn, s.metal, s.crew, s.moved, s.battles].every(count) && Number.isFinite(s.alarm) && s.alarm >= 0
+  return s.version === 1 && s.width === width && [s.seed, s.turn, s.moved, s.battles].every(count) && [s.metal, s.crew, s.alarm].every(amount)
     && typeof s.acted === 'boolean' && [s.ark, s.from, s.flagship].every(onMap)
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)
     && shipIds(s.blueprints) && shipIds(s.escorts)

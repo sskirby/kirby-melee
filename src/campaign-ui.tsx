@@ -26,15 +26,16 @@ const ShipPicture = ({ g, s, className }: GameProps & { s: ShipConfig; className
 
 // ---------------------------------------------------------------- menu
 
-const UNFIT = 'There is a campaign under way that doesn\'t fit the ships and rules in use now. It stays kept: undo your tweaks to go on with it.';
+/** Said when the campaign that is kept can't go on. Tweaks can be undone, a new release can't. */
+const unfit = (g: Game) => `There is a campaign under way that doesn't fit the ships and rules in use now. It stays kept${g.tweaks.saved ? ', and goes on with the tweaks you had then.' : ', but the game has changed since you began it.'}`;
 
 /** How the campaign that is kept stands, for a screen reader too. */
 export function keptCampaignNews(g: Game): string {
   const c = g.keptCampaign;
-  if (g.campaignUnfit) return UNFIT;
+  if (g.campaignUnfit) return unfit(g);
   if (!c || c.state.over) return 'No campaign is under way.';
   const { turn, fleet, places, metal, crew, alarm } = c.state, held = places.filter((p) => p.held).length;
-  return `Turn ${turn}. ${fleet.length} ship${fleet.length === 1 ? '' : 's'}, ${metal} metal, ${crew} crew, ${held} place${held === 1 ? '' : 's'} held. Alarm ${Math.floor(alarm)} of ${c.rules.alarm.max}.`;
+  return `Turn ${turn}. ${fleet.length} ship${fleet.length === 1 ? '' : 's'}, ${Math.floor(metal)} metal, ${Math.floor(crew)} crew, ${held} place${held === 1 ? '' : 's'} held. Alarm ${Math.floor(alarm)} of ${c.rules.alarm.max}.`;
 }
 
 const GiveUp = ({ g }: GameProps) => <div><HoldButton g={g} action="newCampaign" id="btn-new-campaign">Give it up and start a new one</HoldButton></div>;
@@ -52,7 +53,7 @@ export function CampaignPanel({ g }: GameProps) {
             {c.state.fleet.map((f, i) => { const s = g.shipById(f.id)!; return <li key={i} data-tip-ship={s.id} title={s.name} className="cursor-help rounded-md border border-line bg-field p-1"><ShipPicture g={g} s={s} className="block size-14 phone:size-9" /></li>; })}
           </ul>
           <GiveUp g={g} />
-        </>) : g.campaignUnfit ? <><p className="m-0">{UNFIT}</p><GiveUp g={g} /></> : (
+        </>) : g.campaignUnfit ? <><p className="m-0">{unfit(g)}</p><GiveUp g={g} /></> : (
         <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 phone:gap-0.5 phone:text-xs">
           <li>Every campaign has a new map, and takes an hour or so. It is saved after every step, so stop whenever you like.</li>
           <li>You fly the first ship of your fleet{wing > 1 && `, and up to ${wing - 1 === 1 ? 'one more flies' : `${wing - 1} more fly`} with you`}. Crew you lose stays lost until the ark sends more.</li>
@@ -89,7 +90,7 @@ export function CampaignScreen({ g }: GameProps) {
 }
 
 const Amount = ({ id, n, each, label, className }: { id: string; n: number; each: number; label: string; className: string }) => (
-  <span id={id} className={cx('whitespace-nowrap', className)}><b className="text-lg phone:text-md">{n}</b> {label}{each > 0 && <small className="opacity-70"> +{each}</small>}</span>);
+  <span id={id} className={cx('whitespace-nowrap', className)}><b className="text-lg phone:text-md">{Math.floor(n)}</b> {label}{each > 0 && <small className="opacity-70"> +{each}</small>}</span>);
 
 function TopBar({ g, c }: MapProps) {
   const { turn, metal, crew, alarm } = c.state, { max } = c.rules.alarm, { income } = c;

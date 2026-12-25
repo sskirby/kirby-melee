@@ -66,6 +66,14 @@ test('a fight with a ship of the player\'s own is reported as tweaked, and the s
   assert.deepEqual([Math.round(fps.value * 10) / 10, fps.attributes.tweaked, fps.attributes.ships], [62.5, 'yes', 'custom vs talon_interceptor']);
 });
 
+test('a battle under tweaked campaign rules is reported as tweaked, a duel beside them isn\'t', async () => {
+  const { game } = await openGame({ tweaks: { 'config/campaign.json': { wing: 2 } } });
+  assert.ok(game.keepsRuns);
+  assert.equal(game.fightTweaked, 'no');
+  game.setMode('campaign');
+  assert.equal(game.fightTweaked, 'yes');
+});
+
 /** A connection with nobody at the other end. */
 const nobody = (): Channel => ({ send() {}, close() {}, onMessage() {}, onClose() {} });
 
