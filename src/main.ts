@@ -13,7 +13,10 @@ import { lowDetail, setSetting, settings, type Settings } from './settings.ts';
 import { Miniature, type MiniatureHazard } from './miniature.ts';
 import { HOLD_SECONDS, Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
-import { boundKeys } from './key-names.ts';
+import { ARROWS, boundKeys } from './key-names.ts';
+import { controlsFor, ownKeys, type KeyLayout } from './key-layouts.ts';
+import { findLetters } from './key-letters.ts';
+import { rebind, slotName, type KeySlot } from './rebind.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { circleMeetsBox } from './ui-layout.ts';
 import { fightColors, starters, teamColors } from './sides.ts';
@@ -42,7 +45,7 @@ import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { SimEvent } from './entities.ts';
 import type { ResultCue } from './fight-cues.ts';
-import type { Color, Config, Input, ShipConfig, Slot, TweakFiles } from './types.ts';
+import type { Color, Config, ControlsConfig, Input, KeyCode, PlayerKeys, ShipConfig, Slot, TweakFiles } from './types.ts';
 
 /** No ships, for `Renderer.revealCloaked` outside a local pause, and nobody, for `Renderer.steered`. */
 const NO_SHIPS: ReadonlySet<number> = new Set(), NOBODY = NO_SHIPS;
@@ -128,6 +131,12 @@ export class Game extends MatchFlow {
   /** A button on the toast, if it offers one. */
   toastAction: { label: string; run: () => void } | null = null;
   toastTimer?: ReturnType<typeof setTimeout>;
+  /** The keys as config/controls.json has them, for a player who hasn't picked others. */
+  readonly shippedKeys: ControlsConfig;
+  /** The Keys page waits for a new key for this use. */
+  rebinding: KeySlot | null = null;
+  /** What the Keys page says about the last change. */
+  keyNote = '';
   /** Playing by touch: show the on-screen flight pad and ability buttons (src/touch.ts). */
   touchUi = false;
   /** Say how an iPhone gets the game full screen. */
@@ -141,7 +150,11 @@ export class Game extends MatchFlow {
   constructor(config: Config, tweaks: TweakInfo = {}, standIns?: { gpu: Gpu; ui: Ui; editor: (options: ConfigEditorOptions) => ConfigEditor }) {
     super(config, tweaks);
     this.renderer = new Renderer($('#view'), config.game, standIns?.gpu);
-    this.keys = new Keyboard(config.controls, () => this.fighting);
+    this.shippedKeys = config.controls;
+    this.config = { ...config, controls: controlsFor(settings(), config.controls) };
+    this.keys = new Keyboard(this.config.controls, () => this.fighting);
+    this.keys.capture = { wants: () => this.sidePage === 'keys' && !!this.rebinding, take: (code) => this.takeKey(code) };
+    findLetters(() => this.render());
     this.touchUi = watchTouch((on) => {
       this.touchUi = on;
       if (!on) this.touchOnly = false; // (a key was pressed; it changes nobody's pilot, so that it does what the menu says)
@@ -249,12 +262,65 @@ export class Game extends MatchFlow {
 
   openSidePage(page: Game['sidePage']): void {
     if (page === 'howToPlay') this.newHere = false;
+    this.rebinding = null;
+    this.keyNote = '';
     super.openSidePage(page);
+  }
+
+  /** Go back from the page that is up: from the keys to the settings they belong to. */
+  leaveSidePage(): void { this.openSidePage(this.sidePage === 'keys' ? 'settings' : null); }
+
+  /** Play with another set of keys. A custom one starts out as the keys in use. */
+  pickKeyLayout(layout: KeyLayout): void {
+    setSetting('keyLayout', layout); // (first, as it also reads what another tab has saved)
+    if (layout === 'custom' && !settings().customKeys) setSetting('customKeys', ownKeys(this.config.controls));
+    this.rebinding = null;
+    this.keyNote = layout === 'custom' ? 'Click a key to change it.' : '';
+    this.keysChanged();
+  }
+
+  /** The Keys page: the next key pressed is for this use. */
+  askForKey(slot: KeySlot): void {
+    this.rebinding = slot;
+    this.keyNote = `${slotName(slot)}: press the new key. ${slot.use === 'pause' ? '' : 'Esc cancels.'}`.trim();
+    this.render();
+  }
+
+  /** The key that the Keys page was waiting for. */
+  takeKey(code: string): void {
+    const slot = this.rebinding;
+    if (!slot) return;
+    this.rebinding = null;
+    const { controls, note } = code === 'Escape' && slot.use !== 'pause' ? { note: '' } : rebind(this.config.controls, slot, code);
+    this.keyNote = note;
+    if (controls) {
+      const { keyLayout, customKeys } = settings();
+      if (keyLayout !== 'custom' && customKeys) this.keyNote += ' These replace your earlier custom keys.';
+      setSetting('keyLayout', 'custom');
+      setSetting('customKeys', ownKeys(controls));
+      this.keysChanged();
+    } else this.render();
+  }
+
+  private useKeys(): void {
+    this.config.controls = controlsFor(settings(), this.shippedKeys);
+    this.keys.use(this.config.controls);
+  }
+
+  private keysChanged(): void { this.useKeys(); this.render(); }
+
+  /** The keys that move the highlight on a screen that has one: every player's, and those of the arrows that have no other use. */
+  get steering(): Partial<PlayerKeys>[] {
+    const { players, pause, mute, mode, replay } = this.config.controls;
+    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
+    return [...players, Object.fromEntries(Object.entries(ARROWS).filter(([, key]) => !taken.has(key)))];
   }
 
   /** The player sets something on the Settings page. It counts at once. */
   changeSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
     setSetting(key, value);
+    this.useKeys(); // (which another tab may have changed: it comes along)
+    if (key === 'letters' && !this.rebinding) this.keyNote = ''; // (it says the old names)
     // How finely to draw is settled as a renderer is made.
     if (lowDetail() !== this.renderer.lowPower) {
       const rocks = this.renderer.brokenRocks(), world = this.shown;
@@ -362,12 +428,12 @@ export class Game extends MatchFlow {
       if (this.overlay !== 'tweaks') this.startDemo(); // the editor has closed: the menu shows a demo again
     }
     if (this.editor) this.editor.edits.ships = loaded.ships;
-    // Keys, sounds and connection settings are set up once, as the page loads.
-    const later = (['controls', 'sound', 'net'] as const).some((k) => JSON.stringify(loaded[k]) !== JSON.stringify(this.config[k]));
-    if (later && this.overlay !== 'tweaks') this.toast('Your changes to controls, sound or online play take effect when you next load the page.'); // the editor is not there to say it
+    // Sounds and connection settings are set up once, as the page loads.
+    const later = (['sound', 'net'] as const).some((k) => JSON.stringify(loaded[k]) !== JSON.stringify(this.config[k]));
+    if (later && this.overlay !== 'tweaks') this.toast('Your changes to sound or online play take effect when you next load the page.'); // the editor is not there to say it
     this.online?.configChanged();
     return (hosting ? 'Sent to your opponent and anyone watching.' : 'They apply from the next match.')
-      + (later ? ' Changes to controls, sound or online play take effect when you next load the page.' : '');
+      + (later ? ' Changes to sound or online play take effect when you next load the page.' : '');
   }
 
   // ---------------------------------------------------------------- matches
@@ -556,7 +622,7 @@ export class Game extends MatchFlow {
   pauseKeys() {
     const enter = this.keys.consumeEnter(); // first, or it only moves the highlight for a player who flies with it
     let choice = this.pauseChoice;
-    for (const k of this.config.controls.players) {
+    for (const k of this.steering) {
       if (this.keys.consume(k.thrust)) choice = 0;
       if (k.down && this.keys.consume(k.down)) choice = 1;
     }
@@ -573,7 +639,7 @@ export class Game extends MatchFlow {
     const last = Math.max(0, run.offers.length - 1);
     const enter = this.keys.consumeEnter(); // first, as in pauseKeys
     let choice = this.gauntletChoice;
-    for (const k of this.config.controls.players) {
+    for (const k of this.steering) {
       if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
       if (this.keys.consume(k.right) || (k.down && this.keys.consume(k.down))) choice = Math.min(last, choice + 1);
     }
@@ -647,7 +713,7 @@ export class Game extends MatchFlow {
     const act = this.keys.consumeForScreen('Space'), end = this.keys.consumeEnter(); // first, as in pauseKeys
     const listed = this.buildList || this.improving !== null /* which have buttons of their own */, { width, height } = campaign.rules.map;
     let { row, col } = this.cursor;
-    for (const k of this.config.controls.players) {
+    for (const k of this.steering) {
       if (this.keys.consumeRepeating(k.left)) col--;
       if (this.keys.consumeRepeating(k.right)) col++;
       if (this.keys.consumeRepeating(k.thrust)) row--;
@@ -1001,7 +1067,7 @@ export class Game extends MatchFlow {
     }
     if (this.sidePage) {
       // Nor does anything here reach the picker or the pause behind it: Esc and Enter go back, and the mute key still mutes.
-      if (this.pausePressed() || this.keys.consumeEnter()) this.openSidePage(null);
+      if (this.pausePressed() || this.keys.consumeEnter()) this.leaveSidePage();
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
@@ -1012,6 +1078,7 @@ export class Game extends MatchFlow {
       if (this.keys.consume('KeyH') && shown) this.slowReplay();
       this.keys.consumeEnter(); // not a rematch, from here
     }
+    if (this.campaign && this.choosing) this.campaignKeys(this.campaign); // (Space too, whatever pauses a fight)
     if (this.parted && !this.replay) this.partedKeys(dt); // (in a replay, Esc goes back to the result first)
     if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
     if (this.pausePressed()) {
@@ -1027,7 +1094,6 @@ export class Game extends MatchFlow {
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
     if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
     if (this.coopRun && this.choosing) { this.dialogGrace -= dt; this.coopKeys(this.coopRun); }
-    if (this.campaign && this.choosing) this.campaignKeys(this.campaign);
     if (this.state === 'menu' || this.state === 'over') { if (this.keys.consumeEnter()) this.startMatch(); }
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.nextMode);

@@ -32,12 +32,12 @@ async function onTheRange(ship = 'red_marlin', target = 'iron_swarm', open?: Par
 test('player 2\'s key goes round computer, human and target, and only a person has a target', async () => {
   const p = await openGame();
   assert.deepEqual([pilots(p), lit(p)], [['human', 'computer'], ['Computer']]);
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual([pilots(p), lit(p)], [['human', 'human'], ['Human']]);
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual([pilots(p), lit(p)], [['human', 'target'], ['Target']]);
   assert.match(p.text('announcer'), /Player 2: [^.]*, target\./);
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual([pilots(p), lit(p)], [['human', 'computer'], ['Computer']]);
 
   p.game.setHuman(0, false);
@@ -54,9 +54,9 @@ test('player 2\'s key leaves the target out while the computer flies for player 
   const p = await openGame();
   p.press('KeyG');
   assert.doesNotMatch(p.text('menu'), /CPU\/target/, 'and the hint does not promise one');
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual(pilots(p), ['computer', 'human']);
-  p.press('Slash');
+  p.press('Quote');
   assert.deepEqual(pilots(p), ['computer', 'computer']);
 });
 
@@ -104,8 +104,8 @@ test('there is a target in a duel only: a team battle, the gauntlet and online p
     game.showMenu();
   }
   game.setMode('team');
-  p.press('Slash');
-  p.press('Slash');
+  p.press('Quote');
+  p.press('Quote');
   assert.deepEqual(pilots(p), ['human', 'computer'], 'its key leaves it out');
   game.setMode('duel');
   game.setTarget();
@@ -129,7 +129,7 @@ test('the target is remembered between visits, but not one for the computer to f
 test('the target presses nothing, and whoever is lost comes back: no result ever comes up', async () => {
   // (a set field: on some, the drifting target is lost on its own too, and is one gate ahead)
   const p = await onTheRange(undefined, undefined, undefined, 5), { game } = p;
-  for (const key of ['ArrowUp', 'ArrowLeft', 'Period', 'Slash']) p.down(key); // (player 2's keys fly nobody)
+  for (const key of ['KeyI', 'KeyJ', 'Semicolon', 'Quote']) p.down(key); // (player 2's keys fly nobody)
   const world = game.world!, angle = world.ships[1].angle;
   p.tick(120);
   assert.deepEqual([world.ships[1].angle, world.energyUsed[1] ?? 0], [angle, 0]);

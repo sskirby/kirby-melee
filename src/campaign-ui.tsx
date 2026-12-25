@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { keyLabel } from './input.ts';
+import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
 import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, mayEndTurn, outcomeText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { Icon } from './gauntlet-ui.tsx';
@@ -15,7 +15,7 @@ import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
 import type { Campaign, FleetShip } from './campaign.ts';
 import type { Game } from './main.ts';
-import type { ShipConfig } from './types.ts';
+import type { KeyCode, ShipConfig } from './types.ts';
 import type { Result } from './ui.tsx';
 
 type GameProps = { g: Game };
@@ -85,9 +85,7 @@ export function CampaignScreen({ g }: GameProps) {
       <TopBar g={g} c={c} />
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
-        {/* (A button that was clicked keeps the focus, and would get the Space or Enter that is meant for the map.) */}
-        <aside id="map-panel" onClick={(e) => { const { activeElement: b } = document; if (e.detail && b instanceof HTMLButtonElement && b.contains(e.target as Node)) b.blur(); }}
-               className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
+        <aside id="map-panel" className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
           {g.buildList ? <BuildList g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
@@ -133,10 +131,9 @@ function GalaxyMap({ g, c }: MapProps) {
   }, [c]);
   useEffect(() => { painter.current!.show({ campaign: c, cursor, game: g.config.game, ships: g.config.ships, portraits: g.portraits }); });
   useEffect(() => reveal(cursor), [cursor.row, cursor.col]);
-  const players = g.config.controls.players;
-  useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
-  useEffect(() => {
-    const noScroll = (e: KeyboardEvent) => { if (e.code === 'Space' && e.target === document.body && !g.sidePage) e.preventDefault(); }; // (it does what there is to do)
+  useKeysTakeFocus(g.steering.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
+  useEffect(() => { // Space does what there is to do, and scrolls nothing. (A button that Tab moved to is pressed with it.)
+    const noScroll = (e: KeyboardEvent) => { if (e.code === 'Space' && (e.target === document.body || e.target === room.current) && !g.sidePage) e.preventDefault(); };
     window.addEventListener('keydown', noScroll);
     return () => window.removeEventListener('keydown', noScroll);
   }, [g]);
@@ -154,6 +151,10 @@ function GalaxyMap({ g, c }: MapProps) {
 /** `hotkey`: the key that does it too (Game.campaignKeys). */
 const ActionButton = ({ g, a, main, hotkey }: GameProps & { a: MapAction; main: boolean; hotkey?: 'Space' | 'Enter' }) => (
   <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.onMap(a.run)}>{a.label}{hotkey && !g.touchUi && <small> ({hotkey})</small>}</Button>);
+
+/** The keys that move over the map, by player 1's: whoever flies with Space, which has other work here, has the arrow instead. */
+const mapKeys = ({ steering }: Game): KeyCode[] =>
+  (['left', 'right', 'thrust', 'down'] as const).map((k) => (steering[0][k] === 'Space' ? steering.at(-1)![k] : steering[0][k])).filter((k) => k !== undefined);
 
 /** What is known of the hex under the cursor, what can be done, and the fleet. */
 function HexPanel({ g, c }: MapProps) {
@@ -186,7 +187,7 @@ function HexPanel({ g, c }: MapProps) {
         <SwitchButton pressed={!g.crewFlies} onClick={() => g.setCrewFlies(false)}>You fly</SwitchButton>
         <SwitchButton pressed={g.crewFlies} onClick={() => g.setCrewFlies(true)}>Your crew flies</SwitchButton>
       </SwitchRow>
-      {!g.touchUi && <Hint className="text-xs">{(['left', 'right', 'thrust', 'down'] as const).map((k) => g.config.controls.players[0][k]).filter((k) => k !== undefined).map(keyLabel).join(' ')} move over the map.</Hint>}
+      {!g.touchUi && <Hint className="text-xs">{mapKeys(g).map(keyLabel).join(' ')} move over the map.</Hint>}
     </>);
 }
 

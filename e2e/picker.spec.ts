@@ -17,7 +17,7 @@ const listed = (page: Page, i: number) => column(page, i).locator('.ships li[dat
 test('each picked ship\'s card stands beside its own column, follows the keys, and gives way to the ship under the mouse', async ({ page }) => {
   await page.setViewportSize(WIDE);
   await openGame(page);
-  for (const [i, key] of [[0, 'KeyS'], [1, 'ArrowDown']] as const) {
+  for (const [i, key] of [[0, 'KeyS'], [1, 'KeyK']] as const) {
     await press(page, key);
     await expect(card(page, i).locator('h3')).toContainText((await ship(page, i)).name);
   }
@@ -234,7 +234,7 @@ test('online, sorting and filtering are this browser\'s own, and leave the oppon
   expect(await sent()).toBe(again + 1);
   // Either set of keys moves this player's own pick through the list as sorted.
   const ids = await listed(page, 0);
-  await press(page, 'ArrowDown');
+  await press(page, 'KeyK');
   expect((await ship(page, 0)).id).toBe(ids[ids.indexOf('red_marlin') + 1]);
 });
 

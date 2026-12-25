@@ -218,7 +218,7 @@ test('a melee at one keyboard: its seats are filled and emptied, and the fight s
   await page.evaluate(() => { for (let i = 0; i < 20; i++) window.kirbyMelee.stepSideBudget(0, 1); });
   // To the last ship: at this budget the draw gives 9 to 12 of them.
   const last = await page.locator('.team-side').first().locator('.team-list > *').count() - 1;
-  for (let i = 0; i < last; i++) { await page.keyboard.press('ArrowDown'); await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); }
+  for (let i = 0; i < last; i++) { await page.keyboard.press('KeyK'); await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); }
   const inList = (row: number) => page.locator('.team-side').first().locator('.team-list').evaluate((list, row) => {
     const l = list.getBoundingClientRect(), r = list.children[row].getBoundingClientRect();
     return r.top >= l.top - 1 && r.bottom <= l.bottom + 1;

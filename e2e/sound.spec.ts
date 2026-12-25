@@ -458,6 +458,7 @@ test('the arrow keys fly Player 2\'s ship while the slider is dragged, and move 
   await page.evaluate(() => {
     const k = window.kirbyMelee;
     k.setRendering(false);
+    k.pickKeyLayout('numpad'); // (player 2 has the arrows)
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
   });
   const slider = page.locator('#volume input');

@@ -75,6 +75,9 @@ test('the keys move over the map, and Space goes there', async () => {
   assert.match(p.buttons('map-panel')[0], /^Move here/);
   p.press('KeyS');
   p.press('KeyW');
+  p.press('ArrowLeft');
+  assert.deepEqual(p.game.cursor, { row, col }, 'as do the arrows');
+  p.press('ArrowRight');
   p.press('Space');
   assert.deepEqual(c.state.ark, { row, col: col + 1 });
   assert.equal(p.game.mapCursor, null, 'on to where the ark is');
@@ -104,6 +107,45 @@ test('Enter ends the turn whatever there is to do, and Space never does', async 
   p.press('Space');
   p.press('Space');
   assert.deepEqual([c.state.turn, c.state.ark.col], [2, ark.col + 2], 'however often it is pressed');
+});
+
+test('Space does what its button says, whoever flies, fires or pauses with it', async () => {
+  const [one, two] = (await openGame()).game.config.controls.players;
+  const withSpace = (controls: object) => campaign({ tweaks: { 'config/controls.json': controls } });
+  const flies = await withSpace({ players: [{ ...one, thrust: 'Space' }, two] }), { row, col } = flies.c.state.ark;
+  assert.match(flies.p.text('map-panel'), /A D ↑ S move over the map/);
+  flies.p.press('KeyD');
+  flies.p.press('Space');
+  assert.deepEqual([flies.p.game.cursor, flies.c.state.ark], [{ row, col: col + 1 }, { row, col: col + 1 }], 'the ark has moved, not the cursor');
+  flies.p.press('ArrowUp');
+  assert.equal(flies.p.game.cursor.row, row - 1);
+
+  const pauses = await withSpace({ pause: 'Space' });
+  pauses.p.press('KeyD');
+  pauses.p.press('Space');
+  assert.deepEqual([pauses.p.game.state, pauses.c.state.ark], ['between', { row, col: col + 1 }]);
+  pauses.p.press('Escape');
+  assert.equal(pauses.p.game.state, 'menu');
+
+  const fires = await withSpace({ players: [{ ...one, primary: 'Space' }, two] });
+  arkAt(fires.p, fires.c, 'planet');
+  fires.p.down('Space');
+  fires.p.tick(5);
+  assert.equal(fires.p.game.state, 'playing');
+  assert.equal(fires.p.game.keys.player(0).primary, false, 'held since the map, it fires nothing');
+});
+
+test('Enter never begins a battle that waits', async () => {
+  const { p, c } = await campaign();
+  arkAt(p, c, 'planet');
+  p.press('Space');
+  p.press('Escape');
+  p.game.quitMatch();
+  p.press('Enter');
+  assert.equal(p.game.state, 'between');
+  p.tick(60);
+  p.press('Enter');
+  assert.deepEqual([p.game.state, c.state.turn], ['between', 1]);
 });
 
 test('building ships: what each takes, until the docks are full', async () => {

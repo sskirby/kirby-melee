@@ -25,6 +25,8 @@
 
 import type { Json, TweakFiles } from './types.ts';
 import type { Settings } from './settings.ts';
+import { checkKeys, checkPlayer, GAME_KEYS } from './key-layouts.ts';
+import type { PlayerKeys } from './types.ts';
 
 /** The recipe config/sound.json had as "flame" until it was removed. */
 const FLAME_SOUND = {
@@ -319,6 +321,10 @@ export const MIGRATIONS: Migration[] = [
       options: [{ name: 'Take it on', quest: true }],
     }])),
   },
+  {
+    note: 'the keys are picked on the Keys page of the Settings, each player for themselves',
+    run: (m) => m.toOwnKeys('config/controls.json'),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -423,12 +429,31 @@ export class Migrator {
     if (isObj(this.files[path]) && !Object.keys(this.files[path]).length) delete this.files[path];
   }
 
+  /** Move the keys to the player's own (src/key-layouts.ts), in use as a layout of their own. */
+  toOwnKeys(path: string): void {
+    const saved = this.files[path], own = checkKeys({ ...saved, players: undefined }), given: Json[] = Array.isArray(saved?.players) ? saved.players : [];
+    if (saved === undefined) return;
+    delete this.files[path];
+    const checked = given.map(checkPlayer);
+    if (GAME_KEYS.some((use) => saved?.[use] !== undefined && own?.[use] === undefined) || checked.includes(null)) this.warn('Some of the keys in your tweaks don\'t exist, so you have the usual ones there. Pick others under Settings, Change keys.');
+    if (!own && !checked.some((p) => p)) return;
+    // Who isn't in the tweak played with the keys of the time, which don't meet the other ones in it.
+    const players = Array.from({ length: Math.max(2, given.length) }, (_, i) => checked[i] ?? KEYS_BEFORE[i]).filter((p) => p);
+    Object.assign(this.settings, { keyLayout: 'custom', customKeys: { ...own, players } });
+  }
+
   renameFile(from: string, to: string): void {
     if (!(from in this.files)) return;
     this.files[to] = this.files[from];
     delete this.files[from];
   }
 }
+
+/** The keys both players had until they could pick them. */
+const KEYS_BEFORE: readonly PlayerKeys[] = [
+  { thrust: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', primary: 'KeyF', secondary: 'KeyG' },
+  { thrust: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', primary: 'Period', secondary: 'Slash' },
+];
 
 export interface MigrateResult {
   files: TweakFiles;

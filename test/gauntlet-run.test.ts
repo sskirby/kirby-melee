@@ -184,7 +184,7 @@ test('a player who flies with Enter takes the highlighted choice with it', async
   win(p);
   p.tickUntil(() => offers(p).length > 0, 1200);
   p.tick(120);
-  p.press('KeyD');
+  p.press('ArrowRight');
   assert.equal(highlighted(p), 1);
   p.press('Enter');
   assert.equal(game.state, 'playing');
