@@ -445,6 +445,51 @@ test('point-defense lasers shoot down an incoming missile before the ship', () =
   assert.equal(s.crew, s.cfg.crew);
 });
 
+/** A Nova Ascendant and, at these places around it, enemy bolts that hang still. */
+function underFire(places: { x: number; y: number }[], lasers: Partial<Ability> = {}) {
+  const { w, s, t } = duel('nova_ascendant', 'talon_interceptor', { aCfg: withAbility('nova_ascendant', 'primary', lasers), rules: weightless });
+  Object.assign(t, { x: s.x - 1000, y: s.y });
+  for (const { x, y } of places) spawnProjectile(w, t, { x: s.x + x, y: s.y + y, angle: radians(0), speed: 0, ab: ability(t.cfg, 'primary', 'projectile') });
+  const bolts = [...w.projectiles];
+  for (const bolt of bolts) Object.assign(bolt, { vx: 0, vy: 0 });
+  run(w, w.dt); // (a shot can't be hit in the step it was fired)
+  w.drainEvents();
+  const energy = s.energy;
+  const fire = () => { w.step([{ primary: true }]); return w.drainEvents().filter((e) => e.type === 'beam').length; };
+  return { w, s, t, bolts, fire, spent: () => energy - s.energy };
+}
+const cost = ability(byId('nova_ascendant'), 'primary', 'beam').energyCost;
+
+test('point-defense lasers shoot down every shot in range at once, one behind another too, for the price of one', () => {
+  const { bolts, fire, spent } = underFire([{ x: 100, y: 0 }, { x: 200, y: 0 }, { x: 0, y: -150 }, { x: -120, y: 120 }, { x: 600, y: 0 }]);
+  assert.equal(fire(), 4);
+  assert.deepEqual(bolts.map((b) => b.alive), [false, false, false, false, true], 'the last is out of range');
+  assert.ok(Math.abs(spent() - cost) < 0.1, `${spent()} energy`);
+});
+
+test('without everyShot, a laser that aims itself fires at the nearest shot only', () => {
+  const { bolts, fire } = underFire([{ x: 200, y: 0 }, { x: 0, y: -150 }], { everyShot: false });
+  assert.equal(fire(), 1);
+  assert.deepEqual(bolts.map((b) => b.alive), [true, false]);
+});
+
+test('a point-defense laser is stopped by a ship in front of the shot it is for', () => {
+  const { s, t, bolts, fire } = underFire([{ x: 250, y: 0 }, { x: 0, y: -150 }]);
+  Object.assign(t, { x: s.x + 150, y: s.y });
+  assert.equal(fire(), 2);
+  assert.deepEqual(bolts.map((b) => b.alive), [true, false]);
+  assert.equal(t.crew, t.cfg.crew - 1);
+});
+
+test('with no shots in range, point defense fires one laser, at a ship', () => {
+  const { s, t, fire, spent } = underFire([]);
+  assert.equal(fire(), 0);
+  assert.ok(spent() <= 0, 'nothing in range costs nothing');
+  Object.assign(t, { x: s.x + 200, y: s.y });
+  assert.equal(fire(), 1);
+  assert.equal(t.crew, t.cfg.crew - 1);
+});
+
 test('a nova bomb hurts everyone in the blast, its owner too', () => {
   const { w, s, t } = duel('nova_ascendant', 'dominion_wedge');
   const ab = ability(s.cfg, 'secondary', 'projectile');

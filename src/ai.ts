@@ -15,7 +15,7 @@ import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isOwn } from './sim/common.ts';
-import { arcGap, arcsOnTo } from './sim/beams.ts';
+import { arcGap, arcsOnTo, stopsAimed } from './sim/beams.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
 import { inHazardPath } from './sim/hazards.ts';
@@ -119,6 +119,8 @@ const AREA_PUSH_REACH = 0.8;
 const RESERVE_SHOTS = 1.5;
 /** Defend ourselves when a shot is this many seconds from hitting: a shield or a stroke of improbability first... */
 const SHIELD_WARNING = 0.3;
+/** ...beams that shoot down every shot in range at once as late, so that they catch more of them... */
+const EVERY_SHOT_WARNING = 0.3;
 /** ...a jump out of its way (or back in time) at the last moment, which is all it needs... */
 const JUMP_WARNING = 0.2;
 /** ...and an evasive buff sooner, since a shot may still get through it. */
@@ -766,7 +768,7 @@ export class AIPilot {
       }
       case 'beam':
         if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
-        return guard > ab.chargeTime && (ab.autoAim ? w.autoTarget(s, ab) === enemy : aimed);
+        return guard > ab.chargeTime && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
       case 'channel':
         return ab.damagePerSecond > 0 && !ab.trail && aimed;
       case 'summon':
@@ -1038,7 +1040,12 @@ export class AIPilot {
   wantBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
     const w = this.world, s = this.ship;
     const { enemy, distance } = sit;
-    if (ab.autoAim) return affordable && !!w.autoTarget(s, ab);
+    if (ab.autoAim) {
+      const targets = affordable ? w.autoTargets(s, ab) : [];
+      // Beams for every shot cost the same for one as for ten, so they wait until a shot is about to hit. A mine may never come nearer, and keeps them off the enemy.
+      if (ab.everyShot && targets[0]?.kind === 'projectile') return this.incoming(EVERY_SHOT_WARNING) || targets.some((t) => t.kind === 'projectile' && t.triggerRadius > 0);
+      return targets.length > 0;
+    }
     if (!enemy || !affordable) return false;
     // A battery-draining superweapon waits for a full-ish battery.
     if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * this.cfg.superweaponCharge) return false;
@@ -1132,14 +1139,10 @@ export class AIPilot {
   /** Would this beam, fired now, arc on to us from the first thing it hits? (Of one that sweeps, we judge only where the nose points.) */
   lightningFinds(enemy: Ship, beam: BeamAbility): boolean {
     const w = this.world;
-    let angle = enemy.angle, aimed = false;
     if (beam.autoAim && !beam.sweepArc && beam.chargeTime <= 0) {
-      const target = w.autoTarget(enemy, beam);
-      if (!target) return false;
-      angle = w.arena.bearing(enemy, target);
-      aimed = true;
+      return w.autoTargets(enemy, beam).some((target) => arcsOnTo(w, enemy, beam, w.arena.bearing(enemy, target), beam.width, this.ship, stopsAimed(beam, target)));
     }
-    return arcsOnTo(w, enemy, beam, angle, beam.width, this.ship, aimed);
+    return arcsOnTo(w, enemy, beam, enemy.angle, beam.width, this.ship);
   }
 
   /**
@@ -1155,8 +1158,7 @@ export class AIPilot {
     const hull = angularRadius(touch, Math.sqrt(Math.max(0, distance * distance - touch * touch))); // to the line that just touches us
     const instant = isBeam(beam) && beam.chargeTime <= 0 ? beam : null;
     if (instant?.autoAim && !instant.sweepArc) {
-      const target = this.world.autoTarget(enemy, instant);
-      return target === s || (!!target && arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull));
+      return this.world.autoTargets(enemy, instant).some((target) => target === s || (arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull)));
     }
     const arc = toRadians(degrees((instant?.sweepArc ?? 0) / 2));
     return within(normAngle(toUs - enemy.angle), Math.max(BEAM_THREAT_AIM, arc + hull));

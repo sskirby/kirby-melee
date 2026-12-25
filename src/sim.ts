@@ -13,7 +13,7 @@ import { withHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { abilityOfType } from './abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP, isNew, type BeamSpec } from './sim/common.ts';
 import { useAbility } from './sim/abilities.ts';
-import { fireBeam, autoTarget } from './sim/beams.ts';
+import { fireBeam, autoTargets } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
 import { damage, damageShip, damageAsteroid, together } from './sim/damage.ts';
 import { followSight, framed, newSight, type Sight } from './framing.ts';
@@ -442,7 +442,7 @@ export class World {
 
   useAbility(s: Ship, slot: Slot, pressed = true): boolean { return useAbility(this, s, slot, pressed); }
   fireBeam(s: Ship, ab: BeamSpec, angle: Radians, opts?: Parameters<typeof fireBeam>[4]): number { return fireBeam(this, s, ab, angle, opts); }
-  autoTarget(s: Ship, ab: BeamAbility): Projectile | Drone | Ship | null { return autoTarget(this, s, ab); }
+  autoTargets(s: Ship, ab: BeamAbility): (Projectile | Drone | Ship)[] { return autoTargets(this, s, ab); }
   lureOf(owner: Ship, from: Point = owner): Target | null { return lureOf(this, owner, from); }
   damage(t: Target, amount: number, x?: number, y?: number, source?: Ship): void { damage(this, t, amount, x, y, source); }
   damageShip(s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null): void { damageShip(this, s, amount, x, y, crash); }

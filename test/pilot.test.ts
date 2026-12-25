@@ -76,6 +76,18 @@ interface Row {
   leave: Setup;
 }
 
+/** We are 200 from a Nova Ascendant that has two of our shots to fire at: one close to it on its other side, and one further off, this many degrees round from behind us. */
+const betweenNovaAndShot = (degreesOff: number): Setup => ({ w, s, t }) => {
+  t.cfg = byId('nova_ascendant');
+  w.arena.placeFrom(t, s, radians(0), 200);
+  for (const [angle, distance] of [[0, 100], [180 + degreesOff, 290]]) {
+    shotAt(0)({ w, s, t: s });
+    const shot = w.projectiles.at(-1)!;
+    w.arena.placeFrom(shot, t, fromDegrees(angle), distance);
+    Object.assign(shot, { vx: 0, vy: 0 });
+  }
+};
+
 const rows: Row[] = [
   // Shots
   { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'fires a gun at an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 40) },
@@ -128,6 +140,9 @@ const rows: Row[] = [
   { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires a beam within its range', press: enemyAt(400), leave: enemyAt(600) },
   { ship: 'umbral_weaver', slot: 'primary', type: 'beam', decision: 'sweeps a beam across an enemy inside its arc', press: enemyAt(250, 25), leave: enemyAt(250, 40) },
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'fires a beam that aims itself when anything is in range', press: enemyAt(300, 180), leave: enemyAt(500) },
+  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'keeps its lasers for every shot until one is about to hit', press: shotAt(80), leave: shotAt(200) },
+  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'does not wait for a mine, which may never come nearer', press: shotAt(200, { triggerRadius: 30, vy: 0 }), leave: shotAt(200, { vy: 0 }) },
+  { ship: withAbility('nova_ascendant', 'primary', { everyShot: false }), slot: 'primary', type: 'beam', decision: 'fires a beam for one shot at any in range', press: shotAt(200), leave: shotAt(400) },
   { ship: 'dawnstar_battleship', slot: 'secondary', type: 'beam', decision: 'saves its superweapon for a nearly full battery', press: both(enemyAt(600), energy(35)), leave: both(enemyAt(600), energy(28)) },
 
   // Held abilities
@@ -162,6 +177,7 @@ const rows: Row[] = [
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that aims itself at one of our shots, when we are in the way', press: aimedAtOurShot(0), leave: aimedAtOurShot(90) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'counts a beam that charges first as going straight ahead, though it would sweep or aim itself', press: chargesFirst(180), leave: chargesFirst(160) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a mine before it goes off', press: mineAt(150), leave: mineAt(300) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against beams for every shot when it is in front of a shot that is not the nearest', press: betweenNovaAndShot(0), leave: betweenNovaAndShot(90) },
   { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks away from a mine before it goes off', press: both(enemyAt(400), mineAt(130)), leave: both(enemyAt(400), mineAt(300)) },
   { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks away from a shot about to hit', press: both(enemyAt(400), shotAt(50)), leave: enemyAt(400) },
   { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks to close in on a distant enemy ahead', press: enemyAt(600), leave: enemyAt(600, 40) },
