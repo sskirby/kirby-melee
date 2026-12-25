@@ -680,6 +680,8 @@ export interface CampaignPlace {
   eachTurn?: CampaignGoods;
   alarm: NonNegative;
   weakens?: UpgradeStats;
+  /** Hexes a turn, for ships that go about. */
+  moves?: Count;
 }
 
 /** config/campaign.json. */
@@ -707,6 +709,13 @@ export interface CampaignConfig {
   /** @asType integer @minimum 1 @maximum 3 */
   wing: number;
   alarm: { max: Positive; eachTurn: NonNegative };
+  patrols: { sight: Count; huntFrom: NonNegative };
+  raids: {
+    from: NonNegative;
+    /** @asType integer @minimum 1 */
+    every: number;
+    by: string;
+  };
   dominion: ShipId[];
   flagship: {
     ship: ShipId;

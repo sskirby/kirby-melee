@@ -472,6 +472,16 @@ test('migration 12: tweaks to the shots of the Concord Explorer\'s old beam are 
   assert.deepEqual(migrateTweaks({ [file]: { primary: { damage: 5 } } }, 11).files, {});
 });
 
+test('migration 14: tweaked places of the campaign get patrols that move and raiders', async () => {
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign;
+  const old = places.filter((p) => p.id !== 'raiders').map(({ moves, ...p }) => ({ ...p, count: 2 })) as unknown as Json[];
+  const { files } = migrateTweaks({ [file]: { places: old } }, 13), problems: string[] = [];
+  const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
+  assert.deepEqual(campaign.places.filter((p) => p.moves).map((p) => [p.id, p.count]), [['patrol', 2], ['raiders', 0]]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(migrateTweaks(files, 13).files, files, 'and those that have them keep their own');
+});
+
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
   const file = 'config/ships/concord_explorer.json';
   const load = async (primary: Record<string, Json>) => {
@@ -616,7 +626,8 @@ test('a config file that is missing or broken is not asked for again', async (t)
 test('keys saved as a tweak become the player\'s own, as they were, but not from someone else\'s file', () => {
   const one = { thrust: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', primary: 'KeyF', secondary: 'KeyG' };
   const two = { thrust: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', primary: 'Period', secondary: 'Slash' };
-  const move = (controls: Json, files = {}) => migrateTweaks({ ...files, 'config/controls.json': controls }, MIGRATIONS.length);
+  const before = 1 + MIGRATIONS.findIndex(({ note }) => note.startsWith('the keys are picked')); // (the version)
+  const move = (controls: Json, files = {}) => migrateTweaks({ ...files, 'config/controls.json': controls }, before);
   const own = (controls: Json) => { const m = move(controls); assert.deepEqual([m.files, m.warnings], [{}, []]); assert.equal(m.settings.keyLayout, 'custom'); return m.settings.customKeys; };
   assert.deepEqual(own({ players: [{ ...one, thrust: 'KeyE', _old: 'KeyW' }, two], mute: 'KeyN' }), { players: [{ ...one, thrust: 'KeyE' }, two], mute: 'KeyN' });
   // Player 2 had the arrows then, so a key like this one did nothing else.
@@ -628,8 +639,8 @@ test('keys saved as a tweak become the player\'s own, as they were, but not from
   assert.match(m.warnings.join(), /Some of the keys in your tweaks don't exist/);
   const none = move({ pause: 'Esc' });
   assert.deepEqual([none.settings, none.warnings.length], [{}, 1]);
-  assert.deepEqual(migrateTweaks({}, MIGRATIONS.length).settings, {});
-  for (const [version, mute] of [[MIGRATIONS.length, 'KeyN'], [CONFIG_VERSION, 'KeyN'], [1, 'Nope']] as const) {
+  assert.deepEqual(migrateTweaks({}, before).settings, {});
+  for (const [version, mute] of [[before, 'KeyN'], [CONFIG_VERSION, 'KeyN'], [1, 'Nope']] as const) {
     const theirs = parseTweaks(JSON.stringify(exportTweaks({ 'config/controls.json': { mute } }, version)));
     assert.deepEqual([theirs.files, theirs.warnings], [{}, ['The keys are picked on the Settings page now, which these leave as it is.']]);
   }

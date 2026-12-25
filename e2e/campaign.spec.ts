@@ -27,6 +27,20 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#map-move').click();
   expect(await ark()).toEqual(to);
   await page.locator('#map-end').click();
+  // A ship that turns up under the mouse after a click, as one that caught the ark, shows its card only once the mouse moves.
+  const end = (await page.locator('#map-end').boundingBox())!, tip = page.locator('#ship-tip');
+  await page.evaluate(({ x, y, width, height }) => {
+    const ship = document.body.appendChild(document.createElement('div'));
+    ship.dataset.tipShip = 'iron_swarm';
+    ship.id = 'turned-up';
+    ship.style.cssText = `position:fixed;z-index:99;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+    return new Promise((done) => setTimeout(done, 200)); // (time for the browser to say what the mouse is on now)
+  }, end);
+  await expect(tip).toHaveCount(0);
+  await page.mouse.move(end.x + end.width / 2 + 3, end.y + end.height / 2);
+  await expect(tip).toContainText('Iron Swarm');
+  await page.evaluate(() => document.querySelector('#turned-up')!.remove());
+  await page.mouse.move(5, 5);
   await page.locator('#map-build').click();
   await page.getByRole('button', { name: 'Build the Iron Swarm' }).click();
   await page.locator('#map-build-done').click();
@@ -71,10 +85,49 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   for (const h of [ark, flagship]) await expect.poll(async () => { await tick(page, 8); return light(h); }, { timeout: 30_000 }).toBeGreaterThan(90);
   expect(await light({ row: 8, col: 7 })).toBeLessThan(60); // unexplored
 
+  // Dots lead from ships of the Dominion that are in sight to where they are headed, and give nobody away who isn't.
+  const dots = async (inSight: boolean) => {
+    await page.evaluate((inSight) => {
+      const g = window.kirbyMelee, { state, rules: { map: { width } } } = g.campaign!, [patrol] = g.campaign!.patrols;
+      state.places = [Object.assign(patrol, { row: 8, col: 8, goal: { row: 8, col: 4 } })];
+      state.seen = state.seen.filter((i) => i < 8 * width).concat(inSight ? [8 * width + 8] : []);
+      g.render();
+    }, inSight);
+    await page.waitForTimeout(100);
+    return light({ row: 8, col: 6 });
+  };
+  await expect.poll(() => dots(true), { timeout: 30_000 }).toBeGreaterThan(90);
+  await expect.poll(() => dots(false), { timeout: 30_000 }).toBeLessThan(60);
+
   for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {
     await page.setViewportSize({ width, height });
     const [room, panel] = await Promise.all(['#map-room', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
     for (const box of [room, panel]) expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, `${width}`).toBe(true);
     expect(panel.x >= room.x + room.width - 1 || panel.y >= room.y + room.height - 1, `${width}`).toBe(true);
+    // A ship's card opens over the map, clear of the ships in the panel.
+    await page.locator('#fleet li').first().hover();
+    const tip = (await page.locator('#ship-tip').boundingBox())!;
+    expect(tip.x >= 0 && tip.y >= 0 && (tip.x + tip.width <= panel.x || tip.y + tip.height <= panel.y), `${width}: the card`).toBe(true);
+    await page.mouse.move(1, 1);
+  }
+  // Also those of the ships to build, in small windows: shorter or narrower ones.
+  for (const [width, height] of [[1280, 720], [700, 500], [650, 700]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.blueprints = ['iron_swarm', 'psion_arbiter', 'nova_ascendant']; g.showBuildList(true); });
+    for (const i of [0, 1, 2]) {
+      await page.locator('#map-panel [data-tip-ship]').nth(i).hover();
+      const [tip, panel] = await Promise.all(['#ship-tip', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
+      expect(tip.x >= 0 && tip.y >= 0 && tip.y + tip.height <= height && (tip.x + tip.width <= panel.x || tip.y + tip.height <= panel.y), `${width}: ship ${i}`).toBe(true);
+      await page.mouse.move(1, 1);
+    }
+  }
+  // One that is too tall for a low window keeps to the numbers, and is whole again in a higher one.
+  await page.evaluate(() => window.kirbyMelee.showBuildList(false));
+  for (const [height, about] of [[340, false], [720, true]] as const) {
+    await page.setViewportSize({ width: 844, height });
+    await page.locator('#fleet li').first().hover();
+    await expect(page.locator('#ship-tip .about')).toBeVisible({ visible: about });
+    expect(await page.locator('#ship-tip').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    await page.mouse.move(1, 1);
   }
 });

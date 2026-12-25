@@ -44,4 +44,5 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
   if (c.options.length) { c.act(c.options.length - 1); fight(); }
   refit();
   c.endTurn();
+  fight(); // (if ships of the Dominion caught it)
 }

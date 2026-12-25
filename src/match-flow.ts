@@ -9,7 +9,7 @@
 import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadCoopRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveCoopRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen, type SeatChoice } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
-import { Campaign, crewLeft as crewLeftIn, type Outcome } from './campaign.ts';
+import { Campaign, crewLeft as crewLeftIn, type DominionNews, type Outcome } from './campaign.ts';
 import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
 import { CampaignStore } from './saved-campaign.ts';
@@ -160,7 +160,7 @@ export abstract class MatchFlow {
   campaignUnfit = false;
   private readonly campaigns = new CampaignStore();
   /** What came of the last thing the player did in it, until they do something else. */
-  campaignNews: Outcome | null = null;
+  campaignNews: Outcome | DominionNews | null = null;
   /** The ark's crew flies the battles, and the player only watches. */
   crewFlies = false;
   /** In the gauntlet: today's run was picked rather than a ship of the player's own, and two players rather than one. */
@@ -1269,9 +1269,9 @@ export abstract class MatchFlow {
     const { campaign } = this;
     if (!campaign || !this.choosing) return;
     const came = what(campaign);
-    this.campaignNews = came && typeof came === 'object' ? came as Outcome : null;
+    this.campaignNews = came && typeof came === 'object' ? came as Outcome | DominionNews : null;
     this.campaigns.save(campaign);
-    if (campaign.battle) this.startBattle(crewFlies);
+    if (campaign.battle && !(this.campaignNews && 'caught' in this.campaignNews) /* the player sees first who has caught the ark */) this.startBattle(crewFlies);
     else if (campaign.state.over) this.campaignOver(campaign);
     else this.render();
   }

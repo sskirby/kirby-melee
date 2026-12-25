@@ -28,7 +28,7 @@ import { Fleets, meleeResult, OpenSeats, Pilots, rematchCrowdNote, SeatHead, sea
 import { CAMPAIGN_HELP, coopHelp, DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
-import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
+import { pickedCardSide, pickedCardTop, placeShipTip, placeTipLeft, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
 import { settings } from './settings.ts';
 import { KeysPage } from './keys-ui.tsx';
@@ -1415,8 +1415,10 @@ function ShipCards({ g }: GameProps) {
       hide();
       closed = under ?? null;
     };
+    // After a click or a key press the mouse counts again once it moves: until then, only the page may be changing, under it.
+    let mouse = '', resting = false;
     const tap = (e: MouseEvent) => {
-      if (!touch) return;
+      if (!touch) { resting = true; return; }
       const on = e.target as Element | null;
       const el = on?.closest?.('[data-no-tip]') ? null : on?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
       // But a stylus hovers on its way to a tap, over the card it is opening: on that ship's own row, the tap is the ship's.
@@ -1424,8 +1426,6 @@ function ShipCards({ g }: GameProps) {
       if (!el || (el === shown.current && byTap.current)) { shut(e); return; }
       show(el, true);
     };
-    // After a key press the mouse counts again once it moves: until then, only the list may be moving, under it.
-    let mouse = '', resting = false;
     const over = (e: MouseEvent) => {
       const at = `${e.screenX} ${e.screenY}`;
       if (at !== mouse) resting = false;
@@ -1468,13 +1468,22 @@ function ShipCards({ g }: GameProps) {
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.
   useLayoutEffect(() => {
     if (!hover || !tip.current) return;
-    const { left, top } = placeShipTip({
-      card: tip.current.getBoundingClientRect(),
+    const card = tip.current, map = hover.el.closest('#map-panel');
+    const boxes = () => ({
+      card: card.getBoundingClientRect(),
       row: hover.el.getBoundingClientRect(),
-      column: (hover.el.closest('.player, .side') ?? hover.el).getBoundingClientRect(),
+      column: (map ?? hover.el.closest('.player, .side') ?? hover.el).getBoundingClientRect(),
       screen: { width: window.innerWidth, height: window.innerHeight },
     });
-    Object.assign(tip.current.style, { left: `${left}px`, top: `${top}px` });
+    const put = (at: Record<string, number>) => { for (const [k, px] of Object.entries(at)) card.style.setProperty(k === 'maxHeight' ? 'max-height' : k, `${px}px`); };
+    card.removeAttribute('style');
+    delete card.dataset.brief;
+    if (!map) { put(placeShipTip(boxes())); return; }
+    // One that is too tall for the room there is keeps to the numbers. (If they don't fit either, it scrolls.)
+    const { width, maxHeight } = placeTipLeft(boxes());
+    put({ width, maxHeight });
+    if (card.scrollHeight > card.clientHeight) card.dataset.brief = '';
+    put(placeTipLeft(boxes()));
   }, [hover]);
   const s = hover && g.shipById(hover.id);
   if (picking) return sheets.map(({ i, s }) => s && <PickedSheet key={i} g={g} i={i} s={s} hovered={i === hovered} />);

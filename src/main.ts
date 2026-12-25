@@ -684,7 +684,7 @@ export class Game extends MatchFlow {
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
     const at = this.campaign?.state.ark;
     super.onMap(what, crewFlies);
-    if (this.campaign && this.campaign.state.ark !== at) this.mapCursor = null; // on to where the ark is now
+    if (this.campaign && (this.campaign.state.ark !== at || this.campaign.caughtBy)) this.mapCursor = null; // on to where the ark is now, or who caught it
   }
 
   /** On the campaign's map: either player's keys move the cursor, and Enter does what the panel's main button does. */
