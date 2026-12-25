@@ -807,6 +807,9 @@
     "autoAim": {
      "type": "boolean"
     },
+    "everyShot": {
+     "type": "boolean"
+    },
     "look": {
      "type": "string"
     }

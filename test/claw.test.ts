@@ -190,7 +190,7 @@ test('nothing touches a claw that holds a ship, or a missile that hangs on one',
   // Flak all over them, from both sides, and a laser that shoots missiles down.
   for (const owner of [s, t]) {
     burstFlak(w, { ...missile, id: 0, owner, x: claw.x, y: claw.y, held: undefined, mult: 1, flak: { radius: 300, damage: 0, duration: 0.2 } });
-    assert.equal(w.autoTarget(owner, ability(byId('nova_ascendant'), 'primary', 'beam')) === missile, false);
+    assert.ok(!w.autoTargets(owner, ability(byId('nova_ascendant'), 'primary', 'beam')).some((aim) => aim === missile));
   }
   run(w, 0.1);
   assert.deepEqual([claw.alive, claw.grip, missile.alive], [true, t, true]);
@@ -374,7 +374,7 @@ test('a decoy on a claw draws nobody, and a partner\'s laser aims past it', () =
   assert.equal(decoy.type, 'decoy');
   Object.assign(t, { x: s.x + 300, y: s.y });
   assert.equal(lureOf(w, s), t);
-  assert.equal(w.autoTarget(s, ability(byId('nova_ascendant'), 'primary', 'beam')), t);
+  assert.equal(w.autoTargets(s, ability(byId('nova_ascendant'), 'primary', 'beam'))[0], t);
 });
 
 test('light walls leave alone what hangs on a claw, and the claw that holds a ship', () => {

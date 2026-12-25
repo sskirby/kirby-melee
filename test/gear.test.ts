@@ -11,8 +11,8 @@ import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { World, type Drone } from '../src/sim.ts';
 import { scorch } from '../src/sim/fields.ts';
 import { layMine } from '../src/sim/gear.ts';
-import { ricochet } from '../src/sim/projectiles.ts';
-import type { FittedShip, Gear, ShipConfig } from '../src/types.ts';
+import { ricochet, spawnProjectile } from '../src/sim/projectiles.ts';
+import type { Ability, FittedShip, Gear, ShipConfig } from '../src/types.ts';
 
 const { gauntlet } = await loadConfig(readJson);
 /** The ship with these of the shipped upgrades. */
@@ -77,6 +77,52 @@ test('swinging gun: a sweeping beam sweeps a little to one side, and one that ai
     };
     assert.ok(Math.abs(toDegrees(normAngle(first(2) - first(0))) - gearOf('swing').swing!.angle) < 1e-6, id);
   }
+});
+
+test('swinging gun: a laser for one shot that is off its aim still hits another in its way', () => {
+  const { w, s, t } = pair('nova_ascendant', ['swing']), { angle, shots } = gearOf('swing').swing!;
+  Object.assign(t, { x: s.x - 900, y: s.y });
+  for (const off of [0, angle]) spawnProjectile(w, t, { ...w.arena.pointFrom(s, fromDegrees(off), 200 + off / 10), angle: fromDegrees(0), speed: 0, ab: ability(byId('talon_interceptor'), 'primary', 'projectile') });
+  for (const p of w.projectiles) Object.assign(p, { vx: 0, vy: 0 });
+  const [, beside] = w.projectiles;
+  w.step([]);
+  s.gear!.shots = shots / 4; // the furthest it swings
+  w.step(FIRE);
+  assert.equal(beside.alive, false);
+});
+
+/** A Nova Ascendant with bank shots, the central body 90 to its right, and an enemy and still bolts of the enemy's at these places around it. */
+function novaAtBody(enemy: { x: number; y: number }, bolts: { x: number; y: number }[], lasers: Partial<Ability> = {}) {
+  const { w, s, t } = pair(withAbility('nova_ascendant', 'primary', lasers), ['bank'], 'dominion_wedge'), body = w.centralBody;
+  Object.assign(s, { x: body.x - body.r - s.r - 90, y: body.y });
+  Object.assign(t, { x: s.x + enemy.x, y: s.y + enemy.y });
+  for (const { x, y } of bolts) spawnProjectile(w, t, { x: s.x + x, y: s.y + y, angle: fromDegrees(0), speed: 0, ab: ability(byId('talon_interceptor'), 'primary', 'projectile') });
+  for (const p of w.projectiles) Object.assign(p, { vx: 0, vy: 0 });
+  return { w, s, t, bolts: [...w.projectiles] };
+}
+
+test('bank shot: point-defense lasers that bounce hurt an enemy only once a press', () => {
+  const { w, s, t, bolts } = novaAtBody({ x: 40, y: 230 }, Array.from({ length: 8 }, (_, i) => ({ x: 180 + i, y: 0 })));
+  w.useAbility(s, 'primary');
+  assert.ok(bolts[0].alive, 'inside the central body, where no laser gets to');
+  assert.equal(w.drainEvents().filter((e) => e.type === 'beam').length, 16);
+  assert.equal(t.crew, t.cfg.crew - 1);
+});
+
+test('bank shot: a ship that dodges a laser that bounced is passed by the others of that press', () => {
+  const { w, s, t, bolts } = novaAtBody({ x: 0, y: 150 }, [{ x: 180, y: 0 }, { x: 0, y: 290 }]);
+  t.buff = { ab: { ...ability(byId('wraithsong_corsair'), 'secondary', 'buff'), evadeChance: 1 }, t: 5 };
+  w.useAbility(s, 'primary');
+  assert.equal(t.crew, t.cfg.crew);
+  assert.deepEqual(bolts.map((b) => b.alive), [true, false]);
+});
+
+test('bank shot: lightning that aims itself and bounces is stopped by a shot that it arced to', () => {
+  const { w, t, bolts } = novaAtBody({ x: 40, y: 300 }, [{ x: 160, y: 0 }, { x: 89, y: 150 }], { everyShot: false, chain: { jumps: 1, range: 300 } });
+  bolts[1].shootable = true; // so the arc goes to it, and not to the other
+  w.step(FIRE); // (its arc and its bounce land together, once both are worked out)
+  assert.equal(bolts[1].alive, false);
+  assert.equal(t.crew, t.cfg.crew);
 });
 
 test('swinging gun: the main gun costs less, and the special neither costs less nor swings', () => {

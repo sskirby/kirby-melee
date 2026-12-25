@@ -13,34 +13,41 @@ import type { World } from '../sim.ts';
 import type { BeamAbility } from '../types.ts';
 import type { Asteroid, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
+/** Which enemy shots a beam hits: usually those that can be shot down. */
+type ShotFilter = (p: Projectile) => boolean;
+const canBeShot: ShotFilter = (p) => p.shootable;
+
 /**
  * Hit-scan along `angle`; returns how far the beam reached.
  * opts: hitSet (a sweeping beam hits each target once), visualDuration,
- * mult (damage multiplier), width, emit (false for held beams, drawn by the renderer).
+ * mult (damage multiplier), width, emit (false for held beams, drawn by the renderer),
+ * stops (which enemy shots it hits, and so ends on, rather than passing through),
+ * dodged (ships that dodge it are added; it passes those already there).
  */
 export function fireBeam(
   world: World,
   s: Ship, ab: BeamSpec, angle: Radians,
-  { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, allShots = false }:
-    { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; allShots?: boolean } = {},
+  { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, stops = canBeShot, dodged = new Set() }:
+    { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; stops?: ShotFilter; dodged?: Set<number> } = {},
 ): number {
-  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, allShots });
+  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, stops }, dodged);
 }
 
 /** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off`. */
 function shine(
   world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians,
-  { hitSet, visualDuration, mult, width, emit, allShots }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; allShots: boolean },
+  { hitSet, visualDuration, mult, width, emit, stops }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; stops: ShotFilter },
+  dodged: Set<number>, // ships that dodged this beam, or one it goes with, which its arcs can't hit either
   off: Asteroid | CentralBody | null = null,
 ): number {
   let stopped: Asteroid | CentralBody | null = null; // the body it ended on, which a bank shot bounces off
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let first: ArcSource | null = null; // the first thing the beam hit, where a chain beam arcs on from
-  const dodged = new Set<number>(); // ships that dodged this beam, which its arcs can't hit either
+  const passes = new Set(dodged);
   const met = hitSet ?? new Set<number>(); // what it has hit or been dodged by, which it doesn't hit again once it has bounced
   const dmg = ab.damage * mult;
-  for (const h of beamHits(world, s, ab, ray, drawn, allShots)) {
+  for (const h of beamHits(world, s, ab, ray, drawn, stops)) {
     if (h.at > stopT) break;
     if (h.t === off) continue;
     if (h.t.kind === 'centralBody') {
@@ -51,7 +58,7 @@ function shine(
     }
     const t = h.t;
     if (met.has(t.id)) {
-      if (ab.pierces) continue;
+      if (ab.pierces || passes.has(t.id)) continue;
       stopT = h.at;
       if (t.kind === 'asteroid') stopped = t;
       break;
@@ -71,7 +78,11 @@ function shine(
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, met, dodged);
   if (stopped && emit && s.cfg.gear?.bankShot) {
     const at = ray.pointAt(stopT), way = bankCourse(world, s, at, stopped);
-    if (way !== null) shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, allShots }, stopped);
+    if (way !== null) {
+      const missed = new Set(passes);
+      shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops }, missed, stopped);
+      for (const id of missed) dodged.add(id);
+    }
   }
   return stopT;
 }
@@ -99,9 +110,9 @@ function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, Cen
 }
 
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */
-function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, allShots: boolean): { t: BeamTarget; at: number }[] {
+function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, stops: ShotFilter): { t: BeamTarget; at: number }[] {
   const hits: { t: BeamTarget; at: number }[] = [];
-  const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...world.projectiles.filter((p) => (p.shootable || allShots) && !isNew(world, p) && isLoose(p) && p.owner.side !== s.side)];
+  const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...world.projectiles.filter((p) => stops(p) && !isNew(world, p) && isLoose(p) && p.owner.side !== s.side)];
   for (const t of targets) {
     if (t.kind !== 'centralBody' && !t.alive) continue;
     // A beam hurts whatever the bright part of its drawn band touches; only its line stops on the central body.
@@ -175,9 +186,9 @@ function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, 
 }
 
 /** Would a chain beam, fired now this way and `width` wide, arc on to `target` from whatever it hits first? */
-export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship, allShots = false): boolean {
+export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship, stops: ShotFilter = canBeShot): boolean {
   if (!ab.chain) return false;
-  const ray = fromNose(world, s, angle), hits = beamHits(world, s, ab, ray, width, allShots), hit = hits[0];
+  const ray = fromNose(world, s, angle), hits = beamHits(world, s, ab, ray, width, stops), hit = hits[0];
   if (!hit || hit.t === target) return false;
   const from = hit.t.kind === 'centralBody' ? { ...ray.pointAt(hit.at), r: 0 } : hit.t;
   // What the beam goes through itself, no arc goes to.
@@ -191,16 +202,22 @@ export function inRange(world: World, s: Ship, t: Target | null, range: number):
   return !!t && t.alive && !isCloaked(t) && world.arena.distance(s, t) <= range + t.r;
 }
 
-/** Auto-aimed lasers pick the nearest enemy shot first, then drones, then ships. */
-export function autoTarget(world: World, s: Ship, ab: BeamAbility): Projectile | Drone | Ship | null {
-  const nearest = <T extends Projectile | Drone | Ship>(list: T[]): T | null => {
-    let best: T | null = null, bd = Infinity;
+/**
+ * What an auto-aimed laser fires at: the nearest enemy shot, else the nearest drone, else the nearest ship.
+ * One with a beam for every shot (everyShot) fires at all the shots in range, nearest first.
+ */
+export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile | Drone | Ship)[] {
+  const inReach = <T extends Projectile | Drone | Ship>(list: T[]): T[] => {
+    const found: { t: T; d: number }[] = [];
     for (const t of list) {
       if (!t.alive || isNew(world, t) || (t.kind === 'ship' ? t.side : t.owner.side) === s.side || isCloaked(t)) continue;
       const d = world.arena.distance(s, t) - t.r;
-      if (d <= ab.range && d < bd) { bd = d; best = t; }
+      if (d <= ab.range) found.push({ t, d });
     }
-    return best;
+    return found.sort((a, b) => a.d - b.d).map(({ t }) => t);
   };
-  return nearest(world.projectiles.filter(isLoose)) ?? nearest(world.drones.filter((d) => d.held?.side !== s.side)) ?? nearest(world.ships);
+  const shots = inReach(world.projectiles.filter(isLoose));
+  if (ab.everyShot && shots.length) return shots;
+  for (const list of [shots, inReach(world.drones.filter((d) => d.held?.side !== s.side)), inReach(world.ships)]) if (list.length) return list.slice(0, 1);
+  return [];
 }
