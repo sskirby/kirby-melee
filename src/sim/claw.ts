@@ -7,7 +7,7 @@
 // A power-up is the ship's as soon as the claw is back.
 
 import { FULL_TURN, degrees, normAngle, toRadians, turnIn, turned, type Radians } from '../angles.ts';
-import { turnToward } from '../motion.ts';
+import { speedOf, turnToward } from '../motion.ts';
 import { clamp } from '../util.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import { attachTether } from './ships.ts';
@@ -194,9 +194,17 @@ export function whirledRocks(world: World, s: Ship, ab: ProjectileAbility): Aste
   return claws.length ? world.asteroids.filter((a) => a.alive && a.held && claws.includes(a.held.by)) : [];
 }
 
-/** The pilot pressed the claw's key: it lets go of the rocks it whirls, and they fly off as fast as they were going round. False if there are none. */
+/** The share of their speed that rocks keep when they are let go: no loose thing passes the top speed, and all slow down alike, so that none runs into the next. */
+export function letGoShare(world: World, rocks: Asteroid[]): number {
+  return Math.min(1, world.game.physics.absoluteMaxSpeed / Math.max(...rocks.map(speedOf), 1));
+}
+
+/** The pilot pressed the claw's key: it lets go of the rocks it whirls, and they fly off along the circle. False if there are none. */
 export function letFly(world: World, s: Ship, ab: ProjectileAbility): boolean {
   const rocks = whirledRocks(world, s, ab);
-  afterTurns(world, () => { for (const a of rocks) delete a.held; });
+  afterTurns(world, () => {
+    const share = letGoShare(world, rocks);
+    for (const a of rocks) { delete a.held; a.vx *= share; a.vy *= share; }
+  });
   return rocks.length > 0;
 }

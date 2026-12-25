@@ -60,7 +60,7 @@
       "spin": {
         "turns": 3,
         "radius": 90,
-        "degPerSecond": 300
+        "degPerSecond": 573
       },
       "crushEnergy": 4
     },
