@@ -30,7 +30,7 @@ import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedS
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
-import { MatchFlow, percent, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
+import { MatchFlow, isBuild, percent, shipToBuild, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
 import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
 import { isSolo } from './modes.ts';
@@ -1023,6 +1023,7 @@ export class Game extends MatchFlow {
 
   /** Can this be done now? */
   private mayDo(action: HeldAction): boolean {
+    if (isBuild(action)) return this.choosing && this.list === 'ships' && !!this.campaign?.canBuild(shipToBuild(action));
     switch (action) {
       case 'stopWaiting': return !!this.online?.mayStopWaiting; // the opponent isn't back, or given up on
       // Also if the next duel started meanwhile (online the other player may start it).
@@ -1041,9 +1042,9 @@ export class Game extends MatchFlow {
     return true;
   }
 
-  /** The button is let go. If that was too early its bar stays a moment, so that a mere tap shows it too. */
-  releaseButton(): void {
-    if (this.hold?.by === 'button') this.letGo(this.hold);
+  /** The button that does this is let go (not another, which may be held by now). If that was too early its bar stays a moment, so that a mere tap shows it too. */
+  releaseButton(action: HeldAction): void {
+    if (this.hold?.by === 'button' && this.hold.action === action) this.letGo(this.hold);
   }
 
   private letGo(hold: NonNullable<Game['hold']>): void {
@@ -1070,7 +1071,8 @@ export class Game extends MatchFlow {
       hold.seconds += dt;
       if (this.holdProgress(action) < 1) return;
       this.hold = null;
-      switch (action) {
+      if (isBuild(action)) this.onMap((c) => { c.build(shipToBuild(action)); });
+      else switch (action) {
         case 'stopWaiting': this.online!.stopWaiting(); break;
         case 'leave': this.quitMatch(); break;
         case 'deleteRuns': this.deleteRuns(); break;

@@ -139,9 +139,9 @@ export function Button({ big, selected, className, ...props }: ComponentProps<'b
  * the mouse, a finger, Enter or Space. It fills up meanwhile. A click or a tap does nothing but show the start of that bar.
  * `hotkey`: this key, held, does it too, wherever the focus is (Enter: unless that is on another button, which it presses). The game times them all (`Game.holdOn`).
  * `atOnce`: for now a click is enough, and does this. It stays the same button on the page, so it keeps the focus.
- * While `aria-disabled` it can't be held.
+ * While `aria-disabled` it can't be held. `steady`: it is as wide then as before.
  */
-export function HoldButton({ g, action, hotkey, atOnce, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc' | 'Enter'; atOnce?: () => void }) {
+export function HoldButton({ g, action, hotkey, atOnce, steady, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc' | 'Enter'; atOnce?: () => void; steady?: boolean }) {
   const off = !!props['aria-disabled'], filled = g.holdProgress(action) * 100;
   const pressedBy = useRef<number>(undefined); // the pointer that holds it; none when a key does
   const wasHeld = useRef(false); // the press that is on, or was last, began as a hold: letting go of it is no click
@@ -151,7 +151,7 @@ export function HoldButton({ g, action, hotkey, atOnce, className, children, ...
     pressedBy.current = finger;
     // Let go anywhere: the button may be gone by then, when the next duel starts under it.
     const until = new AbortController(), { signal } = until;
-    const release = () => { until.abort(); g.releaseButton(); };
+    const release = () => { until.abort(); g.releaseButton(action); };
     for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (e) => { if (e.pointerId === finger) release(); }, { signal }); // (not a thumb still resting from the fight)
     window.addEventListener('blur', release, { signal });
     window.addEventListener('keyup', (e) => { if (isPress(e)) release(); }, { signal });
@@ -159,12 +159,12 @@ export function HoldButton({ g, action, hotkey, atOnce, className, children, ...
   return (
     <Button {...props} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
             style={filled ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled}%, transparent ${filled}%)` } : undefined}
-            onPointerDown={(e) => { if (!e.button) { letSlide(e); start(e.pointerId); } }} onPointerLeave={(e) => { if (e.pointerId === pressedBy.current) g.releaseButton(); /* not a mouse resting where a key's button was */ }} onBlur={() => { if (pressedBy.current === undefined) g.releaseButton(); /* (a mouse that presses the button takes its focus away) */ }}
+            onPointerDown={(e) => { if (!e.button) { letSlide(e); start(e.pointerId); } }} onPointerLeave={(e) => { if (e.pointerId === pressedBy.current) g.releaseButton(action); /* not a mouse resting where a key's button was */ }} onBlur={() => { if (pressedBy.current === undefined) g.releaseButton(action); /* (a mouse that presses the button takes its focus away) */ }}
             onClick={() => { if (atOnce && !wasHeld.current) atOnce(); wasHeld.current = false; }}
             onKeyDown={(e) => { if (isPress(e) && !e.repeat) start(); }} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */}>
       {children}
       {/* On a touch screen the bar says it. */}
-      {!off && !atOnce && <small className={cx(g.touchUi && 'sr-only')}> (hold{hotkey && !g.touchUi && ` ${hotkey}`})</small>}
+      {(!off || steady) && !atOnce && <small className={cx(g.touchUi && 'sr-only', off && 'invisible')}> (hold{hotkey && !g.touchUi && ` ${hotkey}`})</small>}
       {atOnce && hotkey && !g.touchUi && <small> ({hotkey})</small>}
     </Button>);
 }
