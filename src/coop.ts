@@ -102,8 +102,9 @@ export function coopRecord({ runs, points, won, length }: CoopRun, at: number): 
   return { at, points, won, of: length, ...own, partner };
 }
 
-/** The list with this run in it, as withRun has it. */
-export const withCoopRun = (runs: readonly CoopRecord[], run: CoopRecord): CoopRecord[] => withRun(runs, run) as CoopRecord[]; // (it only sorts what it is given)
+/** The list with this run in it, as withRun has it. What it has of this run already only makes way for more of it: online the host says which run it is. */
+export const withCoopRun = (runs: readonly CoopRecord[], run: CoopRecord): CoopRecord[] =>
+  (runs.some((r) => r.at === run.at && r.won > run.won) ? [...runs] : withRun(runs, run) as CoopRecord[]); // (it only sorts what it is given)
 
 /** The runs in a saved list, without whatever makes no sense in it. */
 export function parseCoopRuns(text: string | null): CoopRecord[] {

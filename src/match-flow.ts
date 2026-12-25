@@ -1175,7 +1175,7 @@ export abstract class MatchFlow {
     run.record(crew);
     this.saveCoop(run);
     if (run.over) {
-      if (!this.online || this.online.me === 0) countEvent(`gauntlet/coop-won-${run.won}`); // (a run counts once)
+      if (!this.online || this.online.me === 0 || this.online.alone) countEvent(`gauntlet/coop-won-${run.won}`); // (a run counts once)
       this.showResult();
     } else {
       this.state = 'between';
@@ -1528,7 +1528,9 @@ export abstract class MatchFlow {
       this.fleets = [];
       if (this.mode === 'melee') this.mode = 'duel';
       if (me !== 0) this.twoTeams = false; // (the host says)
+      const { hostTweaks } = this.online ?? {}; // (a guest back in the same room still plays with them, and is not sent them again)
       this.online = new OnlineSession(this, link, me, code);
+      if (me !== 0) this.online.hostTweaks = hostTweaks;
     }
     if (!isOnlineMode(this.mode) || (this.mode === 'gauntlet' && !coop)) this.mode = 'duel'; // (a run for one stays here)
     const session = this.online!;

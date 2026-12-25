@@ -324,7 +324,7 @@ const waitReason = (g: Game, short?: boolean): string =>
 
 /** Gauntlets, with the other player gone: this one flies on with a computer in their place. */
 const CarryOn = ({ g, ...props }: GameProps & { className?: string; big?: boolean }) => (
-  g.online?.mayCarryOn ? <Button id="btn-carry-on" {...props} onClick={() => g.online?.carryOn()}>Carry on with a computer wingman <Shortcut g={g}>Enter</Shortcut></Button> : null);
+  g.online?.mayCarryOn ? <Button id="btn-carry-on" {...props} onClick={() => g.online?.carryOn()}>Carry on with a computer wingman {g.enterCarriesOn && <Shortcut g={g}>Enter</Shortcut>}</Button> : null);
 
 /** What giving up on the other player comes to. */
 const stopWaiting = (g: Game): string => (g.coopRun ? 'End the run' : 'Stop waiting');

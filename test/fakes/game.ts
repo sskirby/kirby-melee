@@ -63,7 +63,7 @@ export class FakeGame extends MatchFlow {
   silence(): void {}
   dropInvite(): void {}
   humanInput(_i: number, keys: Input = NO_KEYS): Input { return keys; }
-  opponentJoined(): void { this.notify('Opponent joined!'); }
+  opponentJoined(): void { this.notify(this.online!.joinedNews); }
   toast(text: string): void { this.toastText = text; }
   notify(text: string | null): void {
     if (text === null) this.notices = [];

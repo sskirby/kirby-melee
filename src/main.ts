@@ -605,7 +605,8 @@ export class Game extends MatchFlow {
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
   playersShips(): ReadonlySet<number> {
-    return new Set(this.world?.ships.filter((_, i) => 'human' in (this.controllers[i] ?? {})).map((s) => s.id));
+    // (In a gauntlet played online the computers' ships take their keys as people's do, from the host.)
+    return new Set(this.world?.ships.filter((_, i) => 'human' in (this.controllers[i] ?? {}) && !(this.coopRun && COOP_SIDES[i])).map((s) => s.id));
   }
 
   /** The page is out of sight: another tab or app is in front, or the phone sleeps. */
@@ -627,7 +628,7 @@ export class Game extends MatchFlow {
 
   /** Host: someone has taken the other seat. */
   opponentJoined(): void {
-    this.notify('Opponent joined!');
+    this.notify(this.online!.joinedNews);
     this.sound.joined();
   }
 
@@ -655,6 +656,12 @@ export class Game extends MatchFlow {
     }
     if (choice !== this.pauseChoice) { this.pauseChoice = choice; this.render(); }
   }
+
+  /**
+   * Whether Enter takes a gauntlet's offer to fly on without the other player. Not in a pause where it is for the highlighted
+   * button, or where they are only slow to answer or looking elsewhere: for a guest there is no way back from it.
+   */
+  get enterCarriesOn(): boolean { return !this.onlinePaused || (this.pauseChoice === 0 && !!this.online?.awaited); }
 
   /** The highlight moves with either player's keys, and Enter takes what is under it. Not the fire keys: the last fight may have ended with one held. */
   gauntletKeys(run: GauntletRun): void {
@@ -1159,7 +1166,7 @@ export class Game extends MatchFlow {
     if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
     if (this.online?.mayCarryOn && !this.parted && !this.waitMenu) { // the match stands still
       if (this.state === 'playing') this.dialogGrace -= dt; // (else coopKeys does)
-      if (this.keys.consumeEnter() && this.dialogGrace <= 0) this.online.carryOn();
+      if (this.enterCarriesOn && this.keys.consumeEnter() && this.dialogGrace <= 0) this.online.carryOn();
     }
     if (this.pausePressed()) {
       if (this.online?.mayStopWaiting) this.hold = { action: 'stopWaiting', by: 'Esc', seconds: 0 };
@@ -1259,7 +1266,7 @@ export class Game extends MatchFlow {
   pageClosing(kept: boolean): void {
     const room = this.parted?.reopen ?? this.lobby.roomToReopen ?? this.lobby.again;
     if (room) saveRoomToReopen(room);
-    if (!this.online) return;
+    if (!this.online || this.online.alone) return; // (one who flies on alone has nobody to tell, and keeps the run)
     if (this.online.me >= 1 && this.online.inMatch) {
       this.online.close(true);
       if (kept) this.leaveOnline({ keepInvite: true });
