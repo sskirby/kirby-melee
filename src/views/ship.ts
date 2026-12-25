@@ -6,7 +6,7 @@ import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
 import { BOOST_GLOW, BoostRing } from '../fx/power-up.ts';
-import { OwnRing } from '../fx/own-ring.ts';
+import { OWN_RING_WIDTH, OwnRing } from '../fx/own-ring.ts';
 import { RING_INSET, ringShape, shapedRing, type RingShape } from '../fx/ring-shape.ts';
 import { RamWave } from '../fx/ram.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
@@ -55,9 +55,9 @@ const BOOST_GAP = 4;
 const BOOST_WIDTH = 4;
 /** The gap between that and the bright ring of a ship that is pointed out. */
 const OWN_GAP = 2;
-/** While one ship is pointed out: how bright the others' player rings are at most, and their gauges next to usual. */
+/** While a ship that is pointed out flies: how bright the others' player rings are at most, and their gauges and power-ups' rings next to usual. */
 const OTHERS_RING_OPACITY = 0.22;
-const OTHERS_GAUGES = 0.4;
+const OTHERS_DIMMED = 0.4;
 /** The gap left between the two gauges at the top and at the bottom of the circle, each side of the middle (radians). */
 const GAUGE_END_GAP = 0.32;
 /** How bright a gauge's filled part and its empty track are. */
@@ -157,7 +157,7 @@ export class ShipView implements EntityView<Ship> {
   /** Shows a player stuck in the central body's well how to burn out of it, and which way round it last pointed. */
   arrow?: WayOutArrow;
   lastWay: LastWay = { shown: false };
-  /** How far out from the ship's centre its hull, player ring and gauges reach, in arena units. */
+  /** How far out from the ship's centre its hull, player ring and gauges reach, and its bright ring, if it has one, in arena units. */
   reach: number;
   /** How hard the ship has been turning lately, which the hull rolls with. */
   bank = 0;
@@ -193,7 +193,9 @@ export class ShipView implements EntityView<Ship> {
     this.boost = new BoostRing(shape, gaugesEnd + BOOST_GAP, BOOST_WIDTH);
     model.root.add(this.boost.mesh);
     if (r.showPlayerRings && host.pointedOut?.has(e.player)) {
-      this.ownRing = new OwnRing(shape, gaugesEnd + BOOST_GAP + BOOST_WIDTH + OWN_GAP, host.colors[e.player] ?? '#ffffff');
+      const from = gaugesEnd + BOOST_GAP + BOOST_WIDTH + OWN_GAP;
+      this.reach = model.root.scale.x * shape.out(from + OWN_RING_WIDTH);
+      this.ownRing = new OwnRing(shape, from, host.colors[e.player] ?? '#ffffff');
       model.root.add(this.ownRing.mesh);
     }
     const { ram } = e.cfg.gear ?? {};
@@ -248,7 +250,8 @@ export class ShipView implements EntityView<Ship> {
     // A holo-field makes the ship shimmer in and out of view.
     const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
     m.body.visible = !cloaked && !phasing;
-    const others = this.host.game.render.showPlayerRings && this.host.pointedOut !== null && !this.host.pointedOut.has(e.player);
+    const { pointedOut } = this.host;
+    const others = this.host.game.render.showPlayerRings && !!pointedOut && !pointedOut.has(e.player) && world.ships.some((s) => s.alive && pointedOut.has(s.player));
     const fullRing = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
     const ringOpacity = others ? Math.min(fullRing, OTHERS_RING_OPACITY) : fullRing;
     if (m.ring) {
@@ -257,8 +260,8 @@ export class ShipView implements EntityView<Ship> {
     }
     // A cloaked ship's gauges fade to no brighter than its ring, and so does a power-up's ring.
     if (m.gauges) m.gauges.mesh.visible = settings().shipGauges;
-    m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : others ? OTHERS_GAUGES : 1, e.angle, frameDt);
-    this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : 1, e.angle);
+    m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : others ? OTHERS_DIMMED : 1, e.angle, frameDt);
+    this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : others ? OTHERS_DIMMED : 1, e.angle);
     this.ram?.update(world.time, speedOf(e), cloaked ? ringOpacity : null);
     this.ownRing?.update(world.time, cloaked ? ringOpacity / RING_OPACITY : 1, e.angle);
     this.highlight?.update(world.time, !cloaked, e.angle);

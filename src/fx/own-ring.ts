@@ -7,9 +7,10 @@ import { wave } from '../curves.ts';
 import type { Color } from '../types.ts';
 import { shapedRing, type RingShape } from './ring-shape.ts';
 
-/** How thick the line is, and how far the glow reaches from the line's inner edge, in arena units. */
+/** How thick the line is, in arena units. */
 const LINE = 3;
-const GLOW = 22;
+/** How thick it all is, from the line's inner edge to the end of the glow. */
+export const OWN_RING_WIDTH = 22;
 /** How bright the ring is at the middle of a pulse, how much it swings to each side, and how fast (radians a second). */
 const BRIGHTNESS = 0.85;
 const PULSE = 0.15;
@@ -39,10 +40,10 @@ export class OwnRing {
 
   /** `from` is how far out it starts, in arena units, as the shape takes them. */
   constructor(shape: RingShape, from: number, color: Color) {
-    this.mesh = new THREE.Mesh(shapedRing(shape, from, GLOW), new THREE.ShaderMaterial({
+    this.mesh = new THREE.Mesh(shapedRing(shape, from, OWN_RING_WIDTH), new THREE.ShaderMaterial({
       uniforms: {
         color: { value: new THREE.Color(color) }, opacity: { value: BRIGHTNESS }, diamond: { value: shape.diamond ? 1 : 0 },
-        line: { value: shape.out(from + LINE) }, outer: { value: shape.out(from + GLOW) },
+        line: { value: shape.out(from + LINE) }, outer: { value: shape.out(from + OWN_RING_WIDTH) },
       },
       vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false,
     }));
