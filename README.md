@@ -60,9 +60,9 @@ new commits after a `git pull`. To try it on a phone on the same Wi-Fi,
 `mise run serve --lan` also listens on the local network and prints the
 address to open (anyone on that network can reach it while it runs).
 
-`mise run build` writes the finished site to `dist/`: the page, one bundled
-script (three.js included; PeerJS in its own file, fetched the first time you go
-online), the stylesheet, and a plain copy of `config/`. Any static web server can
+`mise run build` writes the finished site to `dist/`: the page, the
+game's script, one with three.js and React (players keep it from one release to the next), PeerJS and Sentry in files
+of their own that are fetched when needed, the stylesheet, and a plain copy of `config/`. Any static web server can
 serve `dist/`; `mise run preview` (or `node tools/serve.ts --built`) builds and
 serves it. Browsers won't load the JSON config from a `file://` page.
 
