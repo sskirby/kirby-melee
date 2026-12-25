@@ -1212,6 +1212,9 @@ test('the transport in front is pointed to while none is in view', async () => {
   const [p, ...others] = pointed();
   assert.deepEqual([p.transport, others.length], [campaign.convoys.color, 0]);
   assert.equal(Math.sign(p.way.x), Math.sign(arena.dx(me, first)), 'the way to it');
+  const second = w.transports[1];
+  second.x = away.x; second.y = away.y;
+  assert.equal(pointed().length, 0, 'one behind it is in view');
   look(first.x, first.y);
   assert.equal(pointed().length, 0);
 });

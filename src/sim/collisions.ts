@@ -164,10 +164,13 @@ function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
   }
 }
 
-/** Drones bounce off asteroids, platforms and transports. */
+/** Drones bounce off asteroids, platforms and transports, but for a swarmer that has found an enemy's transport. */
 function dronesBump(world: World, rocks: Asteroid[]): void {
   for (const d of world.drones) {
     if (!d.alive || d.attached || d.held) continue;
+    // (A swarmer goes off on a transport, as on a ship.)
+    const at = d.type === 'swarmer' && !d.returning && world.transports.find((t) => t.alive && t.side !== d.owner.side && world.arena.touching(d, t));
+    if (at) { killDrone(world, d, true); damage(world, at, d.ab.damage, d.x, d.y, d.owner); continue; }
     for (const a of [...rocks, ...structures(world)]) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
   }
 }

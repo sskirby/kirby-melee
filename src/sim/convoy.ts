@@ -39,6 +39,7 @@ export function updateConvoys(world: World): void {
     if (c.sent < c.count && c.t <= 0 && world.endTimer === null) sendOne(world, c);
   }
   for (const t of world.transports) {
+    if (!t.alive) continue; // (stopped in this very step)
     const c = world.convoys.find((one) => one.side === t.side)!;
     t.gone += t.spec.speed * world.dt;
     if (t.gone < c.length) { move(world, c, t); continue; }

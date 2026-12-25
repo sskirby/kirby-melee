@@ -162,6 +162,8 @@ export interface Outcome {
   joined?: string[];
   /** The transports of a convoy: how many were stopped, of how many. */
   convoy?: { stopped: number; of: number };
+  /** Ace pilots who found no ship of the fleet without one. */
+  noShipFor?: number;
   /** The name of a place whose guards are weaker now. */
   weakened?: string;
   /** The battle was won, even if nobody of the ark's is left of it: the end of a quest's. */
@@ -294,7 +296,7 @@ export class Campaign {
   get knownRefits(): CampaignRefit[] { return this.parts.filter((r) => !r.rare || this.refits.includes(r) || this.state.plans?.includes(r.id)); }
   /** Is there a place on the map, or a quest, that has rare parts? */
   get hasRareParts(): boolean { return this.parts.some((r) => !this.knownRefits.includes(r)) && [...this.state.places.filter((p) => !p.held).flatMap((p) => this.kindOf(p).options), ...this.rules.quests.list.flatMap((q) => [q, ...q.steps.flatMap((s) => s.choose ?? [])])]
-      .some(({ gives }) => gives?.refits || gives?.plans);
+      .some((from) => [from.gives, 'guards' in from ? from.guards?.convoy?.all : undefined].some((g) => g?.refits || g?.plans));
   }
   canRefit(id: string): boolean {
     const one = this.knownRefits.find((r) => r.id === id);
@@ -606,14 +608,11 @@ export class Campaign {
   /** What an option brings, once nobody is in the way. `beaten`: the ships that were. `stopped`: how many transports were, if it is a convoy, each of which brings that. */
   private gain(place: Place, option: number, beaten: string[], stopped?: number): Outcome {
     const { state } = this, kind = this.kindOf(place), { gives = {}, holds, guards } = kind.options[option], { transports, all = {} } = guards?.convoy ?? {};
-    const each = Object.fromEntries(Object.entries(gives).map(([what, n]) => [what, n * (transports ? stopped ?? transports : 1)])) as CampaignGift;
-    let came = this.give({ ...each, alarm: kind.alarm }, beaten);
-    if (transports) {
-      came = { ...came, convoy: { stopped: stopped ?? transports, of: transports } };
-      if (came.convoy!.stopped >= transports) came = both(came, this.give(all, beaten))!;
-    }
+    const each = Object.fromEntries(Object.entries(gives).map(([what, n]) => [what, n * (transports ? stopped ?? transports : 1)])) as ConvoyGift;
+    const got = transports && (stopped ?? transports) >= transports ? sum(each, all) : each;
+    const came = { ...this.give({ ...got, alarm: kind.alarm }, beaten), ...(transports ? { convoy: { stopped: stopped ?? transports, of: transports } } : {}) };
     if (kind.alarm) state.trail = state.ark;
-    if (holds) place.held = true; else this.remove(place);
+    if (holds && !(transports && stopped === 0)) place.held = true; else this.remove(place);
     return came;
   }
 
@@ -627,7 +626,7 @@ export class Campaign {
     this.offer(improvements);
     // (A pilot takes over the first ship that has no ace yet.)
     const aces = state.fleet.filter((s) => !s.name).slice(0, pilots).map((s) => this.honour(s));
-    return both({ metal, crew, blueprints, lost: [], ...(aces.length ? { aces } : {}), ...(improvements && state.offers?.length ? { offer: true } : {}), ...this.alert(alarm) }, this.find(refits, plans))!;
+    return both({ metal, crew, blueprints, lost: [], ...(aces.length ? { aces } : {}), ...(aces.length < pilots ? { noShipFor: pilots - aces.length } : {}), ...(improvements && state.offers?.length ? { offer: true } : {}), ...this.alert(alarm) }, this.find(refits, plans))!;
   }
 
   private remove(place: Place): void {
@@ -772,21 +771,22 @@ export class Campaign {
       return state.over ? { metal: 0, crew: rescued, blueprints: [], lost, ...home } : both(none(), this.fallBack())!;
     }
     const { place, option } = at!, guards = place.guards[option];
-    place.guards[option] = held ? [] : left(guards, theirs);
+    place.guards[option] = held || (convoy && stopped) ? [] : left(guards, theirs); // (a convoy that lost transports is off, with its escort)
     delete place.weak; // (the next battle finds them with a full crew again)
-    if (convoy ? !held : !state.fleet.length || place.guards[option].length) {
+    if (convoy ? !held && !stopped : !state.fleet.length || place.guards[option].length) {
       if (convoy && !place.guards[option].length) this.remove(place); // (nobody is left to stop the transports, or to guard them: they are off)
       const came = 'caughtBy' in cause ? this.getAway(place) : this.fallBack();
       return both(none(), came)!;
     }
     // (The scans first: what the place gives may be for a ship that they make a blueprint of, or another than that.)
     const learnt = this.scan(beaten), gained = this.gain(place, option, guards, stopped);
+    const retreat = !convoy || held ? null : 'caughtBy' in cause ? this.getAway(place) : this.fallBack(); // (what they stopped is won, though nobody came home)
     // (Ships that were in the way of a quest's own battle don't keep the ark from it. It goes no further all the same.)
     if (state.acted && this.kindOf(place).moves && questsHere(this).some((q) => stepOf(this, q).fight)) {
       state.moved += this.movesUnused;
       state.acted = false;
     }
-    return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...this.scanned(beaten) }, gained)!;
+    return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...this.scanned(beaten) }, both(gained, retreat))!;
   }
 
   /**
@@ -1117,9 +1117,10 @@ export class Campaign {
       if (p.raid && this.placeAt(p.goal!)?.held) continue;
       if (p.raid) { p.raid = false; p.goal = undefined; }
       if (hunters.includes(p) && (wanted || state.alarm >= huntFrom) && state.trail) { p.goal = { ...state.trail }; continue; }
-      if (p.goal && !this.isTaken(p.goal) && !this.keepsOut(p.goal) && this.wayOf(p).length) continue;
+      const inTheWay = (h: Hex) => !hunters.includes(p) && sameHex(h, ark); // (for one that waits until the ark is gone)
+      if (p.goal && !inTheWay(p.goal) && !this.isTaken(p.goal) && !this.keepsOut(p.goal) && this.wayOf(p).length) continue;
       const rng = makeRng(state.seed + state.turn * SEED_STEP + p.row * 101 + p.col + PATROL_SEED);
-      p.goal = shuffled(this.hexes.filter((h) => hexDistance(h, p) >= PATROL_LEG && !this.isTaken(h) && !this.keepsOut(h)), rng)[0] ?? { row: p.row, col: p.col };
+      p.goal = shuffled(this.hexes.filter((h) => hexDistance(h, p) >= PATROL_LEG && !inTheWay(h) && !this.isTaken(h) && !this.keepsOut(h)), rng)[0] ?? { row: p.row, col: p.col };
     }
   }
 
@@ -1151,6 +1152,9 @@ export class Campaign {
     return { ...(this.hunted ? { taken: [], raids: [], caught: false } : this.dominionMoves()), ...(came ? { came } : {}) };
   }
 }
+
+/** What two gifts bring together. */
+const sum = (a: ConvoyGift, b: ConvoyGift): ConvoyGift => Object.fromEntries([...Object.entries(a), ...Object.entries(b)].map(([what]) => [what, (a[what as keyof ConvoyGift] ?? 0) + (b[what as keyof ConvoyGift] ?? 0)]));
 
 /** Which option of a place its ships guard, or -1 if there are none left. */
 const fightOf = (place: Place): number => place.guards.findIndex((g) => g.length > 0);

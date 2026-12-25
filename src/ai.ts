@@ -515,6 +515,9 @@ export class AIPilot {
     };
   }
 
+  /** Is what we fight only the stand-in for a transport? */
+  isTransport(enemy: Ship): boolean { return this.world.transports.some((t) => t.id === enemy.id); }
+
   sees(enemy: Ship): boolean { return enemy.cloak <= 0 || this.world.arena.distance(this.ship, enemy) <= CLOAK_SPOTTING_RANGE + enemy.r; }
 
   /** Every enemy ship we can see: in a melee the one we fight, the nearest, isn't the only one that can hurt us. */
@@ -766,7 +769,12 @@ export class AIPilot {
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
     if (affordable && this.burnsAtOnce(ab)) return false;
     if (this.wastedOnShield(slot, ab, sit)) return false;
-    if (enemy && onlyForShips(ab) && this.world.transports.some((t) => t.id === enemy.id)) return false;
+    if (enemy && this.isTransport(enemy)) {
+      if (onlyForShips(ab)) return false;
+      // These are only for what its escort sends at us.
+      if (ab.type === 'area' && !ab.subvert) return affordable && this.threatsWithin(ab.radius, true) >= AREA_THREATS;
+      if (ab.type === 'summon' && ab.drone === 'decoy') return affordable && this.beingSought();
+    }
 
     switch (ab.type) {
       case 'projectile':
@@ -1075,11 +1083,11 @@ export class AIPilot {
     const near = proximityOf(ab);
     if (!near || ab.homing || ab.drift) return false;
     const w = this.world, s = this.ship, { arena } = w, step = BOMB_FORECAST_STEP;
-    const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy };
+    const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy }, falls = !this.isTransport(enemy);
     for (let t = step; t < Math.min(ab.lifetime || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
       w.integrate(bomb, ab.gravity, step);
       flyOn(w, us, true, step);
-      flyOn(w, them, true, step);
+      flyOn(w, them, falls, step);
       if (arena.touching({ ...bomb, r: ab.radius }, w.centralBody)) return false;
       const clear = !ab.explode!.hurtsOwner || arena.distance(bomb, us) > ab.explode!.radius + s.r;
       if (clear && t > w.game.combat.projectileArmTime && arena.distance(bomb, them) < (near + enemy.r) * TRIP_AIM) return true;

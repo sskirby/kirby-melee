@@ -208,7 +208,7 @@ export const CAMPAIGN_DOCS: FileDocs = {
     'places[].options[].guards.holdOut.first': 'After how many seconds the first of them comes. 0: it is there from the start.',
     'places[].options[].guards.holdOut.every': 'How many seconds later each of the others of the wing comes. The rest take the places of those that are destroyed.',
     'places[].options[].guards.holdOut.toTheEnd': 'It goes on until the time is up, even with none of them left. Otherwise beating them all wins it.',
-    'places[].options[].guards.convoy': 'They escort transports that nobody can hurt anyone with. The battle is about those: it is over once each has been stopped or has got away, and beating the escort doesn\'t end it. What the option `gives` is for each one that is stopped. An ordinary battle, if left out.',
+    'places[].options[].guards.convoy': 'They escort transports that nobody can hurt anyone with. The battle is about those: it is over once each has been stopped or has got away, and beating the escort doesn\'t end it. What the option `gives` is for each one that is stopped, also if no ship of the fleet is left at the end. An ordinary battle, if left out.',
     'places[].options[].guards.convoy.transports': 'How many transports.',
     'places[].options[].guards.convoy.all': 'What there is on top for stopping them all, as in `gives`. Nothing, if left out.',
     'places[].options[].guards.convoy.all.aces': 'Ace pilots: each takes over a ship of the fleet that has none.',
