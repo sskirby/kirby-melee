@@ -94,8 +94,8 @@ export class Keyboard {
   /** Play with these keys from now on. */
   use(controls: ControlsConfig): void {
     this.controls = controls;
-    const { players, pause, mute, mode, replay } = controls;
-    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay].filter((k) => k !== undefined);
+    const { players, pause, mute, mode, replay, ark } = controls;
+    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay, ark].filter((k) => k !== undefined);
     this.gameKeys = new Set([...keys, ...Object.values(ARROWS)]);
     this.enterKeys = keys.includes('NumpadEnter') ? ['Enter'] : ['Enter', 'NumpadEnter'];
     const binds = (key: 'Control' | 'Meta') => keys.includes(`${key}Left`) || keys.includes(`${key}Right`);

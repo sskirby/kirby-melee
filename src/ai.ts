@@ -10,6 +10,7 @@ import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import type { Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
+import { proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
@@ -21,6 +22,7 @@ import { chasesDecoys } from './sim/drones.ts';
 import { isAimedAt } from './sim/platforms.ts';
 import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
+import { sparesOwnerYet } from './sim/projectiles.ts';
 import { inHazardPath } from './sim/hazards.ts';
 import { burnEngine, statMultiplier } from './sim/ships.ts';
 import { cos, hypot, sin } from './trig.ts';
@@ -134,6 +136,8 @@ const EVADE_WARNING = 0.4;
 const BEAM_THREAT_AIM = fromDegrees(10);
 /** ...and it is firing or charging already, or has the energy to and is ready within this many seconds. */
 const BEAM_THREAT_TIME = 0.05;
+/** One that its pilot lets go of may come at any moment once it is charged: it is a threat from this long before. */
+const HELD_BEAM_WARNING = 0.15;
 /** Dive through an enemy only when dead on for this share of its radius, not just its edge. */
 const DIVE_TARGET_SHARE = 0.8;
 /** Blink away from the central body when pointing this near to straight away from it. */
@@ -203,6 +207,8 @@ const WHIRL_REACTION = 0.5;
 const BOMB_FORECAST_STEP = 0.05;
 /** ...and how far ahead that looks, however long the bomb lasts. */
 const BOMB_LOOK_AHEAD_MAX = 6;
+/** Throw a bomb with a proximity trigger if it should pass within this share of the distance that sets it off, so that a small turn doesn't save the enemy. */
+const TRIP_AIM = 0.8;
 /** Shots hit each other, or a light wall, when they pass this close (as in the simulation). */
 const SHOT_TOUCH_ROOM = 2;
 /** Burst a crystal when it is this close to the enemy's hull... */
@@ -423,11 +429,11 @@ export class AIPilot {
 
   /**
    * May it press this button now? While it holds its fire, only to get away from something it is about to hit, or to see
-   * through what it has begun: a shot it holds (letting go would fire it), a ram (want() steers it) or rocks on its claw (letting them fly is free).
+   * through what it has begun: a shot or beam it holds (letting go would fire it), a ram (want() steers it) or rocks on its claw (letting them fly is free).
    */
   mayUse(slot: Slot, sit: Situation): boolean {
     const s = this.ship, ab = s.cfg[slot];
-    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
+    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (s.charging?.slot === slot && s.charging.ab.firesOnRelease) || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
       || (ab?.type === 'projectile' && !!ab.tether && whirledRocks(this.world, s, ab).length > 0);
   }
 
@@ -444,13 +450,14 @@ export class AIPilot {
     this.avoidCentralBody(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) this.avoidPlatformBeams(sit, steer);
-    if (!sit.danger) out.primary = this.avoidAsteroids(sit, steer);
+    const atRock = !sit.danger && this.avoidAsteroids(sit, steer);
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
-    // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy.)
-    if (sit.fetch && !sit.danger && !s.charging && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
+    // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy. One that is held once it is charged can wait.)
+    if (sit.fetch && !sit.danger && !(s.charging && !isHeldReady(s.charging)) && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
 
-    out.primary = out.primary || (this.mayUse('primary', sit) && this.want('primary', sit));
+    // (A beam that fires on release is let go at a rock once it is charged.)
+    out.primary = atRock ? !(s.charging?.slot === 'primary' && isHeldReady(s.charging)) : this.mayUse('primary', sit) && this.want('primary', sit);
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
     // Of two held abilities the primary's runs, so let go of it for a secondary that burns.
     if (out.secondary && s.cfg.primary?.type === 'channel' && !(s.cfg.primary.damagePerSecond > 0) && s.cfg.secondary?.type === 'channel' && s.cfg.secondary.damagePerSecond > 0) out.primary = false;
@@ -662,9 +669,16 @@ export class AIPilot {
 
   /** Where to meet a power-up that is worth having and that we can get to first; null if there is none. */
   powerUpToFetch(): Point | null {
+    for (const p of this.world.powerUps) {
+      const meet = this.whereToFetch(p);
+      if (meet) return meet;
+    }
+    return null;
+  }
+
+  private whereToFetch(p: PowerUp): Point | null {
     const w = this.world, s = this.ship;
-    const p = w.powerUps[0];
-    if (!p || p.held || !this.wantsPowerUp(p.what)) return null;
+    if (p.held || !this.wantsPowerUp(p.what)) return null;
     const speed = Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
     let meet: Point = p, time = 0;
     // It moves while we fly: work out where it will be when we get there, then how long that takes.
@@ -793,6 +807,7 @@ export class AIPilot {
         return this.stoppedByShield(ab, sit, ab.holdCharge ? ab.holdCharge.maxTime * CHARGED_ENOUGH : 0);
       }
       case 'beam':
+        if (ab.firesOnRelease && s.charging?.ab === ab) return false; // see wantHeldBeam
         if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
         return guard > ab.chargeTime && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
       case 'channel':
@@ -820,11 +835,20 @@ export class AIPilot {
     return target === enemy && guardLeft(enemy) > wait + this.flightTime(ab, enemy);
   }
 
-  /** How long a shot fired straight at this enemy takes to get there, if we both keep drifting as we do now. */
+  /** How long a shot fired straight at this enemy takes to get to it, or to where its trigger goes off, if we both keep drifting as we do now. */
   flightTime(ab: ProjectileAbility, enemy: Ship): number {
+    const trips = this.timeToReach(ab, enemy, tripsFrom(ab));
+    if (!proximityOf(ab) || !ab.explode?.hurtsOwner) return trips;
+    // Its trigger waits until we are out of the blast, unless it touches the enemy first.
+    const clear = ab.explode.radius / Math.max(1, ab.speed);
+    return Math.max(trips, Math.min(clear, this.timeToReach(ab, enemy, 0)));
+  }
+
+  /** How long until a shot fired straight at this enemy is this near its hull. */
+  timeToReach(ab: ProjectileAbility, enemy: Ship, near: number): number {
     const { arena } = this.world, s = this.ship;
     const dx = arena.dx(s, enemy), dy = arena.dy(s, enemy), distance = Math.max(1, hypot(dx, dy));
-    const gap = Math.max(0, distance - s.r - enemy.r - (ab.triggerRadius ?? 0));
+    const gap = Math.max(0, distance - s.r - enemy.r - near);
     const fleeing = speedToward(enemy.vx, enemy.vy, dx, dy, distance);
     const launch = ab.speed + (ab.inheritVelocity ? speedToward(s.vx, s.vy, dx, dy, distance) * (ab.inheritFraction ?? 1) : 0);
     const engine = ab.homing ?? ab.drift;
@@ -1004,7 +1028,7 @@ export class AIPilot {
     // A storm needn't hit: it is enough that it opens over the target.
     const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r, off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, size) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
-    return distance < range && within(off, tolerance) && !this.bombsUs(ab, enemy);
+    return distance < range && (within(off, tolerance) || this.willTrip(ab, enemy)) && !this.bombsUs(ab, enemy);
   }
 
   /** Would a rock that our claw whirls round us hit the enemy, let go now? */
@@ -1019,10 +1043,33 @@ export class AIPilot {
     });
   }
 
+  /** Would this bomb, thrown now, pass near enough to the enemy for its proximity trigger, once we are out of its blast? */
+  willTrip(ab: ProjectileAbility, enemy: Ship): boolean {
+    const near = proximityOf(ab);
+    if (!near || ab.homing || ab.drift) return false;
+    const w = this.world, s = this.ship, { arena } = w, step = BOMB_FORECAST_STEP;
+    const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy };
+    for (let t = step; t < Math.min(ab.lifetime || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
+      w.integrate(bomb, ab.gravity, step);
+      w.integrate(us, true, step);
+      w.integrate(them, true, step);
+      if (arena.touching({ ...bomb, r: ab.radius }, w.centralBody)) return false;
+      const clear = !ab.explode!.hurtsOwner || arena.distance(bomb, us) > ab.explode!.radius + s.r;
+      if (clear && t > w.game.combat.projectileArmTime && arena.distance(bomb, them) < (near + enemy.r) * TRIP_AIM) return true;
+    }
+    return false;
+  }
+
+  /** Where a shot fired now would start, and how fast. (Takes it to leave the nose, straight ahead.) */
+  thrownNow(ab: ProjectileAbility): Moving {
+    const s = this.ship, ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
+    return { ...this.world.arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
+  }
+
   /**
    * Would the blast of this bomb, thrown now, catch us too? Either because an enemy can shoot it down on the
    * way, or because it meets something (or runs out of time) while we are near, if everything keeps drifting
-   * as it does now. (Takes it to leave the nose, straight ahead.)
+   * as it does now. (Takes it to leave the nose, straight ahead. Its proximity trigger never catches us: it waits until we are clear.)
    */
   bombsUs(ab: ProjectileAbility, enemy: Ship): boolean {
     if (!ab.explode?.hurtsOwner) return false;
@@ -1032,8 +1079,7 @@ export class AIPilot {
     // A shot that steers comes for us, so it crosses the bomb's path.
     if (shots.some(steers) || (ab.shootable && this.visibleEnemies().some((e) => this.gunsBear(e, e === enemy ? undefined : arena.distance(s, e) - ab.explode!.radius)))) return true;
 
-    const ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
-    const bomb = { ...arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
+    const bomb = this.thrownNow(ab);
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
     const drifting = (b: Moving, r: number, falls: boolean, left = Infinity) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left });
     const inTheWay = [
@@ -1078,7 +1124,8 @@ export class AIPilot {
   /** Fire a beam? */
   wantBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
     const w = this.world, s = this.ship;
-    const { enemy, target, distance } = sit;
+    const { enemy, target } = sit;
+    if (ab.firesOnRelease) return this.wantHeldBeam(ab, sit, affordable);
     if (ab.autoAim) {
       const targets = affordable ? w.autoTargets(s, ab).filter((t) => !stopsOnBody(w, s, ab.range, w.arena.bearing(s, t), t)) : [];
       // Beams for every shot cost the same for one as for ten, so they wait until a shot is about to hit, or is nearly close enough for its blast to.
@@ -1091,14 +1138,30 @@ export class AIPilot {
       return targets.length > 0;
     }
     if (!enemy || !target || !affordable) return false;
-    // A battery-draining superweapon waits for a full-ish battery.
-    if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * this.cfg.superweaponCharge) return false;
-    const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
-    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
-    const hidden = ab.sweepArc ? behindBody(w, s, ab.range, target) : stopsOnBody(w, s, ab.range, s.angle, target);
-    if (distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance) && !hidden) return true;
+    if (!this.hasSuperweaponEnergy(ab)) return false;
+    if (this.wouldHit(ab, sit, target)) return true;
     // Lightning gets to it as well from a rock, a drone, a shot or the central body, which is no use while it is shielded.
     return guardLeft(enemy) <= 0 && arcsOnTo(w, s, ab, s.angle, ab.width, enemy);
+  }
+
+  /** A battery-draining superweapon waits for a full-ish battery. */
+  hasSuperweaponEnergy(ab: BeamAbility): boolean { return !ab.scalesWithEnergy || this.ship.energy >= this.ship.cfg.energy.max * this.cfg.superweaponCharge; }
+
+  /** Start charging, or go on holding, a beam that fires when its key is let go? */
+  wantHeldBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
+    const { charging } = this.ship, { enemy, target, distance } = sit;
+    // Once it is charged, hold it until it would hit, and not a shield.
+    if (charging?.ab === ab) return charging.t > 0 || !enemy || !target || (target === enemy && guardLeft(enemy) > 0) || !this.wouldHit(ab, sit, target);
+    return affordable && !!enemy && this.hasSuperweaponEnergy(ab) && distance < ab.range * CHARGE_START_RANGES && sit.aimedWithin(CHARGE_START_AIM);
+  }
+
+  /** Would this beam, fired now, hit our target? */
+  wouldHit(ab: BeamAbility, sit: Situation, target: Target): boolean {
+    const w = this.world, s = this.ship, { distance } = sit;
+    const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
+    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, sit.enemy!.r + reach);
+    const hidden = ab.sweepArc ? behindBody(w, s, ab.range, target) : stopsOnBody(w, s, ab.range, s.angle, target);
+    return distance < abilityRange(ab) + sit.enemy!.r && sit.aimedWithin(tolerance) && !hidden;
   }
 
   /** Is there the energy to start holding this ability, or are we holding it already? */
@@ -1167,10 +1230,12 @@ export class AIPilot {
     return (['primary', 'secondary'] as const).some((slot) => {
       const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !burns(beam)) return false;
-      const hidden = enemy.charging?.ab !== beam && behindBody(w, enemy, beam.range, s); // (one that is charging may come round the central body before it fires)
+      const held = isBeam(beam) && beam.firesOnRelease; // it waits for a clear shot
+      const hidden = (held || enemy.charging?.ab !== beam) && behindBody(w, enemy, beam.range, s); // (one that is charging may come round the central body before it fires)
       const touches = !hidden && distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance) && ((isBeam(beam) && beam.pierces) || !this.behindAShip(enemy, distance)); // it starts at the enemy's nose
       // (Lightning can also get to us from whatever it hits first.)
       if (!touches && !(isBeam(beam) && this.lightningFinds(enemy, beam))) return false;
+      if (held) return enemy.charging?.ab === beam && enemy.charging.t <= HELD_BEAM_WARNING;
       if (enemy.charging?.ab === beam) return true;
       if (enemy.sweep?.ab === beam && !enemy.sweep.hit.has(s.id)) return true; // it hits each ship once, but the next sweep may follow at once
       if (enemy.status.shutdown > BEAM_THREAT_TIME || (beam.type === 'beam' && (enemy.spool || enemy.charging))) return false;
@@ -1225,7 +1290,7 @@ export class AIPilot {
     if (guard <= 0 || p.tether || p.well) return false;
     const dx = arena.dx(s, p), dy = arena.dy(s, p), distance = hypot(dx, dy);
     const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-    const arrival = p.fuse ? (p.lifetime ? this.untilBlast(p) : Infinity) : Math.max(0, distance - s.r - p.triggerRadius) / Math.max(1, closingSpeed);
+    const arrival = p.fuse ? (p.lifetime ? this.untilBlast(p) : Infinity) : Math.max(0, distance - s.r - (sparesOwnerYet(this.world, p) ? p.triggerRadius : tripsFrom(p))) / Math.max(1, closingSpeed);
     return guard > arrival + (p.zone?.duration ?? 0) + (p.flak?.duration ?? 0); // a storm goes on for a while
   }
 
@@ -1256,7 +1321,7 @@ export class AIPilot {
       }
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : p.triggerRadius)) / closingSpeed < t)) continue;
+      if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : tripsFrom(p))) / closingSpeed < t)) continue;
       if (this.shieldStops(p)) continue;
       if (steers(p)) return true;
       // How near will it come, if we both keep going straight?
@@ -1278,6 +1343,11 @@ function steers(p: Projectile): boolean {
   return !!(p.homing || p.drift || p.orbit || p.returns);
 }
 
+/** From how far off an enemy sets this shot off: the trigger of a mine or of a bomb, 0 if it has to touch. */
+function tripsFrom(shot: ProjectileAbility | Projectile): number {
+  return Math.max(shot.triggerRadius ?? 0, proximityOf(shot));
+}
+
 /**
  * How far beyond its own edge a shot can hurt: the blast of a bomb, the
  * trigger distance of a mine, the storm, flak cloud or gravity well it will leave. For a
@@ -1286,6 +1356,9 @@ function steers(p: Projectile): boolean {
 function harmReach(p: Projectile): number {
   return Math.max(NEAR_MISS_MARGIN, p.triggerRadius, p.explode?.radius ?? 0, p.zone?.radius ?? 0, p.flak?.radius ?? 0, p.well?.radius ?? 0);
 }
+
+/** Is this beam charged, and waiting for its key to be let go? */
+function isHeldReady({ ab, t }: NonNullable<Ship['charging']>): boolean { return ab.firesOnRelease && t <= 0; }
 
 function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility | ChannelAbility {
   return !!ab && (ab.type === 'beam' || burns(ab) || (ab.type === 'projectile' && !ab.triggerRadius));

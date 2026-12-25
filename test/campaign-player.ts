@@ -1,6 +1,7 @@
 // A computer that plays the campaign (not a test file itself): it goes to the nearest place it knows of, takes it if it can,
 // and spends all it has on ships. For the tests, and to see how hard a campaign is.
 import { AIPilot } from '../src/ai.ts';
+import { crewCallsFor, sendHelp } from '../src/ark-help.ts';
 import { crewLeft, flewIn, type Campaign, type CampaignBattle } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
 import { choose, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
@@ -12,13 +13,18 @@ import type { GameConfig } from '../src/types.ts';
 const MAX_SECONDS = 300;
 
 /** The world a battle is flown in. */
-export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms }: CampaignBattle): World =>
-  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, theme: battleTheme(game, hazards, seed, setting) });
+export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms, spareSeat }: CampaignBattle): World =>
+  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, spareSeat, theme: battleTheme(game, hazards, seed, setting) });
 
 /** Fly a battle with computers on both sides, and return the crew that is left, and how many of the first side came in. */
 export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
   const world = worldOf(game, battle), pilots = world.ships.map((s, i) => new AIPilot(world, s, battle.skills[i]));
-  while (!world.over && world.time < MAX_SECONDS) world.step(pilots.map((p) => p.update()));
+  let { help } = battle;
+  while (!world.over && world.time < MAX_SECONDS) {
+    const kind = help && crewCallsFor(world);
+    if (kind && sendHelp(world, kind, help!)) help = undefined;
+    world.step(pilots.map((p) => p.update()));
+  }
   return [[crewLeft(world, 0), crewLeft(world, 1)], flewIn(world, 0)];
 }
 

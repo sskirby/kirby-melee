@@ -18,5 +18,6 @@ export const CONTROLS_DOCS: FileDocs = {
     mute: `Turn sound off and on. ${KEY}`,
     mode: `In the menu: switch between a single duel and a team battle. ${KEY}`,
     replay: `On the result screen: watch the end of the fight again. ${KEY}`,
+    ark: `In a battle of the campaign: call the ark for help, and then 1, 2 or 3 for which. ${KEY}`,
   },
 };

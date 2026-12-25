@@ -19,7 +19,7 @@ export const isKeyLayout = (v: unknown): v is KeyLayout => typeof v === 'string'
 const ON_THE_PAD: PlayerKeys = { ...ARROWS, primary: 'Numpad1', secondary: 'Numpad2' };
 
 /** The keys that are nobody's in particular. */
-export const GAME_KEYS = ['pause', 'mute', 'mode', 'replay'] as const;
+export const GAME_KEYS = ['pause', 'mute', 'mode', 'replay', 'ark'] as const;
 export type GameKey = (typeof GAME_KEYS)[number];
 
 /** A player's own keys. What it leaves out is as in config/controls.json; null is no key at all. */
@@ -49,7 +49,10 @@ export const ownKeys = (controls: ControlsConfig): OwnKeys => ({ players: contro
 /** The keys to play with, by the player's settings. `shipped`: config/controls.json. */
 export function controlsFor({ keyLayout, customKeys }: Pick<Settings, 'keyLayout' | 'customKeys'>, shipped: ControlsConfig): ControlsConfig {
   if (keyLayout === 'custom') {
-    const { players = shipped.players } = customKeys ?? {}, game = GAME_KEYS.map((use) => [use, customKeys?.[use] === undefined ? shipped[use] : customKeys[use] ?? undefined]);
+    const { players = shipped.players } = customKeys ?? {}, taken = [...players.flatMap((keys) => Object.values(keys)), ...GAME_KEYS.map((use) => customKeys?.[use])];
+    // (One that is newer than the saved keys goes without if they have its key for something else.)
+    const usual = (use: GameKey) => (taken.includes(shipped[use]) ? undefined : shipped[use]);
+    const game = GAME_KEYS.map((use) => [use, customKeys?.[use] === undefined ? usual(use) : customKeys[use] ?? undefined]);
     return { ...shipped, players, ...Object.fromEntries(game) };
   }
   if (keyLayout === 'any') return shipped;

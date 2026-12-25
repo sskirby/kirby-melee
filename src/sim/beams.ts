@@ -4,7 +4,8 @@ import { afterTurns, isCloaked, isLoose, isNew, type BeamSpec, type BeamTarget }
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
-import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
+import { killDrone } from './drones.ts';
+import { evades, damage, damageAsteroid, isGuarded, together, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
 import { angleOf, angularRadius, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
 import { clamp } from '../util.ts';
@@ -12,7 +13,7 @@ import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility, ChannelAbility } from '../types.ts';
-import type { Asteroid, BeamLine, CentralBody, Point, Projectile, Ship, Target } from '../entities.ts';
+import type { Asteroid, BeamLine, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
 /** Which enemy shots a beam hits: usually those that can be shot down. */
 type ShotFilter = (p: Projectile) => boolean;
@@ -258,6 +259,31 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   if (ab.everyShot && shots.length) return shots;
   for (const list of [shots, inReach(world.drones.filter((d) => d.held?.side !== s.side)), inReach(world.ships), inReach(world.platforms)]) if (list.length) return list.slice(0, 1);
   return [];
+}
+
+/** The middle of a charging beam's glow is this many hull radii ahead of the ship's. */
+export const GLOW_AT = 1.1;
+/** A glow that destroys things starts at this share of its radius. */
+const GLOW_START = 0.5;
+
+/** How far a charging beam has got, from 0 to 1. */
+export const chargedShare = ({ ab, t }: NonNullable<Ship['charging']>): number => (ab.chargeTime > 0 ? 1 - t / ab.chargeTime : 1);
+
+/** How far the glow of the beam this ship is charging destroys things (glowRadius) by now: 0 if it has none. */
+export const glowReach = ({ charging }: Ship): number => (charging ? charging.ab.glowRadius * (GLOW_START + (1 - GLOW_START) * chargedShare(charging)) : 0);
+
+/** The glow of a charging beam (glowRadius) destroys the enemy shots and drones that touch it. Bombs go off. */
+export function glowsBurn(world: World): void {
+  const glowing = world.ships.filter((s) => s.alive && glowReach(s) > 0);
+  if (!glowing.length) return;
+  together(world, () => {
+    for (const s of glowing) {
+      const reach = glowReach(s), at = world.arena.pointFrom(s, s.angle, GLOW_AT * s.r);
+      const burns = (e: Projectile | Drone) => e.owner.side !== s.side && world.arena.distance(at, e) <= reach + e.r;
+      for (const p of world.projectiles) if (isLoose(p) && burns(p)) shootDown(world, p);
+      for (const d of world.drones) if (d.alive && d.held?.side !== s.side && burns(d)) killDrone(world, d, true);
+    }
+  });
 }
 
 /** A held beam that burns is drawn as this unless its `look` says otherwise, so it hits as wide as one. */

@@ -32,7 +32,8 @@ function aims(ship: ShipConfig | string, ids: string[], n: number): number[] {
     s.angle = fromDegrees(20); s.energy = s.cfg.energy.max; s.cd.primary = 0;
     w.projectiles = []; w.drainEvents();
     w.useAbility(s, 'primary');
-    for (let i = 0; s.charging && i < 5 / w.dt; i++) { s.angle = fromDegrees(20); w.step([]); }
+    for (let i = 0; s.charging && s.charging.t > 0 && i < 5 / w.dt; i++) { s.angle = fromDegrees(20); w.step(FIRE); }
+    w.step([]); // (one that is held goes off as its key is let go)
     const [p] = w.projectiles, beam = w.drainEvents().find((e) => e.type === 'beam');
     return toDegrees(normAngle((p ? courseOf(p) : (beam as { angle: number }).angle) - fromDegrees(20)));
   });

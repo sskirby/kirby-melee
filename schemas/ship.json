@@ -391,6 +391,9 @@
       "hurtsOwner": {
        "type": "boolean"
       },
+      "proximity": {
+       "$ref": "#/definitions/NonNegative"
+      },
       "chain": {
        "type": "object",
        "properties": {
@@ -759,6 +762,12 @@
      "$ref": "#/definitions/NonNegative"
     },
     "chargeTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "firesOnRelease": {
+     "type": "boolean"
+    },
+    "glowRadius": {
      "$ref": "#/definitions/NonNegative"
     },
     "sweepArc": {

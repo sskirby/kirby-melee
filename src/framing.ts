@@ -31,7 +31,7 @@ export function maxViewHeight(arena: Arena, aspect: number): number {
  */
 export function framed(world: FramedWorld): Framed[] {
   const { over, endTimer, game } = world, ending = endTimer === null ? 0 : game.match.endDelay - endTimer;
-  const things: Framed[] = world.ships.filter((s) => s.alive || (!over && s.lostFor - ending < WRECK_SECONDS));
+  const things: Framed[] = world.ships.filter((s) => s.alive || (!over && !s.onCall && s.lostFor - ending < WRECK_SECONDS));
   for (const g of world.gates) if (g.t > 0 && endTimer === null) things.push({ id: g.id, x: g.x, y: g.y, r: g.r, alive: true });
   return things;
 }

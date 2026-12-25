@@ -20,6 +20,9 @@
   },
   "replay": {
    "$ref": "#/definitions/KeyCode"
+  },
+  "ark": {
+   "$ref": "#/definitions/KeyCode"
   }
  },
  "required": [

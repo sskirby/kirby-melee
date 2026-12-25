@@ -12,6 +12,7 @@ import { resultCue, type ResultCue } from './fight-cues.ts';
 import { Campaign, crewLeft as crewLeftIn, flewIn, type DominionNews, type Outcome } from './campaign.ts';
 import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
+import { crewCallsFor, type HelpKind } from './ark-help.ts';
 import type { PlatformGuard } from './sim/platforms.ts';
 import { battleTheme, type BattleSetting } from './terrain.ts';
 import { CampaignStore } from './saved-campaign.ts';
@@ -40,7 +41,7 @@ import type { SimEvent } from './entities.ts';
 import type { Keyboard } from './input.ts';
 import type { BrokerState, Channel, NetLink } from './net.ts';
 import { cleanName } from './player-name.ts';
-import type { Config, FittedShip, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
+import type { CampaignHelp, Config, FittedShip, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /**
  * What takes holding a button (HoldButton) or its key, as it can't be undone: build a ship (its id) in a campaign, leave a team battle or a gauntlet run, between its
@@ -136,6 +137,8 @@ export abstract class MatchFlow {
   crowd: PlayerPick[] = [];
   /** Those who fly in the melee on screen, or flew in it: the room may have changed since. Null if it is another kind of fight. */
   fightCrowd: PlayerPick[] | null = null;
+  /** The ark's help in the battle that is on: it can be called, the player is choosing what for, or it has been. Null if it isn't there. */
+  help: 'ready' | 'asked' | 'used' | null = null;
   /** A melee is between two teams, rather than everyone for themselves. */
   twoTeams = false;
   /** Each team's ships in one, by side: the first are those its players start in, and whoever loses a ship flies the next. None before there are teams. Online the host's word. */
@@ -935,17 +938,18 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard } = {}): void {
+  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
     this.practice = !!start.practice;
     this.fightCrowd = null; // (startMelee and OnlineSession.beginMelee set it)
     const hazardLevel = start.hazards ?? this.hazardLevel, theme = battleTheme(this.config.game, hazardLevel, seed ??= Math.floor(Math.random() * 2 ** 32), start.setting);
     const setup: FightSetup = {
-      game: this.config.game, ships: shipCfgs, humans, skills: start.skills,
-      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, maxBodies: this.online ? MAX_BODIES : undefined },
+      game: this.config.game, ships: shipCfgs, humans, skills: start.skills, help: start.help,
+      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
     this.setup = setup;
+    this.help = start.help ? 'ready' : null;
     this.recording = this.practice ? null : new Recording(setup, world); // (it has no result screen to be shown on, and could go on for hours)
     this.replay = this.resultWorld = null;
     const crewStart = world.ships.map((s) => percent(s.crew, s.cfg.crew));
@@ -1318,6 +1322,25 @@ export abstract class MatchFlow {
     this.beginPlaying(crewFlies ? 0 : this.config.campaign.countdown); // (time to get from the map's keys to the ship's)
   }
 
+  /** Is the ark there to be called, by a player who flies and still has a ship in the battle or to come? */
+  get mayAskArk(): boolean {
+    return this.state === 'playing' && !this.crewFlies && !(this.startsIn > 0) && (this.help === 'ready' || this.help === 'asked') && this.world?.endTimer === null;
+  }
+
+  /** Call the ark in a battle that the player flies: show what it can do, or put that away again. The fight goes on. */
+  askArk(): void {
+    if (!this.mayAskArk) return;
+    this.help = this.help === 'asked' ? 'ready' : 'asked';
+    this.render();
+  }
+
+  /** The ark does this for the ships that are fighting. Once in a battle. */
+  callArk(kind: HelpKind): void {
+    if (this.state !== 'playing' || !this.help || this.help === 'used' || !this.recording?.call(kind)) return;
+    this.help = 'used';
+    this.render();
+  }
+
   private endBattle(campaign: Campaign, world: World): void {
     this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)], flewIn(world, 0));
     this.campaigns.save(campaign);
@@ -1390,6 +1413,8 @@ export abstract class MatchFlow {
       this.acc += dt;
       let steps = 0;
       while (this.acc >= world.dt && steps++ < 30) {
+        // (Before the pilots look, as in a replay.)
+        if (this.help === 'ready' && this.crewFlies && this.state === 'playing') { const kind = crewCallsFor(world); if (kind) this.callArk(kind); }
         // After an online duel ends the ships just drift; nobody steers them any more.
         const inputs = this.online && this.state !== 'menu' ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : 'human' in c ? this.humanInput(c.human) : {}));
         if (this.state === 'playing') this.recording?.addInputs(inputs);

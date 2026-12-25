@@ -43,7 +43,7 @@ import { FULL_TURN, fromDegrees } from './angles.ts';
 import { fightColors } from './sides.ts';
 import type { Ship, SimEvent, World } from './sim.ts';
 import type { BeamLine, HitBy, Point } from './entities.ts';
-import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
+import type { CameraConfig, Color, GameConfig, PowerUpKind, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
 
@@ -351,14 +351,14 @@ export class Renderer {
     return (view && screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, [{ x: view.obj.position.x, y: view.obj.position.y, r: view.reach }])[0]) ?? null;
   }
 
-  /** What is out of view and pointed to from the edge of the screen, and which way it is: the power-up, and each ship (`player`), unless it is cloaked, or lost. */
-  outOfView(world: World): { player?: number; way: Point }[] {
-    const pointed: { player?: number; thing: Point & { r: number } }[] = world.powerUps.slice(0, 1).map((thing) => ({ thing }));
+  /** What is out of view and pointed to from the edge of the screen, and which way it is: a power-up, one that was sent before others, and each ship (`player`), unless it is cloaked, or lost. */
+  outOfView(world: World): { player?: number; what?: PowerUpKind; way: Point }[] {
+    const pointed: { player?: number; what?: PowerUpKind; thing: Point & { r: number } }[] = world.powerUps.toSorted((a, b) => Number(!!b.sent) - Number(!!a.sent)).map((thing) => ({ what: thing.what, thing }));
     for (const s of world.ships) if (s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id))) pointed.push({ player: s.player, thing: s });
-    return pointed.flatMap(({ player, thing }) => {
+    return pointed.flatMap(({ thing, ...of }) => {
       const way = wayOut(this.arena, this.view, window.innerWidth, window.innerHeight, thing);
-      return way ? [{ player, way }] : [];
-    });
+      return way ? [{ ...of, way }] : [];
+    }).filter(({ what }, i, all) => !what || i === all.findIndex((p) => p.what)); // (there is one arrow for them)
   }
 
   /** Largest visible height that never shows more than one copy of the arena. */

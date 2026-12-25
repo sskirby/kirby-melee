@@ -464,6 +464,7 @@ export interface ControlsConfig {
   mute?: KeyCode;
   mode?: KeyCode;
   replay?: KeyCode;
+  ark?: KeyCode;
 }
 
 /** The net.json settings that decide the input delay: the host's apply to both players (StartInfo.tune). */
@@ -672,6 +673,24 @@ export interface PlatformConfig {
   color: Color;
 }
 
+/** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
+export interface CampaignHelp {
+  crate: { name: string; crewShare: NonNegative; seconds: Positive; color: Color };
+  volley: {
+    /** @asType integer @minimum 1 @maximum 6 */
+    rows: number;
+    /** @asType integer @minimum 1 @maximum 30 */
+    shells: number;
+    spacing: Positive;
+    behind: NonNegative;
+    damage: NonNegative;
+    speed: Positive;
+    seconds: Positive;
+    radius: Positive;
+    color: Color;
+  };
+}
+
 /** How a place looks on the map. */
 export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'gate' | 'shipyard';
 
@@ -869,6 +888,7 @@ export interface CampaignConfig {
   improvements: CampaignImprovement[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
+  help: CampaignHelp;
   aces: {
     /** @asType integer @minimum 1 */
     wins: number;
