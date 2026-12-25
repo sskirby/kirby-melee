@@ -292,7 +292,7 @@ export class ShipView implements EntityView<Ship> {
     }
     this.held.update(e, world.time, frameDt);
     this.chain.update(e, claw, world.time);
-    if (e.thrusting && !cloaked) this.exhaust(e, frameDt);
+    if (e.thrusting && e.alive && !cloaked) this.exhaust(e, frameDt);
   }
 
   /**

@@ -840,11 +840,11 @@ export class Campaign {
 
   /** The battle of a quest is over. It is won once all others are gone, if a ship that is borrowed for it is still there. Otherwise that was the quest. */
   private settleQuest(q: QuestState, ours: readonly number[], theirs: readonly number[], flew: number, held: boolean): Outcome {
-    const { state } = this, { fly, ship } = stepOf(this, q).fight!, borrowed = fly === 'ship';
+    const { state } = this, { fly, ship, guards } = stepOf(this, q).fight!, borrowed = fly === 'ship';
     const beaten = [...(ship ? [q.ship!] : []), ...q.guards!].filter((_, i) => !(theirs[i] > 0));
     state.battle = null;
     if (borrowed && ours[0] > 0) q.crew = Math.min(this.builtOf(q.ship!).crew, ours[0]);
-    const learnt = this.scan(beaten), won = (held || beaten.length === theirs.length) && (!borrowed || ours[0] > 0);
+    const learnt = this.scan(beaten), won = (held || (!guards.holdOut?.toTheEnd && beaten.length === theirs.length)) && (!borrowed || ours[0] > 0);
     const { lost, rescued, ...home } = borrowed ? { lost: [], rescued: 0 } : this.comeHome(ours, flew, won);
     const came = won ? advance(this, q) : both({ ...nothing(), quests: [fail(this, q)] }, this.fallBack());
     return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...(won ? { won } : {}), ...this.scanned(beaten) }, came)!;

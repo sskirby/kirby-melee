@@ -43,13 +43,33 @@ test('ships come in through gates, each at its own time', () => {
   assert.deepEqual(w.ships.slice(2).map((s) => [s.cfg.id, s.nth]), [[B.id, 0], [C.id, 1]]);
 });
 
+test('beating one early brings none of the others early, and a ship that is left over takes its place', () => {
+  const SIX = [0, 0, 0, 1, 1, 1], arrivals = [0, 0, 0, 0, 6, 12];
+  for (const extra of [0, 1]) {
+    const teamFleets = [[A, A, A], [A, B, C, A].slice(0, 3 + extra)], came: [number, number][] = [];
+    const w = new World(weightless, starters(teamFleets, SIX), { seed: 2, sides: SIX, teamFleets, arrivals, holdOut: { side: 0, seconds: 30 } });
+    for (const s of w.ships) s.invuln = 999;
+    run(w, 1);
+    beat(w, 3);
+    for (let there = 0; w.time < 20;) {
+      run(w, 0.1);
+      const now = w.ships.filter((s) => s.side === 1 && s.alive).length;
+      if (now > there) came.push([Math.round(w.time), now]);
+      there = now;
+    }
+    assert.deepEqual(came, extra ? [[1 + weightless.match.gate.waitSeconds, 1], [6, 2], [12, 3]] : [[6, 1], [12, 2]]);
+  }
+});
+
 test('once the time is up the enemies who are left fly off, and it is won', () => {
   const w = battle();
   run(w, 9.8);
+  w.drainEvents();
   assert.deepEqual([w.held, w.ships.map((s) => s.alive)], [false, [true, true, true, true]]);
   run(w, 0.4);
   assert.deepEqual([w.held, w.ships.map((s) => s.alive), w.ships.map((s) => !!s.left)], [true, [true, true, false, false], [false, false, true, true]]);
   assert.equal(w.gates.length, 2, 'each through a gate that closes behind it');
+  assert.deepEqual(w.drainEvents().flatMap((e) => (e.type === 'gate' ? [e.player] : [])), [2, 3], 'which can be heard');
   end(w);
   assert.deepEqual([w.over, w.winner], [true, 0]);
   assert.equal(w.ships.filter((s) => s.alive).length, 2, 'and nobody comes back');
@@ -66,6 +86,36 @@ test('beating them all before that wins too, unless it goes on to the end', () =
     run(w, 10);
     assert.deepEqual([w.over, w.held, w.winner], [true, toTheEnd, 0]);
   }
+});
+
+test('nobody of the side that has lasted is lost in the last moments', () => {
+  const w = battle();
+  run(w, 10.1);
+  assert.ok(w.held && !w.over);
+  beat(w, 0, 1);
+  end(w);
+  assert.deepEqual([w.winner, w.ships.slice(0, 2).map((s) => s.alive)], [0, [true, true]]);
+});
+
+test('a last ship that is lost in the very step the time runs out has not lasted', () => {
+  const w = battle();
+  while (w.time + w.dt < 10) w.step([]);
+  assert.equal(w.held, false);
+  beat(w, 0, 1);
+  w.step([]);
+  assert.ok(w.time >= 10);
+  end(w);
+  assert.deepEqual([w.over, w.held, w.winner], [true, false, 1]);
+});
+
+test('a battle that is decided just before the time is up is not one that was held', () => {
+  const w = battle({ arrivals: [0, 0, 0, 0] });
+  run(w, 9.5);
+  beat(w, 2, 3);
+  run(w, 0.1);
+  assert.equal(holdText(w), '', 'and the clock is gone');
+  end(w);
+  assert.deepEqual([w.over, w.held, w.winner], [true, false, 0]);
 });
 
 test('beating those who are there is not enough while more are to come', () => {
@@ -153,12 +203,14 @@ test('at a station the ships come one after the other, and the clock is for the 
 });
 
 test('a battle that is held is won, and only the ships that were beaten give a scan', () => {
-  const c = there([C.id, B.id]);
-  assert.match(optionText(c, c.state.places[0], station.options[0], 0), /2 ships to hold off for 60 seconds, or beat$/);
+  const c = there([C.id, B.id]), [option] = station.options, { guards } = option;
+  assert.match(optionText(c, c.state.places[0], option, 0), /2 ships to hold off for 60 seconds, or beat$/);
+  assert.match(optionText(c, c.state.places[0], { ...option, guards: { ...guards!, holdOut: { ...holdOut!, toTheEnd: true } } }, 0), /2 ships to hold off for 60 seconds$/);
   c.act(0);
   const came = c.settle([c.state.fleet.map((s) => s.crew), [0, B.crew]], 2, true);
   assert.deepEqual(came.scanned?.map((s) => s.id), [C.id]);
   assert.equal(c.choices.length > 0, true, 'the scientists are aboard');
+  assert.ok(c.state.fleet.every((s, i) => (s.wins ?? 0) === (i < 2 ? 1 : 0)), 'and it counts towards an ace');
   assert.equal(c.state.places.length, 0, 'and the station is empty');
   assert.equal(battleResult(c, 'won', true).title, 'You held out');
   assert.equal(battleResult(c, 'won').title, 'Battle won');
@@ -174,13 +226,13 @@ test('the ship of the ark\'s that flew keeps the crew it has at the end', () => 
 
 test('Shower season is won by a ship that is still there when the time is up, and by nothing else', () => {
   const card = campaign.quests.list.find((q) => q.id === 'shower-season')!, step = card.steps.findIndex((s) => s.fight);
-  for (const held of [true, false]) {
+  for (const [held, left] of [[true, A.crew], [false, A.crew], [false, 0]] as const) {
     const c = Campaign.start({ ...structuredClone(campaign), terrain: [] }, ships, 3);
     c.state.quests = [{ id: card.id, step, at: { ...c.state.ark }, until: 99, guards: [A.id] }];
     c.fightFor(c.state.quests[0]);
     const { setting, holdOut: rule } = c.battle!;
     assert.deepEqual([setting?.shower, rule?.toTheEnd], [true, true]);
-    const { crew } = c.state, came = c.settle([held ? c.state.fleet.map((s) => s.crew) : c.state.fleet.map(() => 0), [A.crew]], undefined, held);
+    const { crew } = c.state, came = c.settle([held ? c.state.fleet.map((s) => s.crew) : c.state.fleet.map(() => 0), [left]], undefined, held);
     assert.deepEqual([came.won ?? false, c.state.crew - crew >= card.gives!.crew!], [held, held]);
     assert.equal(c.state.quests.length, 0);
   }
@@ -211,4 +263,49 @@ test('the clock counts down over the fight, and the result strikes out only the 
   safely(() => p.shows('over'));
   assert.match(p.html('id="over"'), /You held out/);
   assert.deepEqual([...p.html('id="over"').matchAll(/lost line-through[^>]*>([^<]+)/g)].map((m) => m[1]), [A.name]);
+});
+
+/** The real game in the battle of Shower season, with this many ships of the Dominion. */
+async function shower(theirs: number) {
+  const p = await openGame();
+  p.game.setMode('campaign');
+  p.game.newCampaign(2);
+  const { state } = p.game.campaign!, card = campaign.quests.list.find((q) => q.id === 'shower-season')!;
+  state.quests = [{ id: card.id, step: card.steps.findIndex((s) => s.fight), at: { ...state.ark }, until: 99, guards: Array(theirs).fill(A.id) }];
+  p.game.onMap((c) => c.fightFor(c.state.quests![0]));
+  p.game.startsIn = 0;
+  const world = p.game.world!;
+  const safely = (done: () => boolean) => p.tickUntil(() => { for (const s of world.ships) s.invuln = 999; return done(); }, 6000);
+  return { p, world, safely };
+}
+
+test('where nobody of theirs is there at the start, only the ships still to come after the first have a dot', async () => {
+  for (const theirs of [1, 2]) {
+    const { p, world, safely } = await shower(theirs), dots = () => (p.all('data-left')[0]?.match(/size-2/g) ?? []).length;
+    safely(() => world.ships.some((s) => s.side === 1 && s.alive));
+    p.game.render();
+    assert.equal(dots(), theirs - 1);
+  }
+});
+
+test('a ship that never came is not struck out', async () => {
+  const { p, world } = await shower(1);
+  for (const s of world.ships) if (s.side === 0) { s.invuln = 0; damageShip(world, s, 999); }
+  p.tickUntil(() => p.shows('over'), 600);
+  assert.equal(p.html('id="over"').match(/lost line-through/g)?.length, 3);
+});
+
+test('the clock is there in the fight alone, not over a pause or a replay', async () => {
+  const { p, world, safely } = await shower(1);
+  p.tick(1);
+  assert.ok(p.shows('hold-clock'));
+  p.press('Escape');
+  assert.equal(p.shows('hold-clock'), false);
+  p.press('Escape');
+  assert.ok(p.shows('hold-clock'));
+  safely(() => p.shows('over'));
+  assert.ok(world.held);
+  p.press('KeyR');
+  assert.ok(p.game.replay);
+  assert.equal(p.shows('hold-clock'), false);
 });

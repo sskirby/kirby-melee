@@ -127,7 +127,7 @@ const flown = (g: Game, i: number): number => lastFlown((g.world?.ships ?? []).f
 /** A dot for each ship that player i has besides the one in the fight, or their team besides those: full while it is still to come. More than there is room for are a number. */
 export function ShipsLeft({ g, i }: PlayerProps) {
   const { world } = g, fleet = world?.fleets[i] ?? [], after = 1 + flown(g, i), left = fleet.length - after;
-  const started = world?.teamed ? world.sides.filter((s, j) => s === world.sides[i] && !world.late[j]).length : 1; // (partners share the dots: those after the ships they started in, but not in the seats that were empty then)
+  const started = world?.teamed ? Math.max(1, world.sides.filter((s, j) => s === world.sides[i] && !world.late[j]).length) : 1; // (partners share the dots: those after the ships they started in, but not in the seats that were empty then)
   if (fleet.length <= started) return null;
   return (
     <span className="ships-left flex flex-none gap-1" data-left={left} role="img" aria-label={`${left} more ship${left === 1 ? '' : 's'}`}>

@@ -112,6 +112,7 @@ export class World {
   readonly fleets: (readonly ShipConfig[])[];
   /** Which seats were empty at the start (WorldOptions.spareSeat and arrivals). */
   readonly late: readonly boolean[];
+  readonly arrivals?: readonly number[];
   readonly holdOut?: HoldOut;
   /** The side that had to last has done so. */
   held = false;
@@ -197,6 +198,7 @@ export class World {
     const { teamFleets } = opts, sides = opts.sides ?? ships.map((_, i) => i);
     this.teamed = !!teamFleets;
     this.late = ships.map((_, i) => (!!opts.spareSeat && i === ships.length - 1) || (opts.arrivals?.[i] ?? 0) > 0);
+    this.arrivals = opts.arrivals;
     this.holdOut = opts.holdOut;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
