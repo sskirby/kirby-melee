@@ -136,7 +136,8 @@ test('when the short way between the ships flips, the camera zooms out to hold b
     const cameras = playerCameras(w), height = () => cameras.heightOn(16 / 9);
     const start = height();
     let lost = 0, tallest = 0;
-    for (let i = 0; i < 3 / w.dt; i++) {
+    for (let i = 0; i < 12 / w.dt; i++) {
+      if (i * w.dt > 1) Object.assign(w.ships[1], { vx: 0, vy: 0 });
       const before = height();
       w.step([]);
       cameras.follow();
@@ -335,5 +336,43 @@ test('in a crowd nothing near a ship that the view of everyone has not caught up
   const hidden = (x: number, y: number, crowd = [ship]) => outOfSight(arena, sight, { x, y, r: 20 }, crowd, 200);
   assert.ok(hidden(2300, 1200, []));
   for (const [x, y] of [[2300, 1200], [-2300, 1200], [2300, -1300], [1500, 700]]) assert.ok(!hidden(x, y), `${x}, ${y}`);
-  assert.ok(hidden(-1500, 0) && hidden(0, -800), 'beyond');
+  assert.ok(hidden(-1200, 0), 'beyond');
+});
+
+/** How far the first ship slides over a 16:9 screen in any one second of this, as a share of its height, and how far the view zooms. */
+function calmness(places: Point[], move: (ships: World['ships'], w: World) => void, seconds = 6) {
+  const { w, all, own, look } = crowd(places), view = places.length > 2 ? own : all, [me] = w.ships, seen: (Point & { h: number })[] = [];
+  let slide = 0, zoom = 0;
+  for (let i = 0; i < seconds / w.dt; i++) {
+    move(w.ships, w);
+    look();
+    seen.push({ x: w.arena.dx(view, me) / view.h, y: w.arena.dy(view, me) / view.h, h: view.h });
+    const now = seen.at(-1)!, before = seen.at(-1 - Math.round(1 / w.dt)) ?? seen[0];
+    slide = Math.max(slide, Math.hypot(now.x - before.x, now.y - before.y));
+    zoom = Math.max(zoom, now.h / before.h, before.h / now.h);
+    assert.ok(Math.abs(now.x) < 16 / 9 / 2 && Math.abs(now.y) < 1 / 2, `the player's own ship is in view after ${(i * w.dt).toFixed(1)} s`);
+  }
+  return { slide, zoom };
+}
+
+test('a player\'s ship never darts across the screen when the others are suddenly on its other side, in a crowd or a duel', () => {
+  // In a crowd: they are all to its right, and then all to its left.
+  const flipped = calmness([{ x: 0, y: 0 }, { x: 1500, y: 300 }, { x: 1700, y: -300 }, { x: 1900, y: 0 }], ([, ...others]) => { for (const s of others) s.x = -Math.abs(s.x); });
+  assert.ok(flipped.slide < 0.45, `${flipped.slide.toFixed(2)} of the screen's height in a second`);
+  assert.ok(flipped.zoom < 1.3, `zoomed ${flipped.zoom.toFixed(2)} times in a second`);
+  // In a duel: the enemy flies on until the way round the back of the arena is the shorter one.
+  const duel = calmness([{ x: 0, y: 0 }, { x: 2300, y: 0 }], ([, enemy], w) => { enemy.vx = 200; enemy.x = w.arena.shortX(enemy.x + 200 * w.dt); });
+  assert.ok(duel.slide < 0.45, `${duel.slide.toFixed(2)} in a duel`);
+});
+
+test('the camera keeps up with ships that fly along together, however fast', () => {
+  const { w, own, look } = crowd([{ x: 0, y: 0 }, { x: 600, y: 0 }, { x: 0, y: 500 }]), [me] = w.ships, { h } = own, ahead: number[] = [];
+  for (let i = 0; i < 5 / w.dt; i++) {
+    for (const s of w.ships) { s.vx = 1200; s.x = w.arena.shortX(s.x + 1200 * w.dt); }
+    look();
+    ahead.push(w.arena.dx(own, me));
+  }
+  assert.ok(Math.max(...ahead) < 150, `at most ${Math.max(...ahead)} ahead of the middle`);
+  assert.ok(Math.abs(ahead.at(-1)! - ahead.at(-1 - 2 / w.dt)!) < 5, 'it holds still on the screen');
+  assert.ok(Math.abs(own.h - h) < 1, 'without zooming');
 });
