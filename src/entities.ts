@@ -69,7 +69,7 @@ export interface Ship extends Body {
   buff: { ab: BuffAbility; t: number } | null;
   /** The power-up that is still working for it, for `t` more seconds of `duration`. */
   boost: { what: PowerUpKind; t: number; duration: number } | null;
-  /** A beam charging up. */
+  /** A beam charging up, with `t` seconds to go: one that fires on release (firesOnRelease) is held at 0. */
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
   /** A sweeping beam: each target is hit once. */
   sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number; /** How far off its aim it goes, from a gun that swings. */ off?: Radians } | null;

@@ -122,6 +122,8 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 | `damage` | `1` | Crew it kills on a hit. |
 | `range` | `250` | How far it reaches. |
 | `chargeTime` | `0` | Seconds it charges after the key press before it fires. |
+| `firesOnRelease` | `false` | With chargeTime: charges only while the key is held. Letting go fires it, or, before chargeTime is up, fires nothing and wastes the energy. The other ability can be used meanwhile. |
+| `glowRadius` | `0` | With chargeTime: the glow at the nose destroys every enemy shot and drone that touches it. It grows to this radius as the beam charges. 0 = only a light. |
 | `sweepArc` | `0` | Degrees the beam sweeps across over sweepTime, hitting each target once. 0 = a straight shot. |
 | `pierces` | `false` | Goes through everything in its path instead of stopping at the first hit. |
 | `crewStolen` | `0` | Crew the ship gains for each hit on an enemy ship (up to its maximum), unless a shield or invulnerability stops it. |

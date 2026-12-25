@@ -133,6 +133,8 @@ const EVADE_WARNING = 0.4;
 const BEAM_THREAT_AIM = fromDegrees(10);
 /** ...and it is firing or charging already, or has the energy to and is ready within this many seconds. */
 const BEAM_THREAT_TIME = 0.05;
+/** One that its pilot lets go of may come at any moment once it is charged: it is a threat from this long before. */
+const HELD_BEAM_WARNING = 0.15;
 /** Dive through an enemy only when dead on for this share of its radius, not just its edge. */
 const DIVE_TARGET_SHARE = 0.8;
 /** Blink away from the central body when pointing this near to straight away from it. */
@@ -420,11 +422,11 @@ export class AIPilot {
 
   /**
    * May it press this button now? While it holds its fire, only to get away from something it is about to hit, or to see
-   * through what it has begun: a shot it holds (letting go would fire it), a ram (want() steers it) or rocks on its claw (letting them fly is free).
+   * through what it has begun: a shot or beam it holds (letting go would fire it), a ram (want() steers it) or rocks on its claw (letting them fly is free).
    */
   mayUse(slot: Slot, sit: Situation): boolean {
     const s = this.ship, ab = s.cfg[slot];
-    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
+    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || s.charging?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
       || (ab?.type === 'projectile' && !!ab.tether && whirledRocks(this.world, s, ab).length > 0);
   }
 
@@ -440,13 +442,14 @@ export class AIPilot {
     sit.fetch = this.powerUpToFetch();
     this.avoidCentralBody(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
-    if (!sit.danger) out.primary = this.avoidAsteroids(sit, steer);
+    const atRock = !sit.danger && this.avoidAsteroids(sit, steer);
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
     // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy.)
     if (sit.fetch && !sit.danger && !s.charging && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
 
-    out.primary = out.primary || (this.mayUse('primary', sit) && this.want('primary', sit));
+    // (A beam that fires on release is let go at a rock once it is charged.)
+    out.primary = atRock ? !(s.charging?.slot === 'primary' && s.charging.t <= 0) : this.mayUse('primary', sit) && this.want('primary', sit);
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
     // Of two held abilities the primary's runs, so let go of it for a secondary that burns.
     if (out.secondary && s.cfg.primary?.type === 'channel' && !(s.cfg.primary.damagePerSecond > 0) && s.cfg.secondary?.type === 'channel' && s.cfg.secondary.damagePerSecond > 0) out.primary = false;
@@ -779,6 +782,7 @@ export class AIPilot {
         return this.stoppedByShield(ab, sit, ab.holdCharge ? ab.holdCharge.maxTime * CHARGED_ENOUGH : 0);
       }
       case 'beam':
+        if (s.charging?.ab === ab) return false; // see wantHeldBeam
         if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
         return guard > ab.chargeTime && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
       case 'channel':
@@ -1064,7 +1068,8 @@ export class AIPilot {
   /** Fire a beam? */
   wantBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
     const w = this.world, s = this.ship;
-    const { enemy, target, distance } = sit;
+    const { enemy, target } = sit;
+    if (ab.firesOnRelease) return this.wantHeldBeam(ab, sit, affordable);
     if (ab.autoAim) {
       const targets = affordable ? w.autoTargets(s, ab).filter((t) => !stopsOnBody(w, s, ab.range, w.arena.bearing(s, t), t)) : [];
       // Beams for every shot cost the same for one as for ten, so they wait until a shot is about to hit, or is nearly close enough for its blast to.
@@ -1077,14 +1082,30 @@ export class AIPilot {
       return targets.length > 0;
     }
     if (!enemy || !target || !affordable) return false;
-    // A battery-draining superweapon waits for a full-ish battery.
-    if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * this.cfg.superweaponCharge) return false;
-    const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
-    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
-    const hidden = ab.sweepArc ? behindBody(w, s, ab.range, target) : stopsOnBody(w, s, ab.range, s.angle, target);
-    if (distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance) && !hidden) return true;
+    if (!this.hasSuperweaponEnergy(ab)) return false;
+    if (this.wouldHit(ab, sit, target)) return true;
     // Lightning gets to it as well from a rock, a drone, a shot or the central body, which is no use while it is shielded.
     return guardLeft(enemy) <= 0 && arcsOnTo(w, s, ab, s.angle, ab.width, enemy);
+  }
+
+  /** A battery-draining superweapon waits for a full-ish battery. */
+  hasSuperweaponEnergy(ab: BeamAbility): boolean { return !ab.scalesWithEnergy || this.ship.energy >= this.ship.cfg.energy.max * this.cfg.superweaponCharge; }
+
+  /** Start charging, or go on holding, a beam that fires when its key is let go? */
+  wantHeldBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
+    const { charging } = this.ship, { enemy, target, distance } = sit;
+    // Once it is charged, hold it until it would hit, and not a shield.
+    if (charging?.ab === ab) return charging.t > 0 || !enemy || !target || (target === enemy && guardLeft(enemy) > 0) || !this.wouldHit(ab, sit, target);
+    return affordable && !!enemy && this.hasSuperweaponEnergy(ab) && distance < ab.range * CHARGE_START_RANGES && sit.aimedWithin(CHARGE_START_AIM);
+  }
+
+  /** Would this beam, fired now, hit our target? */
+  wouldHit(ab: BeamAbility, sit: Situation, target: Target): boolean {
+    const w = this.world, s = this.ship, { distance } = sit;
+    const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
+    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, sit.enemy!.r + reach);
+    const hidden = ab.sweepArc ? behindBody(w, s, ab.range, target) : stopsOnBody(w, s, ab.range, s.angle, target);
+    return distance < abilityRange(ab) + sit.enemy!.r && sit.aimedWithin(tolerance) && !hidden;
   }
 
   /** Is there the energy to start holding this ability, or are we holding it already? */
@@ -1153,10 +1174,12 @@ export class AIPilot {
     return (['primary', 'secondary'] as const).some((slot) => {
       const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !burns(beam)) return false;
-      const hidden = enemy.charging?.ab !== beam && behindBody(w, enemy, beam.range, s); // (one that is charging may come round the central body before it fires)
+      const held = isBeam(beam) && beam.firesOnRelease; // it waits for a clear shot
+      const hidden = (held || enemy.charging?.ab !== beam) && behindBody(w, enemy, beam.range, s); // (one that is charging may come round the central body before it fires)
       const touches = !hidden && distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance) && ((isBeam(beam) && beam.pierces) || !this.behindAShip(enemy, distance)); // it starts at the enemy's nose
       // (Lightning can also get to us from whatever it hits first.)
       if (!touches && !(isBeam(beam) && this.lightningFinds(enemy, beam))) return false;
+      if (held) return enemy.charging?.ab === beam && enemy.charging.t <= HELD_BEAM_WARNING;
       if (enemy.charging?.ab === beam) return true;
       if (enemy.sweep?.ab === beam && !enemy.sweep.hit.has(s.id)) return true; // it hits each ship once, but the next sweep may follow at once
       if (enemy.status.shutdown > BEAM_THREAT_TIME || (beam.type === 'beam' && (enemy.spool || enemy.charging))) return false;

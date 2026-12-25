@@ -5,6 +5,7 @@ import { isLoose, LATCHING } from './common.ts';
 import { clawsCatch } from './claw.ts';
 import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
 import { killDrone } from './drones.ts';
+import { glowsBurn } from './beams.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
 import { banks, builtInRam } from './gear.ts';
@@ -65,6 +66,7 @@ export function collide(world: World): void {
   const rocks = world.solidAsteroids().filter((a) => !a.held); // (what a claw carries bumps into nothing)
   rocksBump(world, ships, rocks);
   dronesBumpRocks(world, rocks);
+  glowsBurn(world); // (before what it stops gets to the hull)
   dronesLatchOn(world, ships);
   together(world, () => {
     clawsCatch(world, ships);

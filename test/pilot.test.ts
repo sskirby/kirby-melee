@@ -307,7 +307,16 @@ const rows: Row[] = [
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'keeps throwing knives that circle it until a shield ends, but not where they would strike at once', press: both(enemyAt(700), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
   { ship: 'bastion_carrier', slot: 'primary', type: 'projectile', decision: 'bursts its flak for a shot coming in, not for a shielded enemy', press: both(enemyAt(200), enemyShield(5), shotAt(200)), leave: both(enemyAt(200), enemyShield(5)) },
   { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'holds its beam while the enemy is shielded', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(0.2)) },
-  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'starts charging its beam in time for the end of a shield', press: both(enemyAt(400), enemyShield(0.7)), leave: both(enemyAt(400), enemyShield(0.9)) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'starts charging its beam in time for the end of a shield', press: both(enemyAt(400), enemyShield(0.4)), leave: both(enemyAt(400), enemyShield(0.6)) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'starts charging a beam it holds before it is lined up', press: enemyAt(500, 40), leave: enemyAt(500, 80) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'keeps charging a beam until it is ready, and lets go once lined up', press: both(enemyAt(400), holdingBeam(0.1)), leave: both(enemyAt(400), holdingBeam(0)) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'holds a charged beam until the enemy is in its sights', press: both(enemyAt(400, 30), holdingBeam(0)), leave: both(enemyAt(400), holdingBeam(0)) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'holds a charged beam until the enemy is in range', press: both(enemyAt(700), holdingBeam(0)), leave: both(enemyAt(600), holdingBeam(0)) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'holds a charged beam until a shield is down', press: both(enemyAt(400), holdingBeam(0), enemyShield(0.2)), leave: both(enemyAt(400), holdingBeam(0)) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'holds on to a charged beam while the enemy hides', press: both(enemyAt(400), holdingBeam(0), cloaked), leave: both(enemyAt(400), holdingBeam(0)) },
+  { ship: 'veiled_crescent', slot: 'primary', type: 'beam', decision: 'charges its beam for a rock in its way, and lets go at it', press: rockAhead, leave: both(rockAhead, holdingBeam(0)) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that is held once it is all but charged, not one only pointed at it', press: both(beamBears(180, 'veiled_crescent'), enemyCharging(0.1)), leave: beamBears(180, 'veiled_crescent') },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'waits for a beam that is held to charge', press: both(beamBears(180, 'veiled_crescent'), enemyCharging(0)), leave: both(beamBears(180, 'veiled_crescent'), enemyCharging(0.4)) },
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'fires a beam that aims itself past a shielded enemy at its drone', press: both(enemyAt(200), enemyShield(5), droneAt(150, 'fighter')), leave: both(enemyAt(200), enemyShield(5)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'does not burn a shield', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(1)) },
   { ship: 'hive_kraken', slot: 'secondary', type: 'summon', decision: 'launches its drones when they would get there after a shield ends', press: both(enemyAt(800), enemyShield(1)), leave: both(enemyAt(800), enemyShield(5)) },
@@ -363,6 +372,16 @@ const rows: Row[] = [
 ];
 
 // Setups only a few rows need.
+/** The Veiled Crescent (we, or the enemy) has its key down, its beam with this many seconds left to charge. */
+const holds = (who: Ship, left: number) => { who.charging = { ab: ability(who.cfg, 'primary', 'beam'), slot: 'primary', t: left }; who.energy = 0; };
+function holdingBeam(left: number): Setup { return ({ s }) => holds(s, left); }
+function enemyCharging(left: number): Setup { return ({ t }) => holds(t, left); }
+/** We drift at an asteroid close ahead, with the enemy far behind us. */
+function rockAhead({ w, s, t }: Scene): void {
+  s.vx = 200;
+  w.spawnAsteroid({ x: s.x + 110, y: s.y, vx: 0, vy: 0, r: 20 });
+  t.x = s.x - 700;
+}
 /** Has been charging its shot for this share of the longest charge. */
 function charging(share: number): Setup {
   return ({ s }) => {
@@ -1147,7 +1166,7 @@ type SecondEnemy = Parameters<typeof withASecondEnemy>[4];
 const LEFT = radians(Math.PI);
 
 test('in a melee the computer pilot shields against a beam of any enemy it can see, not only of the nearest', () => {
-  const shields = (setup?: SecondEnemy) => withASecondEnemy('tomb_scythe', 'dominion_wedge', 400, 'veiled_crescent', setup).secondary;
+  const shields = (setup?: SecondEnemy) => withASecondEnemy('tomb_scythe', 'dominion_wedge', 400, 'ragnarok_ark', setup).secondary;
   assert.equal(shields(), true);
   assert.equal(shields((other) => { other.angle = LEFT; }), false, 'turned away');
   assert.equal(shields((other) => { other.cloak = 5; }), false, 'cloaked, and too far off to notice');
@@ -1165,7 +1184,7 @@ test('in a melee the computer pilot does not shield against a beam that another 
 });
 
 test('in a melee the computer pilot uses its evasive field against the beam of any enemy, too', () => {
-  const evades = (setup?: SecondEnemy) => withASecondEnemy('wraithsong_corsair', 'dominion_wedge', 400, 'veiled_crescent', setup).secondary;
+  const evades = (setup?: SecondEnemy) => withASecondEnemy('wraithsong_corsair', 'dominion_wedge', 400, 'ragnarok_ark', setup).secondary;
   assert.equal(evades(), true);
   assert.equal(evades((other) => { other.angle = LEFT; }), false, 'turned away');
 });

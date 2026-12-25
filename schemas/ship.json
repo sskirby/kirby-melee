@@ -761,6 +761,12 @@
     "chargeTime": {
      "$ref": "#/definitions/NonNegative"
     },
+    "firesOnRelease": {
+     "type": "boolean"
+    },
+    "glowRadius": {
+     "$ref": "#/definitions/NonNegative"
+    },
     "sweepArc": {
      "$ref": "#/definitions/Degrees"
     },

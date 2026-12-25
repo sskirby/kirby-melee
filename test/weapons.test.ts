@@ -16,13 +16,130 @@ import { courseOf } from '../src/motion.ts';
 import { shootDown, spawnProjectile } from '../src/sim/projectiles.ts';
 import { degrees, normAngle, radians, toDegrees, toRadians } from '../src/angles.ts';
 
-test('charged lance fires after its charge time and pierces', () => {
-  const { w, s, t } = duel('veiled_crescent', 'iron_swarm');
-  w.step([{ primary: true }]);
-  assert.ok(s.charging);
-  for (let i = 0; i < ability(s.cfg, 'primary', 'beam').chargeTime / w.dt + 2; i++) w.step([{}]);
-  assert.equal(s.charging, null);
-  assert.ok(t.crew < t.cfg.crew);
+/** A Veiled Crescent, weightless, with an enemy 250 ahead, holding its key down for as long as `holds` says. */
+const lance = (options: Parameters<typeof duel>[2] = {}) => {
+  const { w, s, t } = duel('veiled_crescent', 'iron_swarm', { rules: weightless, ...options });
+  const ab = ability(s.cfg, 'primary', 'beam');
+  const holds = (seconds: number, keys: Partial<Input> = {}) => run(w, seconds, [{ primary: true, ...keys }]);
+  return { w, s, t, ab, holds, lances: () => w.events.filter((e) => e.type === 'beam').length };
+};
+
+test('a lance charges while its key is held, for as long as that is, and fires through everything when it is let go', () => {
+  const { w, s, t, ab, holds, lances } = lance();
+  assert.equal(ab.chargeTime, 0.5);
+  holds(0.1);
+  const { energy } = s;
+  holds(3);
+  assert.deepEqual([s.charging?.t, lances(), t.crew], [0, 0, t.cfg.crew], 'held, it waits');
+  assert.ok(s.energy > energy + 2 * s.cfg.energy.regenPerSecond, 'holding it costs nothing more');
+  const rock = w.spawnAsteroid({ x: 125, y: s.y, vx: 0, vy: 0, r: 15 }), { hp } = rock;
+  w.step([{}]);
+  assert.deepEqual([s.charging, lances()], [null, 1]);
+  assert.ok(t.crew < t.cfg.crew && rock.hp < hp, 'both hit');
+  run(w, 1);
+  assert.equal(lances(), 1, 'once');
+});
+
+test('a lance let go before it is charged comes to nothing, and has cost its energy', () => {
+  const steps = (n: number) => {
+    const { w, s, ab, lances } = lance();
+    s.energy = ab.energyCost;
+    for (let i = 0; i < n; i++) w.step([{ primary: true }]);
+    assert.ok(s.charging && s.energy < ab.energyCost);
+    w.step([{}]);
+    assert.equal(s.charging, null);
+    return lances();
+  };
+  // (The first step presses the key, and each one after it charges.)
+  const { w, ab } = lance(), whole = Math.ceil(ab.chargeTime / w.dt);
+  assert.deepEqual([steps(1), steps(whole), steps(whole + 1)], [0, 0, 1]);
+});
+
+test('a ship holding a charged lance can use its other ability, and still fires', () => {
+  const { w, s, holds, lances } = lance();
+  s.vx = 100;
+  holds(0.6);
+  holds(w.dt, { secondary: true });
+  assert.ok(s.buff && s.charging);
+  assert.equal(s.vx, 0, 'it stopped dead');
+  w.step([{}]);
+  assert.equal(lances(), 1);
+  // Another beam has to wait: a ship charges one at a time.
+  const two = lance({ aCfg: { ...byId('veiled_crescent'), energy: { max: 99, regenPerSecond: 0 }, secondary: byId('dawnstar_battleship').secondary } });
+  two.holds(0.6);
+  two.holds(0.1, { secondary: true });
+  assert.equal(two.s.charging?.slot, 'primary');
+});
+
+test('a cloaked ship stays hidden while it charges a lance, and hits harder on letting go', () => {
+  const { firstShotMultiplier } = Object.values(byId('kharr_raptor')).find((a) => a?.type === 'cloak');
+  const damage = (cloak: number) => {
+    const { w, s, t, holds } = lance({ aCfg: { ...byId('veiled_crescent'), secondary: { ...byId('kharr_raptor').secondary!, energyCost: 0 } } });
+    s.cloak = cloak;
+    holds(0.6);
+    assert.equal(s.cloak > 0, cloak > 0);
+    w.step([{}]);
+    assert.equal(s.cloak, 0);
+    return t.cfg.crew - t.crew;
+  };
+  assert.equal(damage(5), Math.min(byId('iron_swarm').crew, Math.round(damage(0) * firstShotMultiplier)));
+});
+
+test('the glow of a charging lance destroys the enemy shots, missiles and drones that touch it, and only those', () => {
+  const { w, s, t, holds } = lance({ bCfg: byId('dominion_wedge') });
+  const bolt = ability(byId('starwing_brawler'), 'primary', 'projectile'), missile = ability(byId('stasis_warden'), 'primary', 'projectile'), decoy = { ...ability(byId('ravager_hulk'), 'secondary', 'summon'), drone: 'decoy' as const, count: 1, crewFromShip: false };
+  const { glowRadius } = ability(s.cfg, 'primary', 'beam');
+  const nose = s.x + s.r * 1.1;
+  /** How many shots and drones are left of these, put down level with the glow's middle and this far beside it: a bolt, a missile and a drone. */
+  const leaves = (aside: number, owner: Ship, keys: Partial<Input>) => {
+    w.projectiles = []; w.drones = [];
+    const at = { x: nose, y: s.y + aside };
+    for (const ab of [bolt, missile]) spawnProjectile(w, owner, { ...at, angle: radians(0), speed: 0, vx: 0, vy: 0, ab, ability: ab }).homing = null;
+    const { cfg } = owner;
+    Object.assign(owner, { cfg: { ...cfg, secondary: decoy }, energy: 99, cd: { primary: 0, secondary: 0 } });
+    assert.ok(w.useAbility(owner, 'secondary'));
+    Object.assign(owner, { cfg });
+    Object.assign(w.drones[0], at, { vx: 0, vy: 0 });
+    w.step([keys]);
+    return [w.projectiles.length, w.drones.length];
+  };
+  const held = { primary: true };
+  assert.deepEqual(leaves(glowRadius, t, {}), [2, 1], 'no glow');
+  w.step([held]);
+  assert.equal(leaves(glowRadius, t, held)[0], 2, 'still small');
+  holds(0.6);
+  assert.deepEqual(leaves(glowRadius, t, held), [0, 0], 'charged');
+  assert.deepEqual(leaves(glowRadius * 3, t, held), [2, 1], 'out of its reach');
+  assert.deepEqual(leaves(glowRadius, s, held), [2, 1], 'its own');
+  holds(5);
+  assert.deepEqual(leaves(glowRadius, t, held), [0, 0], 'for as long as it is held');
+  leaves(glowRadius, t, {});
+  assert.deepEqual(leaves(glowRadius, t, {}), [2, 1], 'let go');
+});
+
+test('a held lance stops shots at the nose, not from the side', () => {
+  const hurt = (from: number, primary: boolean) => {
+    const { w, s, t, holds } = lance();
+    t.y += 900;
+    s.cfg = { ...s.cfg, turnRate: degrees(0) };
+    if (primary) holds(0.6);
+    const ab = ability(byId('starwing_brawler'), 'primary', 'projectile');
+    spawnProjectile(w, t, { ...w.arena.pointFrom(s, toRadians(degrees(from)), 150), angle: toRadians(degrees(from + 180)), ab, ability: ab, vx: 0, vy: 0 });
+    run(w, 0.6, [{ primary }]);
+    assert.equal(w.projectiles.length, 0);
+    return s.crew < s.cfg.crew;
+  };
+  assert.deepEqual([hurt(0, true), hurt(0, false), hurt(90, true)], [false, true, true]);
+});
+
+test('a beam that charges by itself goes off when its time is up, key held or not', () => {
+  for (const primary of [true, false]) {
+    const { w, s, lances } = lance({ aCfg: withAbility('veiled_crescent', 'primary', { firesOnRelease: false }) });
+    w.step([{ primary: true }]);
+    s.energy = 0;
+    run(w, 0.6, [{ primary }]);
+    assert.equal(lances(), 1);
+  }
 });
 
 test('broadsides fire out of both flanks', () => {
