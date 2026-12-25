@@ -11,7 +11,7 @@ import { applyStatus } from '../src/sim/ships.ts';
 import { World } from '../src/sim.ts';
 import type { Ship, SimEvent } from '../src/sim.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
-import type { Ability, ShipConfig, Slot } from '../src/types.ts';
+import type { Ability, Input, ShipConfig, Slot } from '../src/types.ts';
 import { courseOf } from '../src/motion.ts';
 import { shootDown, spawnProjectile } from '../src/sim/projectiles.ts';
 import { degrees, normAngle, radians, toDegrees, toRadians } from '../src/angles.ts';
@@ -82,6 +82,22 @@ test('a transporter charge appears beside the enemy, drifts with it and blows up
   run(w, 0.2);
   assert.equal(w.projectiles.length, 0);
   assert.equal(t.crew, crew - ab.explode!.damage);
+});
+
+test('even at top speed there is time to turn away from a transporter charge, but flying on is no escape', () => {
+  const crewLost = (keys: (seconds: number) => Partial<Input>) => {
+    const { w, t } = duel('ragnarok_ark', 'concord_explorer', { rules: weightless });
+    t.vx = t.cfg.maxSpeed;
+    w.step([{ secondary: true }]);
+    assert.equal(w.projectiles.length, 1);
+    while (w.projectiles.length) w.step([{}, keys(w.time)]);
+    w.step([{}, {}]);
+    return t.cfg.crew - t.crew;
+  };
+  const blast = ability(byId('ragnarok_ark'), 'secondary', 'projectile').explode!.damage;
+  assert.equal(crewLost(() => ({})), blast, 'drifting');
+  assert.equal(crewLost(() => ({ thrust: true })), blast, 'straight on');
+  assert.equal(crewLost((seconds) => ({ thrust: true, left: seconds > 0.3 && seconds < 1 })), 0, 'turning away');
 });
 
 test('a transporter charge needs the enemy in range and costs nothing without it', () => {
@@ -625,14 +641,15 @@ test('a hit says what struck the ship, so it can sound like it', () => {
 test('a shield or invulnerability stops shots, beams, blasts and corrosion, all of it, and only while it is up', () => {
   const weapons = [['iron_swarm', 'primary'], ['chrome_raider', 'primary'], ['concord_explorer', 'primary'], ['ragnarok_ark', 'secondary'], ['hex_bloom', 'primary']] as const;
   for (const [id, slot] of weapons) {
-    /** Crew lost to one use of the weapon with `guard` up for 2 seconds, in which it lands, and in the 3 after; then to a second use. */
+    /** Crew lost to one use of the weapon with `guard` up for 2 seconds (or until a bomb on a timer has gone off), in which it lands, and in the 3 after; then to a second use. */
     const lost = (guard: 'shield' | 'invuln' | null) => {
       const { w, s, t } = duel(id, 'dominion_wedge');
       let landed = 0;
       w.onEvent = (e: SimEvent) => { if ((e.type === 'hit' || e.type === 'deflect') && e.id === t.id) landed++; };
-      if (guard) t[guard] = 2;
+      const ab = s.cfg[slot], up = ab?.type === 'projectile' && ab.fuse ? ab.lifetime + 0.5 : 2;
+      if (guard) t[guard] = up;
       w.step([{ [slot]: true }]);
-      hold(w, 1.95, [{}], s, t);
+      hold(w, up - 0.05, [{}], s, t);
       assert.ok(landed > 0, `${id} landed, ${guard}`);
       hold(w, 3, [{}], s, t);
       const first = t.cfg.crew - t.crew;
