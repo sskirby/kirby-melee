@@ -156,7 +156,7 @@ function shootOut(world: World, s: Ship): void {
     world.setOff(s);
     return;
   }
-  const { speed } = world.game.match.gate, { arena } = world, enemy = world.enemyOf(s);
+  const speed = s.cfg.maxSpeed * world.game.match.gate.topSpeedFraction, { arena } = world, enemy = world.enemyOf(s);
   s.angle = enemy && enemy.cloak <= 0 ? arena.bearing(s, enemy) : normAngle(turned(arena.bearing(world.centralBody, s), QUARTER_TURN));
   s.vx = cos(s.angle) * speed;
   s.vy = sin(s.angle) * speed;

@@ -366,6 +366,10 @@ export const MIGRATIONS: Migration[] = [
       m.transform(file, 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'shower-season') ? list : [...list, SHOWER_SEASON]));
     },
   },
+  {
+    note: 'ships come out of a gate at a share of their own top speed',
+    run: (m) => m.drop('config/game.json', 'match.gate.speed', 'ships now come out of a gate at a share of their own top speed: set match.gate.topSpeedFraction instead'),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

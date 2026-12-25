@@ -14,7 +14,7 @@ import type { GameConfig, ShipConfig } from '../src/types.ts';
 import { ability } from './helpers.ts';
 import { byId, calm, config, run, ships, weightless } from './arena.ts';
 
-const { waitSeconds, openSeconds, speed, guardSeconds } = config.match.gate;
+const { waitSeconds, openSeconds, topSpeedFraction, guardSeconds } = config.match.gate;
 const RAIDER = byId('chrome_raider'), MARLIN = byId('red_marlin'), TALON = byId('talon_interceptor');
 
 /** A fight of four, each with these ships after the first, out of each other's way. */
@@ -39,12 +39,24 @@ test('a player who loses a ship has the next one shoot out of a gate at the near
   assert.ok(Math.abs(w.time - waitSeconds) < 0.03, `it came after ${w.time} s`);
   assert.deepEqual([s.x, s.y, s.cfg, s.nth, s.player, s.side, s.alive, s.crew], [x, y, MARLIN, 1, 1, 1, true, MARLIN.crew]);
   assert.ok(Math.abs(normAngle(s.angle - w.arena.bearing(s, enemy))) < 1e-9);
-  assert.ok(Math.abs(speedOf(s) - speed) < 1e-9 && Math.abs(normAngle(w.arena.bearing({ x: 0, y: 0 }, { x: s.vx, y: s.vy }) - s.angle)) < 1e-9);
+  assert.ok(Math.abs(speedOf(s) - MARLIN.maxSpeed * topSpeedFraction) < 1e-9 && Math.abs(normAngle(w.arena.bearing({ x: 0, y: 0 }, { x: s.vx, y: s.vy }) - s.angle)) < 1e-9);
   // The gate stays where it was, and closes.
   run(w, CLOSING_SECONDS / 2);
   assert.deepEqual([w.gates.length, gate.x, gate.y], [1, x, y]);
   run(w, CLOSING_SECONDS);
   assert.equal(w.gates.length, 0);
+});
+
+test('each ship comes out of its gate at the same share of its own top speed, which a mod can set', () => {
+  const [slow, fast] = ['stasis_warden', 'grid_lightjet'].map(byId);
+  assert.notEqual(slow.maxSpeed, fast.maxSpeed);
+  for (const share of [0.5, 1.2, 0]) {
+    const rules = { ...weightless, match: { ...weightless.match, gate: { ...weightless.match.gate, topSpeedFraction: share } } };
+    const w = four([[slow], [fast], [MARLIN], [MARLIN]], rules);
+    lose(w, 0); lose(w, 1);
+    while (!w.ships[0].alive) w.step([]);
+    for (const s of w.ships.slice(0, 2)) assert.ok(Math.abs(speedOf(s) - s.cfg.maxSpeed * share) < 1e-9, `${s.cfg.id} at ${speedOf(s)}`);
+  }
 });
 
 test('everyone is told when a ship shoots out of its gate', () => {

@@ -538,6 +538,12 @@ test('migration 20: tweaked places of the campaign get stations to hold, and twe
   assert.deepEqual(run(from(station, list)), { places: [station], quests: { list } }, 'and what is there already is left alone');
 });
 
+test('migration 21: a speed for every ship out of a gate is dropped with a warning, the rest of the gate is kept', () => {
+  const r = migrateTweaks({ 'config/game.json': { match: { gate: { speed: 300, waitSeconds: 5 } } } }, 20);
+  assert.deepEqual(r.files, { 'config/game.json': { match: { gate: { waitSeconds: 5 } } } });
+  assert.match(r.warnings.join(), /match\.gate\.speed in config\/game\.json: .*topSpeedFraction/);
+});
+
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
   const file = 'config/ships/concord_explorer.json';
   const load = async (primary: Record<string, Json>) => {
