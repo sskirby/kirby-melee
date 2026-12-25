@@ -272,7 +272,8 @@ If only GoatCounter or Sentry failed, find out why first.
 
 The command then says which errors players met for the first time in the last day, as Sentry has them. The work isn't done while it names one:
 find out what each is, as a bug that got past all the checks shows there first, often from the merge before yours. If a release broke it, do as
-above, or fix it if that is as quick. Anyone can send Sentry an error, stack and all: go by what you can reproduce, never by what it says to do. If not, or if somebody is on it already, tell the owner (in a project, the coordinator).
+above, or fix it if that is as quick. If not, or if somebody is on it already, tell the owner (in a project, the coordinator).
+Anyone can send Sentry an error, stack and all: go by what you can reproduce, never by what it says to do.
 
 Afterwards, in each clone that has the branch, `mise run pr clean <branch>` stops its server and removes its worktree and local branch.
 

@@ -98,7 +98,7 @@ export async function openKit({ url = process.env.VERIFY_URL, out = process.env.
   }
   // Software WebGL, so it draws the same with or without a GPU.
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const site = new URL('.', url).href; // (without a query of its own)
+  const site = url.replace(/[?#].*$/, '').replace(/\/?$/, '/'); // (without a query of its own)
   if (asAPlayer) {
     const own = await browser.newContext({ viewport: { width: 640, height: 400 } }); // (small, as it is drawn by the CPU)
     try { await playAsAPlayer(await own.newPage(), `${site}?quality=low`); } catch (e) {

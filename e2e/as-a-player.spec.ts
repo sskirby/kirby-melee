@@ -12,6 +12,9 @@ test('the game starts by itself, with sound, and a fight can be flown', async ({
 test('a game whose first frame loses the camera fails that check, every time', async ({ page }) => {
   // (As #445 mended it: only a frame that began before the game last looked at the clock did.)
   await page.addInitScript(() => {
+    // Without the check's own doing, no frame here begins before the game looked at the clock.
+    const { requestAnimationFrame } = window;
+    window.requestAnimationFrame = (run) => requestAnimationFrame(() => run(performance.now()));
     let game: Window['kirbyMelee'];
     Object.defineProperty(window, 'kirbyMelee', {
       configurable: true,
