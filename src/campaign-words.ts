@@ -33,9 +33,13 @@ export function factOf(c: Campaign, place: Place): { text: string; tone: 'ours' 
   if (place.held) return eachTurn ? { text: `+${goodsText(eachTurn)}`, tone: 'ours' } : null;
   const n = guardsOf(c, place).length;
   if (n) return { text: shipsText(n), tone: 'danger' };
+  if (!c.isKnown(place)) return null;
   const gives = options.map((o) => (o.guards ? '' : goodsText(o.gives ?? {}))).find(Boolean);
   return gives ? { text: gives.split(/,| and /)[0], tone: 'goods' } : null;
 }
+
+/** The places in sight that have a fact written over them: a click on it is meant for the place. */
+export const placesWithFact = (c: Campaign): Place[] => c.state.places.filter((p) => c.isSeen(p) && factOf(c, p));
 
 export interface HexInfo {
   title: string;
@@ -60,6 +64,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
   if (place && seen) {
     const kind = c.kindOf(place), each = goodsText(kind.eachTurn ?? {});
     if (place.held) return { title: place.name, text: 'Yours.', facts: each ? [['Every turn', each]] : [], ships: [] };
+    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: [], ships: named(guardsOf(c, place)) };
     return {
       title: place.name, text: kind.description,
       facts: [...kind.options.map((o, i): [string, string] => [o.name, optionText(c, place, o, i)]), ...(each ? [['Then every turn', each] as [string, string]] : [])],

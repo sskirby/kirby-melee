@@ -28,6 +28,8 @@ export interface Place extends Hex {
   guards: string[][];
   /** The ark's people hold it. */
   held: boolean;
+  /** The ark has been there, so the player knows what it gives. */
+  visited?: boolean;
 }
 
 /** What the battle that is on is for: an option of the place where the ark is, or the flagship. */
@@ -131,12 +133,15 @@ export class Campaign {
   isSeen({ row, col }: Hex): boolean { return this.state.seen.includes(row * this.rules.map.width + col); }
   /** Is it known that something is at this place, even if not what? */
   isNoticed(place: Place): boolean { return this.state.noticed.includes(this.state.places.indexOf(place)); }
+  /** Does the player know what a place gives? Only once the ark has been there: finding out is what exploring is for. */
+  isKnown(place: Place): boolean { return !!place.visited || place.held || sameHex(place, this.state.ark); }
   /** What the config says of a place. */
   kindOf(place: Place): CampaignPlace { return this.rules.places.find((p) => p.id === place.kind)!; }
 
   /** Uncover what the ark sees from where it is, and notice what is a little further. */
   private look(): void {
-    const { state, rules: { ark } } = this;
+    const { state, rules: { ark } } = this, here = this.placeAt(state.ark);
+    if (here) here.visited = true;
     this.hexes.forEach((h, i) => { if (hexDistance(h, state.ark) <= ark.sight && !state.seen.includes(i)) state.seen.push(i); });
     state.places.forEach((p, i) => { if (hexDistance(p, state.ark) <= Math.max(ark.sight, ark.signals) && !state.noticed.includes(i)) state.noticed.push(i); });
   }
@@ -439,6 +444,9 @@ export function parseCampaign(text: string | null, rules: CampaignConfig, ships:
   try { if (!fits(s, rules, ships)) return null; } catch { return null; } // (something is missing in it)
   // (A ship may have room for fewer than it had, after a tweak or in a newer release.)
   s.fleet = s.fleet.map(({ id, crew }) => ({ id, crew: Math.min(crew, ships.find((ship) => ship.id === id)!.crew) }));
+  // (A campaign kept by a release that didn't keep track of where the ark has been.)
+  const here = s.places.find((p) => sameHex(p, s.ark));
+  if (here) here.visited = true;
   return new Campaign(rules, ships, s);
 }
 
@@ -456,7 +464,7 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)
     && shipIds(s.blueprints) && shipIds(s.escorts)
     && s.seen.every((i) => count(i) && i < width * height) && s.noticed.every((i) => count(i) && i < s.places.length)
-    && s.places.every((p) => onMap(p) && typeof p.name === 'string' && typeof p.held === 'boolean' && kind(p)?.options.length === p.guards.length && p.guards.every(shipIds)
+    && s.places.every((p) => onMap(p) && typeof p.name === 'string' && typeof p.held === 'boolean' && [undefined, true, false].includes(p.visited) && kind(p)?.options.length === p.guards.length && p.guards.every(shipIds)
       && p.guards.every((g, i) => !g.length || !!kind(p)!.options[i].guards))
     && [null, 'won', 'lost'].includes(s.over)
     && (s.battle === null || (s.fleet.length > 0 && (s.battle === 'flagship' || (!!here && !here.held && here.guards[s.battle.option]?.length > 0))));

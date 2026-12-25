@@ -321,6 +321,10 @@
      },
      "minItems": 1
     },
+    "fromAfar": {
+     "type": "string",
+     "description": "What is read about it until the ark has been there."
+    },
     "description": {
      "type": "string"
     },
