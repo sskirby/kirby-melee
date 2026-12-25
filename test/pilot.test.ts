@@ -174,6 +174,16 @@ const rows: Row[] = [
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'does not fire at harmless shots for a bomb that its lasers do not reach yet', press: both(shotAt(200), shotAt(260, NOVA)), leave: both(shotAt(200), shotAt(330, NOVA)) },
   { ship: withAbility('nova_ascendant', 'primary', { everyShot: false }), slot: 'primary', type: 'beam', decision: 'fires a beam for one shot at any in range', press: shotAt(200), leave: shotAt(400) },
   { ship: 'dawnstar_battleship', slot: 'secondary', type: 'beam', decision: 'saves its superweapon for a nearly full battery', press: both(enemyAt(600), energy(35)), leave: both(enemyAt(600), energy(28)) },
+  ...([['ragnarok_ark', 'primary', 'beam', 440], ['nova_ascendant', 'primary', 'beam', 320], ['fold_navigator', 'primary', 'beam', 400], ['concord_explorer', 'primary', 'channel', 440], ['zealot_lantern', 'secondary', 'channel', 420]] as const).map(([ship, slot, type, distance]): Row => (
+    { ship, slot, type, decision: 'does not fire its beam into the central body at an enemy behind it', press: pastTheBody(distance, 20), leave: pastTheBody(distance, -20) })),
+  ...([['ragnarok_ark', 'primary', 'beam'], ['umbral_weaver', 'primary', 'beam'], ['mire_leech', 'primary', 'beam'], ['concord_explorer', 'primary', 'channel'], ['zealot_lantern', 'secondary', 'channel']] as const).map(([ship, slot, type]): Row => (
+    { ship, slot, type, decision: 'fires its beam at an asteroid in the way, which clears it', press: both(enemyAt(200), rockAt(110)), leave: both(enemyAt(900), rockAt(110)) })),
+  { ship: 'umbral_weaver', slot: 'primary', type: 'beam', decision: 'sweeps at an enemy whose hull sticks out past the central body, though its middle does not', press: pastTheBody(350, -25), leave: pastTheBody(350, -40) },
+  { ship: 'umbral_weaver', slot: 'primary', type: 'beam', decision: 'sweeps past the central body, though its nose points at that', press: both(pastTheBody(350, -25), facing(-20)), leave: both(pastTheBody(350, -40), facing(20)) },
+  { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'judges by where its nose points whether the central body stops its beam', press: both(pastTheBody(400, -5), facing(5)), leave: both(pastTheBody(400, 5), facing(-5)) },
+  { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'fires a beam that only just grazes an enemy in front of the central body', press: both(atTheBody, enemyAt(200, 18)), leave: atTheBody },
+  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'judges by where its tracking beam goes, not its nose, whether the central body stops it', press: both(pastTheBody(400, 5), facing(-10)), leave: both(pastTheBody(400, -5), facing(10)) },
+  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'does not fire at a mine behind the central body', press: mineAcrossTheBody(20), leave: mineAcrossTheBody(-20) },
 
   // Held abilities
   { ship: 'grid_lightjet', slot: 'secondary', type: 'channel', decision: 'lays a light wall in front of a pursuer', press: enemyAt(400, 180), leave: enemyAt(400) },
@@ -267,6 +277,8 @@ const rows: Row[] = [
   }) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for every shot, one of which will strike an asteroid beside it', press: lightningForShots(0, 120), leave: lightningForShots(0, -90) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for a shot behind an asteroid that passes a nearer shot, which other lightning takes', press: lightningForShots(120, 120), leave: lightningForShots(120, -90) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam that the central body stops', press: acrossTheBody(-10), leave: acrossTheBody(-40) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that is charging behind the central body, which may come round it first', press: both(acrossTheBody(-40), ({ t }) => { t.charging = { ab: ability(t.cfg, 'primary', 'beam'), slot: 'primary', t: 0.2 }; }), leave: acrossTheBody(-40) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a beam that aims itself, wherever the enemy\'s nose points', press: beamBears(0, 'nova_ascendant'), leave: beamBears(0) },
   { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: both(falling(90), energy(6)), leave: enemyAt(400) },
@@ -502,6 +514,29 @@ function byTheBody(aside: number): Setup {
     w.arena.placeFrom(s, centralBody, fromDegrees(180), centralBody.r + 200);
     const strikes = w.arena.pointFrom(centralBody, fromDegrees(180), centralBody.r);
     w.arena.placeFrom(t, strikes, fromDegrees(aside > 0 ? 120 : 60), Math.abs(aside));
+  };
+}
+/** The enemy is this far to our right, and the line to it passes the central body, half way, with this much room (or, if negative, goes this deep into it). */
+function pastTheBody(distance: number, room: number): Setup {
+  return ({ w, s, t }) => {
+    const y = w.centralBody.r + room;
+    Object.assign(s, { x: -distance / 2, y });
+    Object.assign(t, { x: distance / 2, y });
+  };
+}
+/** A Ragnarok Ark there, facing us. */
+function acrossTheBody(room: number): Setup { return both(pastTheBody(400, room), foe('ragnarok_ark'), facingUs); }
+/** We face the central body from 400 away, with the enemy on its far side. */
+function atTheBody({ w, s, t }: Scene): void {
+  w.arena.placeFrom(s, w.centralBody, fromDegrees(180), 400);
+  w.arena.placeFrom(t, w.centralBody, fromDegrees(0), 160);
+}
+/** The enemy is far away, but a mine of its is 300 to our right, past the central body as above. */
+function mineAcrossTheBody(room: number): Setup {
+  return (at) => {
+    pastTheBody(300, room)(at);
+    shotAt(0, { vx: 0, vy: 0, triggerRadius: 40, x: at.t.x, y: at.t.y })(at);
+    at.t.x = 1500;
   };
 }
 /** One of the enemy's drones beyond it, with this much room between their hulls. */
