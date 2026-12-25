@@ -304,7 +304,7 @@ test('in a narrow window the menu is no wider than the window, and the columns h
   const outside = () => page.evaluate(() => [...document.querySelectorAll('#menu button, #menu input, .player, #gauntlet')].filter((el) => {
     const r = el.getBoundingClientRect(), column = el.parentElement!.closest('.player, #gauntlet')?.getBoundingClientRect();
     return r.width > 0 && (r.left < (column?.left ?? 0) || r.right > (column?.right ?? innerWidth) || (el instanceof HTMLButtonElement && el.scrollWidth > el.clientWidth + 1 && !el.matches('.keep')));
-  }).map((el) => `${el.className.includes('player') ? 'column: ' : ''}${el.textContent}`));
+  }).map((el) => (el.tagName === 'SECTION' ? el.className : el.textContent)));
   for (const online of [false, true]) {
     if (online) await goOnline(page);
     for (const mode of online ? ['duel', 'team'] as const : ['duel', 'team', 'gauntlet'] as const) {
