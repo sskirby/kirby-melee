@@ -520,6 +520,8 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.camera.maxViewHeight` | With more than two ships in a fight, a player's camera never zooms out further than this much arena showing, top to bottom: it then stays with their own ship, and arrows point to the others. |
 | `render.camera.margin` | Room kept round the ships at the edge of the view. |
 | `render.camera.followSpeed` | How quickly the camera catches up with the ships (higher is snappier). |
+| `render.camera.swingSpeed` | How fast the camera may move past the ships when they are suddenly to another side of one another, such as across the edge of the arena, in arena units a second. Lower is calmer. |
+| `render.camera.zoomSpeed` | How fast the camera may zoom, in or out: at 0.25 the view grows by about a quarter in a second. It zooms out faster only when a ship would be lost from view. |
 | `render.bloom` | The glow round bright things. |
 | `render.bloom.strength` | How strong the glow is (0 = none). |
 | `render.bloom.radius` | How far the glow spreads. |

@@ -66,8 +66,8 @@ test('playing: keys, time, stills, close-ups, placed ships and errors', async ({
       });
       await v.play(0.1);
       expect(await debris()).toBeGreaterThan(0);
-      await v.play(1.4);
-      // Where drawing every frame would have taken it: most of the way to the ships.
+      await v.play(4.9);
+      // Where drawing every frame would have taken it: all the way to the ships, at the speed it is limited to.
       const left = await v.page.evaluate(() => {
         const k = window.kirbyMelee, was = { ...k.renderer.view };
         k.renderer.updateCamera(k.world, 0, true);

@@ -571,7 +571,9 @@
       "minViewHeight": 700,
       "maxViewHeight": 1800,
       "margin": 200,
-      "followSpeed": 3
+      "followSpeed": 3,
+      "swingSpeed": 350,
+      "zoomSpeed": 0.25
     },
     "bloom": {
       "strength": 0.75,

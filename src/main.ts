@@ -922,7 +922,7 @@ export class Game extends MatchFlow {
     }
   }
 
-  /** Show which way a power-up is that is out of view, and each ship of a crowd (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
+  /** Show which way a power-up is that is out of view, and each ship (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
   updateEdgePointers() {
     const world = this.shown, out = world ? this.renderer.outOfView(world) : [], pointers: { el: HTMLElement; way: Point }[] = [];
     const fill = (id: string, player: number | undefined, color = '', name = '') => {
