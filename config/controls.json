@@ -7,5 +7,6 @@
   "mute": "KeyM",
   "mode": "KeyT",
   "replay": "KeyR",
-  "ark": "KeyE"
+  "ark": "KeyE",
+  "settings": "F10"
 }

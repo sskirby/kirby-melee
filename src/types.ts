@@ -253,7 +253,7 @@ export interface CentralBodyType {
   asteroidColors?: Color[];
 }
 
-export interface CameraConfig { minViewHeight: Positive; maxViewHeight: Positive; margin: NonNegative; followSpeed: NonNegative }
+export interface CameraConfig { minViewHeight: Positive; maxViewHeight: Positive; margin: NonNegative; followSpeed: NonNegative; swingSpeed: Positive; zoomSpeed: Positive }
 
 export interface StartPosition { x: number; y: number; angle?: Degrees }
 
@@ -465,6 +465,7 @@ export interface ControlsConfig {
   mode?: KeyCode;
   replay?: KeyCode;
   ark?: KeyCode;
+  settings?: KeyCode;
 }
 
 /** The net.json settings that decide the input delay: the host's apply to both players (StartInfo.tune). */

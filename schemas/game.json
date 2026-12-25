@@ -1179,13 +1179,21 @@
     },
     "followSpeed": {
      "$ref": "#/definitions/NonNegative"
+    },
+    "swingSpeed": {
+     "$ref": "#/definitions/Positive"
+    },
+    "zoomSpeed": {
+     "$ref": "#/definitions/Positive"
     }
    },
    "required": [
     "minViewHeight",
     "maxViewHeight",
     "margin",
-    "followSpeed"
+    "followSpeed",
+    "swingSpeed",
+    "zoomSpeed"
    ],
    "additionalProperties": false,
    "patternProperties": {

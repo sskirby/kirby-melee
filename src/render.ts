@@ -351,10 +351,10 @@ export class Renderer {
     return (view && screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, [{ x: view.obj.position.x, y: view.obj.position.y, r: view.reach }])[0]) ?? null;
   }
 
-  /** What is out of view and pointed to from the edge of the screen, and which way it is: a power-up, one that was sent before others, and each ship of a crowd (`player`), unless it is cloaked, or lost. */
+  /** What is out of view and pointed to from the edge of the screen, and which way it is: a power-up, one that was sent before others, and each ship (`player`), unless it is cloaked, or lost. */
   outOfView(world: World): { player?: number; what?: PowerUpKind; way: Point }[] {
     const pointed: { player?: number; what?: PowerUpKind; thing: Point & { r: number } }[] = world.powerUps.toSorted((a, b) => Number(!!b.sent) - Number(!!a.sent)).map((thing) => ({ what: thing.what, thing }));
-    if (isCrowd(world)) for (const s of world.ships) if (s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id))) pointed.push({ player: s.player, thing: s });
+    for (const s of world.ships) if (s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id))) pointed.push({ player: s.player, thing: s });
     return pointed.flatMap(({ thing, ...of }) => {
       const way = wayOut(this.arena, this.view, window.innerWidth, window.innerHeight, thing);
       return way ? [{ ...of, way }] : [];
@@ -370,8 +370,8 @@ export class Renderer {
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
     if (!world) return follow(this.view = this.everyone, this.arena, [], this.camCfg, this.aspect, dt, snap);
     followWorld(this.everyone, world, this.camCfg, this.aspect, dt, snap);
-    this.view = isCrowd(world) ? this.own : this.everyone;
-    if (this.view === this.own) this.own.update(this.everyone, this.arena, this.ownSeats.size === 1 ? heldBy(world, [...this.ownSeats][0]) : undefined, this.camCfg, this.aspect, dt, snap);
+    this.view = this.own;
+    this.own.update(this.everyone, this.arena, this.ownSeats.size === 1 ? heldBy(world, [...this.ownSeats][0]) : undefined, this.camCfg, this.aspect, dt, snap, isCrowd(world));
   }
 
   /**

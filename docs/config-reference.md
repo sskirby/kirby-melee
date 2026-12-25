@@ -521,6 +521,8 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.camera.maxViewHeight` | With more than two ships in a fight, a player's camera never zooms out further than this much arena showing, top to bottom: it then stays with their own ship, and arrows point to the others. |
 | `render.camera.margin` | Room kept round the ships at the edge of the view. |
 | `render.camera.followSpeed` | How quickly the camera catches up with the ships (higher is snappier). |
+| `render.camera.swingSpeed` | How fast the camera may move past the ships when they are suddenly to another side of one another, such as across the edge of the arena, in arena units a second. Lower is calmer. |
+| `render.camera.zoomSpeed` | How fast the camera may zoom, in or out: at 0.25 the view grows by about a quarter in a second. It zooms out faster only when a ship would be lost from view. |
 | `render.bloom` | The glow round bright things. |
 | `render.bloom.strength` | How strong the glow is (0 = none). |
 | `render.bloom.radius` | How far the glow spreads. |
@@ -566,6 +568,7 @@ The keyboard keys a player has until they pick others on the Settings page's Key
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `replay` | On the result screen: watch the end of the fight again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `ark` | In a battle of the campaign: call the ark for help, and then 1, 2 or 3 for which. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `settings` | On every screen but a fight: open the Settings page, and close it again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
 ## `config/sound.json`
 

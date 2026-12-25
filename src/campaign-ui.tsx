@@ -47,7 +47,7 @@ const GiveUp = ({ g }: GameProps) => <div><HoldButton g={g} action="newCampaign"
 export function CampaignPanel({ g }: GameProps) {
   const c = g.keptCampaign, on = c && !c.state.over, { wing } = g.config.campaign;
   return (
-    <Panel color="var(--color-gold)" id="campaign-panel" className="flex w-[640px] max-w-[96vw] flex-col gap-3 self-start px-4 py-3.5 phone:mx-auto phone:gap-1.5 phone:px-3 phone:py-2">
+    <Panel color="var(--color-gold)" id="campaign-panel" className="flex max-h-full w-[640px] max-w-[96vw] flex-col gap-3 self-start overflow-y-auto px-4 py-3.5 phone:mx-auto phone:gap-1.5 phone:px-3 phone:py-2">
       <h2 className="m-0 text-lg text-gold phone:text-md">{on || g.campaignUnfit ? 'Your campaign' : 'A new campaign'}</h2>
       {on ? (
         <>

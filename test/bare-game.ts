@@ -98,7 +98,7 @@ export class BareGame {
 
   private key(type: 'keydown' | 'keyup', code: string, repeat = false) {
     const holds = (name: string) => [...this.held].some((c) => c.startsWith(name));
-    return this.page.window.send(type, { code, repeat, ctrlKey: holds('Control'), metaKey: holds('Meta') });
+    return this.page.window.send(type, { code, repeat, ctrlKey: holds('Control'), metaKey: holds('Meta'), shiftKey: holds('Shift'), altKey: holds('Alt') });
   }
 
   /** Hold a key down (by `code`). Again while it is held is the system repeating it. */
