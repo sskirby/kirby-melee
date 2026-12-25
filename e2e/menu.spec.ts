@@ -78,6 +78,7 @@ test('switching between modes moves neither the tabs, nor the players\' boxes, n
     else if (who !== 'alone') await page.evaluate((touch) => { window.kirbyMelee.touchUi = touch; }, who === 'by touch');
     if (who === 'online') await goOnline(page);
     for (const [width, height] of [[1920, 1080], [1440, 790], [1280, 720], [1010, 900], [1000, 700], [800, 600], [640, 720], [440, 800]]) {
+      if (who === 'by touch' && width < 481) continue; // a phone held upright, which only says to turn it
       await page.setViewportSize({ width, height });
       let duel: Awaited<ReturnType<typeof places>> | undefined;
       for (const [mode, twoTeams] of who === 'online' ? modes.slice(0, 4) : modes) {
