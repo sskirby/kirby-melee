@@ -126,7 +126,7 @@ const flown = (g: Game, i: number): number => Math.max(...(g.world?.ships ?? [])
 /** A dot for each ship that player i has besides the one in the fight, or their team besides those: full while it is still to come. More than there is room for are a number. */
 export function ShipsLeft({ g, i }: PlayerProps) {
   const { world } = g, fleet = world?.fleets[i] ?? [], after = 1 + flown(g, i), left = fleet.length - after;
-  const started = world?.teamed ? world.sides.filter((s) => s === world.sides[i]).length : 1; // (partners share the dots: those after the ships they started in)
+  const started = world?.teamed ? world.sides.filter((s, j, { length }) => s === world.sides[i] && !(world.spareSeat && j === length - 1)).length : 1; // (partners share the dots: those after the ships they started in, which the seat of a called ship isn't)
   if (fleet.length <= started) return null;
   return (
     <span className="ships-left flex flex-none gap-1" data-left={left} role="img" aria-label={`${left} more ship${left === 1 ? '' : 's'}`}>
@@ -165,7 +165,7 @@ export function Fleets({ g }: GameProps) {
       {world.fleets.map((fleet, p) => (!world.teamed || world.placesInTeam[p] === 0) && (
         <Panel key={p} color={g.colors[p]} className="side w-[220px] px-3 py-2 phone:w-[150px] phone:px-2 phone:py-1">
           <h3 className="m-0 mb-1 text-md wrap-anywhere text-(--pc) phone:text-xs">{world.teamed ? <><TeamMark side={world.sides[p]} /> {(g.campaign ? CAMPAIGN_SIDES : TEAM_NAMES)[world.sides[p]]}</> : called(p)}</h3>
-          {world.teamed && <p className="m-0 mb-1 text-xs wrap-anywhere opacity-75 phone:text-2xs">{listed(world.sides.flatMap((s, i) => (s === world.sides[p] ? [called(i)] : [])))}</p>}
+          {world.teamed && <p className="m-0 mb-1 text-xs wrap-anywhere opacity-75 phone:text-2xs">{listed(world.sides.flatMap((s, i) => (s === world.sides[p] && !world.ships[i].onCall ? [called(i)] : [])))}</p>}
           <ol className="m-0 list-none p-0 text-sm leading-[1.6] phone:text-2xs">
             {fleet.map((s, k) => <li key={k} data-tip-ship={s.id} className={cx('cursor-help', isLost(g, p, k) && 'lost line-through opacity-40')}>{s.name}</li>)}
           </ol>

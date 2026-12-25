@@ -3,6 +3,7 @@
 
 import { HALF_TURN, normAngle, QUARTER_TURN, turned } from './angles.ts';
 import { spawnProjectile } from './sim/projectiles.ts';
+import { orbitVelocity } from './sim/power-ups.ts';
 import { shipAfter } from './sim/gates.ts';
 import { cos, sin } from './trig.ts';
 import type { World } from './sim.ts';
@@ -20,10 +21,19 @@ const CRATE_AWAY = 150;
 /** The room a crate keeps from the central body. */
 const CRATE_ROOM = 60;
 
+/** It mustn't reach the central body by its own flight for this many seconds. */
+const CRATE_FALL = 5;
+
 /** The ship that help is for: the player's, or while that is lost the next one of its side. */
 const helped = (world: World): Ship | undefined => world.ships.find((s) => s.side === ARKS && s.alive);
 /** The seat that a ship called early takes, while nobody has it. */
-const spareSeat = (world: World): Ship | undefined => world.ships.find((s) => s.onCall);
+const spareSeat = (world: World): Ship | undefined => world.ships.find((s) => s.onCall === 'free');
+
+/** The enemy that a volley is for: the nearest that can be seen. */
+function target(world: World): Ship | undefined {
+  const s = helped(world), foe = s && world.enemyOf(s);
+  return foe && foe.cloak <= 0 ? foe : undefined;
+}
 
 /** The ship that would come in early, if there is one left in reserve. */
 export function nextInReserve(world: World): ShipConfig | undefined {
@@ -34,7 +44,7 @@ export function nextInReserve(world: World): ShipConfig | undefined {
 /** Can the ark do this now? Not once the battle is decided, nor without anyone there to help. */
 export function canHelp(world: World, kind: HelpKind): boolean {
   if (world.endTimer !== null || !helped(world)) return false;
-  return kind === 'reserve' ? !!nextInReserve(world) : kind === 'crate' || !!world.enemyOf(helped(world)!);
+  return kind === 'reserve' ? !!nextInReserve(world) : kind === 'crate' || !!target(world);
 }
 
 /** The ark does it. Returns whether it could. */
@@ -45,8 +55,9 @@ export function sendHelp(world: World, kind: HelpKind, help: CampaignHelp): bool
   else if (kind === 'volley') sendVolley(world, ship, help.volley);
   else {
     const seat = spareSeat(world)!, { waitSeconds, openSeconds } = world.game.match.gate;
-    seat.onCall = false;
-    seat.lostFor = Math.max(0, waitSeconds - openSeconds); // (so its gate opens at once)
+    // (Its gate opens at once, unless partners whose ships were lost are still waiting for theirs, which come before it.)
+    seat.lostFor = Math.min(Math.max(0, waitSeconds - openSeconds), ...world.ships.filter((s) => s.side === ARKS && !s.alive && !s.onCall).map((s) => s.lostFor));
+    seat.onCall = 'called';
   }
   return true;
 }
@@ -64,17 +75,24 @@ function sendCrate(world: World, s: Ship, { name, crewShare, color, seconds }: C
   const spots = [s.angle, turned(s.angle, QUARTER_TURN), turned(s.angle, HALF_TURN), normAngle(s.angle - QUARTER_TURN)].map((way) => arena.pointFrom(s, way, s.r + CRATE_AWAY));
   const { x, y } = spots.find(clear) ?? arena.pointFrom(s, arena.bearing(centralBody, s), s.r + CRATE_AWAY);
   const what = { name, weight: 1, color, crewShare };
-  world.add(world.powerUps, { id: world.nextId++, kind: 'powerUp', what, x, y, vx: s.vx, vy: s.vy, r: radius, presence: 0, t: seconds, duration: seconds, alive: true });
+  // It keeps up with the ship, unless that is on its way into the central body: then it circles that, as others do.
+  const falls = arena.distanceToSegment(centralBody, { x, y }, s.vx * CRATE_FALL, s.vy * CRATE_FALL) < centralBody.r + radius + CRATE_ROOM;
+  const { vx, vy } = falls ? orbitVelocity(world, { x, y }) : s;
+  world.add(world.powerUps, { id: world.nextId++, kind: 'powerUp', sent: true, what, x, y, vx, vy, r: radius, presence: 0, t: seconds, duration: seconds, alive: true });
   world.emit({ type: 'powerUp', phase: 'arriving', x, y, color });
 }
 
 /** Rows of shells from behind the ship, side by side, all headed the way of its nearest enemy. */
 function sendVolley(world: World, s: Ship, { rows, shells, spacing, behind, damage, speed, seconds, radius, color }: CampaignHelp['volley']): void {
-  const { arena } = world, foe = world.enemyOf(s)!, way = arena.bearing(s, foe), ahead = { x: cos(way), y: sin(way) };
+  const { arena, centralBody } = world, way = arena.bearing(s, target(world)!), ahead = { x: cos(way), y: sin(way) };
+  // The central body, if it is behind the ship: how far back, and how far aside.
+  const bx = arena.dx(s, centralBody), by = arena.dy(s, centralBody), bodyBack = -(bx * ahead.x + by * ahead.y), bodyAside = by * ahead.x - bx * ahead.y;
   for (let row = 0; row < rows; row++) {
     for (let i = 0; i < shells; i++) {
       // (Each row fills the gaps of the one before.)
-      const back = behind + row * spacing, aside = (i - (shells - 1) / 2 + (row % 2) / 2) * spacing;
+      const aside = (i - (shells - 1) / 2 + (row % 2) / 2) * spacing, room = centralBody.r + radius + 1, off = Math.abs(aside - bodyAside);
+      // (One with the central body in its way to the ship starts on this side of that.)
+      const back = Math.min(behind + row * spacing, bodyBack > 0 && off < room ? Math.max(0, bodyBack - Math.sqrt(room * room - off * off)) : Infinity);
       spawnProjectile(world, s, {
         x: s.x - ahead.x * back - ahead.y * aside, y: s.y - ahead.y * back + ahead.x * aside, angle: way, speed, noFriendly: true,
         ab: { damage, radius, lifetime: seconds, color, look: 'bolt', mass: 0.5, gravity: false },

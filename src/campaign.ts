@@ -704,7 +704,7 @@ export class Campaign {
     const { regen = 1, hazards: level = hazards, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...this.setting };
     const teamFleets = [mine, theirs].map((ships) => (regen === 1 ? ships : ships.map((s) => upgraded(s, { regen }))));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
-    const spareSeat = !fight?.fly && mine.length > this.rules.wing;
+    const spareSeat = mine.length > this.rules.wing;
     if (spareSeat) sides.push(0);
     return {
       ships: starters(teamFleets, sides), sides, teamFleets, hazards: level, seed: (seed + battles * SEED_STEP) >>> 0, ...(Object.keys(setting).length ? { setting } : {}),

@@ -474,7 +474,9 @@ export function ArkBar({ g }: GameProps) {
   const names: Record<HelpKind, string> = { crate: help.crate.name, volley: 'Volley', reserve: next ? `Send in ${next.name}` : 'No reserve left' };
   const letter = (code: string | undefined) => !g.touchUi && code && <small> ({keyLabel(code)})</small>;
   return (
-    <div id="ark-bar" data-keep-clear role="group" aria-label="The ark's help" className={cx('absolute left-1/2 z-11 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap phone:w-max phone:max-w-[calc(100vw-21rem)] phone:flex-wrap phone:justify-center phone:gap-1.5', g.touchUi ? 'top-26 phone:top-16' : 'bottom-3')}
+    <div id="ark-bar" data-keep-clear role="group" aria-label="The ark's help" className={cx('absolute left-1/2 z-11 flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap phone:gap-1.5',
+                                                                                             // (Clear of the ships' boxes, or of the sound button.)
+                                                                                             g.touchUi ? 'top-26 max-w-[calc(100vw-35rem)] phone:top-16 phone:max-w-[calc(100vw-21rem)]' : 'bottom-3 max-w-[calc(100vw-9rem)]')}
          // (A click leaves no focus on them, or Space and Enter would press them in the fight.)
          onMouseDown={(e) => e.preventDefault()}>
       {g.help === 'asked' && HELP_KINDS.map((kind, i) => <Button key={kind} id={`btn-help-${kind}`} className={look} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{kind === 'reserve' && next && g.touchUi ? 'Reserve' /* (there is no room for its name) */ : names[kind]}{letter(g.helpKey(i))}</Button>)}

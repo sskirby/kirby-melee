@@ -5,17 +5,20 @@ import assert from 'node:assert/strict';
 import { AIPilot } from '../src/ai.ts';
 import { degrees, toRadians } from '../src/angles.ts';
 import { canHelp, crewCallsFor, HELP_KINDS, nextInReserve, sendHelp } from '../src/ark-help.ts';
-import { crewLeft, flewIn } from '../src/campaign.ts';
+import { Campaign, crewLeft, flewIn } from '../src/campaign.ts';
 import { hashWorld } from '../src/netstate.ts';
 import { Recording, Replay } from '../src/replay.ts';
 import { starters } from '../src/sides.ts';
 import { World } from '../src/sim.ts';
 import { loadConfig } from '../src/config.ts';
-import { byId, config, hold, run, weightless } from './arena.ts';
+import { framed } from '../src/framing.ts';
+import { controlsFor } from '../src/key-layouts.ts';
+import { powerUpToShow } from '../src/sim/power-ups.ts';
+import { byId, calm, config, hold, run, weightless } from './arena.ts';
 import { openGame } from './bare-game.ts';
 import { readJson } from './helpers.ts';
 
-const { help } = (await loadConfig(readJson)).campaign;
+const { campaign, ships } = await loadConfig(readJson), { help } = campaign;
 const A = byId('iron_swarm'), B = byId('chrome_raider'), C = byId('talon_interceptor');
 
 /** Ships of the ark against two of the Dominion, three seats at most on its side: a fourth ship is in reserve. */
@@ -76,8 +79,12 @@ test('a ship called early is a fourth beside the three, and the fleet counts it'
 
 test('the empty seat keeps no battle going: without the others and a reserve, it is lost', () => {
   const w = battle();
-  for (const s of w.ships.slice(0, 3)) { s.alive = false; s.nth = 3; }
+  // (Everyone at once, the first to come after them too.)
+  w.fleets[0] = w.fleets[1] = w.fleets[2] = w.fleets[5] = [A, B, C];
+  for (const s of w.ships.slice(0, 3)) s.alive = false;
   assert.deepEqual(w.sidesLeft(), [1]);
+  assert.ok(!framed(w).includes(w.ships[5]), 'nor does the camera look at it');
+  assert.ok(!canHelp(w, 'crate') && !canHelp(w, 'volley') && !canHelp(w, 'reserve'), 'and there is nobody to help');
 });
 
 test('with no more than three ships there is none to send, and nothing can be called once it is decided', () => {
@@ -157,7 +164,7 @@ test('a key asks the ark for help while the fight goes on, 1 to 3 pick, and that
   assert.ok(!p.shows('btn-help-crate'));
   p.press('KeyE');
   p.press('Digit3');
-  assert.ok(!world.ships.some((s) => s.onCall), 'called');
+  assert.ok(!world.ships.some((s) => s.onCall === 'free'), 'called');
   assert.ok(!p.shows('ark-bar'), 'once in a battle');
   p.press('KeyE');
   p.press('Digit1');
@@ -219,4 +226,140 @@ test('a replay of a fight that the crew flew has the crate it called for, seen b
   const replay = new Replay(recording);
   while (!replay.over) replay.advance();
   assert.equal(hashWorld(replay.world), hashWorld(world));
+});
+
+test('a ship called while others are lost comes after theirs, and is the one that was named', () => {
+  for (const [reserve, dead] of [[1, 0.5], [1, 2], [1, 2.9], [2, 0], [2, 0.5], [2, 2], [2, 2.9]]) {
+    const w = battle([A, B, C, C, A].slice(0, 3 + reserve)), what = `${reserve} in reserve, lost for ${dead} s`;
+    w.ships[0].alive = false; w.ships[0].lostFor = dead;
+    run(w, w.dt / 2);
+    const named = nextInReserve(w);
+    assert.equal(named?.id, reserve === 2 ? A.id : undefined, what);
+    assert.equal(sendHelp(w, 'reserve', help), reserve === 2, what);
+    run(w, 6);
+    assert.equal(w.ships[0].cfg.id, C.id, what);
+    assert.ok(w.ships[0].alive, what);
+    if (named) assert.deepEqual([w.ships[5].alive, w.ships[5].cfg.id], [true, named.id], what);
+  }
+});
+
+test('a volley is not for a cloaked ship, reaches across the arena, and gets past a planet behind the ship', () => {
+  const lost = (from: number, to: number, cloak = 0, behind = 0) => {
+    const w = battle(), [s, partner, third, foe, other] = w.ships, y = behind ? 0 : 1000;
+    Object.assign(s, { x: from, y }); Object.assign(foe, { x: to, y, cloak }); Object.assign(other, { cloak: 99, x: 0, y: -1300 });
+    Object.assign(partner, { x: -200, y: -1200 }); Object.assign(third, { x: 200, y: -1200 });
+    const crew = foe.crew;
+    if (!canHelp(w, 'volley')) return null;
+    sendHelp(w, 'volley', help);
+    hold(w, help.volley.seconds, [{}], ...w.ships);
+    return crew - foe.crew;
+  };
+  assert.equal(lost(-1000, 0, 99), null);
+  for (const away of [600, 1650, 2300]) assert.ok(lost(-1200, -1200 + away)! > 0, `${away} away`);
+  const { r } = battle().centralBody;
+  for (const gap of [40, 200, 400]) assert.ok(lost(r + gap, r + gap + 600, 0, 1)! > 0, `the planet ${gap} behind`);
+});
+
+test('a crate called on the way into the planet circles it instead', () => {
+  for (const [away, speed] of [[500, 200], [700, 300], [900, 300], [1200, 400]]) {
+    const w = battle([A, B, C, A], calm), [s] = w.ships;
+    for (const x of w.ships) x.invuln = 99;
+    Object.assign(s, { x: away, y: 0, vx: -speed, vy: 0, angle: Math.PI });
+    sendHelp(w, 'crate', help);
+    const [crate] = w.powerUps;
+    for (const x of w.ships) Object.assign(x, { x: -2000, y: -1300 });
+    hold(w, 6, [{}], ...w.ships);
+    assert.ok(crate.alive, `${away} away at ${speed}`);
+  }
+});
+
+test('a crate doesn\'t keep the arena\'s own power-ups away, and pilots and the pointer find it beside one', () => {
+  const rules = { ...weightless, powerUps: { ...weightless.powerUps, enabled: true } }, first = (call: boolean) => {
+    const w = battle([A, B, C, A], rules), [s] = w.ships;
+    if (call) { sendHelp(w, 'crate', help); w.powerUps[0].t = 0.1; }
+    for (let i = 0; i < 60 / w.dt; i++) { hold(w, w.dt, [{}], ...w.ships); if (w.powerUps.some((p) => !p.sent)) return { w, s, at: w.time }; }
+    throw new Error('none came');
+  };
+  const { w, s, at } = first(false);
+  assert.ok(Math.abs(first(true).at - at) < 0.1);
+  w.powerUps[0].what = { name: 'Nothing', weight: 1, color: '#ffffff' };
+  assert.equal(new AIPilot(w, s).powerUpToFetch(), null);
+  s.crew = 1;
+  sendHelp(w, 'crate', help);
+  assert.equal(powerUpToShow(w), w.powerUps[1]);
+  delete w.powerUps[1].presence;
+  assert.ok(new AIPilot(w, s).powerUpToFetch());
+});
+
+test('the empty seat is on no screen until its ship is there: not in the boxes, the pause menu or the result', async () => {
+  for (const [fleet, dots] of [[4, 1], [5, 2], [8, 0]]) {
+    const { p, world } = await flown({ fleet }), seats = () => (p.text('hud').match(/Wing \d/g) ?? []).length;
+    const left = () => p.all('data-left')[0], full = () => (left().match(/size-2/g) ?? []).length;
+    assert.equal(seats(), 2);
+    assert.match(left(), new RegExp(`data-left="${fleet - 3}"`));
+    if (dots) assert.equal(full(), dots); else assert.match(left(), />5</);
+    p.press('Escape');
+    assert.equal((p.html('id="pause"').match(/pause-ship/g) ?? []).length, 6);
+    p.press('Escape');
+    p.press('KeyE');
+    p.press('Digit3');
+    p.tick(30);
+    assert.equal(seats(), 2, 'still on its way');
+    p.tick(120);
+    assert.equal(seats(), 3);
+    assert.match(left(), new RegExp(`data-left="${fleet - 4}"`));
+    if (dots) assert.equal(full(), dots);
+    assert.equal(world.ships.length, 7);
+  }
+  const { p } = await flown();
+  p.destroy(3, 4, 5);
+  assert.match(p.html('id="over"'), /You, Wing 2 and Wing 3</);
+});
+
+test('there is no help in a quest\'s duel, and none before "Go!"', async () => {
+  const c = Campaign.start(campaign, ships, 3), [first] = c.state.fleet;
+  while (c.state.fleet.length < 5) c.state.fleet.push({ ...first });
+  const card = campaign.quests.list.find((q) => q.id === 'last-duel')!, step = card.steps.findIndex((s) => s.fight);
+  c.state.quests = [{ id: card.id, ship: 'kharr_raptor', step, at: { ...c.state.ark }, until: 99, guards: [] }];
+  assert.ok(c.fightFor(c.state.quests[0]) !== false);
+  const { help: none, spareSeat, sides } = c.battle!;
+  assert.deepEqual([none, spareSeat, sides], [undefined, undefined, [0, 1]]);
+
+  const { p } = await flown();
+  p.game.startsIn = 1;
+  p.press('KeyE');
+  assert.equal(p.game.help, 'ready');
+});
+
+test('the ark\'s key gives way to whoever else has it, and says so', async () => {
+  const { p } = await flown(), { controls } = p.game.config, [one, ...others] = controls.players;
+  const set = (more: object) => { Object.assign(p.game.config.controls, more); };
+  const shipped = { ...controls };
+  assert.equal(p.game.arkKey, 'KeyE');
+  assert.ok(p.down('KeyE').defaultPrevented, 'the browser does nothing with it');
+  p.up('KeyE');
+  set({ ark: 'ArrowLeft' });
+  assert.ok(!('left' in p.game.steering.at(-1)!), 'an arrow that calls the ark moves no highlight');
+  set(shipped);
+  for (const other of [{ mute: 'KeyE' }, { mode: 'KeyE' }, { players: [{ ...one, secondary: 'KeyE' }, ...others] }]) {
+    set(other);
+    assert.equal(p.game.arkKey, undefined);
+    set(shipped);
+  }
+  for (const other of [{ mute: 'Digit1' }, { ark: 'Digit1' }, { pause: 'Digit1' }, { players: [{ ...one, primary: 'Digit1' }, ...others] }]) {
+    set(other);
+    assert.deepEqual([p.game.helpKey(0), p.game.helpKey(1)], [undefined, 'Digit2']);
+    set(shipped);
+  }
+});
+
+test('keys saved before the ark had one: E stays what it was, and the ark goes without', async () => {
+  const { controls } = await loadConfig(readJson), [one, ...others] = controls.players, players = [{ ...one, secondary: 'KeyE' }, ...others];
+  assert.equal(controlsFor({ keyLayout: 'custom', customKeys: { players } }, controls).ark, undefined);
+  assert.equal(controlsFor({ keyLayout: 'custom', customKeys: { mode: 'KeyE' } }, controls).ark, undefined);
+  assert.equal(controlsFor({ keyLayout: 'custom', customKeys: {} }, controls).ark, 'KeyE');
+  // A tweak that does the same is no problem to report.
+  const problems: unknown[] = [];
+  await loadConfig(async (file) => { const json = await readJson(file); return file.endsWith('controls.json') ? { ...json as object, players } : json; }, (found) => { problems.push(...found); });
+  assert.deepEqual(problems, []);
 });

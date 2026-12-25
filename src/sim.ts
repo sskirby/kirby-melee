@@ -105,6 +105,8 @@ export class World {
   ships: Ship[] = [];
   /** All the ships each player brought, in the order they fly. Partners who share theirs (`teamed`) have the same list. */
   readonly fleets: (readonly ShipConfig[])[];
+  /** The last seat was empty at the start (WorldOptions.spareSeat). */
+  readonly spareSeat: boolean;
   /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
   readonly teamed: boolean;
   /** Which side each player fights for. */
@@ -186,6 +188,7 @@ export class World {
     this.endless = opts.endless ?? false;
     const { teamFleets } = opts, sides = opts.sides ?? ships.map((_, i) => i);
     this.teamed = !!teamFleets;
+    this.spareSeat = !!opts.spareSeat;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
     this.fleets = ships.map((cfg, i) => teamFleets?.[sides[i]] ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
@@ -200,7 +203,7 @@ export class World {
       this.add(this.ships, s);
     });
     // (It counts as having had the first ship of the fleet, which another seat has: so the fleet has none less.)
-    if (opts.spareSeat) Object.assign(this.ships.at(-1)!, { alive: false, onCall: true, nth: 0, cfg: this.fleets.at(-1)![0] });
+    if (opts.spareSeat) Object.assign(this.ships.at(-1)!, { alive: false, onCall: 'free', nth: 0 });
     this.camera = game.render.camera;
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
@@ -435,7 +438,7 @@ export class World {
   winners(): number[] { return this.winner === null ? [] : this.ships.filter((s) => s.side === this.winner).map((s) => s.player); }
 
   /** The sides that still have a ship, or one to come. */
-  sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive || (!s.onCall && shipsToCome(this, s) > 0)).map((s) => s.side))]; }
+  sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive || shipsToCome(this, s) > 0).map((s) => s.side))]; }
 
   checkEnd(): void {
     if (this.over) return;

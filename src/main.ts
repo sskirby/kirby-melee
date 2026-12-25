@@ -30,6 +30,7 @@ import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedS
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
+import { powerUpToShow } from './sim/power-ups.ts';
 import { canHelp, HELP_KINDS, nextInReserve } from './ark-help.ts';
 import { MatchFlow, isBuild, percent, shipToBuild, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
 import { COOP_SIDES, type CoopRun } from './coop.ts';
@@ -248,11 +249,14 @@ export class Game extends MatchFlow {
 
   /** The key that calls the ark in a battle of the campaign: none if a player flies with it, or it does something else. */
   get arkKey(): string | undefined {
-    const { ark, pause, mute } = this.config.controls;
-    return [pause, mute].includes(ark) ? undefined : this.unlessFlown(ark);
+    const { ark, pause, mute, mode } = this.config.controls;
+    return [pause, mute, mode].includes(ark) ? undefined : this.unlessFlown(ark);
   }
   /** The key for what the ark can do at this place in the list, while it is up. */
-  helpKey(i: number): string | undefined { return this.unlessFlown(`Digit${i + 1}`); }
+  helpKey(i: number): string | undefined {
+    const { ark, pause, mute, mode } = this.config.controls, key = `Digit${i + 1}`;
+    return [ark, pause, mute, mode].includes(key) ? undefined : this.unlessFlown(key);
+  }
 
   /** The key, unless a player has it for one of their own uses, `except` these. */
   private unlessFlown(key: string | undefined, except: string[] = []): string | undefined {
@@ -919,7 +923,7 @@ export class Game extends MatchFlow {
       el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${angleOf(way.x, way.y)}rad)`;
       pointers.push({ el, way });
     };
-    const what = world?.powerUps[0]?.what;
+    const what = world && powerUpToShow(world)?.what;
     fill('power-up-pointer', undefined, what?.color, what?.name);
     world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, i, this.colors[i], this.pointerName(i)));
     if (!pointers.length) return;

@@ -28,7 +28,7 @@ export const CLOSING_SECONDS = 0.6;
 function placeAfter(world: World, s: Ship): number {
   if (!world.teamed) return s.nth + 1;
   const partners = world.ships.filter((p) => p.side === s.side), flown = Math.max(...partners.map((p) => p.nth));
-  const first = (p: Ship) => !p.alive && !p.onCall && (s.alive || p.lostFor > s.lostFor || (p.lostFor === s.lostFor && p.player < s.player));
+  const first = (p: Ship) => !p.alive && p.onCall !== 'free' && (s.alive || s.onCall === 'free' || p.lostFor > s.lostFor || (p.lostFor === s.lostFor && p.player < s.player));
   return flown + 1 + partners.filter(first).length;
 }
 
@@ -79,7 +79,7 @@ export function updateGates(world: World): void {
   }
   // (Last, as a new gate keeps away from where the ships are going. It takes a step at least, or its ship would never find it.)
   for (const s of world.ships) {
-    if (s.alive || s.onCall || over || shipsToCome(world, s) <= 0 || gateOf(world, s) || s.lostFor < waitSeconds - openSeconds) continue;
+    if (s.alive || s.onCall === 'free' || over || shipsToCome(world, s) <= 0 || gateOf(world, s) || s.lostFor < waitSeconds - openSeconds) continue;
     open(world, s, Math.max(world.dt / 2, waitSeconds - s.lostFor));
   }
 }

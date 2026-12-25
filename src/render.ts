@@ -46,6 +46,7 @@ import type { BeamLine, HitBy, Point } from './entities.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
+import { powerUpToShow } from './sim/power-ups.ts';
 
 /** The browser can't draw 3D graphics, whatever the config says. */
 export class NoWebGLError extends Error {}
@@ -353,7 +354,7 @@ export class Renderer {
 
   /** What is out of view and pointed to from the edge of the screen, and which way it is: the power-up, and each ship of a crowd (`player`), unless it is cloaked, or lost. */
   outOfView(world: World): { player?: number; way: Point }[] {
-    const pointed: { player?: number; thing: Point & { r: number } }[] = world.powerUps.slice(0, 1).map((thing) => ({ thing }));
+    const pointed: { player?: number; thing: Point & { r: number } }[] = [powerUpToShow(world) ?? []].flat().map((thing) => ({ thing }));
     if (isCrowd(world)) for (const s of world.ships) if (s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id))) pointed.push({ player: s.player, thing: s });
     return pointed.flatMap(({ player, thing }) => {
       const way = wayOut(this.arena, this.view, window.innerWidth, window.innerHeight, thing);

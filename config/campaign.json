@@ -57,7 +57,7 @@
   },
   "help": {
     "crate": { "name": "Repair crate", "crewShare": 0.5, "seconds": 20, "color": "#5fd68a" },
-    "volley": { "rows": 2, "shells": 11, "spacing": 90, "behind": 500, "damage": 4, "speed": 700, "seconds": 3, "radius": 7, "color": "#8fd8ff" }
+    "volley": { "rows": 2, "shells": 11, "spacing": 90, "behind": 500, "damage": 4, "speed": 700, "seconds": 5, "radius": 7, "color": "#8fd8ff" }
   },
   "aces": {
     "wins": 3, "choices": 3,
