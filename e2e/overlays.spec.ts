@@ -85,7 +85,7 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await tick(page);
   await expect(page.locator('#pause h1')).toHaveText('Paused');
   // How to play has the keys, and goes back here.
-  await page.locator('#btn-pause-how').click();
+  await page.locator('#btn-how').click();
   await expect(page.locator('#how-to-play')).toContainText('A / D');
   await page.locator('#btn-how-close').click();
   // Both fighting ships' full stat sheets, the computer's too, on their players' sides.

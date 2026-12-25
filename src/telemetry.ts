@@ -21,6 +21,7 @@
 import { RELEASE } from './release.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { ConfigError } from './schema.ts';
+import { lowDetail } from './settings.ts';
 import { SENTRY_DSN } from './sentry-dsn.ts';
 
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
@@ -74,10 +75,8 @@ export function startTelemetry(): void {
   window.addEventListener('unhandledrejection', keepEarlyRejection);
 }
 
-/** The draw quality this device gets: the same rule as drawSettings in render.ts. */
-function deviceQuality(): string {
-  return new URLSearchParams(location.search).get('quality') ?? (matchMedia('(pointer: coarse)').matches ? 'low' : 'high');
-}
+/** The draw quality this device gets. */
+const deviceQuality = (): string => (lowDetail() ? 'low' : 'high');
 
 let loading: Promise<void> | null = null;
 
@@ -105,11 +104,8 @@ async function loadSentry(): Promise<void> {
       beforeSendSpan: (span) => withoutPrivateNames(span), // page loads and matches: sent span by span, not as events
       beforeBreadcrumb: (crumb) => withoutPrivateNames(crumb),
     });
-    const device = { quality: deviceQuality(), touch: matchMedia('(pointer: coarse)').matches ? 'yes' : 'no' };
-    s.setTags(device);
-    // (Logs get no tags, nor the browser that errors come with, as Sentry is told not to work it out for them.)
-    s.getGlobalScope().setAttributes({ ...device, user_agent: navigator.userAgent });
     sentry = s;
+    describeDevice();
   } catch (err) {
     console.warn('Error reporting did not load', err);
     return;
@@ -118,6 +114,15 @@ async function loadSentry(): Promise<void> {
     window.removeEventListener('unhandledrejection', keepEarlyRejection);
   }
   for (const { err, tags } of early.splice(0)) sentry.captureException(err, { tags });
+}
+
+/** Have every report say what it is played on. Again whenever that changes: the player can set how finely to draw. */
+export function describeDevice(): void {
+  if (!sentry) return;
+  const device = { quality: deviceQuality(), touch: matchMedia('(pointer: coarse)').matches ? 'yes' : 'no' };
+  sentry.setTags(device);
+  // (Logs get no tags, nor the browser that errors come with, as Sentry is told not to work it out for them.)
+  sentry.getGlobalScope().setAttributes({ ...device, user_agent: navigator.userAgent });
 }
 
 /** An address with any invite code (?join=CODE) taken out. */
@@ -216,6 +221,9 @@ export class MatchStats {
   readonly net?: NetStats;
 
   constructor(info: Record<string, string>, net?: NetStats) { this.info = info; this.net = net; }
+
+  /** From here on it is drawn at this quality. Its figures then say nothing about either. */
+  changeQuality(quality: string): void { this.info.quality = this.frames ? 'mixed' : quality; }
 
   /** One drawn frame of play that took `ms` milliseconds. */
   frame(ms: number): void {

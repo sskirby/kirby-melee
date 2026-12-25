@@ -29,7 +29,7 @@ test('what does nothing is left out, and multipliers without a time of their own
 
 test('How to play lists every power-up the game has, with its icon, and shows the hazards it has', async () => {
   const p = await openGame(), { powerUps } = p.game.config.game;
-  p.game.showHowToPlay(true);
+  p.game.openSidePage('howToPlay');
   assert.equal(powerUps.kinds.length, 5);
   for (const k of powerUps.kinds) {
     assert.ok(p.text('how-to-play').includes(k.name), k.name);

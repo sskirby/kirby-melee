@@ -103,7 +103,11 @@ Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevel
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human, computer or target, skill, and how their ship list is sorted.
 **Target**, beside Human and Computer for player 2 in a duel, is for practising: it drifts and never shoots, and when it is destroyed
 another comes through a gate, as you do if you lose your own ship. N and B, or the buttons on the screen, change to the next ship of your list and the one before. Quit to menu on the pause screen (Esc) leaves.
-**How to play** on the menu and the pause screen opens a screen with the keys and the basics; the menu points it out on a browser's first visit.
+**Settings**, the gear beside the speaker in the corner, is there on every screen but a fight. It opens a page with what each player sets for themselves
+and nobody else's game notices: your name, the volume, camera shake (off to start with if your system asks for reduced motion), how finely to draw (**Detail**: Auto is
+high on computers and low on phones and tablets), the frame rate in a fight, the arcs of crew and energy around ships, the rings showing gravity, the arrow out of deep gravity, and the jokes about crashes.
+They are remembered between visits. `?quality=low`, `?quality=high` and `?fps` in the address set the detail and the frame rate for one visit.
+**How to play**, in the top left corner of the menu and the pause screen, opens a screen with the keys and the basics; the menu points it out on a browser's first visit.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. A local match that someone is flying in also pauses by itself when you
 switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the
@@ -111,9 +115,7 @@ countdown to the next one, as does tapping Esc; holding Esc for a second leaves.
 paused, but holding Esc leaves there too.) Enter rematches, and the result
 screen keeps score from match to match. The count is kept when a player
 changes ships, and starts again with a match in which one has switched between human and computer, or once someone joins you online. M toggles sound (`mute` in `controls.json`). The
-speaker button in the corner shows a volume slider while the mouse is over it, also on the pause screen. The pause screen
-turns **Camera shake** on or off; it starts off if your system asks for reduced motion. All of these
-are remembered between visits. Some keyboards can't register many keys at once
+speaker button in the corner shows a volume slider while the mouse is over it, also on the pause screen. Some keyboards can't register many keys at once
 (ghosting); if one player's keys stop responding, try different bindings.
 
 **Watch replay** on the result screen (or R, `replay` in `controls.json`) shows the last seconds of the fight again (`match.replaySeconds` in

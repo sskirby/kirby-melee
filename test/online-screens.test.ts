@@ -52,8 +52,10 @@ test('How to play, opened the moment a guest pauses, stays up as the pause reach
   const { p, r } = await dueling(joined), { game } = p;
   p.press('Escape');
   assert.equal(game.onlinePaused, true);
+  game.changeSetting('frameRate', true);
+  assert.equal(p.shows('fps'), false, 'not over the pause screen');
   assert.equal(r.host.onlinePaused, false, 'not there yet');
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   r.run(20);
   assert.equal(r.host.onlinePaused, true);
   assert.equal(p.shows('how-to-play'), true);
@@ -89,7 +91,7 @@ for (const [me, [seat, sit]] of SEATS.entries()) test(`a duel on the ${seat}'s s
   r.run(20);
   assert.equal(them.onlinePaused, true);
   assert.match(p.text('pause'), /You paused/);
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   assert.match(p.text('how-to-play'), /Online, use either set/);
   const frozen = game.world!.ships.map((s) => s.x);
   r.run(20);
@@ -123,7 +125,7 @@ test('someone who joins after the guest watches the match live, with the host\'s
   assert.equal(game.config.game.arena.width, 3000);
   r.run(2);
   assert.match(p.text('pause'), /Player 2 paused/);
-  assert.deepEqual([p.shows('btn-resume'), p.shows('btn-pause-how')], [false, true]);
+  assert.deepEqual([p.shows('btn-resume'), p.shows('btn-how')], [false, true]);
   r.guest.togglePause();
   r.run(150); // over two fingerprint checks
   assert.equal(p.shows('pause'), false);
@@ -341,7 +343,7 @@ test('who reads How to play in a pause is told that the other has gone silent, a
   const { p, r } = await dueling(hosting), { game } = p;
   p.press('Escape');
   r.run(20);
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   assert.equal(p.shows('net-wait'), false);
   alone(p, 3.5);
   game.online!.heard = performance.now() - 5000;
@@ -643,6 +645,8 @@ for (const me of [0, 1, SPECTATOR]) test(`a team battle on the screen of ${['the
   p.press('Escape');
   r.run(2);
   assert.doesNotMatch(p.text('between'), /paused/);
+  p.game.openSidePage('settings');
+  assert.deepEqual([p.shows('btn-settings'), p.shows('settings'), p.shows('between')], [false, false, true], 'the next duel waits for nobody at the settings');
   if (me === SPECTATOR) assert.match(p.text('between'), /Waiting for the players\.\.\./);
   else {
     assert.match(p.text('between'), /Hold Esc to leave\./);
@@ -923,7 +927,7 @@ test('someone who opens How to play is not ready any more, and it closes as a ma
   k.picks[0].ready = true;
   k.render();
   sent.length = 0;
-  k.showHowToPlay(true);
+  k.openSidePage('howToPlay');
   assert.equal(k.picks[0].ready, false);
   assert.ok(sent.length > 0, 'the other player is told');
   assert.match(p.text('how-to-play'), /either set/);
