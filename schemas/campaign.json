@@ -32,6 +32,9 @@
   "ark": {
    "type": "object",
    "properties": {
+    "ship": {
+     "$ref": "#/definitions/ShipId"
+    },
     "moves": {
      "$ref": "#/definitions/Count"
     },
@@ -65,6 +68,7 @@
     }
    },
    "required": [
+    "ship",
     "moves",
     "sight",
     "signals",
@@ -182,13 +186,13 @@
    "minimum": 0,
    "maximum": 500
   },
-  "NonNegative": {
-   "type": "number",
-   "minimum": 0
-  },
   "ShipId": {
    "type": "string",
    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+  },
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
   },
   "Positive": {
    "type": "number",
@@ -297,6 +301,9 @@
     },
     "look": {
      "$ref": "#/definitions/PlaceLook"
+    },
+    "planet": {
+     "type": "string"
     },
     "names": {
      "type": "array",

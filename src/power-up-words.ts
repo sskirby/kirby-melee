@@ -1,13 +1,13 @@
 // What a power-up does, in words, for the How to play screen: read from its settings (game.json powerUps.kinds),
 // so a tweaked or modded one is told right, too.
 
+import { listed } from './util.ts';
 import type { PowerUpKind } from './types.ts';
 
 /** "1.5", with no more decimals than it needs. */
 const short = (n: number): string => String(Math.round(n * 100) / 100);
 const seconds = (n: number): string => `${short(n)}\u00a0second${short(n) === '1' ? '' : 's'}`;
 const percent = (share: number): string => `${short(share * 100)}%`;
-const listed = (parts: string[]): string => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join(''));
 
 /** What each multiplier multiplies. */
 const MULTIPLIED = [

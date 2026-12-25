@@ -707,6 +707,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `map.height` | How many hexes high it is. |
 | `map.spacing` | The least number of hexes from one place to the next, where there is room. |
 | `ark` | What the ark can do. |
+| `ark.ship` | The ship whose hull it has, on the map. |
 | `ark.moves` | How many hexes it can go in a turn. |
 | `ark.sight` | How many hexes around it are uncovered. |
 | `ark.signals` | How many hexes away it notices that something is there, without seeing what. |
@@ -736,6 +737,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
 | `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks" or "patrol". |
+| `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].description` | What the player reads about it. |
 | `places[].count` | How many of them a map has. |

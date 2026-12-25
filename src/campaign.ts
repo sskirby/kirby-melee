@@ -304,6 +304,9 @@ export class Campaign {
   private shipOf(id: string): ShipConfig | undefined { return this.ships.find((s) => s.id === id); }
   private shipsOf(ids: readonly string[]): ShipConfig[] { return ids.flatMap((id) => this.shipOf(id) ?? []); }
 
+  /** The ships that start in the next battle. */
+  get wing(): ShipConfig[] { return this.shipsOf(this.state.fleet.slice(0, this.rules.wing).map((s) => s.id)); }
+
   /** What building a ship takes: metal for its balance score, and a full crew. */
   costOf(id: string): Required<CampaignGoods> {
     const { score, crew } = this.shipOf(id)!;

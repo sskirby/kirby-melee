@@ -62,6 +62,18 @@ function openGpu(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   }
 }
 
+/** Light a scene as the arena is. (How much the environment map adds, too: the map itself is the renderer's.) */
+export function addLights(scene: THREE.Scene): void {
+  scene.add(new THREE.HemisphereLight('#9fb4ff', '#1a1020', 0.45));
+  const sun = new THREE.DirectionalLight('#fff1dc', 1.7);
+  sun.position.set(-1, 1.2, 2);
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight('#6fa8ff', 0.7);
+  rim.position.set(1.2, -1, 0.6);
+  scene.add(rim);
+  scene.environmentIntensity = 0.25;
+}
+
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
 
@@ -220,16 +232,9 @@ export class Renderer {
 
     // Lighting: a warm key "sun", a cool rim from the opposite side, soft fill,
     // and a studio environment map so metal hulls catch highlights.
-    this.scene.add(new THREE.HemisphereLight('#9fb4ff', '#1a1020', 0.45));
-    const sun = new THREE.DirectionalLight('#fff1dc', 1.7);
-    sun.position.set(-1, 1.2, 2);
-    this.scene.add(sun);
-    const rim = new THREE.DirectionalLight('#6fa8ff', 0.7);
-    rim.position.set(1.2, -1, 0.6);
-    this.scene.add(rim);
+    addLights(this.scene);
     // The environment map itself is built at the first drawn frame (see prepare).
     this.scene.environment = gpu?.environment ?? null;
-    this.scene.environmentIntensity = 0.25;
 
     const { bloom } = game.render;
     this.lowPower = draw.lowPower;

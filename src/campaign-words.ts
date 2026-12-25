@@ -1,0 +1,119 @@
+// What the campaign's map says and offers: the words for a hex and what is there, and the buttons for it
+// (src/campaign-ui.tsx draws them, and Enter presses the main one). No page here, so the tests read it as it is.
+
+import { hexDistance, sameHex, type Hex } from './hex.ts';
+import { listed } from './util.ts';
+import type { Campaign, Outcome, Place } from './campaign.ts';
+import type { CampaignGoods, CampaignOption, ShipConfig } from './types.ts';
+
+const shipsText = (n: number): string => `${n} ship${n === 1 ? '' : 's'}`;
+
+/** What something brings, in words: "20 metal and 1 blueprint". '' for nothing. */
+export const goodsText = ({ metal = 0, crew = 0, blueprints = 0 }: CampaignGoods & { blueprints?: number }): string =>
+  listed([metal && `${metal} metal`, crew && `${crew} crew`, blueprints && `${blueprints} blueprint${blueprints === 1 ? '' : 's'}`].filter((s): s is string => !!s));
+
+/** Is it certain that an option is guarded, or may the player only be told that it could be? */
+const surelyGuarded = ({ guards }: CampaignOption): boolean => !!guards && (guards.chance ?? 1) >= 1;
+
+/** One line about a thing the ark can do: what it brings, and who is in the way as far as the player may know. */
+export function optionText(c: Campaign, place: Place, option: CampaignOption, i: number): string {
+  const gives = goodsText(option.gives ?? {}), n = place.guards[i].length, { guards } = option;
+  const danger = !guards ? '' : surelyGuarded(option) ? (n ? `${shipsText(n)} to beat` : 'its guards are gone') : 'perhaps an ambush';
+  return [gives, danger].filter(Boolean).join(', ');
+}
+
+/** The ships that are sure to be in the way of something at a place, as the player can see them. */
+export function guardsOf(c: Campaign, place: Place): string[] {
+  return c.kindOf(place).options.flatMap((o, i) => (surelyGuarded(o) ? place.guards[i] : []));
+}
+
+/** The fact written over a place on the map. */
+export function factOf(c: Campaign, place: Place): { text: string; tone: 'ours' | 'danger' | 'goods' } | null {
+  const { options, eachTurn } = c.kindOf(place);
+  if (place.held) return eachTurn ? { text: `+${goodsText(eachTurn)}`, tone: 'ours' } : null;
+  const n = guardsOf(c, place).length;
+  if (n) return { text: shipsText(n), tone: 'danger' };
+  const gives = options.map((o) => (o.guards ? '' : goodsText(o.gives ?? {}))).find(Boolean);
+  return gives ? { text: gives.split(/,| and /)[0], tone: 'goods' } : null;
+}
+
+export interface HexInfo {
+  title: string;
+  text: string;
+  /** Labels and what stands beside them. */
+  facts: [string, string][];
+  /** The ships there that the player knows of. */
+  ships: ShipConfig[];
+}
+
+/** What the player knows of a hex. */
+export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
+  const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
+  if (sameHex(at, state.flagship)) {
+    const { flagship } = c, weak = state.places.filter((p) => c.kindOf(p).weakens), held = weak.filter((p) => p.held).length;
+    return {
+      title: 'The flagship', text: c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.',
+      facts: [['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : [])],
+      ships: [flagship, ...named(state.escorts)] as ShipConfig[],
+    };
+  }
+  if (place && seen) {
+    const kind = c.kindOf(place), each = goodsText(kind.eachTurn ?? {});
+    if (place.held) return { title: place.name, text: 'Yours.', facts: each ? [['Every turn', each]] : [], ships: [] };
+    return {
+      title: place.name, text: kind.description,
+      facts: [...kind.options.map((o, i): [string, string] => [o.name, optionText(c, place, o, i)]), ...(each ? [['Then every turn', each] as [string, string]] : [])],
+      ships: named(guardsOf(c, place)),
+    };
+  }
+  if (place && c.isNoticed(place)) return { title: 'A signal', text: 'Something is out there. Move closer to see what.', facts: [], ships: [] };
+  return seen ? { title: 'Empty space', text: 'Nothing here but starlight.', facts: [], ships: [] } : { title: 'Unexplored', text: 'Nobody aboard has been here.', facts: [], ships: [] };
+}
+
+/** A button of the map: `run` is what it does to the campaign (MatchFlow.onMap). */
+export interface MapAction { id: string; label: string; /** Leads to a battle, at once. */ fights?: boolean; run: (c: Campaign) => unknown }
+
+/** What can be done about this hex now. The first is what Enter does. */
+export function actionsAt(c: Campaign, at: Hex): MapAction[] {
+  const { state } = c, here = sameHex(at, state.ark), attack: MapAction = { id: 'flagship', label: c.hunted ? 'Meet the flagship' : 'Attack the flagship', fights: true, run: (x) => x.attackFlagship() };
+  if (state.over) return [];
+  if (state.battle) return [{ id: 'battle', label: 'Fly the battle', fights: true, run: () => null }];
+  if (c.hunted) return [attack];
+  if (c.canMove(at)) return [{ id: 'move', label: 'Move here', run: (x) => x.move(at) }];
+  if (!here) return [];
+  return [
+    ...(c.canAttackFlagship && state.fleet.length ? [attack] : []),
+    ...c.options.flatMap((o, i): MapAction[] => (surelyGuarded(o) && c.here!.guards[i].length && !state.fleet.length ? [] : [{ id: `option-${i}`, label: o.name, fights: surelyGuarded(o) && c.here!.guards[i].length > 0, run: (x) => x.act(i) }])),
+  ];
+}
+
+export const END_TURN: MapAction = { id: 'end', label: 'End turn', run: (c) => c.endTurn() };
+
+/** Why there is no button for a hex, where the player may wonder. */
+export function whyNot(c: Campaign, at: Hex): string {
+  const { state } = c, here = sameHex(at, state.ark), guarded = here && !!c.here && !state.fleet.length;
+  if (state.battle || state.over || actionsAt(c, at).length) return '';
+  if (guarded && c.options.length) return 'You have no ships to fight with. Build one first.';
+  if (state.acted) return 'The ark has done its work for this turn.';
+  if (here || hexDistance(state.ark, at) <= c.movesLeft) return '';
+  return c.movesLeft ? `Too far for this turn: the ark can go ${c.movesLeft} more hex${c.movesLeft === 1 ? '' : 'es'}.` : 'The ark can\'t go any further this turn.';
+}
+
+/** What came of the last thing that was done. '' if nothing worth a word. */
+export function outcomeText({ metal, crew, blueprints, lost }: Outcome, shipById: (id: string) => ShipConfig | undefined): string {
+  const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
+  return [
+    goods && `You got ${goods}.`,
+    blueprints.length > 0 && `You can now build the ${names(blueprints)}.`,
+    lost.length > 0 && `You lost the ${names(lost)}.`,
+  ].filter(Boolean).join(' ');
+}
+
+/** How a battle went, for the headline of its result. */
+export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn'): { title: string; sub: string } {
+  const { over, turn, battles, fleet } = c.state;
+  if (over === 'won') return { title: 'The galaxy is free!', sub: `The flagship is beaten, on turn ${turn}, after ${battles} battle${battles === 1 ? '' : 's'}.` };
+  if (over === 'lost') return { title: 'The ark is lost', sub: `The flagship caught it on turn ${turn}.` };
+  if (went === 'won') return { title: 'Battle won', sub: `${shipsText(fleet.length)} left.` };
+  return { title: went === 'drawn' ? 'Nobody is left' : 'Battle lost', sub: fleet.length ? 'The ark falls back.' : 'The ark falls back, without a ship left. Build more.' };
+}

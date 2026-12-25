@@ -62,7 +62,7 @@ import { starters } from './sides.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { cleanName } from './player-name.ts';
-import { isMode, type Mode } from './modes.ts';
+import { isMode, isSolo, type Mode } from './modes.ts';
 import { seatToken, rememberSeat, type RoomToReopen } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { MELEE_SEATS, seatNames, type Leaving, type MatchFlow, type PlayerPick } from './match-flow.ts';
@@ -1882,7 +1882,7 @@ export class OnlineSession {
   }
 
   /** Player, but for the host: this mode is a melee, or the one now is. Nothing changes here until the host has changed it. */
-  askMode(mode: Mode, teams?: boolean): void { if (mode !== 'gauntlet') this.link.send({ type: 'ask-mode', mode, ...(teams !== undefined && { teams }) }); }
+  askMode(mode: Mode, teams?: boolean): void { if (!isSolo(mode)) this.link.send({ type: 'ask-mode', mode, ...(teams !== undefined && { teams }) }); }
 
   /** ...nor of our team's ships, or of who is in it. */
   askFleet(what: 'draw' | 'keep' | 'switch', at?: number, on?: boolean): void { this.link.send({ type: 'ask-fleet', what, team: this.game.fleetOf(this.me).team, ...(at !== undefined && { at, on }) }); }
@@ -2384,8 +2384,8 @@ export class OnlineSession {
   }
 }
 
-/** The mode to tell the other side. (connectOnline sees to it that it isn't a gauntlet.) */
-const matchMode = ({ mode }: Pick<MatchFlow, 'mode'>): MatchMode => (mode === 'gauntlet' ? 'duel' : mode);
+/** The mode to tell the other side. (connectOnline sees to it that it isn't one for one player.) */
+const matchMode = ({ mode }: Pick<MatchFlow, 'mode'>): MatchMode => (isSolo(mode) ? 'duel' : mode);
 
 /** Fingerprint of the config both sides must share. */
 function configHash({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): string {

@@ -1,0 +1,237 @@
+// The campaign's screens: its side of the menu, the galaxy map with its panel, and its part of the result screen. The
+// rules are in src/campaign.ts, what there is to say and do in src/campaign-words.ts, and the map's picture in
+// src/campaign-map.ts. MatchFlow (src/match-flow.ts) runs it.
+
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
+import { keyLabel } from './input.ts';
+import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hexInfo, outcomeText, whyNot, type MapAction } from './campaign-words.ts';
+import { sameHex } from './hex.ts';
+import { scoreText } from './teams.ts';
+import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
+import type { Campaign, FleetShip } from './campaign.ts';
+import type { Game } from './main.ts';
+import type { ShipConfig } from './types.ts';
+import type { Result } from './ui.tsx';
+
+type GameProps = { g: Game };
+type MapProps = GameProps & { c: Campaign };
+
+/** A ship's picture, or room for it until it is drawn. */
+const ShipPicture = ({ g, s, className }: GameProps & { s: ShipConfig; className: string }) => {
+  const url = g.portraits.ship(s)?.url;
+  return url ? <img src={url} alt="" draggable={false} className={cx('flex-none object-contain', className)} /> : <span className={cx('flex-none', className)} />;
+};
+
+// ---------------------------------------------------------------- menu
+
+/** How the campaign that is kept stands, for a screen reader too. */
+export function keptCampaignNews(g: Game): string {
+  const c = g.keptCampaign;
+  if (!c || c.state.over) return 'No campaign is under way.';
+  const { turn, fleet, places, metal, crew, alarm } = c.state, held = places.filter((p) => p.held).length;
+  return `Turn ${turn}. ${fleet.length} ship${fleet.length === 1 ? '' : 's'}, ${metal} metal, ${crew} crew, ${held} place${held === 1 ? '' : 's'} held. Alarm ${Math.floor(alarm)} of ${c.rules.alarm.max}.`;
+}
+
+/** In place of the players' columns: the campaign to go on with, or what a new one is like. */
+export function CampaignPanel({ g }: GameProps) {
+  const c = g.keptCampaign, on = c && !c.state.over;
+  return (
+    <Panel color="var(--color-gold)" id="campaign-panel" className="flex w-[640px] max-w-[96vw] flex-col gap-3 self-start px-4 py-3.5 phone:mx-auto phone:gap-1.5 phone:px-3 phone:py-2">
+      <h2 className="m-0 text-lg text-gold phone:text-md">{on ? 'Your campaign' : 'A new campaign'}</h2>
+      {on ? (
+        <>
+          <p className="m-0">{keptCampaignNews(g)}</p>
+          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+            {c.state.fleet.map((f, i) => { const s = g.shipById(f.id)!; return <li key={i} data-tip-ship={s.id} title={s.name} className="cursor-help rounded-md border border-line bg-field p-1"><ShipPicture g={g} s={s} className="block size-14 phone:size-9" /></li>; })}
+          </ul>
+          <div><HoldButton g={g} action="newCampaign" id="btn-new-campaign">Give it up and start a new one</HoldButton></div>
+        </>) : (
+        <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 phone:gap-0.5 phone:text-xs">
+          <li>Every campaign has a new map, and takes an hour or so. It is saved after every step, so stop whenever you like.</li>
+          <li>You fly the first ship of your fleet, and two more fly with you. Crew you lose stays lost until the ark sends more.</li>
+          <li>Whatever you do raises the alarm. When it is full, the flagship comes.</li>
+        </ul>)}
+    </Panel>);
+}
+
+// ---------------------------------------------------------------- the map
+
+/** What a screen reader hears as the map changes: what came of the last step, and the hex under the cursor. */
+export function campaignNews(g: Game): string {
+  const c = g.campaign;
+  if (!c) return '';
+  const { title, text, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id));
+  return [`Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
+}
+
+const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id)) : '');
+
+export function CampaignScreen({ g }: GameProps) {
+  const c = g.campaign;
+  if (!c) return null;
+  return (
+    <div id="campaign" className="absolute inset-0 flex flex-col bg-[#04070f]">
+      <TopBar g={g} c={c} />
+      <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
+        <GalaxyMap g={g} c={c} />
+        <aside id="map-panel" className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
+          {g.buildList ? <BuildList g={g} c={c} /> : <HexPanel g={g} c={c} />}
+        </aside>
+      </div>
+    </div>);
+}
+
+const Amount = ({ id, n, each, label, className }: { id: string; n: number; each: number; label: string; className: string }) => (
+  <span id={id} className={cx('whitespace-nowrap', className)}><b className="text-lg phone:text-md">{n}</b> {label}{each > 0 && <small className="opacity-70"> +{each}</small>}</span>);
+
+function TopBar({ g, c }: MapProps) {
+  const { turn, metal, crew, alarm } = c.state, { max } = c.rules.alarm, { income } = c;
+  return (
+    <div className="flex flex-none flex-wrap items-center gap-x-6 gap-y-1 border-b border-line bg-panel px-4 py-2 tabular-nums phone:gap-x-4 phone:px-3 phone:py-1 phone:text-xs">
+      <span className="whitespace-nowrap">Turn <b className="text-lg phone:text-md">{turn}</b></span>
+      <Amount id="map-metal" n={metal} each={income.metal} label="metal" className="text-gold" />
+      <Amount id="map-crew" n={crew} each={income.crew} label="crew" className="text-crew" />
+      <span id="map-alarm" className="flex items-center gap-2 whitespace-nowrap" title="When it is full, the flagship comes for you.">Alarm
+        <span className="block h-2 w-28 overflow-hidden rounded-sm bg-track phone:w-16"><span className="block h-full bg-muted" style={{ width: `${(100 * alarm) / max}%` }} /></span>
+        {Math.floor(alarm)} of {max}
+      </span>
+      <Button id="btn-map-menu" className="ml-auto phone:py-1" onClick={() => g.showMenu()}>Menu {!g.touchUi && <small>(Esc)</small>}</Button>
+    </div>);
+}
+
+function GalaxyMap({ g, c }: MapProps) {
+  const canvas = useRef<HTMLCanvasElement>(null), room = useRef<HTMLDivElement>(null), painter = useRef<MapPainter>(null), size = useRef<MapSize>(null);
+  const { cursor } = g;
+  /** Keep a hex in view on a map that is larger than its room. */
+  const reveal = (h: typeof cursor, middle = false) => {
+    const box = room.current, s = size.current;
+    if (!box || !s) return;
+    const { x, y } = placeOf(h, s), least = s.hex * 2.5;
+    const to = (at: number, from: number, length: number) => (middle ? at - length / 2 : Math.max(at + least - length, Math.min(at - least, from)));
+    box.scrollTo({ left: to(x, box.scrollLeft, box.clientWidth), top: to(y, box.scrollTop, box.clientHeight) });
+  };
+  useLayoutEffect(() => {
+    const p = painter.current = new MapPainter(canvas.current!), box = room.current!;
+    const fit = () => { size.current = p.fit({ width: box.clientWidth, height: box.clientHeight }, c.rules.map); reveal(c.state.ark, true); };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(box);
+    return () => { watch.disconnect(); p.stop(); };
+  }, [c]);
+  useEffect(() => { painter.current!.show({ campaign: c, cursor, game: g.config.game, ships: g.config.ships, portraits: g.portraits }); });
+  useEffect(() => reveal(cursor), [cursor.row, cursor.col]);
+  const players = g.config.controls.players;
+  useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
+  return (
+    <div ref={room} id="map-room" className="flex min-h-0 min-w-0 flex-1 overflow-auto">
+      <canvas ref={canvas} id="map" role="img" aria-label="Map of the galaxy" className="m-auto block flex-none cursor-pointer"
+              onClick={(e) => {
+                const box = e.currentTarget.getBoundingClientRect(), h = hexAt(c.rules.map, size.current!, e.clientX - box.left, e.clientY - box.top);
+                if (h) g.pointAt(h);
+              }}
+              onDoubleClick={() => { if (c.canMove(g.cursor)) g.onMap((x) => x.move(g.cursor)); }} />
+    </div>);
+}
+
+const ActionButton = ({ g, a, main }: GameProps & { a: MapAction; main: boolean }) => (
+  <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.onMap(a.run)}>{a.label}{main && !g.touchUi && <small> (Enter)</small>}</Button>);
+
+/** What is known of the hex under the cursor, what can be done, and the fleet. */
+function HexPanel({ g, c }: MapProps) {
+  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id)), actions = actionsAt(c, g.cursor), why = whyNot(c, g.cursor), said = news(g);
+  const mayEnd = !c.hunted && !c.state.battle && !c.state.over;
+  return (
+    <>
+      <div id="hex-info">
+        <h2 className="m-0 text-xl phone:text-md">{title}</h2>
+        <p className="m-0 mt-0.5">{text}</p>
+        {facts.length > 0 && (
+          <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm phone:mt-1 phone:text-2xs">
+            {facts.map(([what, is]) => <div key={what} className="contents"><dt className="opacity-70">{what}</dt><dd className="m-0">{is}</dd></div>)}
+          </dl>)}
+        {ships.length > 0 && (
+          <ul aria-label="Ships there" className="m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0 phone:mt-1">
+            {ships.map((s, i) => <li key={i} data-tip-ship={s.id} title={s.name} className="cursor-help rounded-md border border-danger bg-field p-0.5"><ShipPicture g={g} s={s} className="block size-11 phone:size-8" /></li>)}
+          </ul>)}
+      </div>
+      {why && <Hint className="text-sm phone:text-2xs">{why}</Hint>}
+      <div className="flex flex-wrap gap-2 phone:gap-1.5">
+        {actions.map((a, i) => <ActionButton key={a.id} g={g} a={a} main={!i} />)}
+        {mayEnd && <ActionButton g={g} a={END_TURN} main={!actions.length} />}
+        {!c.state.battle && <Button id="map-build" onClick={() => g.showBuildList(true)}>Build ships</Button>}
+      </div>
+      {said && <p id="map-news" className="m-0 text-gold">{said}</p>}
+      <FleetList g={g} c={c} />
+      <SwitchRow id="who-flies" label="Battles">
+        <SwitchButton pressed={!g.crewFlies} onClick={() => g.setCrewFlies(false)}>You fly</SwitchButton>
+        <SwitchButton pressed={g.crewFlies} onClick={() => g.setCrewFlies(true)}>Your crew flies</SwitchButton>
+      </SwitchRow>
+      {!g.touchUi && <Hint className="text-xs">{(['left', 'right', 'thrust', 'down'] as const).map((k) => g.config.controls.players[0][k]).filter((k) => k !== undefined).map(keyLabel).join(' ')} move over the map.</Hint>}
+    </>);
+}
+
+/** The fleet: who flies, who waits in reserve, and the crew each ship has left. */
+function FleetList({ g, c }: MapProps) {
+  const { fleet } = c.state, { wing } = c.rules;
+  return (
+    <section id="fleet" className="flex flex-col gap-1.5">
+      <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your fleet, {fleet.length} of {c.rules.ark.docks} docks</h3>
+      {fleet.length === 0 && <p className="m-0">No ships. Build some.</p>}
+      <CardList className="m-0 list-none overflow-visible p-0">
+        {fleet.map((f, i) => <FleetCard key={i} g={g} c={c} f={f} role={!i && !g.crewFlies ? 'You' : i < wing ? 'Wing' : 'Reserve'} first={!i} />)}
+      </CardList>
+    </section>);
+}
+
+function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: string; first: boolean }) {
+  const s = g.shipById(f.id)!, short = s.crew - f.crew, small = 'px-1.5 py-0.5 text-xs whitespace-nowrap phone:text-2xs';
+  return (
+    <Card data-tip-ship={s.id} className="flex items-center gap-2 px-2! py-1!">
+      <ShipPicture g={g} s={s} className="size-9 phone:size-7" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-semibold">{s.name}</div>
+        <div className="flex items-center gap-1.5 text-xs whitespace-nowrap phone:text-2xs"><span className="block h-1.5 w-14 min-w-4 overflow-hidden rounded-sm bg-track"><span className="block h-full bg-crew" style={{ width: `${(100 * f.crew) / s.crew}%` }} /></span>{f.crew} / {s.crew} <span className="opacity-60">{role}</span></div>
+      </div>
+      <span data-no-tip className="flex flex-none gap-1">
+        {short > 0 && !c.state.battle && <Button className={small} disabled={!c.state.crew} title={`Send up to ${short} people from the ark`} onClick={() => g.onMap((x) => x.fill(f))}>Crew +{Math.min(short, c.state.crew)}</Button>}
+        {!first && !c.state.battle && <Button className={small} title="Put this ship first: the one you fly" onClick={() => g.onMap((x) => x.lead(f))}>Lead</Button>}
+      </span>
+    </Card>);
+}
+
+/** The ships the ark has blueprints of, and what each takes. */
+function BuildList({ g, c }: MapProps) {
+  const { blueprints, fleet, metal, crew } = c.state, full = fleet.length >= c.rules.ark.docks;
+  const ships = blueprints.flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
+  const cost = (n: number, have: number, what: string): ReactNode => <span className={cx(n > have && 'text-error')}>{n} {what}</span>;
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Build ships</h2><Button id="map-build-done" onClick={() => g.showBuildList(false)}>Done</Button></div>
+      <p className="m-0 text-sm opacity-75 phone:text-2xs">{full ? 'All docks are taken.' : `${c.rules.ark.docks - fleet.length} of ${c.rules.ark.docks} docks are free.`} You have {goodsText({ metal, crew }) || 'nothing left'}.</p>
+      <CardList className="m-0 list-none overflow-visible p-0">
+        {ships.map((s) => {
+          const need = c.costOf(s.id);
+          return (
+            <Card key={s.id} data-tip-ship={s.id} className="flex items-center gap-2 px-2! py-1!">
+              <ShipPicture g={g} s={s} className="size-11 phone:size-8" />
+              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge></div><Detail>{cost(need.metal, metal, 'metal')}, {cost(need.crew, crew, 'crew')}</Detail></div>
+              <span data-no-tip><Button disabled={!c.canBuild(s.id)} className="px-2.5 py-1 disabled:opacity-45" aria-label={`Build the ${s.name}`} onClick={() => g.onMap((x) => x.build(s.id))}>Build</Button></span>
+            </Card>);
+        })}
+      </CardList>
+    </>);
+}
+
+// ---------------------------------------------------------------- results
+
+export function campaignResult(g: Game): Result | null {
+  const c = g.campaign;
+  if (!c) return null;
+  const [winner] = g.world?.winners() ?? [], went = winner === undefined ? 'drawn' : winner ? 'lost' : 'won', good = (c.state.over ?? went) === 'won';
+  return { ...battleResult(c, went), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
+}
+
+/** What the battle brought and cost. */
+export const CampaignOver = ({ g }: GameProps) => <p id="battle-news" className="m-0 max-w-[90vw] text-center text-gold">{news(g)}</p>;

@@ -658,6 +658,7 @@ export interface CampaignPlace {
   /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
   id: string;
   look: PlaceLook;
+  planet?: string;
   /** @minItems 1 */
   names: string[];
   description: string;
@@ -688,6 +689,7 @@ export interface CampaignConfig {
     spacing: Count;
   };
   ark: {
+    ship: ShipId;
     moves: Count;
     sight: Count;
     signals: Count;

@@ -179,7 +179,7 @@ test('the switches and the full-screen button are in one row on small phones, be
   await page.addInitScript(() => { Object.defineProperty(document, 'fullscreenEnabled', { value: true }); });
   await noPixels(page);
   await openGame(page);
-  for (const [width, height] of [[568, 320], [667, 375], [701, 343], [721, 343], [740, 360]]) {
+  for (const [width, height] of [[568, 320], [667, 375], [701, 343], [721, 343], [740, 360], [800, 360], [844, 390], [896, 414]]) {
     await page.setViewportSize({ width, height });
     const row = await page.evaluate(() => ['#btn-how', '#menu h1', '#mode-tabs', '#hazard-level', '#menu .btn-fullscreen'].map((q) => document.querySelector(q)!.getBoundingClientRect()).filter((r) => r.width).map(({ left, right }) => [left, right]));
     for (const [i, [left, right]] of row.entries()) {

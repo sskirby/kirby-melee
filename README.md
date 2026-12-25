@@ -96,7 +96,7 @@ the list, down (S / ↓) or right moves down, and special switches between human
 Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
-T switches the menu between a single **Duel**, a **Team battle**, a **Melee** and the **Gauntlet** (which isn't played online; `mode` in `controls.json`).
+T switches the menu between a single **Duel**, a **Team battle**, a **Melee**, the **Gauntlet** and the **Campaign** (the last two aren't played online; `mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human, computer or target, skill, and how their ship list is sorted.
@@ -204,7 +204,7 @@ file does (the config editor shows the same note for the field under the cursor)
 - `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`.
 - `config/teams.json`: team battle budgets and rules (see [Team battles](#team-battles)).
 - `config/gauntlet.json`: the gauntlet's fights, upgrades and points (see [Gauntlet](#gauntlet)).
-- `config/campaign.json`: the campaign's map, places, flagship and what things cost. (The campaign is still being built, and isn't in the menu yet.)
+- `config/campaign.json`: the campaign's map, places, flagship and what things cost. (See [Campaign](#campaign).)
 - `config/sound.json`: sound effects (see [Sound](#sound)).
 - `config/ships/index.json`: which ships appear in the picker.
 - `config/ships/<id>.json`: one file per ship.
@@ -372,6 +372,24 @@ Below the leaderboard it says how many runs were sent from that browser: hold **
 
 `config/gauntlet.json` sets the fights, the upgrades and the points. Every setting is in
 [docs/config-reference.md](docs/config-reference.md#configgauntletjson). The gauntlet isn't played online.
+
+## Campaign
+
+Pick **Campaign** at the top of the menu to lead an ark ship through a galaxy that the Dominion holds, turn by turn. Every
+campaign has a new map. It is saved in the browser after every step, and goes on from there; there is one at a time.
+
+- **The map** is dark where the ark hasn't been. A **?** is a signal: something is there. Click a hex, or move over the map with your flying keys, to read what
+  is known of it; Enter or the big button does what can be done there. The ark goes a few hexes a turn and works at one place a turn.
+- **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Search wrecks and
+  beat ships to learn how to build more kinds.
+- **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first
+  ship. The rest of the fleet comes in as ships are lost. A ship that is lost is gone, and crew stays lost until you send more from the ark.
+  A battle that you leave halfway begins again.
+- **The flagship** waits at the far side with far more crew and energy than any other ship. Some planets weaken it once they are free. Whatever you do raises the
+  **alarm**: when it is full, the flagship comes for you, and the ark is lost if your fleet is.
+
+`config/campaign.json` sets the map, the places, the guards and what things cost. Every setting is in
+[docs/config-reference.md](docs/config-reference.md#configcampaignjson). The campaign isn't played online.
 
 ## Online play
 
