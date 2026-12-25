@@ -210,6 +210,8 @@ export class OwnView implements View {
   /** The ship it moved along with in the last frame (nothing: it did with the view of everyone), and where that was. */
   private held: number | undefined;
   private was: View = { x: 0, y: 0, h: 0 };
+  /** The player's own ship in a duel: where it was, and whether it has jumped and the view is still catching up with it. */
+  private mine: Place & { jumped: boolean } | undefined;
 
   /**
    * Look at `all`, staying with `own` (nothing, for one who only watches: then it is all of it). In a duel (no `crowd`) it is
@@ -223,7 +225,9 @@ export class OwnView implements View {
     // The view of everyone zooms as it should already: whoever sees that keeps up with it.
     else this.h = Math.min(maxViewHeight(arena, aspect), zoomed(!ship && same ? this.h * height / this.was.h : this.h, height, k, cam, dt));
     // How far off the middle of its own view the ship may be. Within that, the view is the middle of `all`.
-    const kept = (own?.r ?? 0) + (crowd ? cam.margin : 0), roomX = Math.max(0, this.h * aspect / 2 - kept), roomY = Math.max(0, this.h / 2 - kept);
+    // In a duel a ship that has jumped is brought well into view, and quickly.
+    const jumped = !snap && !!own && !crowd && this.mine?.id === own.id && (this.mine.jumped || !flew(arena, this.mine, own, dt));
+    const kept = (own?.r ?? 0) + (crowd || jumped ? cam.margin : 0), roomX = Math.max(0, this.h * aspect / 2 - kept), roomY = Math.max(0, this.h / 2 - kept);
     const from = ship ?? all, along = same && (!ship || flew(arena, this.was, ship, dt)) ? this.was : from;
     let at = { x: arena.dx(along, this), y: arena.dy(along, this) }, to = { x: 0, y: 0 }, fastest = cam.swingSpeed;
     if (ship) {
@@ -232,8 +236,12 @@ export class OwnView implements View {
       at = { x: at.x + (clamp(at.x, -roomX, roomX) - at.x) * k, y: at.y + (clamp(at.y, -roomY, roomY) - at.y) * k };
     } else if (own) {
       const x = arena.dx(all, own), y = arena.dy(all, own);
-      to = { x: x - clamp(x, -roomX, roomX), y: y - clamp(y, -roomY, roomY) };
+      // (The way there that is nearest: that round the back of the arena, if it is.)
+      to = { x: at.x + arena.shortX(x - clamp(x, -roomX, roomX) - at.x), y: at.y + arena.shortY(y - clamp(y, -roomY, roomY) - at.y) };
       fastest *= DUEL_SWING;
+      const left = hypot(to.x - at.x, to.y - at.y);
+      if (jumped) fastest = Math.max(fastest, left * cam.followSpeed);
+      this.mine = { id: own.id, x: own.x, y: own.y, jumped: jumped && left > 1 };
     }
     const past = { x: to.x - at.x, y: to.y - at.y }, step = snap ? past : atMost(fastest * dt, past);
     this.x = arena.shortX(from.x + at.x + step.x);

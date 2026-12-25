@@ -418,6 +418,21 @@ test('a player\'s view does not lurch when their ship jumps a short way, nor whe
   assert.ok(moved(() => watch(3)) < 10, 'to a ship right beside it');
 });
 
+test('after a long jump in a duel a player\'s own ship is soon back in view', () => {
+  const arena = new Arena(config.arena.width, config.arena.height), cam = config.render.camera;
+  for (const [aspect, to] of [[4 / 3, { x: -2000, y: 0 }], [16 / 9, { x: -2000, y: 900 }], [2.17, { x: -300, y: -1100 }]] as const) {
+    const me = { id: 0, x: 0, y: 0, r: 35, alive: true }, enemy = { id: 1, x: 500, y: 100, r: 35, alive: true }, all: View = { x: 0, y: 0, h: 0 }, own = new OwnView();
+    let lost = 0;
+    for (let i = 0; i < 4 * 60; i++) {
+      if (i === 30) Object.assign(me, to);
+      follow(all, arena, [me, enemy], cam, aspect, 1 / 60, !i);
+      own.update(all, arena, me, cam, aspect, 1 / 60, !i, false);
+      if (Math.abs(arena.dx(own, me)) > own.h * aspect / 2 + me.r || Math.abs(arena.dy(own, me)) > own.h / 2 + me.r) lost += 1 / 60;
+    }
+    assert.ok(lost < 0.55, `a ${aspect.toFixed(2)} window: ${lost.toFixed(2)} s`);
+  }
+});
+
 test('after a long jump a player\'s own ship is soon back in view', () => {
   const { w, look, out } = crowd([{ x: -200, y: -850 }, { x: 100, y: 850 }, { x: 0, y: 0 }]);
   w.ships[0].x = 2300;
