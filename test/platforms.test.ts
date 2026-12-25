@@ -302,11 +302,13 @@ test('the gun finds its target faster than it follows one while it aims, and aim
 });
 
 test('a platform fires at a ship between it and the planet too', () => {
-  const { w, s, p } = guarded(), crew = s.crew;
-  s.x = p.x - 200;
-  p.angle = radians(Math.PI);
-  events(w, shipped.aimSeconds + 0.1);
-  assert.equal(s.crew, crew - shipped.damage);
+  for (const above of [5, 200]) {
+    const { w, s, p } = guarded(), crew = s.crew;
+    s.x = w.centralBody.r + s.r + above;
+    p.angle = radians(Math.PI);
+    events(w, shipped.aimSeconds + 0.1);
+    assert.equal(s.crew, crew - shipped.damage, `${above} above the surface`);
+  }
 });
 
 test('a beam that follows a target stays on a ship, though a platform is nearer', () => {

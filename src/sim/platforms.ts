@@ -60,7 +60,7 @@ export function updatePlatforms(world: World): void {
       continue;
     }
     p.rest = drain(p.rest, dt);
-    if (p.rest <= 0 && within(off, ON_TARGET) && world.arena.distance(p, foe) < p.spec.range && reachOf(world, p) > world.arena.distance(p, foe) - foe.r) p.aim = p.spec.aimSeconds;
+    if (p.rest <= 0 && within(off, ON_TARGET) && world.arena.distance(p, foe) < p.spec.range && reachOf(world, p) > world.arena.distance(p, foe) - foe.r - p.r /* (from the muzzle) */) p.aim = p.spec.aimSeconds;
   }
 }
 
