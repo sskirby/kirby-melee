@@ -257,6 +257,12 @@ export class Game extends MatchFlow {
     return [ark, pause, mute, mode].includes(key) ? undefined : this.unlessFlown(key);
   }
 
+  /** The key that does what the gear in the corner does: none if a player flies with it, or it does something else. */
+  get settingsKey(): string | undefined {
+    const { settings: key, pause, mute, mode, replay, ark } = this.config.controls;
+    return [pause, mute, mode, replay, ark].includes(key) ? undefined : this.unlessFlown(key);
+  }
+
   /** The key, unless a player has it for one of their own uses, `except` these. */
   private unlessFlown(key: string | undefined, except: string[] = []): string | undefined {
     return this.config.controls.players.some((keys) => boundKeys(keys).some(([use, flown]) => flown === key && !except.includes(use))) ? undefined : key;
@@ -284,6 +290,9 @@ export class Game extends MatchFlow {
 
   /** Go back from the page that is up: from the keys to the settings they belong to. */
   leaveSidePage(): void { this.openSidePage(this.sidePage === 'keys' ? 'settings' : null); }
+
+  /** The gear in the corner, or its key: open the settings, or close them. */
+  toggleSettings(): void { this.openSidePage(this.sidePage === 'settings' ? null : 'settings'); }
 
   /** Play with another set of keys. A custom one starts out as the keys in use. */
   pickKeyLayout(layout: KeyLayout): void {
@@ -326,8 +335,8 @@ export class Game extends MatchFlow {
 
   /** The keys that move the highlight on a screen that has one: every player's, and those of the arrows that have no other use. */
   get steering(): Partial<PlayerKeys>[] {
-    const { players, pause, mute, mode, replay, ark } = this.config.controls;
-    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ark, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
+    const { players, pause, mute, mode, replay, ark, settings: settingsKey } = this.config.controls;
+    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ark, settingsKey, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
     return [...players, Object.fromEntries(Object.entries(ARROWS).filter(([, key]) => !taken.has(key)))];
   }
 
@@ -1131,17 +1140,19 @@ export class Game extends MatchFlow {
       this.keys.clearPressed();
     }
     if (this.overlay === 'online' && !this.sidePage) {
-      // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
-      // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
+      // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes, the settings still open,
+      // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc and the function keys get here.)
       this.dialogGrace -= dt;
       if (this.pausePressed() && this.dialogGrace <= 0) this.leaveOnline();
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
+      if (this.keys.consume(this.settingsKey)) this.toggleSettings();
       this.keys.clearPressed();
     }
     if (this.sidePage) {
-      // Nor does anything here reach the picker or the pause behind it: Esc and Enter go back, and the mute key still mutes.
+      // Nor does anything here reach the picker or the pause behind it: Esc and Enter go back, the mute key still mutes, and the settings' own key opens or closes them.
       if (this.pausePressed() || this.keys.consumeEnter()) this.leaveSidePage();
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
+      if (this.keys.consume(this.settingsKey)) this.toggleSettings();
       this.keys.clearPressed();
     }
     // Before the keys of controls.json, which may be the same: the replay's buttons name these.
@@ -1179,6 +1190,7 @@ export class Game extends MatchFlow {
     this.countDown(dt);
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.muteKey();
+    if (this.keys.consume(this.settingsKey)) this.toggleSettings(); // (openSidePage leaves a fight alone)
     if (this.state === 'menu') this.menuKeys();
     this.keys.clearPressed();
 

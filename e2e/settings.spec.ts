@@ -19,6 +19,15 @@ test('a player sets their name, the volume and a switch, by mouse and by keys, a
   await page.keyboard.press('Escape');
   await tick(page);
   await expect(screen(page), 'Esc leaves the box first').toBeVisible();
+  // F10 types nothing, so it works from a text box too: here to close the page, and in a ship list's filter to open it.
+  await name.focus();
+  await page.keyboard.press('F10');
+  await tick(page);
+  await expect(page.locator('#menu')).toBeVisible();
+  await page.getByLabel('Find a ship for player 1').focus();
+  await page.keyboard.press('F10');
+  await tick(page);
+  await expect(page.locator('#btn-settings-close')).toBeFocused();
   await screen(page).getByRole('slider', { name: 'Volume' }).focus();
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowUp');

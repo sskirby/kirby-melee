@@ -94,8 +94,8 @@ export class Keyboard {
   /** Play with these keys from now on. */
   use(controls: ControlsConfig): void {
     this.controls = controls;
-    const { players, pause, mute, mode, replay, ark } = controls;
-    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay, ark].filter((k) => k !== undefined);
+    const { players, pause, mute, mode, replay, ark, settings } = controls;
+    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay, ark, settings].filter((k) => k !== undefined);
     this.gameKeys = new Set([...keys, ...Object.values(ARROWS)]);
     this.enterKeys = keys.includes('NumpadEnter') ? ['Enter'] : ['Enter', 'NumpadEnter'];
     const binds = (key: 'Control' | 'Meta') => keys.includes(`${key}Left`) || keys.includes(`${key}Right`);
@@ -179,6 +179,9 @@ export const HOLD_SECONDS = 1;
 
 /** Enter or Space on a button that has the focus presses that button, so it is not a key press for the game. */
 const pressesButton = (e: KeyboardEvent): boolean => e.target instanceof HTMLButtonElement && ['Enter', 'NumpadEnter', 'Space'].includes(e.code);
+
+/** F1, F10 and such, which type nothing: a text box leaves them to the game. */
+export const isFunctionKey = (code: string): boolean => /^F\d/.test(code);
 
 /** (The config editor's is an element that can be edited.) */
 export const isTextBox = (target: EventTarget | null): boolean =>

@@ -19,7 +19,7 @@ export const isKeyLayout = (v: unknown): v is KeyLayout => typeof v === 'string'
 const ON_THE_PAD: PlayerKeys = { ...ARROWS, primary: 'Numpad1', secondary: 'Numpad2' };
 
 /** The keys that are nobody's in particular. */
-export const GAME_KEYS = ['pause', 'mute', 'mode', 'replay', 'ark'] as const;
+export const GAME_KEYS = ['pause', 'mute', 'mode', 'replay', 'ark', 'settings'] as const;
 export type GameKey = (typeof GAME_KEYS)[number];
 
 /** A player's own keys. What it leaves out is as in config/controls.json; null is no key at all. */

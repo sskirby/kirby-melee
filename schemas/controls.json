@@ -23,6 +23,9 @@
   },
   "ark": {
    "$ref": "#/definitions/KeyCode"
+  },
+  "settings": {
+   "$ref": "#/definitions/KeyCode"
   }
  },
  "required": [

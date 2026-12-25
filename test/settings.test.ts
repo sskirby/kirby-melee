@@ -32,6 +32,65 @@ test('the page opens from the menu and from a pause, and Esc or Enter goes back 
   assert.doesNotMatch(p.text('pause'), /Camera shake/, 'which has moved there');
 });
 
+test('F10 does what the gear does: it opens the page from every screen that has one, and closes it', async () => {
+  const p = await openGame(), { game } = p;
+  assert.match(p.html('id="btn-settings"'), /title="Settings \(F10\)"/);
+  const toggles = (screen: string) => {
+    assert.ok(p.shows('btn-settings'), screen);
+    assert.ok(p.down('F10').defaultPrevented, 'the browser does nothing with it');
+    p.up('F10');
+    p.tick();
+    assert.deepEqual([game.sidePage, p.shows('settings')], ['settings', true], screen);
+    p.press('F10');
+    assert.deepEqual([game.sidePage, p.shows(screen)], [null, true], screen);
+  };
+  toggles('menu');
+  for (const page of ['howToPlay', 'keys'] as const) {
+    game.openSidePage(page);
+    p.press('F10');
+    assert.equal(game.sidePage, 'settings', `from ${page}`);
+  }
+  p.press('F10');
+  game.lobby.open();
+  toggles('online');
+  game.leaveOnline();
+  game.startMatch({ ships: ['red_marlin', 'iron_swarm'], humans: [true, true], seed: 1 });
+  p.press('F10');
+  assert.deepEqual([p.shows('btn-settings'), game.sidePage, game.state], [false, null, 'playing'], 'not in a fight');
+  p.press('Escape');
+  toggles('pause');
+  assert.equal(game.state, 'paused');
+  p.press('Escape');
+  game.world!.damageShip(game.world!.ships[0], 999, 0, 0);
+  p.tickUntil(() => game.state === 'over', 300);
+  toggles('over');
+  game.showMenu();
+  game.setOverlay('tweaks');
+  p.press('F10');
+  assert.equal(game.sidePage, null, 'nor over the config editor');
+});
+
+test('the settings can have another key, and go without one that a player flies with or that does something else', async () => {
+  const p = await openGame(), { game } = p;
+  game.openSidePage('keys');
+  game.askForKey({ use: 'settings' });
+  p.press('KeyO');
+  assert.equal(p.text('key-note'), 'Settings: now O.');
+  game.openSidePage(null);
+  p.press('F10');
+  assert.equal(game.sidePage, null);
+  p.press('KeyO');
+  assert.equal(game.sidePage, 'settings');
+  const [one, ...others] = game.config.controls.players;
+  for (const other of [{ mute: 'KeyO' }, { players: [{ ...one, primary: 'KeyO' }, ...others] }]) {
+    const with2 = await openGame({ saved: { 'kirbyMelee.settings': JSON.stringify({ keyLayout: 'custom', customKeys: { settings: 'KeyO', ...other } }) } });
+    assert.equal(with2.game.settingsKey, undefined);
+    with2.press('KeyO');
+    assert.equal(with2.game.sidePage, null);
+    assert.match(with2.html('id="btn-settings"'), /title="Settings"/);
+  }
+});
+
 test('a switch shows what is set, and the next visit has it', async () => {
   const p = await openGame(), { game } = p;
   game.openSidePage('settings');
