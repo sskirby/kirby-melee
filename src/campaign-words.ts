@@ -28,6 +28,12 @@ export function optionText(c: Campaign, place: Place, option: CampaignOption, i:
   return [gives, danger].filter(Boolean).join(', ');
 }
 
+/** The platforms that circle a place, as a fact for the panel. */
+function platformFacts(c: Campaign, place: Place): [string, string][] {
+  const n = Math.max(0, ...c.kindOf(place).options.map((o, i) => (place.guards[i].length ? o.guards?.platforms ?? 0 : 0)));
+  return n ? [['Defenses', `${n} beam platform${n === 1 ? '' : 's'}. ${n === 1 ? 'It aims' : 'They aim'} before ${n === 1 ? 'it fires' : 'they fire'}: get out of the line.`]] : [];
+}
+
 /** The ships that are sure to be in the way of something at a place, as the player can see them. */
 export function guardsOf(c: Campaign, place: Place): string[] {
   return c.kindOf(place).options.flatMap((o, i) => (surelyGuarded(o) ? place.guards[i] : []));
@@ -134,10 +140,10 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
         facts: [...(each ? [['Every turn', each] as [string, string]] : []), ...lies], ships: raider ? named(guardsOf(c, raider)) : [],
       };
     }
-    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: [...goes, ...lies], ships: named(guardsOf(c, place)) };
+    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: [...goes, ...platformFacts(c, place), ...lies], ships: named(guardsOf(c, place)) };
     return {
       title: place.name, text: kind.description,
-      facts: [...workFacts(c, place), ...(each ? [['Then every turn', each] as [string, string]] : []), ...lies],
+      facts: [...workFacts(c, place), ...platformFacts(c, place), ...(each ? [['Then every turn', each] as [string, string]] : []), ...lies],
       ships: named(guardsOf(c, place)),
     };
   }
@@ -156,7 +162,8 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
   if (state.battle) return [{ id: 'battle', label: c.caughtBy ? 'Fight them off' : 'Fly the battle', fights: true, run: () => null }];
   if (c.hunted) return [attack];
   if (probing) return here || !c.canProbe ? [] : [{ id: 'probe', label: 'Send it this way', run: (x) => x.sendProbe(x.probeTo(at)) }];
-  if (c.canMove(at)) return [{ id: 'move', label: 'Move here', run: (x) => x.move(at) }];
+  const foes = c.knownFoesAt(at);
+  if (c.canMove(at)) return [{ id: 'move', label: foes === 'flagship' ? attack.label : foes ? c.kindOf(foes).options.find((_, i) => foes.guards[i].length)!.name : 'Move here', fights: !!foes, run: (x) => x.move(at) }];
   if (!here) return [];
   return [
     ...questsHere(c).flatMap((q) => questActions(c, q)),
@@ -196,6 +203,7 @@ export function whyNot(c: Campaign, at: Hex): string {
   if (state.acted) return 'The ark has done its work for this turn.';
   if (here) return '';
   if (c.isSeen(at) && c.terrainAt(at).some((t) => t.blocks)) return ''; // (which says so)
+  if (!state.fleet.length && c.knownFoesAt(at)) return 'You have no ships to fight them with, and the ark can\'t get past them.';
   if (hexDistance(state.ark, at) <= c.movesLeft) return 'There is no way there that short.';
   if (state.stuck) return 'The ark is among the rocks, and goes no further this turn.';
   return c.movesLeft ? `Too far for this turn: the ark can go ${c.movesLeft} more hex${c.movesLeft === 1 ? '' : 'es'}.` : 'The ark can\'t go any further this turn.';
@@ -211,11 +219,12 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, saved, aces = [], gone = [], fitted = [], plans = [] } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, saved, aces = [], gone = [], fitted = [], plans = [] } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
     blocked && `Something was in the ark\'s way: ${blocked}.`,
+    met && 'Ships of the Dominion are in the ark\'s way!',
     swung && `The ark swings round the star: ${swung} more hex${swung === 1 ? '' : 'es'} this turn.`,
     probe && `The probe hit something: ${probe}.`,
     probe === null && 'The probe flew off the map, with nothing in its way.',

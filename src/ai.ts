@@ -18,6 +18,7 @@ import { isLoose, isOwn } from './sim/common.ts';
 import { arcGap, arcsOnTo, behindBody, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
+import { isAimedAt } from './sim/platforms.ts';
 import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
 import { inHazardPath } from './sim/hazards.ts';
@@ -150,6 +151,8 @@ const TELEPORT_LOW_CREW = 0.35;
 const TELEPORT_ENEMY_DISTANCE = 320;
 /** Rewind out of a fall inside this share of the safe distance. */
 const REWIND_FALL_SHARE = 0.8;
+/** Room it leaves beside the line that a platform is about to fire along. */
+const PLATFORM_BEAM_MARGIN = 30;
 /** Launch drones at an enemy within this distance: further off, they'd spend their lives getting there. */
 const DRONE_LAUNCH_DISTANCE = 1000;
 /** Drop a decoy when the enemy is this close, whether or not anything hunts us... */
@@ -442,6 +445,7 @@ export class AIPilot {
     sit.fetch = this.powerUpToFetch();
     this.avoidCentralBody(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
+    if (!sit.danger) this.avoidPlatformBeams(sit, steer);
     const atRock = !sit.danger && this.avoidAsteroids(sit, steer);
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
@@ -546,14 +550,24 @@ export class AIPilot {
     }
   }
 
+  /** The same for the line that an enemy's platform is about to fire along. */
+  avoidPlatformBeams(sit: Situation, steer: Steering): void {
+    const w = this.world, s = this.ship, p = w.platforms.find((one) => one.side !== s.side && isAimedAt(w, one, s, PLATFORM_BEAM_MARGIN));
+    if (!p) return;
+    sit.danger = true;
+    const dx = w.arena.dx(p, s), dy = w.arena.dy(p, s), leftOfLine = dy * cos(p.angle) - dx * sin(p.angle) > 0;
+    steer.heading = turned(p.angle, leftOfLine ? QUARTER_TURN : times(QUARTER_TURN, -1));
+    steer.thrust = true;
+  }
+
   /**
-   * Priority 3: turn aside from an asteroid we would hit within the look-ahead
+   * Priority 3: turn aside from an asteroid or a platform we would hit within the look-ahead
    * time. Returns whether to fire the main weapon at it.
    */
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
     const w = this.world, s = this.ship;
-    for (const a of w.solidAsteroids()) {
-      if (a.held) continue; // on a claw: it bumps into nothing
+    for (const a of [...w.solidAsteroids(), ...w.platforms]) {
+      if (a.kind === 'asteroid' && a.held) continue; // on a claw: it bumps into nothing
       const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
       const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
@@ -563,7 +577,7 @@ export class AIPilot {
       const toAsteroid = angleOf(dx, dy);
       steer.heading = turned(toAsteroid, QUARTER_TURN);
       steer.thrust = true;
-      return within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE) && isWeapon(s.cfg.primary);
+      return !(a.kind === 'platform' && a.side === s.side) && within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE) && isWeapon(s.cfg.primary);
     }
     return false;
   }
@@ -1031,7 +1045,7 @@ export class AIPilot {
       ...shots.map((p) => drifting(p, p.r + SHOT_TOUCH_ROOM, p.gravity, p.lifetime ? p.lifetime - p.age : Infinity)),
       ...w.zones.filter((z) => z.shredsShots && theirs(z)).map((z) => drifting(z, z.radius, false, z.t)),
       // A bomb on a timer flies on through these.
-      ...(ab.fuse ? [] : w.hostileTargets(s)).map((b) => drifting(b, b.r, b.kind === 'ship' || b.type === 'decoy')), // other drones fly
+      ...(ab.fuse ? [] : w.hostileTargets(s)).map((b) => drifting(b, b.r, b.kind === 'ship' || (b.kind === 'drone' && b.type === 'decoy'))), // other drones fly
       ...(ab.fuse ? [] : w.solidAsteroids()).map((a) => drifting(a, a.r, true)),
     ];
     const walls = w.walls.filter(theirs);
@@ -1121,7 +1135,7 @@ export class AIPilot {
     if (ab.damagePerSecond > 0 && ab.trackArc > 0) {
       // It aims itself at what is in its arc. That may be a drone, which isn't worth the energy.
       const tracked = trackedTarget(w, s, ab);
-      if (tracked) return (tracked.target.kind === 'ship' ? guardLeft(tracked.target) <= 0 : tracked.target.type === 'decoy') && !stopsOnBody(w, s, ab.range, turned(s.angle, tracked.aim), tracked.target);
+      if (tracked) return (tracked.target.kind === 'ship' ? guardLeft(tracked.target) <= 0 : tracked.target.kind === 'drone' && tracked.target.type === 'decoy') && !stopsOnBody(w, s, ab.range, turned(s.angle, tracked.aim), tracked.target);
       // With nothing to track (it can't see a cloaked ship, as we may close by) it goes straight ahead.
     }
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r)) && !stopsOnBody(w, s, ab.range, s.angle, target);

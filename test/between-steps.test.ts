@@ -2,11 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { byId, duel, run, weightless } from './arena.ts';
-import { ability } from './helpers.ts';
+import { ability, readJson } from './helpers.ts';
+import { loadConfig } from '../src/config.ts';
 import { BetweenSteps } from '../src/between-steps.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { radians } from '../src/angles.ts';
-import type { World } from '../src/sim.ts';
+import { World } from '../src/sim.ts';
+
+const { campaign: { platforms } } = await loadConfig(readJson);
 
 /** What `read` says of the world as it is drawn a `share` of the way through its last step. */
 function drawn<T>(between: BetweenSteps, share: number, read: () => T): T {
@@ -134,5 +137,15 @@ test('a ship that is to be drawn aside from its place is, and nothing of that st
     between.draw(share, () => { seen = [s.x, s.y, s.angle, t.x]; }, drift);
     assert.deepEqual(seen, [plain[0] + 30, plain[1] - 20, plain[2] + 0.5, plain[3]]);
     assert.equal(JSON.stringify(saveWorld(w)), before);
+  }
+});
+
+test('the time that a platform still aims for runs down smoothly, but starts and ends at once', () => {
+  const w = new World(weightless, [byId('iron_swarm'), byId('chrome_raider')], { seed: 2, platforms: { side: 1, count: 1, spec: platforms } }), [p] = w.platforms, between = new BetweenSteps(w);
+  for (const [was, is, half] of [[1, 0.5, 0.75], [0, 1, 1], [0.5, 0, 0]]) {
+    p.aim = was;
+    between.remember();
+    p.aim = is;
+    assert.equal(drawn(between, 0.5, () => p.aim), half);
   }
 });

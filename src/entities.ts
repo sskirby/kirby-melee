@@ -5,7 +5,7 @@
 import type { Radians } from './angles.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -15,7 +15,7 @@ export interface Moving extends Point { vx: number; vy: number }
 /** A round body that collides. */
 export interface Body extends Moving {
   id: number;
-  kind: 'ship' | 'drone' | 'projectile' | 'asteroid';
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform';
   r: number;
   mass: number;
   alive: boolean;
@@ -39,6 +39,23 @@ export interface Asteroid extends Body {
   lapped?: boolean;
   /** A shower rock on its way out: shrinking, and no longer counted as one of the match's rocks. */
   leaving?: boolean;
+}
+
+/** An armed platform that circles the central body (src/sim/platforms.ts). Its `mass` is 0: nothing moves it. */
+export interface Platform extends Body {
+  kind: 'platform';
+  side: number;
+  spec: PlatformConfig;
+  /** Where on its way round it is, seen from the central body. */
+  orbit: Radians;
+  /** Which way its gun points. */
+  angle: Radians;
+  hp: number;
+  maxHp: number;
+  /** Seconds until it fires, while it aims. 0 while it doesn't. */
+  aim: number;
+  /** Seconds until it may aim again. */
+  rest: number;
 }
 
 /** Damage over time (corrosion) eating a ship's hull. */
@@ -224,7 +241,7 @@ export interface Turns {
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
   /** What has been shot down, broken or blown up in these turns: a chain reaction (explode.chain) sets it off too, whichever came first. */
-  wrecks: Set<Asteroid | Projectile | Drone | Ship>;
+  wrecks: Set<Asteroid | Projectile | Drone | Ship | Platform>;
   /** The bombs with `chain` that have gone off in these turns. */
   chains: ChainReaction[];
 }
@@ -347,7 +364,7 @@ export interface Gate {
 }
 
 /** What an enemy weapon can hurt. */
-export type Target = Ship | Drone;
+export type Target = Ship | Drone | Platform;
 export type Entity = Ship | Drone | Projectile | Asteroid;
 
 // ---------------------------------------------------------------- events
@@ -389,7 +406,7 @@ export type SimEvent =
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number; /** The asteroids that a broken one leaves. */ pieces?: number[]; /** How an asteroid was going, for its splinters. */ vx?: number; vy?: number } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
-  | ({ type: 'beam'; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string } & BeamLine)
+  | ({ type: 'beam'; color: Color; width: number; duration: number; owner: number; arc?: boolean; /** With `arc`: there is a gun at its start, though no ship. */ flash?: boolean; look?: string } & BeamLine)
   | { type: 'decloak' | 'tether' | 'snap' | 'ram'; id: number; x: number; y: number }
   | { type: 'deflect'; id: number; x: number; y: number; by?: HitBy }
   | { type: 'hit'; id: number; x: number; y: number; amount: number; by?: HitBy }

@@ -3,13 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
-import type { Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
+import type { BufferGeometry, Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
 import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
 import type { Prop } from '../src/props.ts';
+import { BEAM_HEIGHT } from '../src/fx/beams.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
@@ -325,7 +326,7 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
 });
 
 test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
-  const { game: k } = await openGame();
+  const p = await openGame(), { game: k } = p;
   k.setMode('campaign');
   k.newCampaign(7);
   k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
@@ -336,6 +337,8 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   for (let i = 0; i < 48; i++) { play(k, 1); pulses.push(pulse()); }
   assert.ok(Math.max(...pulses) - Math.min(...pulses) > 0.2, 'the bright ring pulses meanwhile');
   assert.ok(ring().shown);
+  assert.deepEqual(k.launchSpot, k.renderer.shipSpots(k.world!)[0], 'the numbers come out of the player\'s ship');
+  assert.match(p.html('id="countdown"'), /<span class="[^"]* launched [^"]*">3</);
   near(ring().through, 0.5, 0.02);
   k.togglePause();
   play(k, 60);
@@ -1141,4 +1144,44 @@ test('pieces of a broken rock look the same after the player changes how finely 
     game.tick(1 / 60);
     assert.deepEqual(looks(), before);
   }
+});
+
+test('a platform shows its aiming line only while it aims, up to the planet at most, and goes when it is shot down', async () => {
+  const { game: k } = await openGame(), { ships, campaign } = k.config;
+  k.newWorld(ships.slice(0, 2), [true, true], 2, { platforms: { side: 1, count: 2, spec: campaign.platforms } });
+  k.state = 'playing';
+  k.setRendering(true);
+  const w = k.world!, [p] = w.platforms, before = k.renderer.scene.children.length;
+  play(k, 1);
+  const view = k.renderer.views.get(p.id)!, line = () => view.obj.children.filter((o) => o.visible).length;
+  assert.ok(view);
+  p.aim = 0; p.rest = 5;
+  play(k, 2);
+  const idle = line();
+  p.aim = 0.5;
+  play(k, 2);
+  assert.equal(line(), idle + 2, 'the dashes and what has filled up');
+  // The line is where the beam will be: as high, from the gun, and no further than the planet or the beam's reach.
+  const [, dashes, fill, , bar] = view.obj.children as Mesh<BufferGeometry>[];
+  dashes.geometry.computeBoundingBox();
+  assert.equal(dashes.geometry.boundingBox!.max.z, BEAM_HEIGHT);
+  assert.ok([dashes, fill].every((m) => m.renderOrder > 0 && !(m.material as MeshBasicMaterial).depthTest), 'over the ships');
+  const spec = campaign.platforms, dash = 27, long = () => (dashes.geometry.drawRange.count / 6) * dash;
+  p.angle = (p.orbit + Math.PI) as Radians;
+  k.renderer.views.get(p.id)!.update(p, w, 0);
+  near(long(), spec.height - spec.radius, dash, 'to the planet');
+  p.angle = p.orbit;
+  p.aim = spec.aimSeconds / 4;
+  p.hp = spec.hp / 2;
+  k.renderer.views.get(p.id)!.update(p, w, 0);
+  near(long(), spec.range, dash, 'its whole reach');
+  near(fill.scale.x, spec.range * 0.75, 1, 'filled');
+  near(bar.scale.x, 0.5, 0.01, 'the bar');
+  let freed = 0;
+  dashes.geometry.addEventListener('dispose', () => freed++);
+  p.alive = false;
+  play(k, 2);
+  assert.equal(k.renderer.views.has(p.id), false);
+  assert.equal(freed, 1);
+  assert.ok(k.renderer.scene.children.length <= before + 1);
 });
