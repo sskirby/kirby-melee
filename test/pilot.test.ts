@@ -409,7 +409,8 @@ function whirlingRock(degreesOff: number): Setup {
     w.useAbility(s, 'secondary');
     Object.assign(w.projectiles[0], { whirl: { turned: 0, at: fromDegrees(degreesOff), radius: 90 }, returning: true, spun: true });
     rock.held = { by: w.projectiles[0].id, side: s.side, x: 30, y: 0 };
-    Object.assign(rock, { vx: -600 * sin(toRadians(degrees(degreesOff))), vy: 600 * cos(toRadians(degrees(degreesOff))) });
+    const speed = 120 * toRadians(ability(s.cfg, 'secondary', 'projectile').tether!.spin!.degPerSecond), off = toRadians(degrees(degreesOff));
+    Object.assign(rock, { vx: -speed * sin(off), vy: speed * cos(off) });
   };
 }
 function hooked({ s, t }: Scene): void { s.tether = { target: t, t: 2, reel: 0, minLength: 60, length: 300 }; }
@@ -1120,6 +1121,25 @@ test('in a melee the computer pilot does not throw a nova that another enemy wou
   // The one it throws at may fly on toward the nova, so its gun counts even from a little out of reach.
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other) => { other.angle = LEFT; }).secondary, false);
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other, near) => { other.angle = LEFT; near.angle = radians(Math.PI / 2); }).secondary, true);
+});
+
+test('a rock that the pilot lets fly hits an enemy that flies past, though it goes no faster than anything may once it is loose', () => {
+  let thrown = 0;
+  for (let off = 200; off < 360; off += 2) for (const vy of [-350, 350]) {
+    const at = scene(byId('scrap_krusha'));
+    enemyAt(500)(at); at.t.vy = vy; whirlingRock(off)(at);
+    const { w, s, t } = at, [rock] = w.asteroids;
+    if (!think(at).secondary) continue;
+    thrown++;
+    let nearest = Infinity;
+    w.onEvent = (e) => { if (e.type === 'bump') nearest = 0; };
+    w.step([{ secondary: true }]);
+    assert.equal(rock.held, undefined);
+    for (let i = 0; i < 1.3 / w.dt; i++) { w.step([{}]); nearest = Math.min(nearest, w.arena.distance(rock, t) - rock.r - t.r); }
+    assert.ok(nearest <= 1, `let go at ${off}, ${vy}: ${nearest} wide`);
+    assert.ok(s.alive);
+  }
+  assert.ok(thrown > 4, `${thrown}`);
 });
 
 test('a pilot does not steer clear of a rock that hangs on a claw, which bumps into nothing', () => {

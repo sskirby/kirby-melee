@@ -12,7 +12,7 @@ import type { Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
-import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
+import { aimAgainstDrift, limitSpeed, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isLoose, isOwn } from './sim/common.ts';
 import { arcGap, arcsOnTo } from './sim/beams.ts';
@@ -992,7 +992,9 @@ export class AIPilot {
     if (!enemy || enemy.cloak > 0) return false;
     const w = this.world;
     return whirledRocks(w, this.ship, ab).some((a) => {
-      const dx = w.arena.dx(a, enemy), dy = w.arena.dy(a, enemy), rvx = enemy.vx - a.vx, rvy = enemy.vy - a.vy;
+      const loose = { x: a.x, y: a.y, vx: a.vx, vy: a.vy };
+      limitSpeed(loose, w.game.physics.absoluteMaxSpeed); // it goes round faster than it can fly
+      const dx = w.arena.dx(a, enemy), dy = w.arena.dy(a, enemy), rvx = enemy.vx - loose.vx, rvy = enemy.vy - loose.vy;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
       return t > 0 && t < ROCK_FLIGHT_MAX && separationAfter(dx, dy, rvx, rvy, t) < (a.r + enemy.r) * ROCK_AIM;
     });
