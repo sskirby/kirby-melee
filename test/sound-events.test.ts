@@ -144,12 +144,13 @@ test('a build-up\'s sound lasts as long as what it announces', () => {
   for (const name of ['gateOpen', 'flareBuild', 'jetBuild']) for (const layer of shipped.sounds![name].layers!) if (layer.duration === 'time') assert.ok(layer.hold! >= 10, name);
 });
 
-test('the end of a fight, a guest joining and sound coming on each have their sound', () => {
+test('the end of a fight, a guest joining, a ship built and sound coming on each have their sound', () => {
   const { sound, names } = listening();
   for (const cue of ['over', 'over.loss', 'over.draw', 'over.duel'] as const) sound.result(cue);
   sound.joined();
+  sound.built();
   sound.sample();
-  assert.deepEqual(names, ['victory', 'defeat', 'stalemate', 'duelOver', 'duelOver', 'blip']);
+  assert.deepEqual(names, ['victory', 'defeat', 'stalemate', 'duelOver', 'duelOver', 'dockShip', 'blip']);
 });
 
 test('engines, opening gates, charges, spool-ups, warnings of flares and jets, held abilities, a looping weapon, a shield running out and low crew are heard', () => {

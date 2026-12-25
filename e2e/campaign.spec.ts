@@ -1,6 +1,6 @@
 // The campaign's screens in a browser: the map that is drawn, its buttons, clicks and layout. (The flow and the words:
 // test/campaign-screens.test.ts; its rules: test/campaign.test.ts.)
-import { test, expect, noPixels, openGame, waitForGame } from './fixtures.ts';
+import { test, expect, hold, noPixels, openGame, waitForGame } from './fixtures.ts';
 import { plainPictures } from './fakes/painter.ts';
 import { mapSize, placeOf } from '../src/campaign-map.ts';
 import type { Page } from '@playwright/test';
@@ -54,8 +54,67 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await expect(tip).toContainText('Iron Swarm');
   await page.evaluate(() => document.querySelector('#turned-up')!.remove());
   await page.mouse.move(5, 5);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => { // Which docks move or light up, and from how far below. (With pictures at once: a ship without one doesn't fly.)
+    const { animate } = Element.prototype, g = window.kirbyMelee, canvas = document.createElement('canvas'), url = canvas.toDataURL();
+    Object.assign(g.portraits, { ship: () => ({ canvas, url }) });
+    document.title = 'Moved:';
+    Element.prototype.animate = function (frames, how) {
+      const dock = this.closest('#docks li'), up = /translate\(.*px, (\d+)/.exec(String((frames as Keyframe[])[0].transform))?.[1];
+      document.title += ` ${up ? `up ${up}` : 'lit'} ${[...document.querySelectorAll('#docks li')].indexOf(dock!)}`;
+      return animate.call(this, frames, how);
+    };
+  });
   await page.locator('#map-build').click();
-  await page.getByRole('button', { name: 'Build the Iron Swarm' }).click();
+  const build = page.getByRole('button', { name: 'Build the Iron Swarm' });
+  await build.dblclick(); // not enough
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.length)).toBe(3);
+  await build.focus(); // which the mouse takes away
+  await hold(page, build);
+  // It flies up from its row to the fourth of the six docks, which then lights up. Nothing flew as the list opened.
+  await expect(page).toHaveTitle(/^Moved: up [1-9]\d+ 3 lit 3$/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await page.evaluate(() => {
+    const g = window.kirbyMelee, { fleet } = g.campaign!.state;
+    document.title = 'Moved:';
+    fleet.push({ id: 'iron_swarm', crew: 1 });
+    g.render();
+    fleet.pop();
+    g.render();
+    return document.title;
+  }), 'no flight with reduced motion').toBe('Moved: lit 4');
+  await expect(page.locator('#docks li')).toHaveCount(6);
+  await expect(page.locator('#docks li[title]')).toHaveCount(4);
+  // What Tab goes to clears the docks, also when a window of another width wraps them.
+  const clears = () => page.evaluate(() => parseFloat(document.querySelector<HTMLElement>('#map-panel')!.style.scrollPaddingTop) - document.querySelector<HTMLElement>('#docks')!.offsetHeight);
+  const { width, height } = page.viewportSize()!, tall = () => page.locator('#docks').evaluate((el) => el.clientHeight), rows = await tall();
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.rules.ark.docks += 4; g.render(); });
+  await expect.poll(clears).toBe(4);
+  expect(await tall()).toBeGreaterThan(rows);
+  await page.setViewportSize({ width: 700, height });
+  await expect.poll(tall).toBe(rows);
+  await expect.poll(clears).toBe(4);
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.rules.ark.docks -= 4; g.render(); });
+  await page.setViewportSize({ width, height });
+  // No button moves from under the mouse when the ark runs out of people or metal, whatever font there is.
+  for (const letterSpacing of ['', '1.5px']) expect(await page.evaluate((letterSpacing) => {
+    document.body.style.letterSpacing = letterSpacing;
+    const g = window.kirbyMelee, { state } = g.campaign!, { metal, crew, blueprints } = state;
+    const tops = (has: { metal: number; crew: number }) => { Object.assign(state, has); g.render(); return [...document.querySelectorAll('[aria-label^="Build the"]')].map((b) => b.getBoundingClientRect().top); };
+    state.blueprints = g.config.ships.map((s) => s.id);
+    const before = tops({ metal: 500, crew: 500 }), after = [{ metal: 500, crew: 14 }, { metal: 40, crew: 5 }, { metal: 20, crew: 0 }, { metal: 0, crew: 0 }].map(tops);
+    tops({ metal: 500, crew: 500 });
+    // The docks stay in sight, and never over the button that Tab goes back to.
+    const buttons = [...document.querySelectorAll<HTMLElement>('[aria-label^="Build the"]')], docks = document.querySelector('#docks')!, panel = document.querySelector('#map-panel')!;
+    const hidden = buttons.reverse().filter((b) => { b.focus(); return b.getBoundingClientRect().top < docks.getBoundingClientRect().bottom; });
+    panel.scrollTop = 9999;
+    const away = docks.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.scrollTop = 0;
+    state.blueprints = blueprints;
+    tops({ metal, crew });
+    document.body.style.letterSpacing = '';
+    return { moved: after.map((now) => now.filter((top, i) => Math.abs(top - before[i]) > 1).length), hidden: hidden.length, inSight: Math.abs(away) < 20 };
+  }, letterSpacing)).toEqual({ moved: [0, 0, 0, 0], hidden: 0, inSight: true });
   await page.locator('#map-build-done').click();
   await expect(page.locator('#fleet li')).toHaveCount(4);
   await page.locator('#fleet li').nth(1).getByRole('button', { name: 'Lead' }).click();
@@ -71,8 +130,42 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
     const g = window.kirbyMelee, c = g.campaign!, { row, col } = c.state.places.find((p) => c.kindOf(p).look === 'planet')!;
     c.state.ark = { row, col };
     c.state.seen.push(row * c.rules.map.width + col);
+    c.state.places = c.state.places.filter((p) => !c.kindOf(p).moves); // (nobody comes by)
+    c.state.noticed = [];
+    g.keys.clearPressed(); // (the Space of before)
     g.pointAt({ row, col });
   });
+  // With the planet still to take, a click on "End turn" is not enough.
+  const turn = () => page.evaluate(() => window.kirbyMelee.campaign!.state.turn), now = await turn();
+  await page.locator('#map-end').click();
+  await tick(page, 70);
+  expect(await turn()).toBe(now);
+  await hold(page, page.locator('#map-end'));
+  expect(await turn()).toBe(now + 1);
+  // So with the keyboard's focus on it, which it keeps when a press is enough and when it isn't any more: no Space gets past it to the map.
+  const end2 = page.locator('#map-end'), workDone = () => page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.acted = true; g.render(); });
+  await end2.focus();
+  await hold(page, end2);
+  expect(await turn()).toBe(now + 2);
+  await workDone();
+  await end2.focus();
+  await page.keyboard.press('Space');
+  expect(await turn()).toBe(now + 3);
+  await expect(end2).toBeFocused();
+  await page.keyboard.press('Space');
+  await tick(page, 60);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('between');
+  // Letting go of it once it has done its work is no click, if by then a click would be enough.
+  for (const [press, letGo] of [[() => page.mouse.down(), () => page.mouse.up()], [() => page.keyboard.down('Space'), () => page.keyboard.up('Space')]]) {
+    const was = await turn();
+    await end2.focus();
+    await press();
+    await tick(page, 70);
+    await workDone();
+    await letGo();
+    expect(await turn()).toBe(was + 1);
+    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.acted = false; g.render(); });
+  }
   await page.locator('#map-option-0').click();
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
   await expect(page.locator('#countdown')).toHaveText('3');
