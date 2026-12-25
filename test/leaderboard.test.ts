@@ -418,43 +418,62 @@ test('the owner hears of runs whose replay breaks down or comes to other points,
   await reportRuns(verdicts, other);
 });
 
-test('the health of the leaderboard: how long runs wait and take, why some failed, what is stored, and what should be gone', async (t) => {
-  const HOUR = 60 * 60_000, now = NOW + 12 * HOUR, today = dayAt(now);
-  t.mock.timers.enable({ apis: ['Date'], now });
-  const s = service();
-  const health = async () => { const { status, body } = await s.ask('/runs/health'); assert.equal(status, 200); t.mock.timers.tick(60_000); return body as unknown as Health; };
-  const nothing = { waiting: { runs: 0, oldest: null, broken: 0 }, live: { runs: 0, median: null, slowest: null }, failed: [], stored: [], overdue: { daily: 0, days: 0, unlisted: 0 } };
-  assert.deepEqual(await health(), nothing);
-  // Runs 1 to 3 take 61, 121 and 361 s, 4 and 5 fail, 6 breaks down and 7 is new.
-  for (let seed = 1; seed <= 6; seed++) await s.post({ ...RUN, seed, name: 'Pilot' });
-  const sent = Date.now();
+test('the health of the leaderboard: how long runs wait and take, why some failed, and what is stored', async () => {
+  const HOUR = 60 * 60_000, s = service(), health = async () => (await s.ask('/runs/health')).body as unknown as Health;
+  assert.deepEqual(await health(), { runs: null, cleanUp: null });
+  const at = Math.ceil(Date.now() / HOUR) * HOUR + HOUR, sent = at - 10 * 60_000, BROKE: Omit<Extract<Checked, { problem: string }>, 'id'> = { problem: 'its replay breaks down', broken: true };
+  for (let seed = 1; seed <= 9; seed++) await s.post({ ...RUN, seed, name: 'Pilot' });
+  await s.query('UPDATE runs SET sent_at = ?', sent);
+  await s.query('UPDATE runs SET sent_at = ? WHERE id = 8', sent - HOUR);
+  await s.query('UPDATE runs SET day = ? WHERE id = 2', dayAt(at));
+  // 1 to 3 take 61, 121 and 361 s, 4 breaks down before it passes, 5 comes to other points, 6 is no run, 7 breaks down thrice, 8 once, and 9 is new.
+  const breaks = async (id: number, now: number) => { await s.query('UPDATE runs SET taken = 1 WHERE id = ?', id); await save(s.query, [{ id, ...BROKE }], now); };
   await save(s.query, [passes(1)], sent + 61_000);
   await save(s.query, [passes(2)], sent + 121_000);
-  await save(s.query, [passes(3), passes(4, 5), { id: 5, problem: 'not a run' }, { id: 6, problem: 'its replay breaks down', broken: true }], sent + 361_000);
-  await take(s.query, sent);
-  await save(s.query, [{ id: 6, problem: 'its replay breaks down', broken: true }], sent + 361_000);
-  t.mock.timers.tick(10 * 60_000);
-  await s.post({ ...RUN, seed: 7, name: 'Pilot' });
-  assert.deepEqual(await health(), {
-    ...nothing, waiting: { runs: 2, oldest: 600, broken: 1 }, live: { runs: 3, median: 121, slowest: 361 },
-    failed: [{ problem: 'not a run', runs: 1 }, { problem: 'other points', runs: 1 }],
-    stored: [{ status: 'failed', runs: 2, daily: 0, bytes: 8 }, { status: 'shown', runs: 3, daily: 0, bytes: 12 }, { status: 'unchecked', runs: 2, daily: 0, bytes: 8 }],
+  for (const id of [4, 7, 7, 7, 8]) await breaks(id, sent + 200_000);
+  await save(s.query, [passes(3), passes(4), passes(5, 5), { id: 6, problem: 'x'.repeat(300) }], sent + 361_000);
+  await s.timer(at + 5 * 60_000);
+  assert.equal((await health()).runs, null, 'only counted on the hour');
+  await s.timer(at);
+  const { at: counted, ...runs } = (await health()).runs!, bytes = RUN.keys.length;
+  assert.equal(counted, at);
+  assert.deepEqual(runs, {
+    waiting: { runs: 1, oldest: 600 }, retrying: { runs: 1, oldest: 4200 }, live: { runs: 4, retried: 1, median: 121, slowest: 361 },
+    failed: [{ problem: 'its replay breaks down', runs: 1 }, { problem: 'other points', runs: 1 }, { problem: 'x'.repeat(100), runs: 1 }],
+    stored: [{ status: 'failed', runs: 3, daily: 0, bytes: 3 * bytes }, { status: 'shown', runs: 4, daily: 1, bytes: 4 * bytes }, { status: 'unchecked', runs: 2, daily: 0, bytes: 2 * bytes }],
+    overdue: { runs: 0, days: 0 },
   });
+  assert.doesNotMatch(JSON.stringify(runs), /Pilot/);
   // A day later only what still waits, and what is stored, is left to tell.
-  t.mock.timers.tick(DAY);
-  const later = await health();
-  assert.deepEqual([later.live, later.failed, later.waiting.runs, later.stored.length], [nothing.live, [], 2, 3]);
-  // What the timer should have deleted, and what it still keeps.
+  await s.timer(at + DAY);
+  const later = (await health()).runs!;
+  assert.deepEqual([later.live.runs, later.failed, later.waiting, later.stored.length], [0, [], { runs: 1, oldest: 600 + DAY / 1000 }, 3]);
+});
+
+test('the timer notes what it deleted, and one part that fails stops no other and reaches the owner once an hour', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret'), health = async () => (await s.ask('/runs/health')).body as unknown as Health;
+  t.mock.method(console, 'error', () => {});
+  const midnight = NOW + 5 * DAY, today = dayAt(midnight), old = midnight - 40 * DAY;
   const add = (from: number, count: number, sentAt: number, day: number | null) => s.query(`WITH RECURSIVE n(i) AS (SELECT ${from} UNION ALL SELECT i + 1 FROM n WHERE i < ${from + count - 1})
     INSERT INTO runs (status, name, release, ship, seed, picks, keys, points, sent_at, season, balance, day) SELECT 'shown', 'x', '', 's', i, '[]', '', i, ${sentAt}, ${SEASON}, 1, ${day} FROM n`);
-  await add(1000, 503, now - 40 * DAY, null);
-  await add(2000, 2, now - 8 * DAY, today - 8);
-  await add(3000, 1, now, today);
-  for (const day of [today - 8, today]) await s.query('INSERT INTO days (day, seed, ship, opponents) VALUES (?, 1, ?, ?)', day, 's', '[]');
-  const behind = await health();
-  assert.deepEqual([behind.overdue, behind.stored.find((r) => r.status === 'shown')!.daily], [{ daily: 2, days: 1, unlisted: 3 }, 3]);
-  await s.timer(Math.ceil(Date.now() / DAY) * DAY);
-  assert.deepEqual((await health()).overdue, nothing.overdue);
+  await add(1, 503, old, null);
+  await add(1000, 2, old, today - 7);
+  await s.query(`INSERT INTO days (day, seed, ship, opponents) VALUES (?, 1, 's', '[]')`, today - 7);
+  await s.timer(midnight);
+  let now = await health();
+  assert.deepEqual([now.cleanUp, now.runs!.overdue], [{ at: midnight, deleted: 3 }, { runs: 0, days: 0 }]);
+  // From here on nothing can be deleted.
+  await add(2000, 2, old, today - 7);
+  await s.query(`CREATE TRIGGER stuck BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT, 'stuck'); END`);
+  await add(3000, 1, old, null);
+  await s.post({ ...RUN, name: 'Pilot' });
+  await s.settled();
+  github.asked = 0;
+  for (let at = midnight + DAY; at < midnight + DAY + 60 * 60_000; at += 5 * 60_000) await s.timer(at);
+  assert.equal(github.asked, 12, 'the check is started all the same');
+  assert.deepEqual(github.reports, ['The leaderboard\'s timer could not delete old days', 'The leaderboard\'s timer could not delete runs that are on no list']);
+  now = await health();
+  assert.deepEqual([now.cleanUp!.at, now.runs!.at, now.runs!.overdue], [midnight, midnight + DAY, { runs: 2, days: 0 }]);
 });
 
 test('Cloudflare has a timer that goes off as often as the service expects', () => {

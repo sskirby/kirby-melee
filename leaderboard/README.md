@@ -86,6 +86,7 @@ The owner hears of it from Sentry (project `star-melee`, environment `leaderboar
 | Runs came to other points than they were sent with: somebody cheats, or our replay differs from the game | stays green |
 | The check itself failed | is red, and the next starts on the hour. No run is held to blame |
 | GitHub doesn't start the check, for example because the token has run out. Looked at once an hour, while runs wait | |
+| The service's timer can't start the check, delete old runs or count them. Said once an hour | |
 
 To tell the runs' faults from its own, the check also replays `tools/good-run.json`, a run that is known to be good,
 whenever a run doesn't pass. If that one doesn't pass either, the check itself has failed.
@@ -94,16 +95,22 @@ Sentry keeps each kind in one issue. Resolve it when it is dealt with, and it co
 
 ## How it is doing
 
-`GET /runs/health` answers in numbers, and names nobody. The nightly health check reads it, as Sentry says nothing about a run that only waits,
-fails for another reason than those above, or should have been deleted.
+`GET /runs/health` answers in numbers, and names nobody. It is for what Sentry doesn't say: that a run only waits,
+that it failed for another reason than those above, or that old ones aren't deleted. The service's timer counts them on the hour, so asking costs next to nothing.
+A nightly health check, a scheduled task of the owner's outside this repository, reads it.
 
 | Part | What it says | Normal |
 |---|---|---|
-| `waiting` | Runs not checked yet, the seconds the oldest has waited, and how many had a replay that broke down | None, or a few minutes. Up to three hours for one that broke down |
-| `live` | Runs that went live in the last 24 hours, and the seconds that took: the middle one and the slowest | About a minute |
-| `failed` | Runs that failed their check in the last 24 hours, by reason | None |
-| `stored` | All runs by status, how many of them are daily ones, and the size of their keys in bytes | At most about 1,000 `failed`, and 500 `unchecked` |
-| `overdue` | Daily runs, days, and runs on no list that should have been deleted | All 0 |
+| `runs.at` | When the rest of `runs` was counted, in ms since 1970 | In the last hour or so |
+| `runs.waiting` | Runs not checked yet, and the seconds the oldest has waited | None, or a few minutes |
+| `runs.retrying` | The same for runs whose replay broke down | None, or up to three hours |
+| `runs.live` | Runs that went live in the last 24 hours, how many of them only at a later try, and the seconds the others took: the middle one and the slowest | About a minute |
+| `runs.failed` | Runs that failed their check in the last 24 hours, by reason | None |
+| `runs.stored` | All runs by status, how many of them are daily ones, and the size of their keys in bytes | At most about 1,000 `failed`, and 500 `unchecked` |
+| `runs.overdue` | Daily runs and days that should have been deleted | 0 |
+| `cleanUp` | When the runs on no list were last deleted, and how many went | At the last midnight UTC |
+
+Runs that were deleted or taken off since count only in `stored`. Those that the owner has checked again (the SQL above) count from when they were first sent.
 
 ## A new list
 
