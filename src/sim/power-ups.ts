@@ -29,6 +29,7 @@ export function powerUpWait(world: World, first = false): number {
 export function updatePowerUps(world: World): void {
   const cfg = world.game.powerUps, { dt } = world;
   for (const p of world.powerUps) {
+    if (!p.alive || p.held) continue; // a claw has brought it home, or is about to (src/sim/claw.ts)
     easePull(world, p);
     world.integrate(p, true);
     if (p.presence === undefined) drawIn(world, p);
@@ -36,7 +37,7 @@ export function updatePowerUps(world: World): void {
       p.presence = arrived(p.presence, dt, cfg.arrivalSeconds);
     } else {
       const taker = whoTakes(world, p);
-      if (taker) { p.alive = false; take(world, p, taker); continue; }
+      if (taker) { take(world, p, taker); continue; }
       p.t -= dt;
     }
     if (p.t <= 0 || world.arena.touching(p, world.centralBody)) {
@@ -156,7 +157,9 @@ function nearestShip(world: World, p: PowerUp, counts: (s: Ship) => boolean = ()
   return near;
 }
 
-function take(world: World, p: PowerUp, s: Ship): void {
+/** The ship has it: what that does for it. */
+export function take(world: World, p: PowerUp, s: Ship): void {
+  p.alive = false;
   const { what } = p;
   // A share of its full crew, so that it is worth as much to a small ship as to a big one.
   if (what.crewShare) s.crew = Math.min(s.crewMax, s.crew + Math.max(1, Math.round(s.cfg.crew * what.crewShare)));

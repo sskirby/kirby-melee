@@ -9,8 +9,9 @@ import { AIPilot } from '../src/ai.ts';
 import { ABILITY_TYPES } from '../src/abilities/index.ts';
 import { ability } from './helpers.ts';
 import { config, still, byId, duel, ships, withAbility } from './arena.ts';
-import { degrees, fromDegrees, radians, turned } from '../src/angles.ts';
+import { degrees, fromDegrees, radians, toRadians, turned } from '../src/angles.ts';
 import { makeRng } from '../src/util.ts';
+import { cos, sin } from '../src/trig.ts';
 import { burstFlak } from '../src/sim/projectiles.ts';
 import type { AbilityType, DroneType, Input, ShipConfig, Slot } from '../src/types.ts';
 import type { Projectile, Ship } from '../src/sim.ts';
@@ -120,6 +121,8 @@ const rows: Row[] = [
   { ship: withAbility('psion_arbiter', 'secondary', { homing: { turnRate: 200, acceleration: 100, maxSpeed: 400 } }), slot: 'secondary', type: 'projectile', decision: 'throws a homing storm while the enemy is roughly ahead', press: enemyAt(500, 40), leave: enemyAt(500, 60) },
   { ship: 'psion_arbiter', slot: 'secondary', type: 'projectile', decision: 'counts how far its storm reaches when it judges its aim', press: enemyAt(500, 10), leave: enemyAt(500, 25) },
   { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'throws its claw, but not while it has the enemy hooked', press: enemyAt(300), leave: both(enemyAt(300), hooked) },
+  { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'lets a rock on its claw fly when it would hit the enemy', press: both(enemyAt(400), whirlingRock(287)), leave: both(enemyAt(400), whirlingRock(90)) },
+  { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'does not let a rock fly at a cloaked enemy', press: both(enemyAt(400), whirlingRock(287)), leave: both(enemyAt(400), whirlingRock(287), cloaked) },
   { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays mines when the enemy is near, wherever the nose points', press: enemyAt(400, 180), leave: enemyAt(500) },
   { ship: 'talon_interceptor', slot: 'secondary', type: 'projectile', decision: 'keeps enough energy for its gun when using its second weapon', press: both(enemyAt(500), energy(10)), leave: both(enemyAt(500), energy(9)) },
 
@@ -374,6 +377,17 @@ function movingAt(speed: number): Setup { return ({ s }) => { s.vx = speed; }; }
 function startingOut({ w }: Scene): void { w.time = 1; }
 function burning({ s }: Scene): void { s.channel = ability(s.cfg, 'secondary', 'channel'); }
 function cloaked({ t }: Scene): void { t.cloak = 3; }
+/** Our claw whirls a rock round us, this many degrees round from our nose: it goes left round, so let go at 287 it flies at an enemy 400 ahead. */
+function whirlingRock(degreesOff: number): Setup {
+  return (at) => {
+    rockAt(120, degreesOff)(at);
+    const { w, s } = at, rock = w.asteroids[0];
+    w.useAbility(s, 'secondary');
+    Object.assign(w.projectiles[0], { whirl: { turned: 0, radius: 90 }, returning: true, spun: true });
+    rock.held = { by: w.projectiles[0].id, side: s.side, x: 30, y: 0 };
+    Object.assign(rock, { vx: -600 * sin(toRadians(degrees(degreesOff))), vy: 600 * cos(toRadians(degrees(degreesOff))) });
+  };
+}
 function hooked({ s, t }: Scene): void { s.tether = { target: t, t: 2, reel: 0, minLength: 60, length: 300 }; }
 /** An enemy with a beam (a Concord Explorer, unless another is named) 300 to our right (or as far as given), its nose `degreesOff` from pointing the way we face, or as far off as given. */
 function beamBears(degreesOff: number, foe = 'concord_explorer', distance = 300): Setup {
@@ -1072,4 +1086,15 @@ test('in a melee the computer pilot does not throw a nova that another enemy wou
   // The one it throws at may fly on toward the nova, so its gun counts even from a little out of reach.
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other) => { other.angle = LEFT; }).secondary, false);
   assert.equal(withASecondEnemy('nova_ascendant', 'ravager_hulk', 450, 'dominion_wedge', (other, near) => { other.angle = LEFT; near.angle = radians(Math.PI / 2); }).secondary, true);
+});
+
+test('a pilot does not steer clear of a rock that hangs on a claw, which bumps into nothing', () => {
+  const dodges = (held: boolean) => {
+    const { w, s, t } = scene(byId('red_marlin'));
+    const rock = w.spawnAsteroid({ x: s.x + 90, y: s.y + 5, r: 20, vx: -300, vy: 0 });
+    if (held) rock.held = { by: 1, side: t.side, x: 0, y: 0 };
+    const { left, right } = new AIPilot(w, s).think();
+    return left || right;
+  };
+  assert.deepEqual([dodges(false), dodges(true)], [true, false]);
 });

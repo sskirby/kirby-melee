@@ -228,7 +228,8 @@ export class ShipView implements EntityView<Ship> {
     this.obj.rotation.set(0, 0, e.angle);
     this.bankIntoTurn(e, frameDt);
     for (const flame of m.flames) flame.scale.set(1, e.thrusting ? 0.7 + 0.5 * flicker(world.time, e.id) : 0.12, 1);
-    m.update(world.time, e);
+    const claw = world.projectiles.find((p) => p.alive && p.tether && p.owner === e);
+    m.update(world.time, e, !!claw);
 
     const cloaked = e.cloak > 0 && !this.host.revealCloaked.has(e.id);
     // A holo-field makes the ship shimmer in and out of view.
@@ -259,7 +260,7 @@ export class ShipView implements EntityView<Ship> {
       m.halo.scale.setScalar(1.04 + 0.04 * wave(world.time, 10));
     }
     this.held.update(e, world.time, frameDt);
-    this.chain.update(e, world.time);
+    this.chain.update(e, claw, world.time);
     if (e.thrusting && !cloaked) this.exhaust(e, frameDt);
   }
 

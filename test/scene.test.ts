@@ -814,3 +814,32 @@ test('on a phone, the pointers of a melee have the room of arrows, and the one t
   const above = r.shipPointers(w, null);
   assert.deepEqual(above.map((p) => p.y), [75, 75], 'side by side, as arrows');
 });
+
+test('a klaw goes out on its chain with its jaws open, shuts them on what it catches, and is back on the crane at the end', async () => {
+  const { k, w, r } = await fighting(['scrap_krusha', 'zealot_lantern']);
+  const [s, t] = w.ships;
+  w.asteroids.length = 0;
+  Object.assign(s, { x: 300, y: 900, vx: 0, vy: 0, angle: 0 });
+  Object.assign(t, { x: -1500, y: -900 });
+  play(k, 1);
+  const { chain, model } = r.shipView(s.id)!;
+  const onCrane = () => model.moving.filter((o) => !o.visible).length;
+  assert.deepEqual([chain.mesh.visible, onCrane()], [false, 0]);
+  const rock = w.spawnAsteroid({ x: s.x + 350, y: s.y, r: 14, vx: 0, vy: 0 });
+  use(w, s, 'secondary');
+  play(k, 15);
+  const claw = w.projectiles[0], view = r.views.get(claw.id) as unknown as { open: number };
+  assert.deepEqual([chain.mesh.visible, onCrane()], [true, 1]);
+  const gape = view.open, links = chain.mesh.count;
+  play(k, 25);
+  assert.equal(rock.held?.by, claw.id);
+  assert.ok(chain.mesh.count > links, 'a longer chain');
+  assert.ok(view.open < gape - 0.2, 'shut on the rock');
+  play(k, 120);
+  assert.deepEqual([!!claw.whirl, chain.mesh.visible, onCrane()], [true, true, 1], 'whirling its catch round the ship');
+  while (rock.alive) k.tick(1 / 60);
+  const { pool } = r.rockChunks, chunks = pool.items.slice(0, pool.live), mean = (of: 'vx' | 'vy') => chunks.reduce((sum, c) => sum + c[of], 0) / chunks.length;
+  assert.ok(chunks.length && Math.hypot(mean('vx') - s.vx, mean('vy') - s.vy) < 60, 'its splinters stay at the ship, and are not flung on round the circle');
+  play(k, 60);
+  assert.deepEqual([claw.alive, chain.mesh.visible, onCrane()], [false, false, 0]);
+});
