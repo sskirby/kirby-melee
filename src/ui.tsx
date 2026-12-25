@@ -128,6 +128,7 @@ export function App({ g }: GameProps) {
         {g.practice && ov === null && <PracticeBar g={g} />}
         {/* (They would lie over the pause menu, the result and the settings.) */}
         {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
+        {ov === null && g.countdown && <StartCountdown text={g.countdown} />}
         {g.sidePage ? <SidePages g={g} wait={paused && g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Screen g={g} paused={paused} />}
         {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
         {/* (While paused it has its place on that screen.) */}
@@ -151,6 +152,14 @@ export function App({ g }: GameProps) {
       <RotateNote />
     </>
   );
+}
+
+/** 3, 2, 1, Go! over the arena as a fight begins. Each comes in large and settles. (Out of the way of fingers, and not for the Announcer.) */
+function StartCountdown({ text }: { text: string }) {
+  return (
+    <div id="countdown" aria-hidden className="pointer-events-none absolute inset-x-0 top-[22%] text-center">
+      <span key={text} className="inline-block text-[min(120px,12vw)] font-bold text-gold text-shadow-lg motion-safe:animate-count phone:text-5xl">{text}</span>
+    </div>);
 }
 
 /** What is up over the arena, if anything is. */

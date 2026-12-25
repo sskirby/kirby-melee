@@ -296,6 +296,63 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
   assert.deepEqual(shown(startRings(k, 0.1, undefined, [true, false])), [true, true], 'and both in a duel against the computer after it');
 });
 
+test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of its gauges, and the others\' rings and gauges are dim', async () => {
+  const { game: k } = await openGame(), { render } = k.config.game;
+  const battle = (crewFlies = false) => {
+    k.setMode('campaign');
+    k.newCampaign(7);
+    k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+    k.onMap((c) => c.attackFlagship(), crewFlies);
+    k.startsIn = 0; // (past the countdown)
+    k.setRendering(true);
+    play(k, 1);
+  };
+  const views = () => k.world!.ships.map((s) => k.renderer.shipView(s.id)!);
+  const look = () => views().map(({ ownRing, model }) => ({ bright: !!ownRing, ring: model.ring?.material.opacity, gauges: model.gauges!.u.opacity.value }));
+  const plain = { bright: false, ring: 0.55, gauges: 1 }, dim = { bright: false, ring: 0.22, gauges: 0.4 };
+  battle();
+  assert.deepEqual(look(), [{ ...plain, bright: true }, dim, dim, dim, dim, dim]);
+  const [own, , , enemy] = views(), radii = (mesh: { geometry: unknown }) => (mesh.geometry as RingGeometry).parameters;
+  assert.ok(radii(own.ownRing!.mesh).innerRadius > radii(own.boost.mesh).outerRadius, 'outside the gauges and a power-up\'s ring');
+  const glow = own.ownRing!.mesh;
+  assert.ok(glow.parent === own.obj && glow.visible, 'it is drawn');
+  assert.equal(`#${glow.material.uniforms.color.value.getHexString()}`, k.colors[0]);
+  near(own.reach, radii(glow).outerRadius * own.obj.scale.x, 1e-6, 'a paused fight leaves all of it clear');
+  const strength = () => own.ownRing!.mesh.material.uniforms.opacity.value as number, seen: number[] = [];
+  for (let i = 0; i < 90; i++) { play(k, 1); seen.push(strength()); }
+  assert.ok(Math.min(...seen) > 0.65 && Math.max(...seen) - Math.min(...seen) > 0.2, 'it pulses, and never goes');
+  const [me, , , foe] = k.world!.ships;
+  const boost = { t: 9, duration: 10, what: k.config.game.powerUps.kinds[1] }, boosted = (view: typeof own) => view.boost.mesh.material.uniforms.opacity.value as number;
+  me.boost = { ...boost };
+  foe.boost = { ...boost };
+  play(k, 1);
+  assert.deepEqual([boosted(own), boosted(enemy)], [1, 0.4], 'the others\' power-ups are dim too');
+  me.cloak = foe.cloak = 5;
+  const faintest = { ring: 1, gauges: 1 };
+  for (let i = 0; i < 40; i++) {
+    play(k, 1);
+    assert.ok(strength() < 0.5, 'fainter while cloaked');
+    faintest.ring = Math.min(faintest.ring, enemy.model.ring!.material.opacity);
+    faintest.gauges = Math.min(faintest.gauges, enemy.model.gauges!.u.opacity.value);
+    assert.ok(enemy.model.ring!.material.opacity <= 0.22 && enemy.model.gauges!.u.opacity.value < 0.3, 'a cloaked enemy is no easier to see than on any other day');
+  }
+  assert.ok(faintest.ring < 0.13 && faintest.gauges < 0.15, 'and flickers as it always does');
+  foe.cloak = 0;
+  me.alive = false;
+  play(k, 1);
+  assert.deepEqual(look().slice(1), Array(5).fill(plain), 'nobody is dim once the player has no ship to find');
+  k.quitMatch();
+  battle(true);
+  assert.deepEqual(look(), Array(6).fill(plain), 'nobody\'s if the crew flies');
+  k.quitMatch();
+  startRings(k, 0.1, undefined, [true, false]);
+  assert.deepEqual(look(), [plain, plain], 'nor in a duel');
+  k.quitMatch();
+  render.showPlayerRings = false;
+  battle();
+  assert.deepEqual(look(), Array(6).fill({ ...plain, ring: undefined }), 'nor without player rings');
+});
+
 /** Everything a view is made of. */
 function parts<T>(o: Object3D, of: (m: Mesh) => T): T[] {
   const found: T[] = [];
