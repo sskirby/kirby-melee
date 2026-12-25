@@ -338,6 +338,18 @@ export const MIGRATIONS: Migration[] = [
       return [...places, ...[gate('gate', 'Near Gate', [0.2, 0.45]), gate('far-gate', 'Far Gate', [0.7, 0.95])].filter((g) => !places.some((p) => isObj(p) && isObj(g) && p.id === g.id))];
     }),
   },
+  {
+    note: 'the campaign has old shipyards, with rare parts for the ark',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'shipyard') ? places : [...places, {
+      id: 'shipyard', look: 'shipyard', names: ['Old Anchor Yard', 'The Slipway', 'Tarrow Docks'], count: 2, where: [0.25, 0.85], alarm: 1,
+      fromAfar: 'An old shipyard, from before the Dominion. Its ships are parked all around it.',
+      description: 'They built arks like yours here once. Copy the plans of a rare part and be gone, or beat the guards and have one fitted.',
+      options: [
+        { name: 'Copy the plans', gives: { plans: 1 } },
+        { name: 'Take the yard', guards: { ships: [2, 3], score: [14, 22], skill: 'normal', hazards: 'normal' }, gives: { refits: 1 } },
+      ],
+    }])),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

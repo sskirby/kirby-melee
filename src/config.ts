@@ -213,6 +213,9 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     if (t.drifts && isSolid(t)) problems.push({ where: `config/campaign.json: terrain[${i}].drifts`, message: 'does nothing with blocks or leads: only what the ark can be in drifts', harmless: true });
   });
   if (gates && gates !== 2) problems.push({ where: 'config/campaign.json: places', message: `have ${gates} with \`gate\`, and a gate has two ends`, harmless: true });
+  const refits = campaign.refits.map((r) => r.id);
+  problems.push(...refits.flatMap((id, i): Problem[] => (refits.indexOf(id) < i
+    ? [{ where: `config/campaign.json: refits[${i}].id`, message: `is the same as refits[${refits.indexOf(id)}].id, which is then the only one of them`, harmless: true }] : [])));
   const { by } = campaign.raids, raiders = campaign.places.find((p) => p.id === by);
   if (!raiders?.moves || !raiders.options.some((o) => o.guards)) problems.push({ where: 'config/campaign.json: raids.by', message: `is "${by}", which is not a place with moves and guards, so no raiders come`, harmless: true });
   campaign.improvements.forEach(({ id }, i) => {

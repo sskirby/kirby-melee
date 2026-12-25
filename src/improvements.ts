@@ -17,6 +17,9 @@ export function improvementsOf({ blueprints, improvements }: CampaignConfig, upg
   ];
 }
 
+/** The gauntlet's upgrades that can be the perk of an ace. */
+export const perksOf = ({ aces }: CampaignConfig, upgrades: readonly GauntletUpgrade[]): GauntletUpgrade[] => aces.perks.flatMap((id) => upgrades.find((u) => u.id === id) ?? []);
+
 /** Can a blueprint of this ship that has these improvements take one more, in a blueprint with room for `most`? */
 export function takes(ship: ShipConfig, has: readonly Improvement[], one: Improvement, most: number): boolean {
   return has.reduce((sum, i) => sum + i.room, one.room) <= most && has.filter((i) => i.id === one.id).length < one.limit && (!!one.build || suits(ship, one));

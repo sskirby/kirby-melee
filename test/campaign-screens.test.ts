@@ -259,7 +259,7 @@ test('a battle beside a star is flown around one, and so is its replay', async (
 
 test('building ships: what each takes, until the docks are full', async () => {
   const { p, c } = await campaign();
-  p.game.showBuildList(true);
+  p.game.showList('ships');
   assert.match(p.text('map-panel'), /3 of 6 docks are free\..*Iron Swarm ?14 ?14 metal, 8 crew/);
   p.game.onMap((x) => x.build('iron_swarm'));
   assert.equal(c.state.fleet.length, 4);
@@ -322,7 +322,7 @@ test('a battle won: the ships that are lost are gone, crew stays as it is, and t
   assert.match(p.text('over'), /^Battle won ?2 ships left\.You got .*You lost the Chrome Raider\./);
   assert.match(p.text('over'), /Your fleet.*The Dominion/);
   assert.deepEqual(p.buttons('over').slice(0, 2), ['To the map (Enter)', 'To the menu (Esc)']);
-  assert.deepEqual(c.state.fleet, [{ id: 'iron_swarm', crew: 5 }, { id: 'starwing_brawler', crew: c.state.fleet[1].crew }]);
+  assert.deepEqual(c.state.fleet, [{ id: 'iron_swarm', crew: 5, wins: 1 }, { id: 'starwing_brawler', crew: c.state.fleet[1].crew, wins: 1 }]);
   p.tick(60);
   p.press('Enter');
   assert.equal(game.overlay, 'campaign');
@@ -331,7 +331,7 @@ test('a battle won: the ships that are lost are gone, crew stays as it is, and t
   const [, brawler] = game.campaign!.state.fleet, came = p.text('map-news'); // (read again from what is kept)
   game.onFleet((x) => x.lead(brawler));
   assert.equal(p.text('map-news'), came, 'what came of the battle stays, and with it the place of the buttons');
-  assert.match(p.text('fleet'), /2 of 6 docks ?Starwing Brawler.*You.*Iron Swarm5 \/ 8 Wing ?Crew \+3 ?Lead/);
+  assert.match(p.text('fleet'), /2 of 6 docks.*Starwing Brawler.*You ?1 of 3 wins.*Iron Swarm5 \/ 8 Wing ?Crew \+3 ?Lead/);
 });
 
 test('one button crews the whole fleet, where more than one ship has lost some and no battle waits', async () => {
@@ -374,7 +374,7 @@ test('a battle won against a ship that the ark can\'t build says how many scans 
   p.press('Enter');
   assert.match(p.text('campaign'), /Improve a blueprint/, 'it opens with the map');
   p.press('Escape');
-  p.game.showBuildList(true);
+  p.game.showList('ships');
   assert.match(p.text('scans'), /beat 2 of a kind to build it ?Scans: 1 of 2/);
 });
 
@@ -681,14 +681,14 @@ test('the alarm full and no ship left: the ark is lost without a battle', async 
 
 test('Enter and Esc leave the map alone while the ships to build are listed', async () => {
   const { p, c } = await campaign();
-  p.game.showBuildList(true);
+  p.game.showList('ships');
   arkAt(p, c, 'planet');
   p.press('Enter');
   p.press('Space');
   assert.equal(c.state.battle, null);
-  assert.deepEqual([c.state.turn, p.game.buildList], [1, true]);
+  assert.deepEqual([c.state.turn, p.game.list], [1, 'ships']);
   p.press('Escape');
-  assert.deepEqual([p.game.overlay, p.game.buildList], ['campaign', false]);
+  assert.deepEqual([p.game.overlay, p.game.list], ['campaign', null]);
 });
 
 test('without a ship nothing is offered that may be guarded, and the panel says why', async () => {
@@ -898,4 +898,80 @@ test('a picture of what the GPU drew: the right way up, and as bright at its sof
   const dim = Math.round(255 * 0.5 ** (1 / 2.2)); // half a white pixel over nothing
   const drawn = new Uint8Array([255, 0, 0, 255, 0, 0, 0, 0, dim, dim, dim, 128, 0, 0, 0, 0]); // two rows of two, the bottom one first
   assert.deepEqual([...asPicture(drawn, 2)], [255, 255, 255, dim, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0]);
+});
+
+test('the list of what makes the ark better: bought with metal, rare parts once there are plans of them', async () => {
+  const { p, c } = await campaign();
+  c.state.metal = 20;
+  p.game.showList('ark');
+  assert.match(p.text('announcer'), /Each works at once, and for good\. You have 20 metal\..* Bigger docks, 15 metal: Room for two more ships in the fleet\./);
+  assert.match(p.text('map-panel'), /^Improve the ark ?Done.*You have 20 metal\. Rare parts are out there to be found\. ?Longer sensors/);
+  assert.doesNotMatch(p.text('map-panel'), /Smelter/);
+  c.state.plans = ['smelter'];
+  p.game.buyPart('docks');
+  p.game.buyPart('drive');
+  assert.match(p.text('announcer'), /^The ark has this now: Bigger docks\. .*You have 5 metal/);
+  assert.doesNotMatch(p.text('announcer'), /Bigger docks, 15/);
+  assert.equal(p.game.list, 'ark', 'the list stays open');
+  assert.match(p.text('map-panel'), /You have 5 metal.*Bigger docks ?Room for two more ships in the fleet ?Aboard.*Smelter Rare/);
+  p.press('Enter');
+  assert.equal(c.state.turn, 1);
+  p.press('Escape');
+  assert.equal(p.game.list, null);
+  assert.match(p.text('fleet'), /3 of 8 docks/);
+});
+
+test('a new ace: its perks are shown after the battle, one is picked, and its card has its name', async () => {
+  const { p, c: first } = await campaign();
+  for (const s of first.state.fleet) s.wins = 2;
+  arkAt(p, first, 'planet');
+  p.game.onMap((x) => x.act(0));
+  const { sides } = p.game.world!;
+  lose(p, ...sides.flatMap((side, i) => (side ? [i] : [])));
+  p.tick(300);
+  let c = p.game.campaign!, [ship] = c.state.fleet;
+  assert.match(p.text('battle-news'), new RegExp(`is an ace now: ${ship.name}\\.`));
+  p.press('Enter');
+  c = p.game.campaign!;
+  [ship] = c.state.fleet;
+  assert.deepEqual([p.game.state, p.game.list], ['between', 'ace']);
+  assert.match(p.text('map-panel'), new RegExp(`^★ ${ship.name} ?Later ?Your Iron Swarm\\. ${ship.name} is an ace\\. Pick a perk`));
+  assert.match(p.text('announcer'), /is an ace\. Pick a perk that is all its own\./);
+  p.press('Escape');
+  assert.ok(p.buttons('map-panel').includes(`Choose a perk for ${ship.name}`));
+  p.game.showList('ace');
+  const [perk] = c.newAce!.perks;
+  p.game.choosePerk(perk.id);
+  assert.equal(ship.perk, perk.id);
+  assert.match(p.text('announcer'), new RegExp(`^${ship.name} has ${perk.name} now\\.`));
+  assert.equal(p.game.list, 'ace', 'on to the next ace');
+  p.game.choosePerk(c.newAce!.perks[0].id);
+  p.game.choosePerk(c.newAce!.perks[0].id);
+  assert.equal(p.game.list, null);
+  assert.match(p.text('fleet'), new RegExp(`★ Ace, Iron Swarm: ${ship.name}`));
+  assert.doesNotMatch(p.text('fleet'), /of 3 wins/);
+});
+
+test('nothing is said of rare parts where none can be found, and the list of ships to build is read out', async () => {
+  const { p, c } = await campaign();
+  c.state.places = c.state.places.filter((x) => c.kindOf(x).look !== 'shipyard');
+  p.game.showList('ark');
+  assert.doesNotMatch(p.text('map-panel'), /Rare parts/);
+  p.game.showList('ships');
+  assert.match(p.text('announcer'), /^Build ships\. 3 of 6 docks are free\. You have \d+ metal/);
+});
+
+test('a ship that comes in for one that is lost has won the battle too', async () => {
+  const { p, c } = await campaign();
+  c.state.fleet.push({ id: 'iron_swarm', crew: 8 }, { id: 'iron_swarm', crew: 8 });
+  arkAt(p, c, 'planet');
+  p.game.onMap((x) => x.act(0));
+  p.strike(1);
+  const w = p.game.world!, { sides } = w, ours = () => w.ships.filter((s) => s.side === 0);
+  for (const s of w.ships) s.invuln = 99;
+  p.tickUntil(() => ours().some((s) => s.nth === 3), 1200);
+  for (const s of ours()) s.invuln = 99;
+  p.destroy(...sides.flatMap((side, i) => (side ? [i] : [])));
+  p.tick(300);
+  assert.deepEqual(p.game.campaign!.state.fleet.map((s) => s.wins), [1, 1, 1, undefined]);
 });

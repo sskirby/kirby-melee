@@ -252,6 +252,8 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said({ terrain: [{ ...star, where: [1, 0] }, { ...hole, id: star.id }] }, 'terrain[0].where[0] (1) must not be more than terrain[0].where[1] (0)', 'terrain[1].id is the same as terrain[0].id, which is then used for both');
   await said({ terrain: [{ ...hole, drifts: 1 }] }, 'terrain[0].drifts does nothing with blocks or leads: only what the ark can be in drifts');
   await said({ places: oneGate }, 'places have 1 with `gate`, and a gate has two ends');
+  const [part] = campaign.refits;
+  await said({ refits: [part, part] }, `refits[1].id is the same as refits[0].id, which is then the only one of them`);
   const [own] = campaign.improvements;
   await said({ blueprints: { upgrades: ['engine', 'mass'] } });
   await said({ improvements: [{ ...own, id: 'engine' }, own, own] },

@@ -418,6 +418,7 @@ export class MapPainter {
     if (kind.look === 'planet') picture(g, portraits.planet(game, own, kind.planet), x, y, s * 1.35);
     else if (kind.look === 'mine') for (const [k, dx, dy, big] of [[0, -0.3, -0.05, 0.72], [1, 0.32, 0.14, 0.6], [2, 0.1, -0.42, 0.42]] as const) picture(g, portraits.rock(own + k), x + dx * s, y + dy * s, big * s, own + k);
     else if (kind.look === 'station') station(g, x, y, s * 0.62);
+    else if (kind.look === 'shipyard') shipyard(g, x, y, s * 0.72);
     else if (kind.look === 'gate') gate(g, x, y, s * 0.72);
     else if (kind.look === 'call') beacon(g, x, y, s * 0.6);
     else if (kind.look === 'derelict') { g.globalAlpha *= 0.6; picture(g, ship(wreck), x, y, s * 1.2, own); }
@@ -466,6 +467,27 @@ function gate(g: CanvasRenderingContext2D, x: number, y: number, r: number): voi
   ring(0.95, '#d3dbe7', 0.04, FULL_TURN * 0.5, FULL_TURN * 0.85);
   g.fillStyle = '#ff9a80';
   for (let k = 0; k < 6; k++) { const a = (FULL_TURN * (k + 0.5)) / 6; g.beginPath(); g.arc(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.86, r * 0.07, 0, FULL_TURN); g.fill(); }
+  g.restore();
+}
+
+/** An old shipyard: a hull that was never finished, in a frame of girders with lamps on it. `r`: half its width. */
+function shipyard(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const line = (x0: number, y0: number, x1: number, y1: number, color: string, width: number) => { g.beginPath(); g.moveTo(x0 * r, y0 * r); g.lineTo(x1 * r, y1 * r); g.strokeStyle = color; g.lineWidth = width * r; g.stroke(); };
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.1);
+  // The girders behind, the hull with its ribs bare at the back, and the girders in front.
+  line(-0.9, -0.5, 0.9, -0.5, '#4b586e', 0.12);
+  for (const dx of [-0.75, 0, 0.75]) line(dx, -0.5, dx, 0.5, '#3e4a5e', 0.08);
+  g.beginPath(); g.moveTo(r * 0.8, 0); g.lineTo(r * 0.35, -r * 0.24); g.lineTo(-r * 0.15, -r * 0.27); g.lineTo(-r * 0.15, r * 0.27); g.lineTo(r * 0.35, r * 0.24); g.closePath();
+  g.fillStyle = '#8b7f73'; g.fill();
+  line(0.72, -0.02, -0.15, -0.16, '#b8aa9a', 0.05);
+  for (const dx of [-0.28, -0.42, -0.56]) line(dx, -0.24, dx, 0.24, '#8b7f73', 0.05);
+  line(-0.62, 0, -0.15, 0, '#8b7f73', 0.06);
+  line(-0.9, 0.5, 0.9, 0.5, '#8d9ab0', 0.14);
+  line(-0.9, 0.46, 0.9, 0.46, '#d3dbe7', 0.04);
+  for (const dx of [-0.38, 0.38]) { line(dx, 0.46, dx, 0.2, '#75839b', 0.07); line(dx, -0.46, dx, -0.3, '#75839b', 0.07); }
+  for (const dx of [-0.75, -0.25, 0.25, 0.75]) { g.beginPath(); g.arc(dx * r, r * 0.5, r * 0.06, 0, FULL_TURN); g.fillStyle = '#ffd98a'; g.fill(); }
   g.restore();
 }
 
