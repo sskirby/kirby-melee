@@ -308,9 +308,9 @@ test('in a narrow window the menu is no wider than the window, and the columns h
   }).map((el) => (el.tagName === 'SECTION' ? el.className : el.textContent)));
   for (const online of [false, true]) {
     if (online) await goOnline(page);
-    for (const mode of online ? ['duel', 'team'] as const : ['duel', 'team', 'gauntlet'] as const) {
+    for (const mode of online ? ['duel', 'team'] as const : ['duel', 'team', 'gauntlet', 'campaign'] as const) {
       await page.evaluate((mode) => window.kirbyMelee.setMode(mode), mode);
-      for (const width of [400 /* 500, zoomed to 125% */, 500, 530, 600, 660, 661]) {
+      for (const width of [400 /* 500, zoomed to 125% */, 480, 500, 530, 600, 660, 661]) {
         await page.setViewportSize({ width, height: 700 });
         expect(await outside(), `${mode} at ${width}${online ? ' online' : ''}`).toEqual([]);
         expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), `${mode} at ${width}`).toBeLessThanOrEqual(0);
