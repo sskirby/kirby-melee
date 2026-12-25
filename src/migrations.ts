@@ -236,6 +236,15 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    note: 'team budgets, and the step that changes them, are whole numbers: online play rounded them on one side only',
+    run: (m) => {
+      for (const field of ['defaultBudget', 'meleeBudget', 'minBudget', 'maxBudget', 'budgetStep']) {
+        const least = field === 'maxBudget' || field === 'budgetStep' ? 1 : 0;
+        m.transform('config/teams.json', field, (v) => (typeof v === 'number' ? Math.max(least, Math.round(v)) : v));
+      }
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

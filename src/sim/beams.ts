@@ -1,6 +1,6 @@
 // Hit-scan beams: what a beam hits along its line, chain arcs, and auto-aim.
 
-import { afterTurns, isCloaked, isNew, type BeamSpec, type BeamTarget } from './common.ts';
+import { afterTurns, isCloaked, isLoose, isNew, type BeamSpec, type BeamTarget } from './common.ts';
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
@@ -112,7 +112,7 @@ function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, Cen
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */
 function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, stops: ShotFilter): { t: BeamTarget; at: number }[] {
   const hits: { t: BeamTarget; at: number }[] = [];
-  const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => stops(p) && !isNew(world, p) && p.owner.side !== s.side)];
+  const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...world.projectiles.filter((p) => stops(p) && !isNew(world, p) && isLoose(p) && p.owner.side !== s.side)];
   for (const t of targets) {
     if (t.kind !== 'centralBody' && !t.alive) continue;
     // A beam hurts whatever the bright part of its drawn band touches; only its line stops on the central body.
@@ -171,7 +171,7 @@ function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, 
   let last = from, reach = chain.range;
   for (let j = 0; j < chain.jumps; j++) {
     let next: Target | Asteroid | Projectile | null = null, nd = Infinity;
-    const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.shootable && !isNew(world, p) && p.owner.side !== s.side)];
+    const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...world.projectiles.filter((p) => p.shootable && !isNew(world, p) && isLoose(p) && p.owner.side !== s.side)];
     for (const t of pool) {
       if (!t.alive || done.has(t.id) || isCloaked(t)) continue;
       const d = arcGap(world, last, t);
@@ -216,8 +216,8 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
     }
     return found.sort((a, b) => a.d - b.d).map(({ t }) => t);
   };
-  const shots = inReach(world.projectiles);
+  const shots = inReach(world.projectiles.filter(isLoose));
   if (ab.everyShot && shots.length) return shots;
-  for (const list of [shots, inReach(world.drones), inReach(world.ships)]) if (list.length) return list.slice(0, 1);
+  for (const list of [shots, inReach(world.drones.filter((d) => d.held?.side !== s.side)), inReach(world.ships)]) if (list.length) return list.slice(0, 1);
   return [];
 }

@@ -10,6 +10,7 @@ import { FULL_TURN, HALF_TURN, angularRadius, normAngle, radians, toRadians, tur
 import { Ray } from '../ray.ts';
 import { applyStatus } from './ships.ts';
 import { killDrone } from './drones.ts';
+import { isLoose } from './common.ts';
 import type { World } from '../sim.ts';
 import type { IonJetConfig, SolarFlareConfig } from '../types.ts';
 import type { Body, Hazard, Point } from '../entities.ts';
@@ -107,16 +108,16 @@ function inFlareFront(world: World, h: Hazard, b: Body): boolean {
 
 /**
  * Burn up every shot that can be shot down (missiles, mines, a nova bomb) and every drone in a firing hazard, latched on
- * or not. The bomb doesn't go off, so that a hazard hurts no ship. The crew aboard a drone is lost with it.
+ * or not, but for what hangs on a claw. The bomb doesn't go off, so that a hazard hurts no ship. The crew aboard a drone is lost with it.
  */
 function burnUp(world: World, h: Hazard): void {
   const caught = (b: Body) => (h.type === 'flare' ? inFlareFront(world, h, b) : inHazardPath(world, h, b, b.r));
   for (const p of world.projectiles) {
-    if (!p.alive || !p.shootable || !caught(p)) continue;
+    if (!isLoose(p) || !p.shootable || !caught(p)) continue;
     p.alive = false;
     world.emit({ type: 'explosion', x: p.x, y: p.y, size: BURNT_SHOT_SIZE, color: h.color, debris: true, what: 'shot' });
   }
-  for (const d of world.drones) if (d.alive && caught(d)) killDrone(world, d, true);
+  for (const d of world.drones) if (d.alive && !d.held && caught(d)) killDrone(world, d, true);
 }
 
 /** Whether something of `radius` at `p` is inside a flare's wedge (at any distance). */

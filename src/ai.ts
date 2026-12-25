@@ -14,8 +14,9 @@ import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
-import { isOwn } from './sim/common.ts';
+import { isLoose, isOwn } from './sim/common.ts';
 import { arcGap, arcsOnTo } from './sim/beams.ts';
+import { whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
 import { inHazardPath } from './sim/hazards.ts';
@@ -187,6 +188,9 @@ const ORBIT_SHOT_DISTANCE = 1100;
 const OWN_BLAST_ROOM = 60;
 /** Throw one that can be shot down only while the enemy's guns point this far from us: otherwise they hit it before it is clear of us. */
 const GUNS_AWAY = fromDegrees(45);
+/** A rock whirling on the claw is let fly at an enemy it would reach within this many seconds, passing this share of the way from its middle to a miss. */
+const ROCK_FLIGHT_MAX = 1.2;
+const ROCK_AIM = 0.7;
 /** Step of the forecast of where it goes off... */
 const BOMB_FORECAST_STEP = 0.05;
 /** ...and how far ahead that looks, however long the bomb lasts. */
@@ -410,11 +414,12 @@ export class AIPilot {
 
   /**
    * May it press this button now? While it holds its fire, only to get away from something it is about to hit, or to see
-   * through what it has begun: a shot it holds (letting go would fire it) or a ram (want() steers it).
+   * through what it has begun: a shot it holds (letting go would fire it), a ram (want() steers it) or rocks on its claw (letting them fly is free).
    */
   mayUse(slot: Slot, sit: Situation): boolean {
     const s = this.ship, ab = s.cfg[slot];
-    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab);
+    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
+      || (ab?.type === 'projectile' && !!ab.tether && whirledRocks(this.world, s, ab).length > 0);
   }
 
   think(): Input {
@@ -539,6 +544,7 @@ export class AIPilot {
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
     const w = this.world, s = this.ship;
     for (const a of w.solidAsteroids()) {
+      if (a.held) continue; // on a claw: it bumps into nothing
       const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
       const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
@@ -638,7 +644,7 @@ export class AIPilot {
   powerUpToFetch(): Point | null {
     const w = this.world, s = this.ship;
     const p = w.powerUps[0];
-    if (!p || !this.wantsPowerUp(p.what)) return null;
+    if (!p || p.held || !this.wantsPowerUp(p.what)) return null;
     const speed = Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
     let meet: Point = p, time = 0;
     // It moves while we fly: work out where it will be when we get there, then how long that takes.
@@ -967,6 +973,7 @@ export class AIPilot {
       // Our shot is gone but the key is still down: let go so the next press fires.
       if (s.heldShot[slot]) return false;
     }
+    if (ab.tether && w.projectiles.some((p) => isOwn(p, s, ab))) return !s.prev[slot] && this.rockWouldHit(ab, enemy); // (a fresh press lets it fly)
     if (!enemy || !affordable) return false;
     if (ab.tether && s.tether) return false; // already hooked: save the energy
     if (ab.triggerRadius) return distance < MINE_DISTANCE;
@@ -980,6 +987,17 @@ export class AIPilot {
     return distance < range && within(off, tolerance) && !this.bombsUs(ab, enemy);
   }
 
+  /** Would a rock that our claw whirls round us hit the enemy, let go now? */
+  rockWouldHit(ab: ProjectileAbility, enemy: Ship | null): boolean {
+    if (!enemy || enemy.cloak > 0) return false;
+    const w = this.world;
+    return whirledRocks(w, this.ship, ab).some((a) => {
+      const dx = w.arena.dx(a, enemy), dy = w.arena.dy(a, enemy), rvx = enemy.vx - a.vx, rvy = enemy.vy - a.vy;
+      const t = timeOfClosestApproach(dx, dy, rvx, rvy);
+      return t > 0 && t < ROCK_FLIGHT_MAX && separationAfter(dx, dy, rvx, rvy, t) < (a.r + enemy.r) * ROCK_AIM;
+    });
+  }
+
   /**
    * Would the blast of this bomb, thrown now, catch us too? Either because an enemy can shoot it down on the
    * way, or because it meets something (or runs out of time) while we are near, if everything keeps drifting
@@ -989,7 +1007,7 @@ export class AIPilot {
     if (!ab.explode?.hurtsOwner) return false;
     const w = this.world, s = this.ship, { arena } = w;
     const theirs = (b: { owner: Ship }) => b.owner.side !== s.side;
-    const shots = w.projectiles.filter((p) => theirs(p) && (ab.shootable || p.destroysProjectiles));
+    const shots = w.projectiles.filter((p) => isLoose(p) && theirs(p) && (ab.shootable || p.destroysProjectiles));
     // A shot that steers comes for us, so it crosses the bomb's path.
     if (shots.some(steers) || (ab.shootable && this.visibleEnemies().some((e) => this.gunsBear(e, e === enemy ? undefined : arena.distance(s, e) - ab.explode!.radius)))) return true;
 
@@ -1047,7 +1065,7 @@ export class AIPilot {
       if (ab.everyShot && targets[0]?.kind === 'projectile') {
         const shots = targets.filter((t) => t.kind === 'projectile');
         return this.incoming(EVERY_SHOT_WARNING, shots) || shots.some((p) => p.triggerRadius > 0)
-          || w.drones.some((d) => d.alive && d.owner.side !== s.side && w.arena.distance(s, d) - d.r <= ab.range);
+          || w.drones.some((d) => d.alive && d.owner.side !== s.side && d.held?.side !== s.side && w.arena.distance(s, d) - d.r <= ab.range);
       }
       return targets.length > 0;
     }
@@ -1085,29 +1103,29 @@ export class AIPilot {
   /** Is any enemy shot or drone within `range` of us? */
   hostileWithin(range: number): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.side !== s.side && w.arena.distance(s, p) < range)
-      || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(s, d) < range);
+    return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && w.arena.distance(s, p) < range)
+      || w.drones.some((d) => !d.held && d.owner.side !== s.side && w.arena.distance(s, d) < range);
   }
 
   /** Does this enemy have a drone, or a shot that can be shot down, near enough for lightning to arc on to from it? */
   arcsOnFrom(enemy: Ship, range: number): boolean {
     const w = this.world, s = this.ship;
-    return [...w.drones, ...w.projectiles.filter((p) => p.shootable)].some((e) => e.owner.side !== s.side && arcGap(w, enemy, e) < range);
+    return [...w.drones, ...w.projectiles.filter((p) => isLoose(p) && p.shootable)].some((e) => e.owner.side !== s.side && arcGap(w, enemy, e) < range);
   }
 
   /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
   beingSought(): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.side !== s.side && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
-      || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
+    return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
+      || w.drones.some((d) => !d.held && d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
   /** How much is coming at us within `radius`: one for each enemy shot (without those that our own shield will stop, if `unshielded`), DRONE_THREAT for each drone. */
   threatsWithin(radius: number, unshielded = false): number {
     const w = this.world, s = this.ship;
     let threats = 0;
-    for (const p of w.projectiles) if (p.owner.side !== s.side && w.arena.distance(s, p) < radius && !(unshielded && this.shieldStops(p))) threats++;
-    for (const d of w.drones) if (d.owner.side !== s.side && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
+    for (const p of w.projectiles) if (isLoose(p) && p.owner.side !== s.side && w.arena.distance(s, p) < radius && !(unshielded && this.shieldStops(p))) threats++;
+    for (const d of w.drones) if (!d.held && d.owner.side !== s.side && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
     return threats;
   }
 
@@ -1189,7 +1207,7 @@ export class AIPilot {
   incoming(t: number, toShoot: readonly Projectile[] | null = null): boolean {
     const w = this.world, s = this.ship;
     for (const p of toShoot ?? w.projectiles) {
-      if (p.owner.side === s.side) continue;
+      if (!isLoose(p) || p.owner.side === s.side) continue;
       const dx = w.arena.dx(s, p), dy = w.arena.dy(s, p);
       const distance = hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.

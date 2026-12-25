@@ -6,6 +6,7 @@ import { FireView, FlakView, StormView, WallView, WellView } from './fields.ts';
 import { GateView } from './gate.ts';
 import { HazardView } from './hazard.ts';
 import { PowerUpView } from './power-up.ts';
+import { ClawView } from './claw.ts';
 import { DecoyView, PropView, shotSize } from './props.ts';
 import { ShipView } from './ship.ts';
 import { launcherOf, type EntityView, type ViewHost } from './view.ts';
@@ -60,6 +61,6 @@ function build(host: ViewHost, e: Drawable) {
     case 'powerUp': return new PowerUpView(host, e);
     case 'gate': return new GateView(host, e);
     case 'drone': return e.type === 'decoy' ? new DecoyView(host, e) : new PropView(host, e);
-    case 'projectile': return new PropView(host, e);
+    case 'projectile': return e.look === 'claw' ? new ClawView(host, e) : new PropView(host, e);
   }
 }

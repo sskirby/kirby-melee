@@ -26,6 +26,7 @@ import { placesInTeam, TEAMS } from './sides.ts';
 import { powerUpWait, updatePowerUps } from './sim/power-ups.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { takeTurns, updateTether } from './sim/ships.ts';
+import { moveClaws } from './sim/claw.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot } from './types.ts';
 import type { Asteroid, Drone, Gate, Hazard, Moving, CentralBody, Point, PowerUp, Projectile, Ship, SimEvent, Target, Turns, Wall, Well, Zone } from './entities.ts';
@@ -373,11 +374,11 @@ export class World {
     return best;
   }
 
-  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side (bar a drone launched in this same turn). */
+  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side (bar a drone launched in this same turn, or held by that side's claw). */
   hostileTargets(owner: Ship): Target[] {
     const out: Target[] = [];
     for (const s of this.ships) if (s.alive && s.side !== owner.side) out.push(s);
-    for (const d of this.drones) if (d.alive && d.owner.side !== owner.side && !isNew(this, d)) out.push(d);
+    for (const d of this.drones) if (d.alive && d.owner.side !== owner.side && d.held?.side !== owner.side && !isNew(this, d)) out.push(d);
     return out;
   }
 
@@ -399,11 +400,12 @@ export class World {
 
     takeTurns(this, inputs);
     together(this, () => { for (const p of this.projectiles) if (p.alive) updateProjectile(this, p); });
-    together(this, () => { for (const d of this.drones) if (d.alive) updateDrone(this, d); });
+    together(this, () => { for (const d of this.drones) if (d.alive && !d.held) updateDrone(this, d); });
     followSight(this.sight, this.arena, framed(this), this.camera, this.dt);
     moveAsteroids(this);
     updatePowerUps(this);
     for (const s of this.ships) if (s.tether) updateTether(this, s);
+    moveClaws(this);
 
     collide(this);
 

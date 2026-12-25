@@ -27,6 +27,8 @@ export interface Asteroid extends Body {
   kind: 'asteroid';
   hp: number;
   maxHp: number;
+  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. */
+  held?: { by: number; side: number; x: number; y: number };
   /**
    * How much of a rock is there, 0 to 1 (missing = all of it): a new rock grows
    * in, and a shower rock shrinks away once it has wrapped and is out of sight.
@@ -140,6 +142,8 @@ export interface Drone extends Body {
   offY?: number;
   color: Color;
   returning: boolean;
+  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. */
+  held?: { by: number; side: number; x: number; y: number };
 }
 
 /** The settings a shot is made from: an ability, or a few fields for a burst shard or a drone's bolt. */
@@ -191,6 +195,14 @@ export interface Projectile extends Body {
   hitId?: number;
   color: Color;
   look: string;
+  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. */
+  held?: { by: number; side: number; x: number; y: number };
+  /** The ship that this claw holds on to. */
+  grip?: Ship | null;
+  /** A claw whirling its cargo round its ship: how far it has gone, in radians, and how much chain is out. */
+  whirl?: { turned: number; radius: number } | null;
+  /** This claw is back at its ship, and catches nothing more. */
+  spun?: boolean;
 }
 
 /**
@@ -295,6 +307,8 @@ export interface PowerUp extends Moving {
   t: number;
   duration: number;
   alive: boolean;
+  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. */
+  held?: { by: number; side: number; x: number; y: number };
 }
 
 /** One segment of a light wall, from (x, y) along (dx, dy). */
@@ -362,7 +376,7 @@ export type SimEvent =
   | ({ type: 'subvert' | 'collapse' } & At)
   | ({ type: 'zone' | 'well' | 'flak'; radius: number } & At)
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
-  | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number; /** The asteroids that a broken one leaves. */ pieces?: number[] } & At)
+  | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number; /** The asteroids that a broken one leaves. */ pieces?: number[]; /** How an asteroid was going, for its splinters. */ vx?: number; vy?: number } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
   | { type: 'beam'; x: number; y: number; angle: Radians; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string }
   | { type: 'decloak' | 'tether' | 'snap' | 'ram'; id: number; x: number; y: number }
