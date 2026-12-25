@@ -2,7 +2,7 @@
 // mode, the seats of a melee and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it or it is a target, and how well the computer does. Read and written
 // here; the MatchFlow (match-flow.ts) and the Game (main.ts) say when, and check them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
-// Also the player's name, the best runs of the gauntlet and of the last days' daily runs, whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
+// Also the player's name, the best runs of the gauntlet and of the last days' daily runs, what is set on the Settings page, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
 // and the room that a host whose page reloads for an update opens again.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
@@ -17,9 +17,12 @@ import { isMode, type Mode } from './modes.ts';
 import { cleanName } from './player-name.ts';
 import { parseList } from './saved-list.ts';
 import type { PlayerPick } from './match-flow.ts';
+import type { Settings } from './settings.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
+const SETTINGS_KEY = 'kirbyMelee.settings';
+/** Where the camera shake was kept (on / off) before there was a Settings page. */
 const SHAKE_KEY = 'kirbyMelee.cameraShake';
 const VISITED_KEY = 'kirbyMelee.visited';
 const NAME_KEY = 'kirbyMelee.name';
@@ -99,13 +102,17 @@ export function saveDayRun(day: number, run: RunRecord, known: readonly DayRuns[
 }
 const withAll = (runs: readonly RunRecord[], last?: RunRecord): RunRecord[] => [...runs, ...(last ? [last] : [])].reduce<RunRecord[]>(withRun, []);
 
-/** Whether the camera shakes, as last picked on the pause screen, or null if it never was. */
-export function loadCameraShake(): boolean | null {
-  const saved = read(SHAKE_KEY);
-  return saved === 'on' ? true : saved === 'off' ? false : null;
+/** What the player has set on the Settings page. */
+export function loadSettings(): Partial<Settings> {
+  let saved: any;
+  try { saved = JSON.parse(read(SETTINGS_KEY) ?? 'null'); } catch { saved = null; }
+  const shake = read(SHAKE_KEY), out: Partial<Settings> = shake === 'on' || shake === 'off' ? { cameraShake: shake === 'on' } : {};
+  for (const key of ['cameraShake', 'frameRate', 'shipGauges', 'gravityRings', 'wayOut', 'roasts'] as const) if (typeof saved?.[key] === 'boolean') out[key] = saved[key];
+  if (['auto', 'high', 'low'].includes(saved?.detail)) out.detail = saved.detail;
+  return out;
 }
 
-export function saveCameraShake(on: boolean): void { write(SHAKE_KEY, on ? 'on' : 'off'); }
+export function saveSettings(set: Partial<Settings>): void { write(SETTINGS_KEY, JSON.stringify(set)); }
 
 /** Has this browser's player closed the "Add to Home Screen" hint? */
 export const homeHintClosed = (): boolean => read(HOME_HINT_KEY) === 'closed';

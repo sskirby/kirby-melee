@@ -24,6 +24,7 @@
 // one '*' ('config/ships/*.json'). Steps that find nothing to change do nothing.
 
 import type { Json, TweakFiles } from './types.ts';
+import type { Settings } from './settings.ts';
 
 /** The recipe config/sound.json had as "flame" until it was removed. */
 const FLAME_SOUND = {
@@ -260,6 +261,16 @@ export const MIGRATIONS: Migration[] = [
       for (const field of Object.keys(gun)) if (!both.includes(field)) m.drop(file, `primary.${field}`, field === 'look' || field === 'sound' ? 'its beam is held on now, and has the look and sound of one' : 'its beam is held on now: tweak primary.damagePerSecond and primary.drainPerSecond instead');
     },
   },
+  {
+    note: 'the arcs around ships, the gravity rings, the way-out arrow and the roasts are switched on and off on the Settings page, each player for themselves',
+    run: (m) => {
+      const game = 'config/game.json';
+      m.toSetting(game, 'render.showShipGauges', 'shipGauges');
+      m.toSetting(game, 'render.showGravityRings', 'gravityRings');
+      m.toSetting(game, 'render.showWayOut', 'wayOut');
+      m.toSetting(game, 'roasts.enabled', 'roasts');
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -302,6 +313,8 @@ function matcher(pattern: string): (path: string) => boolean {
 export class Migrator {
   files: TweakFiles;
   warn: (message: string) => void;
+  /** What moved out of the config to the player's own settings. */
+  settings: Partial<Settings> = {};
 
   constructor(files: TweakFiles, warn: (message: string) => void) {
     this.files = files;
@@ -355,6 +368,13 @@ export class Migrator {
     }
   }
 
+  /** Move a switch to the player's own settings (src/settings.ts). One that was removed was as the game ships it. */
+  toSetting(path: string, field: string, name: { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings]): void {
+    const v = takeAt(this.files[path], split(field));
+    if (typeof v === 'boolean') this.settings[name] = v;
+    if (isObj(this.files[path]) && !Object.keys(this.files[path]).length) delete this.files[path];
+  }
+
   renameFile(from: string, to: string): void {
     if (!(from in this.files)) return;
     this.files[to] = this.files[from];
@@ -367,6 +387,8 @@ export interface MigrateResult {
   version: number;
   warnings: string[];
   changed: boolean;
+  /** What the tweaks said about things that are the player's own settings now. */
+  settings: Partial<Settings>;
   /** Made by a newer build than this one. */
   newer?: boolean;
 }
@@ -377,17 +399,20 @@ export function migrateTweaks(files: TweakFiles | null | undefined, version = 1,
   const warnings: string[] = [];
   if (!Number.isInteger(version) || version < 1) version = 1;
   if (version > current) {
-    return { files: {}, version: current, warnings: ['Your saved config tweaks come from a newer version of the game, so they are off. Reload once the game updates.'], changed: false, newer: true };
+    return { files: {}, version: current, warnings: ['Your saved config tweaks come from a newer version of the game, so they are off. Reload once the game updates.'], changed: false, settings: {}, newer: true };
   }
   const out = structuredClone(files ?? {});
+  let settings: Partial<Settings> = {};
   for (let v = version; v < current; v++) {
     const step = migrations[v - 1];
     try {
-      step.run(new Migrator(out, (w) => warnings.push(w)));
+      const m = new Migrator(out, (w) => warnings.push(w));
+      step.run(m);
+      settings = { ...settings, ...m.settings };
     } catch (e) {
       // A migration that can't cope with what it found: drop everything rather than load a half-converted mess.
-      return { files: {}, version: current, warnings: [`Your config tweaks couldn't be updated to the new config format (${step.note}: ${(e as Error).message}), so they were removed.`], changed: true };
+      return { files: {}, version: current, warnings: [`Your config tweaks couldn't be updated to the new config format (${step.note}: ${(e as Error).message}), so they were removed.`], changed: true, settings: {} };
     }
   }
-  return { files: out, version: current, warnings, changed: version !== current };
+  return { files: out, version: current, warnings, changed: version !== current, settings };
 }

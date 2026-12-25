@@ -560,8 +560,12 @@ test('the arrow goes when nobody steers the ship any more, and at once when the 
 });
 
 test('the arrow can be turned off', async () => {
-  const { later } = await sinking({ 'config/game.json': { render: { showWayOut: false } } });
+  const { k, later } = await sinking();
+  assert.ok(later()[0]);
+  k.changeSetting('wayOut', false);
   assert.deepEqual(later(), [null, null]);
+  k.changeSetting('wayOut', true);
+  assert.ok(later()[0]);
 });
 
 test('the gauges show each ship\'s crew and energy, and a cloaked ship\'s are no brighter than its ring', async () => {
@@ -582,7 +586,7 @@ test('the gauges show each ship\'s crew and energy, and a cloaked ship\'s are no
   }
 });
 
-test('the gauges are half as thick as the player ring, the same for every ship, and there only if the config says so', async () => {
+test('the gauges are half as thick as the player ring, the same for every ship, and there only if the player wants them', async () => {
   const { k, w, r } = await fighting(['red_marlin', 'bastion_carrier'], 5);
   k.tick(1 / 60);
   const [a, b] = w.ships.map((s) => {
@@ -592,10 +596,44 @@ test('the gauges are half as thick as the player ring, the same for every ship, 
   });
   near(a, b, 1e-6);
 
-  const { game: without } = await openGame({ tweaks: { 'config/game.json': { render: { showShipGauges: false } } } });
-  const { ships } = fight(without, ['red_marlin', 'bastion_carrier'], 5);
-  without.tick(1 / 60);
-  assert.deepEqual(ships.map((s) => !!without.renderer.shipView(s.id)!.model.gauges), [false, false]);
+  const seen = () => { k.tick(1 / 60); return w.ships.map((s) => r.shipView(s.id)!.model.gauges!.mesh.visible); };
+  assert.deepEqual(seen(), [true, true]);
+  k.changeSetting('shipGauges', false);
+  assert.deepEqual(seen(), [false, false]);
+});
+
+test('the rings that hint at gravity show at once, or not, as the player wants', async () => {
+  const { k, r } = await fighting(['red_marlin', 'bastion_carrier'], 5);
+  k.tick(1 / 60);
+  const { gravityRings } = r.centralBody!;
+  assert.ok(gravityRings.children.length > 0);
+  assert.equal(gravityRings.visible, true);
+  k.changeSetting('gravityRings', false);
+  k.tick(1 / 60);
+  assert.equal(gravityRings.visible, false);
+  assert.equal(r.centralBody!.slingRing!.visible, true, 'the slingshot zone is a rule: its ring stays');
+});
+
+test('another detail in the middle of a paused fight is drawn at once, and the fight goes on as it was', async () => {
+  const { k, w, r } = await fighting(['red_marlin', 'bastion_carrier'], 5);
+  play(k, 5);
+  k.togglePause();
+  k.tick(1 / 60);
+  assert.equal(r.lowPower, false);
+  const { gl } = r, seats = [...r.ownSeats], theme = r.theme;
+  k.changeSetting('detail', 'low');
+  assert.notEqual(k.renderer, r);
+  assert.deepEqual([k.renderer.lowPower, k.renderer.gl === gl, [...k.renderer.ownSeats], k.renderer.theme === theme], [true, true, seats, true]);
+  k.tick(1 / 60);
+  assert.ok(w.ships.every((s) => k.renderer.shipView(s.id)!.obj.visible));
+  const now = k.renderer;
+  k.changeSetting('detail', 'low');
+  k.changeSetting('wayOut', false);
+  assert.equal(k.renderer, now, 'nothing else needs a new one');
+  k.togglePause();
+  const { time } = w;
+  play(k, 5);
+  assert.deepEqual([k.world === w, w.time > time], [true, true]);
 });
 
 test('pressing an ability without the energy blinks the energy arc of a ship flown here, not the computer\'s', async () => {

@@ -4,6 +4,7 @@ import { plainPictures } from './fakes/painter.ts';
 import type { Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 
+type Box = { x: number; y: number; width: number; height: number };
 const tick = (page: Page) => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.tick(1 / 60); });
 const screen = (page: Page) => page.locator('#how-to-play');
 
@@ -137,12 +138,12 @@ test('the icons of the power-ups are those they have in a fight', async ({ page 
   await noReflections(page);
   await page.setViewportSize({ width: 400, height: 300 });
   await openGame(page, { query: '?quality=low' });
-  await page.evaluate(() => window.kirbyMelee.showHowToPlay(true));
+  await page.evaluate(() => window.kirbyMelee.openSidePage('howToPlay'));
   const icons = await screen(page).locator('svg[data-emblem]').evaluateAll((all) => all.map((svg) => [svg.getAttribute('data-emblem')!, svg.querySelector('path')!.getAttribute('d')!] as const));
   expect(new Set(icons.map(([name]) => name)).size).toBe(5);
   const wrong = await page.evaluate(async (icons) => {
     const k = window.kirbyMelee, { powerUps } = k.config.game;
-    k.showHowToPlay(false);
+    k.openSidePage(null);
     k.startMatch({ humans: [true, true], seed: 5 });
     const w = k.world!, copy = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!, out: string[] = [];
     // One by one in the middle of the screen, and 60 units of the arena from top to bottom.
@@ -223,10 +224,10 @@ const inStrip = (page: Page) => page.evaluate(() => {
 
 test('where it scrolls, no text shows under or around the way back, nor does the online status bar cover it', async ({ page }) => {
   await openGame(page);
-  await page.evaluate(() => window.kirbyMelee.showHowToPlay(true));
+  await page.evaluate(() => window.kirbyMelee.openSidePage('howToPlay'));
   expect((await inStrip(page)).filled, 'nothing to hide').toBe(false);
   for (const online of [false, true]) {
-    if (online) await page.evaluate(() => { const k = window.kirbyMelee; k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'); k.showHowToPlay(true); });
+    if (online) await page.evaluate(() => { const k = window.kirbyMelee; k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'); k.openSidePage('howToPlay'); });
     for (const [width, height] of [[1000, 500], [800, 600], [640, 400]]) {
       await page.setViewportSize({ width, height });
       for (const top of [0, 9999]) {
@@ -242,7 +243,7 @@ test('where it scrolls, no text shows under or around the way back, nor does the
   }
 });
 
-test('the button is in the corner, clear of the rest of the menu, and long key names stay on the screen', async ({ page }) => {
+test('the button is in the corner with the one for the settings, both clear of the rest of the menu, and long key names stay on the screen', async ({ page }) => {
   const side = { thrust: 'BracketLeft', down: 'BracketRight', left: 'NumpadDivide', right: 'NumpadSubtract', primary: 'MediaTrackPrevious', secondary: 'MediaTrackNext' };
   await openGame(page, { tweaks: { 'config/controls.json': { players: [side, side] } } });
   await expect(page.locator('#hazard-level')).toHaveAttribute('title', /High brings more asteroids/);
@@ -251,9 +252,12 @@ test('the button is in the corner, clear of the rest of the menu, and long key n
     await page.setViewportSize({ width, height });
     const how = (await page.locator('#btn-how').boundingBox())!;
     expect([how.x, how.y], `${width}x${height}`).toEqual([12, 12]);
+    const set = (await page.locator('#btn-settings').boundingBox())!;
+    const isApart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+    expect(isApart(how, set), `${width}x${height}: the two`).toBe(true);
     for (const sel of ['#menu h1', '#mode-tabs', '#sound-toggle', '.picked-sheet.p0']) {
       const el = page.locator(sel), other = await el.count() ? await el.boundingBox() : null; // (no card in a narrow window)
-      const apart = !other || how.x + how.width <= other.x || other.x + other.width <= how.x || how.y + how.height <= other.y || other.y + other.height <= how.y;
+      const apart = !other || [how, set].every((b) => isApart(b, other));
       expect(apart, `${width}x${height}: ${sel}`).toBe(true);
     }
     if (width >= 960) await expect(page.locator('.picked-sheet.p0')).toBeInViewport({ ratio: 1 });

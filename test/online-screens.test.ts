@@ -53,7 +53,7 @@ test('How to play, opened the moment a guest pauses, stays up as the pause reach
   p.press('Escape');
   assert.equal(game.onlinePaused, true);
   assert.equal(r.host.onlinePaused, false, 'not there yet');
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   r.run(20);
   assert.equal(r.host.onlinePaused, true);
   assert.equal(p.shows('how-to-play'), true);
@@ -89,7 +89,7 @@ for (const [me, [seat, sit]] of SEATS.entries()) test(`a duel on the ${seat}'s s
   r.run(20);
   assert.equal(them.onlinePaused, true);
   assert.match(p.text('pause'), /You paused/);
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   assert.match(p.text('how-to-play'), /Online, use either set/);
   const frozen = game.world!.ships.map((s) => s.x);
   r.run(20);
@@ -341,7 +341,7 @@ test('who reads How to play in a pause is told that the other has gone silent, a
   const { p, r } = await dueling(hosting), { game } = p;
   p.press('Escape');
   r.run(20);
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   assert.equal(p.shows('net-wait'), false);
   alone(p, 3.5);
   game.online!.heard = performance.now() - 5000;
@@ -923,7 +923,7 @@ test('someone who opens How to play is not ready any more, and it closes as a ma
   k.picks[0].ready = true;
   k.render();
   sent.length = 0;
-  k.showHowToPlay(true);
+  k.openSidePage('howToPlay');
   assert.equal(k.picks[0].ready, false);
   assert.ok(sent.length > 0, 'the other player is told');
   assert.match(p.text('how-to-play'), /either set/);

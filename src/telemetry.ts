@@ -21,6 +21,7 @@
 import { RELEASE } from './release.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { ConfigError } from './schema.ts';
+import { lowDetail } from './settings.ts';
 import { SENTRY_DSN } from './sentry-dsn.ts';
 
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
@@ -74,10 +75,8 @@ export function startTelemetry(): void {
   window.addEventListener('unhandledrejection', keepEarlyRejection);
 }
 
-/** The draw quality this device gets: the same rule as drawSettings in render.ts. */
-function deviceQuality(): string {
-  return new URLSearchParams(location.search).get('quality') ?? (matchMedia('(pointer: coarse)').matches ? 'low' : 'high');
-}
+/** The draw quality this device gets. */
+const deviceQuality = (): string => (lowDetail() ? 'low' : 'high');
 
 let loading: Promise<void> | null = null;
 

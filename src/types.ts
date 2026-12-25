@@ -407,7 +407,6 @@ export interface GameConfig {
      * @maximum 100000
      */
     starCount: number;
-    showGravityRings: boolean;
     /** @minItems 2 */
     playerColors: Color[];
     teamColors: {
@@ -417,8 +416,6 @@ export interface GameConfig {
       orange: Color[];
     };
     showPlayerRings: boolean;
-    showShipGauges: boolean;
-    showWayOut: boolean;
     /** Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off. */
     startHighlightSeconds: number;
     camera: CameraConfig;
@@ -448,7 +445,6 @@ export interface QualityConfig {
 
 /** game.json "roasts": end-of-round jokes about a ship that crashed itself to death (src/roast.ts). */
 export interface RoastsConfig {
-  enabled: boolean;
   /** Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half. */
   topSpeedFraction: number;
   /** Lines for crashing into the central body / an asteroid. {ship}, {body} and {speed} are filled in. */

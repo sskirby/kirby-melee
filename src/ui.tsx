@@ -28,7 +28,8 @@ import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen, homeScreenSteps } from './screen.ts';
-import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.ts';
+import { settings } from './settings.ts';
+import { GearIcon, SettingsGear, SettingsPage, VolumeSlider } from './settings-ui.tsx';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
@@ -121,8 +122,8 @@ export function App({ g }: GameProps) {
       {g.practice && ov === null && <PracticeBar g={g} />}
       {/* (It would lie over the pause menu and the result.) */}
       {((ov === null && !g.onlinePaused) || ov === 'replay') && <EdgePointers g={g} />}
-      {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
-      {(ov === 'pause' || g.onlinePaused) && (g.howToPlay ? <HowToPlay g={g} wait={g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Pause g={g} />)}
+      {ov === 'menu' && (g.sidePage ? <SidePages g={g} /> : <Menu g={g} />)}
+      {(ov === 'pause' || g.onlinePaused) && (g.sidePage ? <SidePages g={g} wait={g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Pause g={g} />)}
       {ov === 'over' && <Over g={g} />}
       {ov === 'replay' && <ReplayBar g={g} />}
       {ov === 'stopped' && <Stopped g={g} />}
@@ -140,11 +141,15 @@ export function App({ g }: GameProps) {
           <span className="whitespace-pre-line">{g.toastText}</span>
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
-      {g.sound.status !== 'off' && <SoundToggle g={g} />}
+      <div className="absolute right-3 bottom-3 z-5 flex items-end gap-1.5">
+        {g.sound.status !== 'off' && <SoundToggle g={g} />}
+        {/* Outermost, so that it stays put as the first touch, which may be on it, turns "Tap for sound" into just the speaker. */}
+        {ov === 'menu' && !g.sidePage && <SettingsGear g={g} />}
+      </div>
       <ShipCards g={g} />
       {flying && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
-      {g.fps.on && <div id="fps" className="pointer-events-none fixed top-16 left-1/2 z-30 -translate-x-1/2 font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]"></div>}
+      {settings().frameRate && <div id="fps" className="pointer-events-none fixed top-16 left-1/2 z-30 -translate-x-1/2 font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]"></div>}
     </>
   );
 }
@@ -220,7 +225,7 @@ function waitNews(g: Game): { wait: string; end: string; box: string } {
 /** What the screen that is up says first. */
 function screenNews(g: Game): string {
   if (g.practice && g.overlay === null) return `You fly the ${g.flownBy(0)?.name}.`;
-  if (g.howToPlay) return 'How to play.';
+  if (g.sidePage) return g.sidePage === 'settings' ? 'Settings.' : 'How to play.';
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
@@ -273,7 +278,7 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
     {row && g.online?.theirAway && !g.spectating && <div className="text-base font-normal">You can go on once they are back.</div>}
     <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
       {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
-      {g.online?.mayStopWaiting && <HoldButton g={g} action="stopWaiting" hotkey={g.howToPlay ? undefined /* there Esc goes back */ : 'Esc'} id="btn-stop-waiting" className="pointer-events-auto text-base font-normal">Stop waiting</HoldButton>}
+      {g.online?.mayStopWaiting && <HoldButton g={g} action="stopWaiting" hotkey={g.sidePage ? undefined /* there Esc goes back */ : 'Esc'} id="btn-stop-waiting" className="pointer-events-auto text-base font-normal">Stop waiting</HoldButton>}
       {/* No pause gets through to an opponent gone quiet, so by touch this is the way out. Not at a mere hiccup: a thumb may be coming down there. */}
       {leave && !g.waitMenu /* which has its own */ && g.online?.longStalled && <Button id="btn-wait-leave" className="pointer-events-auto text-base font-normal" onClick={() => g.leaveOnline()}>Leave</Button>}
     </div>
@@ -283,6 +288,9 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
         <Button id="btn-wait-leave" selected={g.pauseChoice === 1} onClick={() => g.quitMatch()}>Leave online game</Button>
       </div>)}
   </div>);
+
+/** What Game.sidePage says. `wait`: as SidePage takes it. */
+const SidePages = ({ g, wait }: GameProps & { wait?: ReactNode }) => (g.sidePage === 'settings' ? <SettingsPage g={g} wait={wait} /> : <HowToPlay g={g} wait={wait} />);
 
 /** Leave online play, or go back to the menu offline: what Quit means on every screen. */
 const offlineOnline = <T,>(g: Game, offline: T, online: T): T => (g.online ? online : offline);
@@ -301,7 +309,11 @@ function Menu({ g }: GameProps) {
   const note = tweaksNote(g);
   return (
     <Overlay id="menu" dim="dark" bar={!!g.online} dense>
-      <HowToPlayButton g={g} />
+      <div className="absolute top-3 left-3 flex gap-2 max-[560px]:gap-1 phone:top-1.5 phone:left-2">
+        <HowToPlayButton g={g} />
+        {/* (Its word goes where the logo needs the room. A phone has a gear beside the speaker instead.) */}
+        <Button id="btn-settings" aria-label="Settings" title="Settings" className="flex items-center gap-1.5 max-[1000px]:px-2 phone:[display:none]" onClick={() => g.openSidePage('settings')}><GearIcon className="size-5" /><span className="max-[1000px]:[display:none]">Settings</span></Button>
+      </div>
       {/* On a phone the name, the switches and the full-screen button share one row, beside the How to play button. */}
       <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[850px]:gap-2 phone:pr-2 phone:pl-13 phone:max-[660px]:[&_button]:text-xs">
         <Logo />
@@ -380,7 +392,7 @@ const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.sp
 
 /** In the menu's top left corner, and pointed out to someone who has never been here. Where the corner has little room, as on a phone, it is a question mark. */
 const HowToPlayButton = ({ g }: GameProps) => (
-  <Button id="btn-how" className={cx('absolute top-3 left-3 phone:top-1.5 phone:left-2 phone:w-9 phone:px-0', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
+  <Button id="btn-how" className={cx('phone:w-9 phone:px-0', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.openSidePage('howToPlay')}>
     {g.newHere && <span className="max-[860px]:[display:none] phone:[display:none]">New here? </span>}
     <span className="max-[700px]:sr-only phone:sr-only">How to play</span><span aria-hidden="true" className="[display:none] max-[700px]:inline phone:inline">?</span>
   </Button>);
@@ -782,23 +794,13 @@ function PauseMenu({ g }: GameProps) {
       <div className={g.touchUi ? 'grid grid-cols-[1fr_auto_1fr] items-center gap-3' : 'flex gap-3'}>
         <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{g.gauntlet ? 'End the run' : g.campaign ? 'Leave the battle' : offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
         {/* The keys are there, among the rest. */}
-        <Button id="btn-pause-how" className="col-start-1 row-start-1 whitespace-nowrap" onClick={() => g.showHowToPlay(true)}>How to play</Button>
-        <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
+        <Button id="btn-pause-how" className="col-start-1 row-start-1 whitespace-nowrap" onClick={() => g.openSidePage('howToPlay')}>How to play</Button>
+        <Button id="btn-pause-settings" className="col-start-3 row-start-1 justify-self-start" onClick={() => g.openSidePage('settings')}>Settings</Button>
       </div>
+      {g.touchUi && document.fullscreenEnabled && <div className="h-9"><FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton></div>}
       <HomeScreenHint g={g} />
-      <ShakeSwitch />
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
     </>);
-}
-
-/** Whether explosions shake the camera. */
-function ShakeSwitch() {
-  const on = useSyncExternalStore(watchCameraShake, cameraShakes, cameraShakes);
-  return (
-    <SwitchRow id="camera-shake" label="Camera shake" className="[&_button]:py-1 [&_button]:text-xs">
-      <SwitchButton pressed={on} onClick={() => setCameraShake(true)}>On</SwitchButton>
-      <SwitchButton pressed={!on} onClick={() => setCameraShake(false)}>Off</SwitchButton>
-    </SwitchRow>);
 }
 
 /** The labels of the keys that do `action` for player i's ship. Online, either set of keys flies your own ship; offline, each player has their own. */
@@ -1014,7 +1016,7 @@ function Between({ g }: GameProps) {
 }
 
 /** A joke about each ship of the duel that just ended that crashed itself to death (src/roast.ts). */
-const roastLines = (g: Game): string[] => (g.world ? roasts(g.world, g.config.game.roasts) : []);
+const roastLines = (g: Game): string[] => (g.world && settings().roasts ? roasts(g.world, g.config.game.roasts) : []);
 function Roasts({ g }: GameProps) {
   return <>{roastLines(g).map((line, i) => <Note key={i} className="roast max-w-[560px] text-center italic">{line}</Note>)}</>;
 }
@@ -1268,16 +1270,6 @@ function AbilityLabel({ g, i, slot, ship, right }: PlayerProps & { slot: Slot; s
     </div>);
 }
 
-/** The volume, from silent to as loud as the config allows, with its percentage. */
-function VolumeSlider({ g }: GameProps) {
-  const volume = g.sound.muted ? 0 : g.sound.volume;
-  return (
-    <span className="flex items-center gap-2">
-      <Slider aria-label="Volume" className="w-32" value={volume} onChange={(v) => g.sound.setVolume(v)} onStart={() => g.sound.startVolume()} onSettle={() => g.sound.settleVolume()} />
-      <span className="volume w-9 text-right text-xs">{Math.round(volume * 100)}%</span>
-    </span>);
-}
-
 /** Milliseconds to wait for the click of a press that has lifted. */
 const CLICK_WAIT = 400;
 
@@ -1327,7 +1319,7 @@ function SoundToggle({ g }: GameProps) {
     if (g.sound.ready || g.sound.muted) g.sound.toggleMute();
   };
   return (
-    <div ref={box} className="group absolute right-3 bottom-3 z-5">
+    <div ref={box} className="group relative">
       <Button id="sound-toggle" title={st === 'muted' ? `Sound is muted: click to unmute${muteKey}` : `Click to mute${muteKey}`}
               className={cx('flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
                             st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
@@ -1338,7 +1330,8 @@ function SoundToggle({ g }: GameProps) {
             ? <path d="M16 9l6 6M22 9l-6 6" />
             : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
         </svg>
-        <span>{label}</span>
+        {/* (The smallest phones have no room for the words and the gear beside it.) */}
+        <span className="phone:max-[600px]:sr-only">{label}</span>
       </Button>
       {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
       {/* (Enter presses nothing on a slider, so on the pause screen it is the menu's: to go on, not to quit.) */}
@@ -1437,7 +1430,7 @@ function ShipCards({ g }: GameProps) {
   // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.
   useLayoutEffect(() => { if (hover && (!hover.el.isConnected || hover.el.dataset.tipShip !== hover.id)) hide(); });
   const roomy = useRoomForCards();
-  const picking = roomy && !g.touchUi && g.overlay === 'menu' && !g.howToPlay && !g.withTeams && g.mode !== 'campaign';
+  const picking = roomy && !g.touchUi && g.overlay === 'menu' && !g.sidePage && !g.withTeams && g.mode !== 'campaign';
   const hovered = picking && hover ? Number(hover.el.closest<HTMLElement>('.player')?.dataset.player) : null;
   const sheets = picking ? g.picks.slice(0, g.mode === 'gauntlet' ? 1 : 2).map((p, i) => ({ i, s: g.shipById(i === hovered && hover ? hover.id : g.mode === 'gauntlet' && g.today ? g.todaysShips?.ship.id ?? '' : p.ship) })) : [];
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.

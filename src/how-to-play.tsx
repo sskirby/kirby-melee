@@ -2,13 +2,14 @@
 // It says how the shipped config plays, apart from the keys and the power-ups, which are the ones in use. The README's
 // opening and Controls sections say the same at more length: keep the two in step.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './input.ts';
 import { hasHazard, MINIATURE, type MiniatureHazard } from './miniature.ts';
 import { PowerUpIcon } from './power-up-ui.tsx';
 import { powerUpEffect } from './power-up-words.ts';
-import { BAR_BUTTON, Button, cx, Overlay, playerColor, Title } from './ui-kit.tsx';
+import { SidePage } from './side-page.tsx';
+import { cx, playerColor } from './ui-kit.tsx';
 import type { Game } from './main.ts';
 
 /** What the menu's Hazards switch does (src/hazard-level.ts). */
@@ -47,28 +48,8 @@ function HazardPicture({ g, of }: { g: Game; of: MiniatureHazard }) {
 
 /** `wait`: over a pause online, why the match stands still, in place of the title and always in view. */
 export function HowToPlay({ g, wait }: { g: Game; wait?: ReactNode }) {
-  // For the keyboard. (Not autoFocus, which would scroll a small window down to where the button belongs.)
-  const back = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { back.current?.focus({ preventScroll: true }); }, []);
-  // The arrows are a player's keys, so the browser leaves them to the game: scroll with them here.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const way = { ArrowUp: -1, ArrowDown: 1 }[e.key];
-      if (!way) return;
-      e.preventDefault();
-      back.current?.closest('#how-to-play')?.scrollBy(0, way * 40);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-  // Only in a window that scrolls does the button need something behind it.
-  const [scrolls, setScrolls] = useState(false);
-  const measure = () => { const el = back.current?.closest('#how-to-play'); if (el) setScrolls(el.scrollHeight > el.clientHeight); };
-  useLayoutEffect(measure);
-  useEffect(() => { window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure); }, []);
   return (
-    <Overlay id="how-to-play" dim="dark" bar={!!g.online} dense>
-      <div className={cx('relative', !!wait && 'sticky top-0 z-1 min-h-28 w-full shrink-0 bg-veil/90')}><div className={cx(!!wait && 'invisible')}><Title>How to play</Title></div>{wait}</div>
+    <SidePage g={g} id="how-to-play" title="How to play" closeId="btn-how-close" wait={wait}>
       {/* No cell is left empty, in two columns or four. In four, the power-ups fill the last one from top to bottom. */}
       <div className="grid w-[1310px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[900px]:grid-cols-4 phone:gap-2">
         <Topic title="Goal" className="min-[900px]:col-span-2"><p>Take the other ship's crew down to zero, and it explodes. Crew doesn't grow back. Alone? Try the <b>Gauntlet</b> or <b>Campaign</b>. To learn a ship, make Player 2 a <b>Target</b>.</p></Topic>
@@ -99,11 +80,7 @@ export function HowToPlay({ g, wait }: { g: Game; wait?: ReactNode }) {
           <p>{CAMPAIGN_HELP}</p>
         </Topic>
       </div>
-      {/* Always in view, however far a small window has to scroll. It reaches down over the overlay's own padding, so that no text shows under it. */}
-      <div className={cx('sticky z-1 flex w-full shrink-0 justify-center', g.online ? '-bottom-14 -mb-14 pb-14' : '-bottom-3 -mb-3 pb-3 phone:-bottom-1.5 phone:-mb-1.5 phone:pb-1.5', scrolls && 'bg-veil/90')}>
-        <Button id="btn-how-close" big ref={back} className={BAR_BUTTON} onClick={() => g.showHowToPlay(false)}>{g.overlay === 'menu' ? 'Back to the menu' : 'Back'} {!g.touchUi && <small>(Esc)</small>}</Button>
-      </div>
-    </Overlay>);
+    </SidePage>);
 }
 
 /** Every power-up there can be: its picture, and exactly what it does. */

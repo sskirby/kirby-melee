@@ -185,8 +185,8 @@ export abstract class MatchFlow {
   gauntletChoice = 0;
   /** The screen that is up. */
   overlay: Overlay = 'menu';
-  /** The How to play screen is up, in place of the menu or the pause screen (`overlay` stays as it was). */
-  howToPlay = false;
+  /** This is up in place of the menu or the pause screen (`overlay` stays as it was). */
+  sidePage: 'howToPlay' | 'settings' | null = null;
   /** The connection to the other browser, while playing online. */
   online: OnlineSession | null = null;
   /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom), nor any key for `parted`. The dialog takes no focus then either. */
@@ -855,16 +855,16 @@ export abstract class MatchFlow {
   }
 
   setOverlay(name: Overlay): void {
-    if (name !== 'menu' || this.overlay !== 'menu') this.howToPlay = false; // (the host's new tweaks, or the other player leaving, close it under no one who reads it)
+    if (name !== 'menu' || this.overlay !== 'menu') this.sidePage = null; // (the host's new tweaks, or the other player leaving, close it under no one who reads it)
     this.overlay = name;
     this.render();
   }
 
-  /** Open the How to play screen from the menu or a pause, or go back. Online no match starts under someone reading it: they are not ready until they say so again. */
-  showHowToPlay(on: boolean): void {
-    if (on && this.overlay !== 'menu' && this.overlay !== 'pause' && !this.onlinePaused) return;
-    this.howToPlay = on;
-    if (on) {
+  /** Open How to play or the settings from the menu or a pause, or go back (null). Online no match starts under someone reading: they are not ready until they say so again. */
+  openSidePage(page: MatchFlow['sidePage']): void {
+    if (page && this.overlay !== 'menu' && this.overlay !== 'pause' && !this.onlinePaused) return;
+    this.sidePage = page;
+    if (page) {
       const mine = this.online && this.picks[this.online.me]; // (a spectator has none)
       if (mine?.ready) { mine.ready = false; this.online!.sendPick(); }
     }

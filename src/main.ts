@@ -9,6 +9,7 @@ import { ConfigEditor, type ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
 import { Renderer, type Gpu } from './render.ts';
+import { lowDetail, setSetting, settings, type Settings } from './settings.ts';
 import { Miniature, type MiniatureHazard } from './miniature.ts';
 import { HOLD_SECONDS, Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
@@ -124,8 +125,8 @@ export class Game extends MatchFlow {
   homeHint = needsHomeScreen() && !homeHintClosed();
   /** Keeps the screen lit for a host who waits and for spectators, who touch nothing. (Players do.) */
   screenLight = new ScreenLight();
-  /** ?fps in the address: show the frame rate (frames drawn in the last half second, per second). */
-  fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
+  /** The frame rate, for whoever has that on: frames drawn in the last half second, per second. */
+  fps = { frames: 0, since: 0, text: '' };
 
   /** `standIns`: for the unit tests, which have neither a GPU nor a page to draw on (test/bare-game.ts). */
   constructor(config: Config, tweaks: TweakInfo = {}, standIns?: { gpu: Gpu; ui: Ui; editor: (options: ConfigEditorOptions) => ConfigEditor }) {
@@ -236,9 +237,22 @@ export class Game extends MatchFlow {
     this.render();
   }
 
-  showHowToPlay(on: boolean): void {
-    if (on) this.newHere = false;
-    super.showHowToPlay(on);
+  openSidePage(page: Game['sidePage']): void {
+    if (page === 'howToPlay') this.newHere = false;
+    super.openSidePage(page);
+  }
+
+  /** The player sets something on the Settings page. It counts at once. */
+  changeSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
+    setSetting(key, value);
+    // How finely to draw is settled as a renderer is made.
+    if (lowDetail() !== this.renderer.lowPower) {
+      this.renewRenderer();
+      const world = this.shown;
+      if (world) this.dressArena(world);
+      if (this.matchStats) this.matchStats.info.quality = this.renderer.lowPower ? 'low' : 'high';
+    }
+    this.render();
   }
 
   setOverlay(name: Overlay): void {
@@ -309,18 +323,27 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  /** The renderer is rebuilt because arena, central body and backdrop come from the game config; it keeps the GPU context. */
+  /** The renderer is rebuilt because arena, central body and backdrop come from the game config. */
   rulesChanged(): void {
-    const { game } = this.config;
     this.portraits.clear();
-    this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
+    this.renewRenderer();
+  }
+
+  /** A new renderer in place of this one, whose GPU context it keeps. */
+  private renewRenderer(): void {
+    this.renderer = new Renderer(this.renderer.canvas, this.config.game, this.renderer.handOver());
   }
 
   fightReady(world: World): void {
     this.renderer.reset();
+    this.dressArena(world);
+    this.sound.newFight(this.renderer.ownSeats);
+  }
+
+  /** Have the renderer show this world, with the camera on its ships. */
+  private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
     this.renderer.ownSeats = new Set(this.playersHere());
-    this.sound.newFight(this.renderer.ownSeats);
     this.renderer.updateCamera(world, 0, true);
   }
 
@@ -645,7 +668,7 @@ export class Game extends MatchFlow {
   // ---------------------------------------------------------------- HUD
 
   updateHud() {
-    if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
+    if (settings().frameRate) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
     this.updateTouchControls(); // (first: it measures the page, which is slow after a change to it)
     this.updateAbilityLabels();
@@ -733,8 +756,8 @@ export class Game extends MatchFlow {
     if (this.online) this.online.asleep += passed - dt;
     this.last = now;
     const f = this.fps;
-    if (f.on) f.frames++;
-    if (f.on && now - f.since >= 500) {
+    f.frames++;
+    if (now - f.since >= 500) {
       f.text = `${Math.round((f.frames * 1000) / (now - f.since))} fps`;
       f.frames = 0;
       f.since = now;
@@ -891,9 +914,9 @@ export class Game extends MatchFlow {
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
-    if (this.howToPlay) {
+    if (this.sidePage) {
       // Nor does anything here reach the picker or the pause behind it: Esc and Enter go back, and the mute key still mutes.
-      if (this.pausePressed() || this.keys.consumeEnter()) this.showHowToPlay(false);
+      if (this.pausePressed() || this.keys.consumeEnter()) this.openSidePage(null);
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }

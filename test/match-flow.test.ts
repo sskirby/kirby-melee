@@ -485,12 +485,12 @@ test('fire held through the countdown between duels still fires as the next one 
 test('How to play opens from the pause screen, and Esc goes back there and not to the fight', async () => {
   const p = await openGame(), { game } = p;
   game.startMatch({ seed: 1 });
-  game.showHowToPlay(true);
-  assert.equal(game.howToPlay, false, 'not over a fight that goes on');
+  game.openSidePage('howToPlay');
+  assert.equal(game.sidePage, null, 'not over a fight that goes on');
   p.press('Escape');
-  assert.deepEqual(p.buttons('pause').slice(0, 3), ['Resume (Esc)', 'Quit to menu', 'How to play'], 'as Tab goes through them');
+  assert.deepEqual(p.buttons('pause').slice(0, 4), ['Resume (Esc)', 'Quit to menu', 'How to play', 'Settings'], 'as Tab goes through them');
   game.newHere = true;
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   assert.equal(game.newHere, false, 'and the menu need not point it out any more');
   assert.deepEqual([p.shows('how-to-play'), p.shows('pause')], [true, false]);
   assert.match(p.text('how-to-play'), /A \/ D/);
@@ -498,11 +498,11 @@ test('How to play opens from the pause screen, and Esc goes back there and not t
   assert.match(p.text('announcer'), /How to play\./);
   p.press('KeyS'); // (moves nothing on the screen behind it)
   for (const back of ['Escape', 'Enter']) {
-    game.showHowToPlay(true);
+    game.openSidePage('howToPlay');
     p.press(back);
     assert.deepEqual([p.shows('how-to-play'), p.shows('pause'), game.state, game.pauseChoice], [false, true, 'paused', 0], back);
   }
-  game.showHowToPlay(true);
+  game.openSidePage('howToPlay');
   game.quitMatch();
   assert.deepEqual([p.shows('how-to-play'), p.shows('menu')], [false, true]);
 });

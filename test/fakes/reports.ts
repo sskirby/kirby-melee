@@ -24,7 +24,7 @@ registerHooks({
 // What the game uses of the page to report.
 Object.assign(globalThis, {
   location: new URL('http://localhost/?telemetry'),
-  window: new EventTarget(),
+  window: Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }) }),
   screen: { width: 1400, height: 900 },
   devicePixelRatio: 1,
   matchMedia: () => ({ matches: false }),
