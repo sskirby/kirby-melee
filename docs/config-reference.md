@@ -708,7 +708,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `ark.moves` | How many hexes it can go in a turn. |
 | `ark.sight` | How many hexes around it are uncovered. |
 | `ark.signals` | How many hexes away it notices that something is there, without seeing what. |
-| `ark.docks` | The most ships the fleet can have. |
+| `ark.docks` | How many ships the ark can build a fleet up to. A ship that joins it, or that comes back from a quest, comes along even without a dock. |
 | `ark.eachTurn` | What comes in every turn by itself, so that nobody is ever stuck. |
 | `ark.eachTurn.metal` | Metal. |
 | `ark.eachTurn.crew` | People who find their way to the ark. |
@@ -727,6 +727,53 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `raids.from` | It sends raiders with at least this much alarm. |
 | `raids.every` | How many turns there are from one raid to the next. |
 | `raids.by` | Who comes: the `id` of one of the places, one with `moves`. There are more of them the fuller the alarm is. |
+| `blueprints` | How the ark learns to build ships, and builds them better. |
+| `blueprints.scans` | How many ships of a kind have to be beaten before the ark can build it: each gives one scan. |
+| `blueprints.room` | How many improvements a blueprint has room for. |
+| `blueprints.choices` | How many improvements there are to choose from each time. |
+| `blueprints.upgrades` | The gauntlet's upgrades that a blueprint can get: the `id` of each (gauntlet.json upgrades[]). One that isn't there is never offered. |
+| `improvements` | More improvements, which only the campaign has. |
+| `improvements[].id` | A name for the game to tell it by: every improvement needs its own. |
+| `improvements[].name` | What it is called. |
+| `improvements[].icon` | Its picture, as an SVG path in a square 24 wide, as in gauntlet.json upgrades[].icon. |
+| `improvements[].description` | What the player reads about it. |
+| `improvements[].build` | What it takes to build a ship is multiplied by this. |
+| `improvements[].build.metal` | The metal. |
+| `improvements[].build.crew` | The crew. The ship still has all of its own. |
+| `improvements[].room` | How much of a blueprint's room it takes: other improvements take 1. |
+| `quests` | Short jobs for the ark, which calls on the map lead to (places[].options[].quest). |
+| `quests.carried` | How many the player can have at once. |
+| `quests.list` | The quests. Each comes up once in a campaign at most. |
+| `quests.list[].id` | A name for the game to tell it by: every quest needs its own. |
+| `quests.list[].name` | What it is called. |
+| `quests.list[].text` | What the player reads before taking it on. In all of a quest's texts and buttons (not in its name) {ship} is the ship it is about, and {place} the place that it weakens. |
+| `quests.list[].ship` | The ship it is about: the `id` of one, "new" for any that can't be built yet, or "lost" for the last one the fleet has lost. Without such a ship the quest doesn't come up, nor if a ship named here can be built already. None, if left out. |
+| `quests.list[].score` | [min, max] balance score of a "new" ship. Any, if left out. |
+| `quests.list[].turns` | How many turns there are for it. A ship that is lent has as long as it takes. |
+| `quests.list[].hunted` | Every patrol knows where the ark is until the quest is over. |
+| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `fight`, `lend` and `choose`. |
+| `quests.list[].steps[].text` | What the player reads while this step is next. |
+| `quests.list[].steps[].go` | Go to a hex, which is marked on the map. |
+| `quests.list[].steps[].go.distance` | [nearest, furthest] it is, in hexes from the ark. |
+| `quests.list[].steps[].fight` | Win a battle. |
+| `quests.list[].steps[].fight.name` | What the player reads on its button. |
+| `quests.list[].steps[].fight.guards` | Who has to be beaten. |
+| `quests.list[].steps[].fight.guards.chance` | How likely it is that they are there (0 to 1). Always, if left out. With nobody there the step is done without a battle. |
+| `quests.list[].steps[].fight.guards.ships` | [how many there are while nobody is alarmed, how many when the alarm is full]. |
+| `quests.list[].steps[].fight.guards.score` | [min, max] balance score of each. |
+| `quests.list[].steps[].fight.guards.skill` | How well computers fly them: "easy", "normal" or "hard". |
+| `quests.list[].steps[].fight.guards.hazards` | How many hazards and rocks the battle has: "low", "normal" or "high". |
+| `quests.list[].steps[].fight.ship` | The ship that the quest is about is one of those to beat. |
+| `quests.list[].steps[].fight.fly` | Who fights for the ark: only the "first" ship of the fleet, or only the "ship" that the quest is about. All of the fleet, if left out. |
+| `quests.list[].steps[].lend` | Lend a ship for this many turns. |
+| `quests.list[].steps[].choose` | Choose how the quest ends. This has to be the last step. |
+| `quests.list[].steps[].choose[].name` | What the player reads on its button. |
+| `quests.list[].steps[].choose[].text` | What the player reads about it. |
+| `quests.list[].steps[].choose[].gives` | What it brings, as `gives` of a quest. |
+| `quests.list[].steps[].choose[].gives.*` | See `gives` of a quest. |
+| `quests.list[].gives` | What it brings after the last step, if that isn't `choose`. |
+| `quests.list[].gives.*` | `metal`, `crew`, `blueprints` of ships that can't be built yet and `improvements`, as many as it says; with `ship` the ship that the quest is about joins the fleet; with `blueprint` that ship can be built, or another if it already can; `weakens` is how much of their crew the guards of the nearest place that can be held have in their next battle (0.5 is half); `alarm` is how much the alarm rises. |
+| `quests.list[].failed` | What the player reads if the time is up or the battle is lost. |
 | `dominion` | The ships the Dominion flies. |
 | `flagship` | The Dominion's flagship. Beating it wins the campaign. |
 | `flagship.ship` | The ship it is a stronger copy of. |
@@ -740,7 +787,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `flagship.escorts.hazards` | How many hazards the last battle has: "low", "normal" or "high". |
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
-| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks" or "patrol". |
+| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call" or "patrol". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
@@ -758,8 +805,10 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].gives` | What it brings, at once. |
 | `places[].options[].gives.metal` | Metal. |
 | `places[].options[].gives.crew` | People who come aboard the ark. |
-| `places[].options[].gives.blueprints` | Blueprints of ships that can't be built yet. Guards that were beaten give away their own first. |
+| `places[].options[].gives.blueprints` | Blueprints of ships that can't be built yet. Guards that were beaten give away their own first. (Scans of them come on top.) |
+| `places[].options[].gives.improvements` | Improvements for a blueprint. For each the player picks one of a few, and the blueprint that gets it. |
 | `places[].options[].holds` | The place is yours from then on, and brings `eachTurn`. Otherwise it is gone. |
+| `places[].options[].quest` | Take on one of the `quests`, a different one each time. It has no guards then, and takes none of the ark's time. |
 | `places[].eachTurn` | What the place brings every turn while you hold it. |
 | `places[].eachTurn.metal` | Metal. |
 | `places[].eachTurn.crew` | People who come aboard the ark. |

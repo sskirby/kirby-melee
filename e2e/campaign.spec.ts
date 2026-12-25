@@ -99,6 +99,28 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await expect.poll(() => dots(true), { timeout: 30_000 }).toBeGreaterThan(90);
   await expect.poll(() => dots(false), { timeout: 30_000 }).toBeLessThan(60);
 
+  // A research station has a picture.
+  await page.evaluate(() => { const g = window.kirbyMelee, { state, rules: { map: { width } } } = g.campaign!; state.places = [{ ...state.places[0], kind: 'station', name: '', row: 8, col: 4, goal: undefined, guards: [[]] }]; state.seen.push(8 * width + 4); g.render(); });
+  await expect.poll(async () => { await tick(page, 8); return light({ row: 8, col: 4 }); }, { timeout: 30_000 }).toBeGreaterThan(120);
+
+  // So have a call for help, and the hex that a quest is to be done at, whoever is there out of sight.
+  await page.evaluate(() => {
+    const g = window.kirbyMelee, { state } = g.campaign!;
+    state.places = [{ ...state.places[0], kind: 'call' }, { row: 2, col: 9, kind: 'patrol', name: 'Patrol', guards: [['iron_swarm']], held: false }];
+    state.quests = [{ id: 'lifeboat', step: 0, at: { row: 2, col: 9 }, until: 9 }];
+    g.render();
+  });
+  for (const h of [{ row: 8, col: 4 }, { row: 2, col: 9 }]) await expect.poll(async () => { await tick(page, 8); return light(h); }, { timeout: 30_000 }).toBeGreaterThan(120);
+  // (A tap on it while another finger rests on the screen, which browsers send no click for.)
+  await page.locator('#quests button').evaluate((b) => {
+    const { x, y } = b.getBoundingClientRect(), touch = (identifier: number, target: Element) => new Touch({ identifier, target, clientX: x + 9, clientY: y + 9 });
+    const rests = touch(1, document.body), tap = touch(2, b);
+    b.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [rests, tap], changedTouches: [tap] }));
+    b.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [rests], changedTouches: [tap] }));
+  });
+  await expect(page.locator('#hex-info')).toContainText('Reach the liner');
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = []; g.render(); });
+
   for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {
     await page.setViewportSize({ width, height });
     const [room, panel] = await Promise.all(['#map-room', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
@@ -130,4 +152,20 @@ test('the map shows its ships and places, and fits beside its panel on a compute
     expect(await page.locator('#ship-tip').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     await page.mouse.move(1, 1);
   }
+  // On a phone the improvements to choose from keep their height when the blueprints are listed below them.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.offers = [['engine', 'gyros', 'mass']]; g.showImprovements(''); });
+  await page.locator('#improve-engine').click();
+  await expect(page.locator('#improve-engine')).toBeInViewport({ ratio: 1 });
+  await page.locator('#improve-ships button').first().click();
+  await expect(page.locator('#fleet')).toContainText('Bigger engine');
+  // Icons of improvements leave a ship its name, and its card tells what it is with them.
+  const names = page.locator('#fleet li .truncate'), cut = () => names.evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth));
+  const before = await cut();
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.improved = Object.fromEntries(g.campaign!.state.fleet.map((s) => [s.id, ['engine', 'gyros', 'focus']])); g.render(); });
+  expect(await cut()).toEqual(before);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#fleet li').first().hover();
+  await expect(page.locator('#ship-tip')).toContainText('Bigger engine, Gyros, Efficient weapons');
+  await expect(page.locator('#ship-tip')).toContainText(/Turn\s*300/);
 });

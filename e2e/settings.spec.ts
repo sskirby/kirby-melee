@@ -30,8 +30,9 @@ test('a player sets their name, the volume and a switch, by mouse and by keys, a
   await expect(screen(page), 'Enter only presses the button').toBeVisible();
   await screen(page).getByRole('group', { name: 'Detail' }).getByRole('button', { name: 'Low' }).click();
   await screen(page).getByRole('group', { name: 'Show frame rate' }).getByRole('button', { name: 'On' }).click();
-  await tick(page);
-  await expect(screen(page).locator('#fps')).toHaveText(/^\d* ?fps$/);
+  // The rate is first counted half a second after the page opens, and written only as the game steps: a step before then writes nothing.
+  await page.waitForFunction(() => { window.kirbyMelee.tick(1 / 60); return document.querySelector('#fps')?.textContent; });
+  await expect(screen(page).locator('#fps')).toHaveText(/^\d+ fps$/);
   expect(await page.evaluate(() => { const k = window.kirbyMelee; return [k.myName, k.sound.volume, k.renderer.lowPower, k.picks[0].ship]; })).toEqual(['Swift', 0.05, true, ship]);
   await page.locator('#btn-settings-close').click();
   await expect(page.locator('#menu')).toBeVisible();
@@ -99,6 +100,26 @@ test.describe('on a phone', () => {
           const b = await box(page, sel);
           expect(!b || apart((await gear.boundingBox())!, b), `${width}x${height}, ${online ? 'online' : 'offline'}: ${sel}`).toBe(true);
         }
+      }
+    }
+    // The longest status line there is before the first tap: a watcher's on a slow connection, in the picker and (with no gear) in a fight.
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.leaveOnline();
+      k.connectOnline({ send() {}, close() {} } as unknown as NetLink, -1, 'ABCDE');
+      Object.assign(k.online!, { rtt: 238, watchers: 8 });
+      k.render();
+    });
+    await expect(page.locator('#net-info')).toContainText('238 ms ping · 8 watching');
+    for (const fight of [false, true]) {
+      if (fight) await page.evaluate(() => { const k = window.kirbyMelee; k.overlay = null; k.render(); });
+      await expect(gear).toHaveCount(fight ? 0 : 1);
+      await expect(page.locator('#sound-toggle')).toContainText('Tap for sound');
+      for (const width of [844, 780, 740, 667, 640, 600, 568]) {
+        await page.setViewportSize({ width, height: 331 });
+        const bar = (await box(page, '#net-info'))!, at = `${width} wide, ${fight ? 'in a fight' : 'in the picker'}`;
+        for (const sel of ['#btn-settings', '#sound-toggle']) { const b = await box(page, sel); expect(!b || apart(b, bar), `${at}: ${sel}`).toBe(true); }
+        expect(bar.height, `${at}: no taller than the room kept for it`).toBeLessThanOrEqual(56 - 12);
       }
     }
     await page.evaluate(() => window.kirbyMelee.leaveOnline());

@@ -889,7 +889,8 @@ function Over({ g }: GameProps) {
       <Roasts g={g} />
       <Teams g={g} />
       {!run && <Fleets g={g} />}
-      {!g.parted && <Note>{rematchNote(g)}</Note>}
+      {/* (Just above the big button, which stays in view: what pressing it did shows only here. So it can lie over the teams.) */}
+      {!g.parted && <Note className={cx(g.online && !g.spectating && 'sticky bottom-14 z-1 rounded-sm text-center not-empty:bg-space/85 not-empty:px-3')}>{rematchNote(g)}</Note>}
       <TakeSeat g={g} />
       {/* (Named after the match that ended: online, the other player may have switched the mode since.) */}
       {g.parted ? <PartedButtons g={g} why /> : !g.spectating && (
@@ -898,7 +899,7 @@ function Over({ g }: GameProps) {
           {again && <Button id="btn-rematch" big className="sticky bottom-0 z-1 max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>{g.campaign ? g.campaign.state.over ? 'New campaign' : 'To the map' : <>{run ? g.runOf ? 'Try again' : 'New run' : 'Rematch'}{g.teamsPlayed && !run && ' with the same teams'}</>} <Shortcut g={g}>Enter</Shortcut></Button>}
           {again
             ? <Button id="btn-menu" onClick={() => g.showMenu()}>{g.campaign ? 'To the menu' : g.coopRun ? 'Change ships' : g.teamsPlayed ? 'Change teams' : g.gauntlet ? g.runOf ? 'To the menu' : 'Change ship' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
-            : <Button id="btn-menu" big onClick={() => g.showMenu()}>To the picker <Shortcut g={g}>Enter</Shortcut></Button>}
+            : <Button id="btn-menu" big className="sticky bottom-0 z-1" onClick={() => g.showMenu()}>To the picker <Shortcut g={g}>Enter</Shortcut></Button>}
         </>)}
       {g.canReplay && <Button id="btn-replay" onClick={() => g.watchReplay()}>Watch replay{g.teamMatch ? ' of the last duel' : run && ' of the last fight'} {g.replayKey && <Shortcut g={g}>{keyLabel(g.replayKey)}</Shortcut>}</Button>}
     </Overlay>);
@@ -1363,7 +1364,7 @@ function SoundToggle({ g, short }: GameProps & { short: boolean }) {
             : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
         </svg>
         {/* (The smallest phones and windows have no room for the words beside the gear.) */}
-        <span className={cx(short && (shown === 'locked' && !g.touchUi ? 'max-[900px]:sr-only' /* or, online, the gear is over Leave */ : 'max-[620px]:sr-only'))}>{label}</span>
+        <span className={cx(g.online && g.touchUi && shown === 'locked' && 'max-[760px]:sr-only' /* nor beside the online status line */, short && (shown === 'locked' && !g.touchUi ? 'max-[900px]:sr-only' /* or, online, the gear is over Leave */ : 'max-[620px]:sr-only'))}>{label}</span>
       </Button>
       {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
       {/* (Enter presses nothing on a slider, so on the pause screen it is the menu's: to go on, not to quit.) */}
@@ -1485,7 +1486,9 @@ function ShipCards({ g }: GameProps) {
     if (card.scrollHeight > card.clientHeight) card.dataset.brief = '';
     put(placeTipLeft(boxes()));
   }, [hover]);
-  const s = hover && g.shipById(hover.id);
+  // (Of the ark's own ships: as it builds them.)
+  const ark = hover?.el.dataset.tipOwn !== undefined ? g.campaign ?? g.keptCampaign : null;
+  const s = hover && (g.shipById(hover.id) && ark?.builtOf(hover.id) || g.shipById(hover.id));
   if (picking) return sheets.map(({ i, s }) => s && <PickedSheet key={i} g={g} i={i} s={s} hovered={i === hovered} />);
   if (!s) return null;
   return (
@@ -1495,6 +1498,7 @@ function ShipCards({ g }: GameProps) {
            // on a touch screen too: a card that took the pointer would close, open again and eat the click.
            !hover.tapped && 'pointer-events-none')}>
       {hover.tapped && <div className="-mt-1 mb-0.5 text-right text-2xs opacity-60">Tap to close ✕</div>}
+      {ark && ark.improvementsOf(s.id).length > 0 && <p className="m-0 mb-1 text-gold">{ark.improvementsOf(s.id).map((one) => one.name).join(', ')}</p>}
       <ShipSheet s={s} />
     </SheetBox>);
 }

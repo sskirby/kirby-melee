@@ -50,12 +50,14 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: true,
     chunkSizeWarningLimit: 2000, // the game is ~1000 kB minified, three.js ~600
-    // three.js and React get a file each, which keeps its name, and so its place in players' browsers, when a release
+    // three.js, React and CodeMirror get a file each, which keeps its name, and so its place in players' browsers, when a release
     // changes only the game. (three.js's gets a new one when the game uses more or less of it: it holds only what is used.
     // Sentry and PeerJS, loaded later, have files of their own as it is, which share nothing with the game's.)
     rolldownOptions: { output: { codeSplitting: { groups: [
       { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ },
       { name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+      // (Loaded only with the config editor.)
+      { name: 'codemirror', test: /[\\/]node_modules[\\/](@codemirror|@lezer|@marijn|crelt|style-mod|w3c-keyname)[\\/]/ },
     ] } } },
   },
   server: {

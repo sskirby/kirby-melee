@@ -1226,7 +1226,7 @@ export abstract class MatchFlow {
 
   /** Find the campaign that this browser keeps, under the rules in use now. */
   private readCampaign(): void {
-    const { campaign, unfit } = this.campaigns.load(this.config.campaign, this.config.ships);
+    const { campaign, unfit } = this.campaigns.load(this.config);
     this.keptCampaign = campaign;
     this.campaignUnfit = unfit;
   }
@@ -1247,7 +1247,7 @@ export abstract class MatchFlow {
   newCampaign(seed = Math.floor(Math.random() * 2 ** 32)): void {
     countEvent('campaign/start');
     this.mode = 'campaign';
-    this.keptCampaign = Campaign.start(this.config.campaign, this.config.ships, seed);
+    this.keptCampaign = Campaign.start(this.config.campaign, this.config.ships, seed, this.config.gauntlet.upgrades);
     this.campaignUnfit = false;
     this.campaigns.save(this.keptCampaign);
     this.campaignNews = null;

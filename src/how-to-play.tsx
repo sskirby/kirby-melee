@@ -29,7 +29,7 @@ export const coopHelp = (fights: number): string =>
 export const DAILY_HELP = 'Everyone flies the same ship today, against the same opponents and with the same upgrades to pick from. Fly it as often as you like: your best run counts.';
 
 /** What the campaign is about (src/campaign.ts). */
-export const CAMPAIGN_HELP = 'Lead an ark ship through a galaxy that the Dominion holds, turn by turn. Find metal, crew and plans, build a fleet, and beat the flagship before it comes for you. Some planets make it weaker once you free them. Dots on the map show where its ships are headed.';
+export const CAMPAIGN_HELP = 'Lead an ark ship through a galaxy that the Dominion holds, turn by turn. Find metal and crew, scan the ships you beat until you can build them, improve them, build a fleet, and beat the flagship before it comes for you. Some planets make it weaker once you free them. Calls for help lead to quests. Dots on the map show where its ships are headed.';
 
 /** One subject: a heading and a few short sentences. */
 const Topic = ({ title, className, children }: { title: string; className?: string; children: ReactNode }) => (

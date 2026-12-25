@@ -117,12 +117,12 @@ test('what waits to be sent to the leaderboard is no matter to two: nothing is s
 });
 
 test('player 2 has a colour of player 1\'s side, and the ships to come are built ahead', async () => {
-  const { game } = await coop(), { blue } = game.config.game.render.teamColors;
+  const p = await coop(), { game } = p, { blue } = game.config.game.render.teamColors;
   assert.deepEqual(game.colors.slice(0, 2), blue.slice(0, 2));
   assert.deepEqual(game.nextShips().map((s) => s.id), [CONCORD, TALON]);
   game.startMatch({ seed: 5 });
   for (const s of game.world!.ships.slice(0, 2)) s.invuln = 99;
-  for (const s of game.world!.ships.slice(2)) game.world!.damageShip(s, 999);
+  p.strike(2, 3);
   while (game.state === 'playing') game.tick(1 / 60);
   assert.deepEqual(game.nextShips(), game.coopRun!.start.ships);
 });

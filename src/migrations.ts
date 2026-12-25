@@ -290,6 +290,38 @@ export const MIGRATIONS: Migration[] = [
     }),
   },
   {
+    note: 'the campaign has research stations, and patrols and raiders give scans of their ships in place of a blueprint',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => {
+      if (!Array.isArray(places)) return places;
+      const plans = ', and the plans of one of their ships.', scans = ', and for scans of their ships.';
+      const onlyScans = (p: Record<string, Json>): Json => ({
+        ...p, ...(typeof p.description === 'string' ? { description: p.description.replace(plans, scans) } : {}),
+        ...(Array.isArray(p.options) ? { options: p.options.map((o) => {
+          if (!isObj(o) || !isObj(o.gives) || o.gives.blueprints !== 1) return o; // (another number is the player's own)
+          const { blueprints, ...gives } = o.gives;
+          return { ...o, gives };
+        }) } : {}),
+      });
+      return [
+        ...places.map((p) => (isObj(p) && (p.id === 'patrol' || p.id === 'raiders') ? onlyScans(p) : p)),
+        ...(places.some((p) => isObj(p) && p.id === 'station') ? [] : [{
+          id: 'station', look: 'station', names: ['Halden Station', 'The Lyceum', 'Far Meridian', 'Station Nine'], count: 3, where: [0.15, 0.9], alarm: 1,
+          fromAfar: 'A research station, with ships of the Dominion all around it. What are they after?',
+          description: 'The Dominion wants the scientists of this station. Get them out, and they will improve one of your blueprints.',
+          options: [{ name: 'Save the scientists', guards: { ships: [1, 3], score: [14, 22], skill: 'normal', hazards: 'low' }, gives: { improvements: 1 } }],
+        }]),
+      ];
+    }),
+  },
+  {
+    note: 'calls for help on the campaign\'s map lead to quests',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'call') ? places : [...places, {
+      id: 'call', look: 'call', names: ['A call for help', 'A faint call', 'A call in the dark'], count: 3, where: [0.1, 0.85], alarm: 0,
+      fromAfar: 'Somebody is calling, on a channel that the Dominion doesn\'t listen to.', description: 'Nobody is calling any more.',
+      options: [{ name: 'Take it on', quest: true }],
+    }])),
+  },
+  {
     note: 'the keys are picked on the Keys page of the Settings, each player for themselves',
     run: (m) => m.toOwnKeys('config/controls.json'),
   },

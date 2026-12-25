@@ -2,7 +2,7 @@
 // goes on where it was after the page closes. There is one: a new campaign takes its place.
 
 import { parseCampaign, type Campaign } from './campaign.ts';
-import type { CampaignConfig, ShipConfig } from './types.ts';
+import type { Config } from './types.ts';
 
 const KEY = 'kirbyMelee.campaign';
 
@@ -16,10 +16,10 @@ export class CampaignStore {
   /** What the browser wouldn't take (storage blocked or full). It lasts until the page closes. */
   private unsaved: string | null = null;
 
-  load(rules: CampaignConfig, ships: readonly ShipConfig[]): KeptCampaign {
+  load({ campaign: rules, ships, gauntlet }: Pick<Config, 'campaign' | 'ships' | 'gauntlet'>): KeptCampaign {
     let text = this.unsaved;
     try { text ??= localStorage.getItem(KEY); } catch { /* blocked */ }
-    const campaign = parseCampaign(text, rules, ships);
+    const campaign = parseCampaign(text, rules, ships, gauntlet.upgrades);
     return { campaign, unfit: !campaign && underWay(text) };
   }
 

@@ -62,12 +62,12 @@ address to open (anyone on that network can reach it while it runs).
 
 `mise run build` writes the finished site to `dist/`: the page, the game's script,
 three.js and React in a file each (which players keep from most releases to the
-next), PeerJS and Sentry in files of their own that are fetched when needed, the
-stylesheet, and a plain copy of `config/`. Any static web server can
+next), PeerJS, Sentry and the config editor with its CodeMirror in files of their own
+that are fetched when needed, the stylesheet, and a plain copy of `config/`. Any static web server can
 serve `dist/`; `mise run preview` (or `node tools/serve.ts --built`) builds and
 serves it. Browsers won't load the JSON config from a `file://` page.
 
-three.js and PeerJS come from npm at the exact versions in `package-lock.json`
+All libraries come from npm at the exact versions in `package-lock.json`
 and are bundled into the build, so the game never loads code from a CDN.
 
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.
@@ -393,8 +393,12 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 
 - **The map** is dark where the ark hasn't been. A **?** is a signal: something is there. Click a hex, or move over the map with your flying keys, to read what
   is known of it: who guards a place you can see from afar, what it gives only once the ark has been there. Enter or the big button does what can be done there. The ark goes a few hexes a turn and works at one place a turn.
-- **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Board derelicts and
-  beat patrols to learn how to build more kinds.
+- **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Every ship of the Dominion that you
+  destroy gives a **scan** of it, and two scans of a kind are a blueprint to build it from. Derelicts have whole blueprints aboard.
+- **Improvements** come from research stations. Pick one of three, and the blueprint that gets it: every ship of that kind has it from then on, those in your
+  fleet too. They are the gauntlet's upgrades, and two that make a ship cheaper to build. A blueprint has room for three.
+- **Quests** come from calls for help on the map. Go there to hear what it is about, and take it on if you like: a hex to reach, a duel, a ship to lend, a choice at the end.
+  You can have two at a time, and each has to be done within a few turns. Its hex is marked **!** on the map.
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first
   ship. The rest of the fleet comes in as ships are lost. A ship that is lost is gone, and crew stays lost until you send more from the ark.
   A battle that you leave halfway begins again.
@@ -405,7 +409,7 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 
 A campaign that doesn't fit your tweaks any more, such as one with a ship you took out, stays kept until you undo them or start a new one.
 
-`config/campaign.json` sets the map, the places, the guards and what things cost. Every setting is in
+`config/campaign.json` sets the map, the places, the guards and what things cost. A new quest is a card in its `quests.list`: up to three steps, each one of go, fight, lend and choose. Every setting is in
 [docs/config-reference.md](docs/config-reference.md#configcampaignjson). The campaign isn't played online.
 
 ## Online play

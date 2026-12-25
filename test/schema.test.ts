@@ -230,11 +230,12 @@ test('a campaign has only whole amounts of metal and crew, and no more guards th
   const file = 'config/campaign.json', { campaign } = await load({}), [a] = campaign.places, [option] = a.options;
   await assert.rejects(load({ [file]: { ark: { eachTurn: { metal: 2.5 } } } }), /ark\.eachTurn\.metal must be a whole number/);
   await assert.rejects(load({ [file]: { start: { crew: 0.5 } } }), /start\.crew must be a whole number/);
+  await assert.rejects(load({ [file]: { blueprints: { upgrades: ['engine', 'engine'] } } }), /blueprints\.upgrades\[1\] is in the list twice/);
   await assert.rejects(load({ [file]: { places: [{ ...a, options: [{ ...option, guards: { ...option.guards, ships: [1, 1e9] } }] }] } }), /guards\.ships\[1\]/);
 });
 
 test('campaign settings that can not go together are pointed out, but can be played with', async () => {
-  const { campaign } = await load({}), [a, b] = campaign.places, raiders = campaign.places.at(-1)!, [option] = a.options, file = 'config/campaign.json';
+  const { campaign } = await load({}), [a, b] = campaign.places, raiders = campaign.places.find((p) => p.id === 'raiders')!, [option] = a.options, file = 'config/campaign.json';
   const odd = [{ ...a, where: [1, 0], options: [{ ...option, guards: { ...option.guards, score: [20, 10] } }] }, { ...b, id: a.id }, raiders];
   const said = async (tweak: object, ...lines: string[]) => assert.equal(await harmless({ [file]: tweak }), lines.map((line) => `${file}: ${line}`).join('\n'));
   await said({ places: odd },
@@ -247,6 +248,22 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'dominion[0] is "nobody", which is not a ship in the ship list',
     'flagship.ship is "ghost", which is not a ship in the ship list');
   await said({ raids: { by: 'mine' } }, 'raids.by is "mine", which is not a place with moves and guards, so no raiders come');
+  const [own] = campaign.improvements;
+  await said({ blueprints: { upgrades: ['engine', 'mass'] } });
+  await said({ improvements: [{ ...own, id: 'engine' }, own, own] },
+    'improvements[0].id is "engine", which another improvement has, and that one is then used for both',
+    'improvements[2].id is "automation", which another improvement has, and that one is then used for both');
+  const [duel, , boat] = campaign.quests.list, [go, , end] = duel.steps, quests = (...list: object[]) => ({ quests: { list } });
+  await said(quests(duel, { ...boat, id: duel.id }), 'quests.list[1].id is the same as quests.list[0].id, which is then used for both');
+  const [, wings] = campaign.quests.list, [fly] = wings.steps;
+  await said(quests({ ...wings, score: [28, 18] }), 'quests.list[0].score[0] (28) must not be more than quests.list[0].score[1] (18)');
+  await said(quests({ ...wings, steps: [{ ...go, go: { distance: [5, 2] } }] }), 'quests.list[0].steps[0].go.distance[0] (5) must not be more than quests.list[0].steps[0].go.distance[1] (2)');
+  await said(quests({ ...wings, steps: [{ ...fly, fight: { ...fly.fight!, guards: { ...fly.fight!.guards, score: [9, 8] } } }] }), 'quests.list[0].steps[0].fight.guards.score[0] (9) must not be more than quests.list[0].steps[0].fight.guards.score[1] (8)');
+  await said(quests({ ...duel, ship: 'raft' }), 'quests.list[0].ship is "raft", which is not a ship in the ship list, so the quest never comes up');
+  await said(quests({ ...boat, gives: { ship: true } }), 'quests.list[0].ship is missing, but the quest speaks of one, so it never comes up');
+  await said(quests({ ...duel, steps: [{ ...go, lend: 2 }, end, go] }),
+    'quests.list[0].steps[0] needs one of go, fight, lend and choose, so the quest never comes up',
+    'quests.list[0].steps[1].choose ends the quest, so the steps after it are never played');
   await said({ ark: { ship: 'raft' } }, 'ark.ship is "raft", which is not a ship in the ship list');
 });
 

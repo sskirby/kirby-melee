@@ -3,7 +3,7 @@
 // much faster in test/online-screens.test.ts, the host's tweaks in test/online-tweaks.test.ts, and the rules behind
 // it all in test/online-session.test.ts: put a test here only if it needs the page.
 // The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
-import { test, expect, hold, openGame, noPixels } from './fixtures.ts';
+import { test, expect, hold, openGame, noPixels, editorText, setEditorText } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
@@ -356,7 +356,7 @@ test('the online status bar covers nothing in the picker or the match\'s screens
     const bottom = Math.max(...[...el.children].filter((c) => !c.classList.contains('veil')).map((c) => c.getBoundingClientRect().bottom));
     return { scrolls: el.scrollHeight > el.clientHeight, under: bottom - document.querySelector('#net-info')!.getBoundingClientRect().top };
   });
-  const end = () => guest.page.evaluate(() => window.kirbyMelee.endDuel({ crew: [5, 0], energy: [5, 0] }));
+  const end = (p = guest) => p.page.evaluate(() => window.kirbyMelee.endDuel({ crew: [5, 0], energy: [5, 0] }));
   for (const id of ['#pause', '#between', '#over']) {
     if (id === '#between') {
       await end();
@@ -365,11 +365,30 @@ test('the online status bar covers nothing in the picker or the match\'s screens
       expect(gap).toBeGreaterThanOrEqual(0);
       expect(gap).toBeLessThan(25);
     }
-    if (id === '#over') while (await guest.page.evaluate(() => window.kirbyMelee.state) !== 'over') await end();
+    if (id === '#over') while ((await state(guest)).state !== 'over') await end();
     const { scrolls, under } = await covered(id);
     expect(scrolls, `${id} is taller than the phone, so its end could be under the bar`).toBe(true);
     expect(under, id).toBeLessThanOrEqual(0);
   }
+
+  // On a result screen much taller than the phone (as big teams make it), the button that goes on, and whom the next match
+  // waits for, show above the bar before any scrolling.
+  await guest.page.setViewportSize({ width: 844, height: 220 });
+  await guest.page.locator('#over').evaluate((el) => { el.scrollTop = 0; });
+  const inView = (el: Element) => {
+    const { x, width, top, bottom } = el.getBoundingClientRect();
+    return bottom <= document.querySelector('#net-info')!.getBoundingClientRect().top && el.contains(document.elementFromPoint(x + width / 2, (top + bottom) / 2));
+  };
+  const button = (name: RegExp) => guest.page.locator('#over').getByRole('button', { name }).evaluate(inView);
+  const note = (text: RegExp) => guest.page.locator('#over').getByText(text).evaluate(inView);
+  await guest.page.evaluate(() => window.kirbyMelee.startMatch()); // (the host is still in the match)
+  expect([await button(/Rematch/), await note(/^Waiting for/)], 'after pressing Rematch').toEqual([true, true]);
+  while ((await state(host)).state !== 'over') await end(host);
+  await guest.page.locator('#btn-menu').focus();
+  await host.page.evaluate(() => { window.kirbyMelee.showMenu(); window.kirbyMelee.setMode('duel'); });
+  expect([await button(/To the picker/), await note(/changed the next match/)], 'once the host has picked another mode').toEqual([true, true]);
+  await expect(guest.page.locator('#btn-menu'), 'whoever was at the button there before still is').toBeFocused();
+  await guest.page.locator('#over').evaluate((el) => { el.scrollTop = el.scrollHeight; });
 
   // Its longest line, on a small phone with the sound muted: it stays off the gear and the sound button (Leave is at that end).
   await guest.page.setViewportSize({ width: 667, height: 375 });
@@ -588,9 +607,9 @@ async function saveTalonAndClose(h: Page, change: (talon: Record<string, unknown
   await h.click('#btn-tweaks');
   await h.locator(`#tweaks .files button[title^="${TALON}"]`).click();
   await expect(h.locator('#tweaks .path')).toHaveText(TALON);
-  const talon = JSON.parse(await h.locator('#tweaks textarea').inputValue());
+  const talon = JSON.parse(await editorText(h));
   const release = await holdConfig(h);
-  await h.locator('#tweaks textarea').fill(JSON.stringify(change(talon), null, 2));
+  await setEditorText(h, JSON.stringify(change(talon), null, 2));
   await h.click('#tweaks .btn-save');
   await h.click('#tweaks .btn-close');
   await expect(h.locator('#tweaks')).toBeHidden();
@@ -671,7 +690,7 @@ test('the host\'s config editor: saved and closed while it loads, the picker say
   const host = await player(browser), guest = await player(browser);
   await connect(host, guest);
   await run(host, guest, 2);
-  const h = host.page, text = h.locator('#tweaks textarea');
+  const h = host.page, text = h.locator('#tweaks .cm-content'), scroller = h.locator('#tweaks .cm-scroller');
   const release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 30 }));
   await expect(h.locator('#menu .saving')).toHaveText(/Loading your saved tweaks/); // why nothing starts
   await h.setViewportSize({ width: 1280, height: 720 }); // and nothing covers it
@@ -681,15 +700,15 @@ test('the host\'s config editor: saved and closed while it loads, the picker say
   })).toBe(true);
 
   await h.click('#btn-tweaks');
-  await expect(text).toHaveValue(/"crew": 30/);
-  await expect(text).toBeEditable();
-  const edited = (await text.inputValue()).replace(/"mass": [\d.]+/, '"mass": 9.5');
-  await text.fill(edited);
-  await text.evaluate((t) => { t.scrollTop = 200; });
+  await expect(text).toContainText('"crew": 30');
+  await expect(text).not.toHaveAttribute('aria-readonly', 'true');
+  const edited = (await editorText(h)).replace(/"mass": [\d.]+/, '"mass": 9.5');
+  await setEditorText(h, edited);
+  await scroller.evaluate((t) => { t.scrollTop = 200; });
   release();
   await expect(h.locator('#tweaks .status')).toHaveText(/Saved\. Sent to your opponent/);
-  expect(await text.inputValue()).toBe(edited);
-  expect(await text.evaluate((t) => t.scrollTop)).toBe(200); // typing goes on where it was
+  expect(await editorText(h)).toBe(edited);
+  expect(await scroller.evaluate((t) => t.scrollTop)).toBe(200); // typing goes on where it was
   await expect(h.locator(`#tweaks .files button.draft[title^="${TALON}"]`)).toHaveCount(1);
   await expect(h.locator('#tweaks .btn-save')).toContainText('Save & apply');
   await h.click('#tweaks .btn-save');
