@@ -29,7 +29,7 @@ export function powerUpWait(world: World, first = false): number {
 export function updatePowerUps(world: World): void {
   const cfg = world.game.powerUps, { dt } = world;
   for (const p of world.powerUps) {
-    if (!p.alive || p.held) continue; // a claw has brought it home, or is about to (src/sim/claw.ts)
+    if (!p.alive) continue;
     easePull(world, p);
     world.integrate(p, true);
     if (p.presence === undefined) drawIn(world, p);

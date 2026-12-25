@@ -592,6 +592,59 @@ async function seated(seat: 'host' | 'guest') {
 const columns = (p: BareGame) => p.all('data-player').filter((html) => html.includes('data-offer')).map(words);
 const offers = (p: BareGame, i: number) => [0, 1, 2].flatMap((k) => p.all(`data-offer="${i}.${k}"`));
 
+test('the start rings close in on the two players\' ships, not on the computers\'', async () => {
+  for (const seat of ['host', 'guest'] as const) {
+    const { p: { game }, r } = await seated(seat);
+    game.setRendering(true);
+    fighting(r);
+    assert.deepEqual(game.world!.ships.map((s) => !!game.renderer.shipView(s.id)!.highlight), [true, true, false, false], seat);
+  }
+});
+
+test('no start ring closes in on the ship that the computer flies for a player who is gone, and it is back when they are', async () => {
+  const ringed = (game: BareGame['game']) => game.world!.ships.map((s) => !!game.renderer.shipView(s.id)!.highlight?.mesh.visible);
+  /** Win this fight and begin the next. */
+  const next = (host: MatchFlow, play: (frames: number) => void, pick: () => void) => {
+    const until = (state: string) => { for (let i = 0; i < 400 && host.state !== state; i++) play(1); assert.equal(host.state, state); };
+    finish(host, 9, 9);
+    until('between');
+    pick();
+    until('playing');
+    play(12);
+  };
+  for (const seat of ['host', 'guest'] as const) {
+    const { p, r } = await seated(seat), { game } = p;
+    game.setRendering(true);
+    fighting(r);
+    (seat === 'host' ? r.hostLink : r.guestLink).drop();
+    game.online!.carryOn();
+    next(game, (n) => p.tick(n), () => game.chooseCoop(game.online!.me, 0));
+    assert.deepEqual(ringed(game), seat === 'host' ? [true, false, false, false] : [false, true, false, false], seat);
+    if (seat === 'guest') continue;
+    finish(game);
+    p.tickUntil(() => game.state === 'over', 400);
+    assert.equal(game.online!.wingman, null);
+    game.watchReplay();
+    for (let i = 0; i < 400 && game.overlay !== 'replay'; i++) { p.tick(1); await new Promise((done) => { setImmediate(done); }); }
+    p.tick(2);
+    assert.ok(game.overlay === 'replay' && game.world!.time < 1);
+    assert.deepEqual(ringed(game), [true, false, false, false], 'nor in the replay, with the room open for someone else by then');
+  }
+  // Someone who watches hears that the computer flies only after the fight has come.
+  const r = await run(), { game } = await openGame(), { host } = r;
+  r.watch(game as unknown as FakeGame);
+  r.settle();
+  game.setRendering(true);
+  r.hostLink.drop();
+  host.online!.carryOn();
+  next(host, (n) => r.run(n), () => host.chooseCoop(0, 0));
+  assert.deepEqual([game.state, game.fightNames[1], ringed(game)], ['playing', 'Computer wingman', [true, false, false, false]]);
+  (await backAgain(r)).online!.lock!.request = 'resume';
+  r.settle();
+  next(host, (n) => r.run(n), () => { host.chooseCoop(0, 0); r.guest.chooseCoop(1, 0); });
+  assert.deepEqual([game.state, ringed(game)], ['playing', [true, true, false, false]]);
+});
+
 test('the menu online has the gauntlet for two, and no run for one', async () => {
   const { p, r } = await seated('host');
   p.game.setMode('gauntlet');

@@ -166,7 +166,7 @@ function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
 /** Drones bounce off asteroids and platforms. */
 function dronesBump(world: World, rocks: Asteroid[]): void {
   for (const d of world.drones) {
-    if (!d.alive || d.attached || d.held) continue;
+    if (!d.alive || d.attached) continue;
     for (const a of [...rocks, ...world.platforms]) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
   }
 }
@@ -174,7 +174,7 @@ function dronesBump(world: World, rocks: Asteroid[]): void {
 /** Leeches and boarders latch on to enemy ships, swarmers blow themselves up on them; fighters just fly. */
 function dronesLatchOn(world: World, ships: Ship[]): void {
   for (const d of world.drones) {
-    if (!d.alive || !LATCHING.has(d.type) || d.attached || d.returning || d.held) continue;
+    if (!d.alive || !LATCHING.has(d.type) || d.attached || d.returning) continue;
     for (const s of ships) {
       if (s.side === d.owner.side || !s.alive) continue;
       if (world.arena.touching(d, s) && d.type === 'swarmer') {
@@ -194,18 +194,27 @@ function dronesLatchOn(world: World, ships: Ship[]): void {
   }
 }
 
-/** Shots against shots: flak, and missiles or mines that can be shot down, which uses up the shot that did it. */
+/** How near two shots have to pass to hit each other, on top of their sizes. */
+const SHOT_ROOM = 2;
+
+/** Whether two shots touched, or came within `slack` of it, at any time in this step: fast ones fly past each other within one. */
+function metInStep(world: World, a: Projectile, b: Projectile, slack: number): boolean {
+  const t = Math.min(world.dt, a.age, b.age); // (no further back than when the newer was fired)
+  return world.arena.distanceToSegment(b, a, (b.vx - a.vx) * t, (b.vy - a.vy) * t) < a.r + b.r + slack;
+}
+
+/** Shots against shots: flak, and those that can be shot down (missiles, mines, the Teardrop's needles), which uses up the shot that did it. */
 function shotsHitShots(world: World): void {
   const shots = world.projectiles;
   for (let i = 0; i < shots.length; i++) {
     const a = shots[i];
-    if (!isLoose(a) || a.tether) continue; // (a claw takes them along instead)
+    if (!isLoose(a) || a.tether) continue; // (a claw destroys them all: clawsCatch)
     for (let j = i + 1; j < shots.length; j++) {
       const b = shots[j];
       if (!isLoose(b) || b.tether || a.owner.side === b.owner.side) continue;
-      if (!(a.destroysProjectiles || b.destroysProjectiles || a.shootable || b.shootable)) continue;
-      if (world.arena.touching(a, b, 2)) {
-        const killB = a.destroysProjectiles || b.shootable, killA = b.destroysProjectiles || a.shootable;
+      const killB = a.destroysProjectiles || b.shootable || b.stoppedByShots, killA = b.destroysProjectiles || a.shootable || a.stoppedByShots;
+      if (!killA && !killB) continue;
+      if (metInStep(world, a, b, SHOT_ROOM)) {
         world.emit({ type: 'impact', x: a.x, y: a.y, color: '#ffffff' });
         if (killB) shootDown(world, b);
         if (killA) shootDown(world, a);
@@ -246,7 +255,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const d of world.drones) {
-    if (!d.alive || d.owner.side === p.owner.side || p.hits?.has(d.id) || d.held?.side === p.owner.side) continue;
+    if (!d.alive || d.owner.side === p.owner.side || p.hits?.has(d.id)) continue;
     if (world.arena.touching(p, d)) {
       if (p.explode || p.flak) { goOff(world, p); break; }
       damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
@@ -268,7 +277,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const a of world.solidAsteroids()) {
-    if (!a.alive || p.hits?.has(a.id) || a.held?.side === p.owner.side) continue; // (nobody shoots what their own claw holds, drones neither)
+    if (!a.alive || p.hits?.has(a.id) || a.held?.side === p.owner.side) continue; // (nobody shoots what their own claw holds)
     if (world.arena.touching(p, a)) {
       if ((p.explode || p.flak) && !banks(p, a)) { goOff(world, p); break; }
       if (banks(p, a) || p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }

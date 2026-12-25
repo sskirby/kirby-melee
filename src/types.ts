@@ -417,7 +417,7 @@ export interface GameConfig {
       orange: Color[];
     };
     showPlayerRings: boolean;
-    /** Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off. */
+    /** Seconds the player ring takes to close in onto each ship that a person flies at the start of a duel; 0 turns it off. */
     startHighlightSeconds: number;
     camera: CameraConfig;
     bloom: { strength: number; radius: number; threshold: number };

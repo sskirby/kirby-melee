@@ -342,6 +342,13 @@ export abstract class MatchFlow {
     return this.controllers.flatMap((c, i) => ('human' in c && (!this.online || (!this.spectating && i === this.online.flies)) ? [i] : []));
   }
 
+  /** The players that people fly, here or elsewhere: not the computer's, nor a target to practise on. One who is gone from an online gauntlet counts, though the computer flies on for them (OnlineSession.wingman). */
+  people(): number[] {
+    // (Online the computers' ships take their keys as people's do, from the host.)
+    const pilots = this.online?.start?.pilots;
+    return this.controllers.flatMap((c, i) => ('human' in c && !(this.coopRun && COOP_SIDES[i]) && (pilots?.[i]?.human ?? true) ? [i] : []));
+  }
+
   /** An online match paused by either player. */
   get onlinePaused(): boolean { return !!this.online?.paused && this.state === 'playing'; }
 
