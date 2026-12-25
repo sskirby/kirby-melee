@@ -616,6 +616,17 @@ test('a missile or drone that two molecular disruptors catch in the same step go
   }
 });
 
+test('a missile that a claw destroys in a molecular disruptor\'s blast goes off in its chain', () => {
+  const w = twoDisruptors('scrap_krusha'), [, hit, krusha] = w.ships, talon = ability(byId('talon_interceptor'), 'secondary', 'projectile');
+  w.projectiles = w.projectiles.slice(0, 1);
+  w.projectiles[0].age = 0.1;
+  Object.assign(hit, { x: hit.r, y: 900 });
+  spawnProjectile(w, hit, { x: -50, y: 900, angle: radians(0), speed: 0, ab: talon });
+  spawnProjectile(w, krusha, { x: -50, y: 900, angle: radians(0), speed: 0, ab: ability(krusha.cfg, 'secondary', 'projectile') });
+  w.collide();
+  assert.equal(blasts(w), 3, 'the bomb, the missile and the claw, which the blast destroys');
+});
+
 test('a missile that a molecular disruptor hits head-on goes off as well', () => {
   const { w, s, t } = duel('formic_breaker', 'talon_interceptor', { rules: weightless });
   spawnProjectile(w, s, { x: 0, y: 900, angle: radians(0), speed: 0, ab: ability(s.cfg, 'secondary', 'projectile') });
