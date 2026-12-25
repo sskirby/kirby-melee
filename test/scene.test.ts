@@ -1135,6 +1135,7 @@ test('a platform shows its aiming line only while it aims, up to the planet at m
   const [, dashes, fill, , bar] = view.obj.children as Mesh<BufferGeometry>[];
   dashes.geometry.computeBoundingBox();
   assert.equal(dashes.geometry.boundingBox!.max.z, BEAM_HEIGHT);
+  assert.ok([dashes, fill].every((m) => m.renderOrder > 0 && !(m.material as MeshBasicMaterial).depthTest), 'over the ships');
   const spec = campaign.platforms, dash = 27, long = () => (dashes.geometry.drawRange.count / 6) * dash;
   p.angle = (p.orbit + Math.PI) as Radians;
   k.renderer.views.get(p.id)!.update(p, w, 0);

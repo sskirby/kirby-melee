@@ -241,7 +241,7 @@ export interface Turns {
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
   /** What has been shot down, broken or blown up in these turns: a chain reaction (explode.chain) sets it off too, whichever came first. */
-  wrecks: Set<Asteroid | Projectile | Drone | Ship>;
+  wrecks: Set<Asteroid | Projectile | Drone | Ship | Platform>;
   /** The bombs with `chain` that have gone off in these turns. */
   chains: ChainReaction[];
 }

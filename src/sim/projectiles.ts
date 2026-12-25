@@ -351,7 +351,7 @@ function nextBlasts(world: World, turns: Turns, c: ChainReaction): Blast[] {
   const { radius, chain } = c.bomb.explode!, next: Blast[] = [];
   for (const e of turns.wrecks) {
     if (c.set.has(e.id) || (e.kind === 'projectile' && !isSolid(e))) continue;
-    const side = e.kind === 'asteroid' ? null : e.kind === 'ship' ? e.side : e.owner.side;
+    const side = e.kind === 'asteroid' ? null : 'side' in e ? e.side : e.owner.side;
     if (side === c.bomb.owner.side || !c.blasts.some((b) => inBlast(world, b, e))) continue;
     c.set.add(e.id);
     next.push({ x: e.x, y: e.y, radius: Math.max(radius, e.kind === 'asteroid' ? e.r * chain!.radiusPerSize : 0) });

@@ -60,18 +60,16 @@ export function updatePlatforms(world: World): void {
       continue;
     }
     p.rest = drain(p.rest, dt);
-    if (p.rest <= 0 && within(off, ON_TARGET) && world.arena.distance(p, foe) < p.spec.range && !isBlocked(world, p)) p.aim = p.spec.aimSeconds;
+    if (p.rest <= 0 && within(off, ON_TARGET) && world.arena.distance(p, foe) < p.spec.range && reachOf(world, p) > world.arena.distance(p, foe) - foe.r) p.aim = p.spec.aimSeconds;
   }
 }
-
-/** Is the central body in the way of its beam? */
-const isBlocked = (world: World, p: Platform): boolean => reachOf(world, p) < p.spec.range;
 
 export function damagePlatform(world: World, p: Platform, amount: number): void {
   if (!p.alive) return;
   p.hp -= amount;
   if (p.hp > 0) return;
   p.alive = false;
+  world.turns?.wrecks.add(p);
   world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.r * 4, color: p.spec.color, what: 'ship' });
 }
 

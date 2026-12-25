@@ -256,11 +256,11 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const d of world.platforms) {
-    if (!d.alive || d.side === p.owner.side || p.hits?.has(d.id) || (p.returning && p.hitId === d.id) || !world.arena.touching(p, d)) continue;
+    if (!d.alive || d.side === p.owner.side || p.hits?.has(d.id) || !world.arena.touching(p, d)) continue;
     if (p.explode || p.flak) { goOff(world, p); break; }
     damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
     if (p.pierces) { p.hits!.add(d.id); continue; }
-    if (p.returns) { p.returning = true; p.hitId = d.id; break; }
+    if (p.returns) { p.returning = true; (p.hits ??= new Set()).add(d.id); break; } // (`hitId` is for ships: it may touch both)
     endShot(world, p);
     break;
   }

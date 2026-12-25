@@ -10,13 +10,14 @@ import { loadConfig } from '../src/config.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { World } from '../src/sim.ts';
 import { isAimedAt } from '../src/sim/platforms.ts';
+import { trackedTarget } from '../src/sim/beams.ts';
 import { goOff } from '../src/sim/projectiles.ts';
-import { damage } from '../src/sim/damage.ts';
+import { damage, together } from '../src/sim/damage.ts';
 import { battleTheme } from '../src/terrain.ts';
 import { byId, hold, run, weightless } from './arena.ts';
 import { worldOf } from './campaign-player.ts';
 import { readJson } from './helpers.ts';
-import type { BeamAbility, PlatformConfig, ShipConfig } from '../src/types.ts';
+import type { BeamAbility, ChannelAbility, PlatformConfig, ShipConfig } from '../src/types.ts';
 
 const { game, ships, campaign, gauntlet: { upgrades } } = await loadConfig(readJson);
 const shipped = campaign.platforms;
@@ -111,6 +112,11 @@ test('nobody is hurt by the platforms of their own side, nor hurts them', () => 
   Object.assign(shell, { x: p.x, y: p.y });
   goOff(w, shell);
   assert.equal(p.hp, p.maxHp, 'a blast right on it');
+  const claw = guarded({ b: byId('scrap_krusha') }), wall = guarded({ b: byId('grid_lightjet') });
+  claw.w.useAbility(claw.t, (['primary', 'secondary'] as const).find((one) => (claw.t.cfg[one] as { tether?: unknown }).tether)!);
+  Object.assign(claw.w.projectiles[0], { x: claw.p.x, y: claw.p.y });
+  wall.w.add(wall.w.walls, { id: wall.w.nextId++, kind: 'wall', owner: wall.t, x: wall.p.x - 20, y: wall.p.y, dx: 40, dy: 0, damage: 3, t: 5, duration: 5, color: '#ffffff', alive: true });
+  for (const one of [claw, wall]) { one.w.step([{}]); assert.equal(one.p.hp, one.p.maxHp); }
 });
 
 test('every ship has a weapon that wears a platform down, and no use of an ability beside one breaks anything', () => {
@@ -138,6 +144,30 @@ test('an explosion hurts a platform once, and so does a disc that comes back', (
     hold(w, 3, [{}], ...w.ships);
     assert.equal(p.maxHp - p.hp, shots * (ab.explode?.damage ?? ab.damage!), id);
   }
+});
+
+test('a disc that touches a ship and a platform at once hurts each of them once', () => {
+  const { w, s, t, p } = guarded({ a: byId('grid_lightjet'), spec: { damage: 0 } });
+  Object.assign(t, { x: p.x, y: p.y + p.r + t.r + 1 });
+  Object.assign(s, { x: p.x + 200, y: p.y + p.r, angle: radians(Math.PI) });
+  w.useAbility(s, 'primary');
+  const { damage: once } = s.cfg.primary as { damage: number };
+  hold(w, 3, [{}], ...w.ships);
+  assert.deepEqual([t.cfg.crew - t.crew, p.maxHp - p.hp], [once, once]);
+});
+
+test('a chain reaction goes on from a platform that it destroys', () => {
+  const lost = [1, 1000].map((hp) => {
+    const { w, s, t, p } = guarded({ a: byId('formic_breaker'), b: byId('basilica_dreadnought'), spec: { damage: 0, hp } });
+    w.useAbility(s, 'secondary');
+    const [bomb] = w.projectiles, { radius } = bomb.explode!;
+    Object.assign(bomb, { x: p.x - radius - p.r + 5, y: p.y, vx: 0, vy: 0 });
+    Object.assign(t, { x: p.x + radius, y: p.y });
+    together(w, () => goOff(w, bomb));
+    return t.cfg.crew - t.crew;
+  });
+  assert.ok(lost[0] > 0, 'the platform blew up too');
+  assert.equal(lost[1], 0, 'too far for the bomb itself');
 });
 
 test('point defense fires at a platform only when nothing else is in reach', () => {
@@ -269,6 +299,23 @@ test('the gun finds its target faster than it follows one while it aims, and aim
   const from = p.angle;
   hold(w, 0.3, [{}], ...w.ships);
   assert.ok(Math.abs(p.angle - from - (shipped.aimTurnRate * 0.3 * Math.PI) / 180) < 0.02);
+});
+
+test('a platform fires at a ship between it and the planet too', () => {
+  const { w, s, p } = guarded(), crew = s.crew;
+  s.x = p.x - 200;
+  p.angle = radians(Math.PI);
+  events(w, shipped.aimSeconds + 0.1);
+  assert.equal(s.crew, crew - shipped.damage);
+});
+
+test('a beam that follows a target stays on a ship, though a platform is nearer', () => {
+  const { w, s, t, p } = guarded({ a: byId('concord_explorer') }), ab = (['primary', 'secondary'] as const).map((slot) => s.cfg[slot]).find((one) => one?.type === 'channel' && one.trackArc > 0) as ChannelAbility;
+  Object.assign(s, { x: p.x + p.r + 60, y: p.y + p.r + 20, angle: radians(Math.PI) });
+  Object.assign(t, { x: s.x - 150, y: s.y + 12 });
+  assert.equal(trackedTarget(w, s, ab)?.target, t);
+  t.x = -1500;
+  assert.equal(trackedTarget(w, s, ab)?.target, p);
 });
 
 test('its beam starts at the gun, with a flash, wherever the ships are', () => {
