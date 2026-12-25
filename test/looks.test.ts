@@ -7,6 +7,8 @@ import { HeldBeam, instantBeam, type FxHost } from '../src/fx/beams.ts';
 import { loadConfig } from '../src/config.ts';
 import { readJson } from './helpers.ts';
 import { World } from '../src/sim.ts';
+import { BEAM_GLOW } from '../src/beam-shape.ts';
+import { radians } from '../src/angles.ts';
 import type { ChannelAbility } from '../src/types.ts';
 
 test('a look named like something every object has is drawn as any other unknown one', async () => {
@@ -21,4 +23,19 @@ test('a look named like something every object has is drawn as any other unknown
     assert.equal(held(name), held('nonsense'), name);
     assert.equal(beamTime(name), beamTime('nonsense'), name);
   }
+});
+
+test('a held beam is drawn where it burns: out of the hull along its aim, and as wide as its look', async () => {
+  const { game, ships } = await loadConfig(readJson);
+  const w = new World(game, [ships.find((s) => s.id === 'concord_explorer')!, ships[0]], { seed: 1 }), [s] = w.ships;
+  const beam = new HeldBeam({ root: new THREE.Object3D(), sprite: new THREE.Texture(), rng: () => 0.5, particles: () => {}, arena: w.arena });
+  const ab = s.cfg.primary as ChannelAbility;
+  Object.assign(s, { x: 100, y: 50, angle: radians(1), channel: ab, channelAim: radians(0.15), channelLength: 200 });
+  beam.update(s, 1, 1 / 60);
+  assert.ok(Math.abs(beam.group.rotation.z - 1.15) < 1e-9);
+  assert.ok(Math.abs(beam.group.position.x - (100 + Math.cos(1.15) * s.r)) < 1e-9);
+  beam.geo.computeBoundingBox();
+  assert.ok(Math.abs(beam.geo.boundingBox!.max.y - ab.width * BEAM_GLOW.phaser) < 1e-3);
+  const knobs = (look: string) => { beam.setLook({ ...ab, look }); return beam.mat.uniforms.uCore.value; };
+  assert.notEqual(knobs('phaser'), knobs('tractor'));
 });

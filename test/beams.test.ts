@@ -186,6 +186,34 @@ test('a held beam that tracks goes for the nearest ship in its arc, whatever is 
   assert.equal(trackedTarget(w, s, { ...ab, trackArc: degrees(0) }), null);
 });
 
+test('a held beam that tracks swings to whatever it could hit from the edge of its arc, and to the limit of its range', () => {
+  for (const at of [92, 110, 200, 450]) for (let degreesOff = 0; degreesOff < 70; degreesOff++) {
+    const { w, s, ts: [t] } = tracking({ at, degreesOff });
+    const ab = ability(s.cfg, 'primary', 'channel');
+    const edge = Math.min(degreesOff, ab.trackArc / 2), { crew } = t;
+    w.fireBeam(s, { ...ab, damage: 1 }, fromDegrees(edge));
+    assert.equal(!!trackedTarget(w, s, ab), t.crew < crew, `${at} off at ${degreesOff}`);
+  }
+  const reach = (gap: number) => { const w = tracking({ at: 300, degreesOff: 9 }), [t] = w.ts, ab = ability(w.s.cfg, 'primary', 'channel'); w.w.arena.placeFrom(t, w.s, fromDegrees(9), w.s.r + t.r + ab.range + gap); return !!trackedTarget(w.w, w.s, ab); };
+  assert.deepEqual([reach(-2), reach(12)], [true, false]);
+});
+
+test('a held beam that tracks takes a decoy for a ship: the nearer of the two, before any other drone', () => {
+  const w = new World(weightless, [byId('concord_explorer'), byId('red_marlin')], { seed: 2 }), [s, t] = w.ships;
+  Object.assign(s, { x: 0, y: 800, angle: radians(0) });
+  w.useAbility(t, 'secondary');
+  const [decoy] = w.drones, ab = ability(s.cfg, 'primary', 'channel');
+  const fighter = { ...decoy, id: w.nextId++, type: 'fighter' as const, r: 7 };
+  w.drones.push(fighter);
+  const goesFor = (ship: number, lure: number) => {
+    w.arena.placeFrom(t, s, fromDegrees(5), ship); w.arena.placeFrom(decoy, s, fromDegrees(-5), lure); w.arena.placeFrom(fighter, s, radians(0), 100);
+    return trackedTarget(w, s, ab)?.target;
+  };
+  assert.equal(goesFor(400, 300), decoy);
+  assert.equal(goesFor(300, 400), t);
+  assert.equal(goesFor(900, 300), decoy);
+});
+
 test('a held beam that tracks burns an enemy flying across its arc all the while, and a rock in between stops it', () => {
   const burnt = (rock: boolean) => {
     const { w, s, t } = duel('concord_explorer', 'dominion_wedge', { rules: weightless });

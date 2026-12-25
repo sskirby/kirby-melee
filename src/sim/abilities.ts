@@ -11,7 +11,7 @@ import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type Ju
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
-import { fireBeam, inRange, autoTargets, trackedTarget } from './beams.ts';
+import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -309,9 +309,8 @@ function burn(world: World, s: Ship, ab: ChannelAbility): void {
   const whole = Math.floor(s.channelAcc);
   s.channelAcc -= whole;
   const { type: _, ...beam } = ab;
-  // It is drawn as a projector unless it says otherwise, so it hits as wide as one.
   s.channelAim = trackedTarget(world, s, ab)?.aim ?? radians(0);
-  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? 'projector', damage: 1 }, turned(s.angle, s.channelAim), { mult: whole, emit: false });
+  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? HELD_LOOK, damage: 1 }, turned(s.angle, s.channelAim), { mult: whole, emit: false });
 }
 
 /** The enemy an ability of `s` that seeks one out, starting `from` a point, finds: none while it is cloaked. */

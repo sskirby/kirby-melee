@@ -17,6 +17,8 @@ import type { Drift } from './foresight.ts';
 const PUSH = 15;
 /** The same for turning, in radians a step: past this it is a flip or a bounce, not steering. */
 const FLIP = 0.5;
+/** And for a held beam that swings to stay on its target: past this it has gone to another one. */
+const SWUNG = 0.15;
 
 /** Every other number that moves something drawn a little each step, and whether going from `was` to `is` is a fresh start, not to be drawn part-way. */
 const JUMPED = {
@@ -27,7 +29,7 @@ const JUMPED = {
   /** How far a held beam reaches: it may meet something else. */
   channelLength: (was: number, is: number) => Math.abs(is - was) > PUSH,
   /** Which way it points, off the nose: it may have locked on to something else. */
-  channelAim: (was: number, is: number) => Math.abs(is - was) > FLIP,
+  channelAim: (was: number, is: number) => Math.abs(is - was) > SWUNG,
   /** A klaw's chain. */
   length: (was: number, is: number) => Math.abs(is - was) > PUSH,
   /** How much of a rock is there. */

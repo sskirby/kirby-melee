@@ -74,8 +74,9 @@ test('what jumps is drawn where it went, never in between', () => {
   const from = s.x;
   s.x = from + 300; s.angle = radians(Math.PI * 0.9); s.channelLength = 400;
   for (const share of [0, 0.5]) assert.deepEqual(drawn(between, share, () => [s.x, s.angle, s.channelLength]), [from + 300, Math.PI * 0.9, 400]);
-  // A flip on the spot too, and a beam's new length.
-  s.x = from;
+  // A flip on the spot too, and a beam's new length and target.
+  s.x = from; s.channelAim = radians(0.3);
+  assert.equal(drawn(between, 0.5, () => s.channelAim), 0.3);
   assert.deepEqual(drawn(between, 0.5, () => [s.angle, s.channelLength]), [Math.PI * 0.9, 400]);
 });
 

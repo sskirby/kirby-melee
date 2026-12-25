@@ -143,9 +143,10 @@ const rows: Row[] = [
   // Beams
   { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'fires a beam at an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 30) },
   { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'fires a beam within its range', press: enemyAt(400), leave: enemyAt(600) },
-  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'holds a beam that tracks on an enemy anywhere in its arc', press: enemyAt(400, 13), leave: enemyAt(400, 20) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'holds a beam that tracks on an enemy anywhere in its arc', press: enemyAt(400, 13), leave: enemyAt(400, 25) },
   { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'holds a beam that tracks only within its range', press: enemyAt(400), leave: enemyAt(600) },
   { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'burns no shield with a beam that tracks', press: enemyAt(300), leave: both(enemyAt(300), enemyShield(1)) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'burns a cloaked enemy that it can see close by, straight ahead', press: both(enemyAt(150), cloaked), leave: both(enemyAt(150, 60), cloaked) },
   { ship: 'concord_explorer', slot: 'primary', type: 'channel', decision: 'spends no energy on a fighter that its beam would track', press: both(enemyAt(600), droneAt(250, 'decoy')), leave: both(enemyAt(600), droneAt(250, 'fighter')) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'keeps enough energy for a burn with its beam when it pushes', press: both(enemyAt(120), energy(17)), leave: both(enemyAt(120), energy(16)) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that tracks anywhere in its arc, or clips its hull', press: beamBears(180 - 14, 'concord_explorer'), leave: beamBears(180 - 21, 'concord_explorer') },
@@ -1137,4 +1138,31 @@ test('a pilot does not steer clear of a rock that hangs on a claw, which bumps i
     return left || right;
   };
   assert.deepEqual([dodges(false), dodges(true)], [true, false]);
+});
+
+/** A ship `id` at (0, 1100) facing right, and the others: which ship, on which side, how far off and how many degrees round from its nose. */
+function crowd(id: string, ...others: { id: string; side: number; at: number; degreesOff: number }[]) {
+  const w = new World(exact, [byId(id), ...others.map((o) => byId(o.id))], { seed: 2, sides: [0, ...others.map((o) => o.side)] });
+  w.time = 10;
+  const [s, ...rest] = w.ships;
+  Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+  rest.forEach((o, i) => { w.arena.placeFrom(o, s, fromDegrees(others[i].degreesOff), others[i].at); o.vx = o.vy = 0; });
+  return { w, s, rest };
+}
+
+test('the computer judges a beam that tracks by the shield of the ship it would track, not of the nearest', () => {
+  const burns = (shielded: number) => {
+    const { w, s, rest } = crowd('concord_explorer', { id: 'dominion_wedge', side: 1, at: 200, degreesOff: 80 }, { id: 'dominion_wedge', side: 1, at: 300, degreesOff: 5 });
+    rest[shielded].shield = 3;
+    return new AIPilot(w, s).think().primary;
+  };
+  assert.deepEqual([burns(0), burns(1)], [true, false]);
+});
+
+test('the computer does not shield against a beam that tracks somebody else', () => {
+  const shields = (friendAt: number) => {
+    const { w, rest: [scythe] } = crowd('concord_explorer', { id: 'tomb_scythe', side: 1, at: 300, degreesOff: 14 }, { id: 'dominion_wedge', side: 1, at: friendAt, degreesOff: -14 });
+    return new AIPilot(w, scythe).think().secondary;
+  };
+  assert.deepEqual([shields(200), shields(500)], [false, true]);
 });

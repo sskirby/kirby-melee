@@ -778,7 +778,7 @@ export class AIPilot {
         if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
         return guard > ab.chargeTime && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
       case 'channel':
-        return ab.damagePerSecond > 0 && !ab.trail && aimed;
+        return ab.damagePerSecond > 0 && !ab.trail && aimed && !trackedTarget(w, s, ab); // (see wantChannel for one that tracks somebody)
       case 'summon':
         if (ab.drone === 'decoy' || ab.drone === 'leech') return false;
         return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (only boarders pass over a decoy)
@@ -1094,7 +1094,8 @@ export class AIPilot {
     if (ab.damagePerSecond > 0 && ab.trackArc > 0) {
       // It aims itself at what is in its arc. That may be a drone, which isn't worth the energy.
       const target = trackedTarget(this.world, s, ab)?.target;
-      return !!target && (target.kind === 'ship' ? guardLeft(target) <= 0 : target.type === 'decoy');
+      if (target) return target.kind === 'ship' ? guardLeft(target) <= 0 : target.type === 'decoy';
+      // With nothing to track (it can't see a cloaked ship, as we may close by) it goes straight ahead.
     }
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
@@ -1178,7 +1179,7 @@ export class AIPilot {
 
   /**
    * Would this beam, fired now from an enemy this far off, touch us? Most go where the enemy's nose points,
-   * and one that sweeps, or tracks what is in front of it, covers its arc to each side of it. One that aims itself picks its own target, which may
+   * and one that sweeps, or tracks and has found nobody yet, covers its arc to each side of it. One that aims itself picks its own target, which may
    * be a shot or a drone of ours, with us in the way. (One that charges first does neither, as in `useAbility`.)
    */
   beamBears(enemy: Ship, beam: BeamAbility | ChannelAbility, distance: number): boolean {
@@ -1191,6 +1192,8 @@ export class AIPilot {
     if (instant?.autoAim && !instant.sweepArc) {
       return this.world.autoTargets(enemy, instant).some((target) => target === s || (arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull)));
     }
+    const tracked = beam.type === 'channel' ? trackedTarget(this.world, enemy, beam) : null;
+    if (tracked) return tracked.target === s || within(normAngle(toUs - enemy.angle - tracked.aim), hull);
     const arc = toRadians(degrees((instant?.sweepArc ?? (beam.type === 'channel' ? beam.trackArc : 0)) / 2));
     return within(normAngle(toUs - enemy.angle), Math.max(BEAM_THREAT_AIM, arc + hull));
   }

@@ -439,15 +439,30 @@ test('migration 11: team budgets with a fraction become whole numbers that the g
 
 test('migration 12: tweaks to the shots of the Concord Explorer\'s old beam are dropped, and the rest of its tweaks kept', async () => {
   const file = 'config/ships/concord_explorer.json';
-  const { files, warnings } = migrateTweaks({ [file]: { crew: 30, primary: { damage: 5, energyCost: 1, range: 600 } } }, 11);
+  const { files, warnings } = migrateTweaks({ [file]: { crew: 30, primary: { damage: 5, energyCost: 1, range: 600, look: 'tendril', sound: false } } }, 11);
   assert.deepEqual(files, { [file]: { crew: 30, primary: { range: 600 } } });
-  assert.equal(warnings.length, 2);
+  assert.equal(warnings.length, 4);
   assert.match(warnings[0], /primary\.damagePerSecond/);
   const tweaked = (await loadConfig(tweakedReadJson(fsRead, files))).ships.find((s) => s.id === 'concord_explorer')!;
   assert.deepEqual([tweaked.primary!.type, (tweaked.primary as { range: number }).range], ['channel', 600]);
-  const own = { [file]: { primary: { type: 'beam', damage: 5 } } };
-  assert.deepEqual(migrateTweaks(structuredClone(own), 11).files, own);
   assert.deepEqual(migrateTweaks({ [file]: { primary: { damage: 5 } } }, 11).files, {});
+});
+
+test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
+  const file = 'config/ships/concord_explorer.json';
+  const load = async (primary: Record<string, Json>) => {
+    const { files, warnings } = migrateTweaks({ [file]: { primary } }, 11);
+    assert.deepEqual(warnings, []);
+    let problems = '';
+    const { ships } = await loadConfig(tweakedReadJson(fsRead, files), (found) => { problems = found.map((p) => p.where).join(); });
+    assert.equal(problems, '');
+    return ships.find((s) => s.id === 'concord_explorer')!.primary as unknown as Record<string, Json>;
+  };
+  const gun = await load({ type: 'projectile', speed: 500, lifetime: 1, radius: 3, width: null, duration: null, look: null });
+  assert.deepEqual([gun.energyCost, gun.damage, gun.speed, 'trackArc' in gun, 'drainPerSecond' in gun], [4, 2, 500, false, false]);
+  const tractor = await load({ type: 'channel', pullForce: 9000, damage: null, duration: null, look: 'tractor' });
+  assert.deepEqual([tractor.pullForce, tractor.damagePerSecond, tractor.trackArc], [9000, 0, 0]);
+  assert.equal((await load({ type: 'blink', damage: null, duration: null, range: null, width: null, look: null })).energyCost, 4);
 });
 
 test('a migration that throws removes the tweaks with a warning', () => {

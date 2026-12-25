@@ -6,7 +6,7 @@ import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
-import { angleOf, angularRadius, normAngle, radians, times, toRadians, type Radians } from '../angles.ts';
+import { angleOf, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
 import { clamp } from '../util.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -116,14 +116,18 @@ function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, 
   const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...world.projectiles.filter((p) => stops(p) && !isNew(world, p) && isLoose(p) && p.owner.side !== s.side)];
   for (const t of targets) {
     if (t.kind !== 'centralBody' && !t.alive) continue;
-    // A beam hurts whatever the bright part of its drawn band touches; only its line stops on the central body.
-    const reach = t.kind === 'centralBody' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
-    if (ray.entry(t, t.r + reach, ab.range) === null) continue;
+    if (!touches(ray, t, ab, drawn)) continue;
     // It stops where its line meets the target, or level with one it only grazes, not at the edge of its glow.
     const at = ray.entry(t, t.r, ab.range) ?? Math.max(0, Math.min(ab.range, ray.along(t)));
     hits.push({ t, at });
   }
   return hits.sort((a, b) => a.at - b.at);
+}
+
+/** Does this beam, `drawn` this wide, reach that? It hurts whatever the bright part of its drawn band touches; only its line stops on the central body. */
+function touches(ray: Ray, t: BeamTarget, ab: Pick<BeamSpec, 'look' | 'range'>, drawn: number): boolean {
+  const reach = t.kind === 'centralBody' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
+  return ray.entry(t, t.r + reach, ab.range) !== null;
 }
 
 /** What an arc leaves from: a thing that lightning struck, or the place where it struck the central body. */
@@ -223,9 +227,13 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   return [];
 }
 
+/** A held beam that burns is drawn as this unless its `look` says otherwise, so it hits as wide as one. */
+export const HELD_LOOK = 'projector';
+
 /**
  * What a held beam that tracks (trackArc) stays on, and how far off the nose that has it point (`aim`): the nearest
- * enemy ship or decoy with any of its hull in the arc and in range, else the nearest other drone. Null if there is none.
+ * enemy ship or decoy that it can touch without leaving the arc, else the nearest other drone. Null if there is none.
+ * (Something in between may still stop it.)
  */
 export function trackedTarget(world: World, s: Ship, ab: ChannelAbility): { target: Target; aim: Radians } | null {
   if (!(ab.trackArc > 0)) return null;
@@ -234,12 +242,12 @@ export function trackedTarget(world: World, s: Ship, ab: ChannelAbility): { targ
   for (const t of world.hostileTargets(s)) {
     if (isCloaked(t)) continue;
     const d = world.arena.distance(s, t), off = normAngle(world.arena.bearing(s, t) - s.angle);
-    // (The beam starts at the edge of the hull.)
-    if (d - s.r - t.r > ab.range || Math.abs(off) > half + angularRadius(t.r, d)) continue;
+    const aim = radians(clamp(off, -half, half));
+    if (!touches(fromNose(world, s, turned(s.angle, aim)), t, { look: ab.look ?? HELD_LOOK, range: ab.range }, ab.width)) continue;
     const ship = t.kind === 'ship' || t.type === 'decoy';
     if (bestShip && !ship) continue;
     if (ship === bestShip && d >= bestD) continue;
-    best = { target: t, aim: radians(clamp(off, -half, half)) };
+    best = { target: t, aim };
     bestShip = ship; bestD = d;
   }
   return best;
