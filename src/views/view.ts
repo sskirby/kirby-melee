@@ -59,7 +59,7 @@ export interface ViewHost {
   teamed: boolean;
   /** The players flying from this screen. */
   ownSeats: ReadonlySet<number>;
-  /** The players whose ships have a ring closing in on them at the start of a fight. Null: everyone's. */
+  /** The players whose ships are pointed out: with a ring closing in on them at the start of a fight, and a bright one all through it, while the others' are dimmed. Null: everyone's at the start, and nobody's after it. */
   pointedOut: ReadonlySet<number> | null;
   /** Those of them who can steer now: none in a replay or once the duel is over. */
   steered: ReadonlySet<number>;

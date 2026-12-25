@@ -169,7 +169,7 @@ test('a battle that is won gives what the place has, and the ships keep the crew
   const c = there({ places: [guarded()] });
   c.act(0);
   assert.deepEqual(c.settle([[0, 4], [0, 0]]), { metal: 7, crew: 0, blueprints: [], lost: ['iron_swarm'] });
-  assert.deepEqual(c.state.fleet, [{ id: 'chrome_raider', crew: 4 }]);
+  assert.deepEqual(c.state.fleet, [{ id: 'chrome_raider', crew: 4, wins: 1 }]);
   assert.ok(c.state.places[0].held);
   assert.throws(() => c.settle([[1], [0]]), /no battle/);
 });
@@ -811,7 +811,7 @@ test('computers can play the shipped campaign to its end', () => {
   const c = Campaign.start(shipped, ships, 6, upgrades);
   while (!c.state.over && c.state.turn < 60) {
     playTurn(c, (battle) => flyBattle(game, battle));
-    assert.ok(c.state.metal >= 0 && c.state.crew >= 0 && c.state.fleet.length <= shipped.ark.docks);
+    assert.ok(c.state.metal >= 0 && c.state.crew >= 0 && c.state.fleet.length <= c.ark.docks);
     assert.ok(parseCampaign(JSON.stringify(c.state), shipped, ships, upgrades), `turn ${c.state.turn} can be kept`);
     const on = c.state.places.map((p) => `${p.row} ${p.col}`);
     assert.equal(new Set(on).size, on.length, `turn ${c.state.turn}: everything on a hex of its own`);

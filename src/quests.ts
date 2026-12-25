@@ -147,10 +147,10 @@ export function fail(c: Campaign, q: QuestState, how: 'failed' | 'off' = 'failed
 
 function comeBack(c: Campaign, q: QuestState): { back?: string } {
   if (!q.lent) return {};
-  const { id, crew } = q.lent;
+  const { back: _, ...ship } = q.lent;
   delete q.lent;
-  c.state.fleet.push({ id, crew });
-  return { back: id };
+  c.state.fleet.push(ship);
+  return { back: ship.id };
 }
 
 /** The ark has come to a hex: that is the end of a quest's step to go there. Returns what came of it, if a quest ended with that. */
@@ -176,9 +176,15 @@ export function nextTurn(c: Campaign): Outcome | null {
 /** Can a ship be lent? Not the last one. */
 export const mayLend = (c: Campaign): boolean => c.state.fleet.length > 1;
 
+/** The ship of a kind that goes when one is lent: an ace only if there is no other. */
+export function toLend(c: Campaign, id: string): FleetShip | undefined {
+  const those = c.state.fleet.filter((s) => s.id === id).reverse();
+  return those.find((s) => !s.name) ?? those[0];
+}
+
 /** Lend a ship of this kind (id) to a quest that is where the ark is. */
 export function lend(c: Campaign, q: QuestState, id: string): boolean {
-  const { lend: turns } = stepOf(c, q), { state } = c, ship = [...state.fleet].reverse().find((s) => s.id === id);
+  const { lend: turns } = stepOf(c, q), { state } = c, ship = toLend(c, id);
   if (!c.canDoQuests || !questsHere(c).includes(q) || !turns || !ship || !mayLend(c)) return false;
   state.fleet = state.fleet.filter((s) => s !== ship);
   state.busy = true;
@@ -209,7 +215,7 @@ export const nothing = (): Outcome => ({ metal: 0, crew: 0, blueprints: [], lost
 /** Two things that came of one step, as one. */
 export function both(a: Outcome | null, b: Outcome | null): Outcome | null {
   if (!a || !b) return a ?? b;
-  const lists = ['scanned', 'joined', 'quests'] as const;
+  const lists = ['scanned', 'joined', 'quests', 'aces', 'gone', 'fitted', 'plans'] as const;
   return {
     ...a, ...b, metal: a.metal + b.metal, crew: a.crew + b.crew, blueprints: [...a.blueprints, ...b.blueprints], lost: [...a.lost, ...b.lost],
     ...Object.fromEntries(lists.flatMap((k) => (a[k] || b[k] ? [[k, [...a[k] ?? [], ...b[k] ?? []]]] : []))),

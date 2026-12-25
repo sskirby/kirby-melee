@@ -77,39 +77,71 @@ test('in a melee, a player\'s ship out of view is pointed to by name, in their c
   await expect(pointer).toBeHidden();
 });
 
-test.describe('on a phone', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 667, height: 375 } });
+for (const [where, phone, viewport] of [['a computer', false, { width: 1280, height: 720 }], ['a phone', true, { width: 667, height: 375 }]] as const) test.describe(`on ${where}`, () => {
+  test.use({ hasTouch: phone, isMobile: phone, viewport });
 
-  test('the pointer to a power-up touches the edge of the screen, all of it in view however long its name', async ({ page }) => {
-    await openGame(page);
-    const { width, height } = page.viewportSize()!, pointer = page.locator('#power-up-pointer');
+  test('the pointer to a power-up is at the edge of the screen, or up against what is there, all the way round, in every kind of fight', async ({ page }) => {
+    await openGame(page, { query: '?fps' });
+    /** Point to a power-up all the way round, and say where the pointer is wrong. `there`: what it has to be clear of. `everySide`: it must get to each edge somewhere. */
+    const sweep = (there: string[], everySide = false) => page.evaluate(([there, everySide]) => {
+      const k = window.kirbyMelee, w = k.world!, r = k.renderer, pointer = document.getElementById('power-up-pointer')!;
+      const what = w.game.powerUps.kinds, was = w.powerUps.splice(0), wrong: string[] = [], sides = new Set<string>();
+      document.getElementById('fps')!.textContent = '60 fps'; // (it is empty until it has counted for a while)
+      const boxes = there.map((s) => [s, document.querySelector(s)?.getBoundingClientRect()] as const);
+      for (const [s, box] of boxes) if (!box?.width) wrong.push(`no ${s}`);
+      for (const name of ['Shield', 'Double damage']) for (let turn = 0; turn < 360; turn += 5) {
+        const a = turn / 180 * Math.PI;
+        Object.assign(r.view, { x: 0, y: 0, h: 700 });
+        w.powerUps[0] = { x: 1340 * Math.cos(a), y: 1340 * Math.sin(a), r: 10, what: what.find((q) => q.name === name)! } as typeof w.powerUps[0];
+        k.updateEdgePointers();
+        const b = pointer.getBoundingClientRect(), gaps = Object.entries({ left: b.left, right: innerWidth - b.right, top: b.top, bottom: innerHeight - b.bottom });
+        const over = boxes.map(([s, q]) => [s, q ? Math.max(q.left - b.right, b.left - q.right, q.top - b.bottom, b.top - q.bottom) : Infinity] as const).sort((p, q) => p[1] - q[1])[0];
+        const edge = Math.min(...gaps.map(([, gap]) => gap));
+        for (const [side, gap] of gaps) if (gap < 11) sides.add(side);
+        if (pointer.hidden || pointer.textContent !== `${name}➤` || edge < 9 || over[1] < 3 || (edge > 11 && over[1] > 6)) wrong.push(`${name} at ${turn}: ${edge} from the edge, ${over[1]} from ${over[0]}`);
+      }
+      w.powerUps.splice(0, 1, ...was);
+      return [...wrong, ...['left', 'right', 'top', 'bottom'].filter((s) => everySide && !sides.has(s)).map((s) => `never at the ${s}`)];
+    }, [there, everySide] as const);
+    const always = ['#hud .p0', '#hud .p1', '#sound-toggle', '#fps'], flying = [...always, ...(phone ? ['#touch-pause'] : [])];
+    /** A fight of `n` ships, player 1's flown from here, with a power-up at work on each. */
+    const fight = (n: number, practice = false) => page.evaluate(([n, practice]) => {
+      const k = window.kirbyMelee, { ships } = k.config;
+      k.toastText = null;
+      k.newWorld(ships.slice(0, n), Array.from({ length: n }, (_, i) => !i), 5, { practice });
+      k.fightCrowd = n > 2 ? Array.from({ length: n }, () => ({ ...k.pair[0] })) : null;
+      k.beginPlaying();
+      for (const s of k.world!.ships) s.boost = { what: k.config.game.powerUps.kinds[1], t: 9, duration: 9 };
+      k.tick(1 / 60);
+      k.tick(1 / 60);
+    }, [n, practice] as const);
+
     await page.evaluate(() => {
       const k = window.kirbyMelee;
       k.setRendering(false);
       k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
-      k.world!.powerUpTimer = 0;
       k.tick(1 / 60);
     });
-    /** The pointer's box with the power-up `x`, `y` off the ships. */
-    const box = async (name: string, x: number, y: number) => {
-      await page.evaluate(([name, x, y]) => {
-        const k = window.kirbyMelee, w = k.world!;
-        w.ships.forEach((s, i) => Object.assign(s, { x: i * 300 - 150, y: 700, vx: 0, vy: 0 }));
-        Object.assign(w.powerUps[0], { x, y: 700 + y, vx: 0, vy: 0, what: w.game.powerUps.kinds.find((q) => q.name === name) });
-        k.renderer.updateCamera(w, 0, true);
-        k.tick(0);
-      }, [name, x, y] as const);
-      await expect(pointer).toContainText(name);
-      return (await pointer.boundingBox())!;
-    };
-    for (const name of ['Shield', 'Double damage']) {
-      const left = await box(name, -1800, 0), right = await box(name, 1800, 0), bottom = await box(name, 0, -1000);
-      for (const gap of [left.x, width - right.x - right.width]) {
-        expect(gap, name).toBeGreaterThan(4);
-        expect(gap, name).toBeLessThan(15);
-      }
-      expect(height - bottom.y - bottom.height).toBeGreaterThan(8);
-      expect(height - bottom.y - bottom.height).toBeLessThan(20);
-    }
+    expect(await sweep(flying, true), 'a duel').toEqual([]);
+    await page.evaluate(() => { window.kirbyMelee.toast('The other player is back.'); });
+    expect(await sweep([...flying, '#toast']), 'a message').toEqual([]);
+    await fight(4);
+    expect(await sweep([...flying, '#hud .p2', '#hud .p3']), 'a melee').toEqual([]);
+    await fight(2, true);
+    expect(await sweep([...flying, '#practice-bar']), 'the practice range').toEqual([]);
+
+    // A replay, and the settings opened from it.
+    await fight(2);
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.world!.damageShip(k.world!.ships[1], 9999);
+      for (let i = 0; i < 60 * 20 && k.state !== 'over'; i++) k.tick(1 / 60);
+      k.watchReplay();
+      for (let i = 0; i < 5; i++) k.tick(1 / 60);
+    });
+    expect(await sweep([...always, '#replay > [data-keep-clear]', '#btn-settings']), 'a replay').toEqual([]);
+    await page.locator('#btn-settings').click();
+    await expect(page.locator('#btn-settings-close')).toBeVisible();
+    await expect(page.locator('#power-up-pointer')).toHaveCount(0);
   });
 });

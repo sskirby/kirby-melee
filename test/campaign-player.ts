@@ -1,7 +1,7 @@
 // A computer that plays the campaign (not a test file itself): it goes to the nearest place it knows of, takes it if it can,
 // and spends all it has on ships. For the tests, and to see how hard a campaign is.
 import { AIPilot } from '../src/ai.ts';
-import { crewLeft, type Campaign, type CampaignBattle } from '../src/campaign.ts';
+import { crewLeft, flewIn, type Campaign, type CampaignBattle } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
 import { choose, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
 import { battleTheme } from '../src/terrain.ts';
@@ -15,14 +15,15 @@ const MAX_SECONDS = 300;
 export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting }: CampaignBattle): World =>
   new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, theme: battleTheme(game, hazards, seed, setting) });
 
-/** Fly a battle with computers on both sides, and return the crew that is left. */
-export function flyBattle(game: GameConfig, battle: CampaignBattle): [number[], number[]] {
+/** Fly a battle with computers on both sides, and return the crew that is left, and how many of the first side came in. */
+export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
   const world = worldOf(game, battle), pilots = world.ships.map((s, i) => new AIPilot(world, s, battle.skills[i]));
   while (!world.over && world.time < MAX_SECONDS) world.step(pilots.map((p) => p.update()));
-  return [crewLeft(world, 0), crewLeft(world, 1)];
+  return [[crewLeft(world, 0), crewLeft(world, 1)], flewIn(world, 0)];
 }
 
-type Fly = (battle: CampaignBattle) => [number[], number[]];
+type Battle = [crew: [number[], number[]], flew: number];
+type Fly = (battle: CampaignBattle) => Battle;
 
 /** How far each hex is from a goal, as far as a player can see: around stars and black holes, and better not through rocks. */
 function wayFrom(c: Campaign, goal: Hex): (h: Hex) => number {
@@ -46,14 +47,17 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
       const ids = [...state.fleet.map((s) => s.id), ...state.blueprints], pick = c.choices.flatMap(({ id }) => ids.flatMap((ship) => (c.canImprove(ship, id) ? [{ ship, id }] : [])))[0];
       if (!pick || !c.improve(pick.ship, pick.id)) break;
     }
+    while (c.newAce) c.choosePerk(c.newAce.perks[0].id);
     c.fillAll();
+    // What makes the ark better: a sick bay once it has a wing, and the rest only when there is no dock free for a ship.
+    for (const { id, saves } of c.rules.refits) if (state.fleet.length >= (saves ? c.rules.wing : c.ark.docks)) c.refit(id);
     for (;;) {
       const best = state.blueprints.filter((id) => c.canBuild(id) && state.crew >= c.costOf(id).crew).sort((a, b) => c.costOf(b).metal - c.costOf(a).metal)[0];
       if (!best) return;
       c.build(best);
     }
   };
-  const fight = () => { if (c.battle) c.settle(fly(c.battle)); };
+  const fight = () => { if (c.battle) c.settle(...fly(c.battle)); };
   refit();
   if (c.canAttackFlagship && (c.hunted || state.fleet.length >= bold)) { c.attackFlagship(); fight(); return; }
   const crew = state.fleet.reduce((sum, s) => sum + s.crew, 0);
