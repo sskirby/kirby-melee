@@ -283,8 +283,9 @@ Menus, overlays and the HUD frame are React components in `src/ui.tsx`. `src/boo
 in `src/main.ts` (with `MatchFlow`, which it extends) owns the state and calls `this.render()` after changing
 anything visible; the UI reads `game` and calls its methods. Don't write to the
 DOM from `main.ts`, except the tab's title and what changes every frame, in `updateHud`: the
-HUD bars and the dimming of its ability labels and the touch controls. The config editor (`editor.ts`) is still plain DOM;
-what it drafts, checks and saves is in `config-edits.ts`, which needs no page.
+HUD bars and the dimming of its ability labels and the touch controls. The config editor (`editor.ts`) is still plain DOM, around a CodeMirror text box
+(`config-text.ts`); what it drafts, checks and saves is in `config-edits.ts`, which needs no page. The page fetches it all when the
+editor is first opened: import nothing of it at the start.
 
 They are styled with Tailwind utility classes in the markup (Tailwind 4 through
 its Vite plugin). Shared pieces (`Overlay`, `Title`, `Button`, `Panel`, `Card`,

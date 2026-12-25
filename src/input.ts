@@ -147,7 +147,9 @@ export const HOLD_SECONDS = 1;
 /** Enter or Space on a button that has the focus presses that button, so it is not a key press for the game. */
 const pressesButton = (e: KeyboardEvent): boolean => e.target instanceof HTMLButtonElement && ['Enter', 'NumpadEnter', 'Space'].includes(e.code);
 
-export const isTextBox = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+/** (The config editor's is an element that can be edited.) */
+export const isTextBox = (target: EventTarget | null): boolean =>
+  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
 
 /**
  * Calls `onChange(true)` when the player starts using a touch screen and
