@@ -13,7 +13,7 @@ import { BEAM_GLOW, BOLT_TAPER, TENDRIL, tendrilRibbon, tendrilWave } from '../b
 import { angleOf, normAngle, turned, type Radians } from '../angles.ts';
 import { freeMaterial, markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
-import { flicker, lerp, wave } from '../curves.ts';
+import { approach, flicker, lerp, wave } from '../curves.ts';
 import { Emission } from '../emission.ts';
 import { lookUp } from '../util.ts';
 import { CLAW_EYE, CLAW_HEIGHT, CLAW_SCALE } from '../claw-shape.ts';
@@ -225,6 +225,8 @@ export interface FxHost {
   rng: () => number;
   particles: (x: number, y: number, count: number, color: Color, speed: number, life: number, vx?: number, vy?: number) => void;
   arena: Arena;
+  /** How long to draw a beam that the simulation ended after `length`, at the edge of the thing with the id `on`, so that it reaches it. */
+  toHull: (on: number | null | undefined, x: number, y: number, angle: number, length: number) => number;
 }
 
 /** A short-lived effect, run by the renderer's effect list. */
@@ -341,6 +343,9 @@ export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
   };
 }
 
+/** How quickly the end of a held beam follows the hull it is on, so that a tentacle that crosses it doesn't make it jump. */
+const FOLLOW_RATE = 15;
+
 /** How many sparks a burning beam throws off what it hits, per second. */
 const BURN_SPARK_RATE = 30;
 
@@ -356,6 +361,9 @@ export class HeldBeam {
   corner: THREE.Sprite;
   look: string | null = null;
   sparks = new Emission();
+  /** What it was last drawn onto (and whether by a bounce), and how much further than the simulation had it end. */
+  private onto?: string;
+  private extra = 0;
 
   constructor(host: FxHost) {
     this.host = host;
@@ -394,16 +402,24 @@ export class HeldBeam {
     u.uStrands.value.set(strands[0], strands[1], strands[2]);
   }
 
+  /** How long to draw its last leg, from (x, y), which the simulation ended after `length` on the thing `on`. */
+  private follow(on: number | null, bounced: boolean, x: number, y: number, angle: number, length: number, dt: number): number {
+    const extra = this.host.toHull(on, x, y, angle, length) - length, onto = `${on}:${bounced}`;
+    this.extra = onto === this.onto ? approach(this.extra, extra, FOLLOW_RATE, dt) : extra;
+    this.onto = onto;
+    return Math.max(0, length + this.extra);
+  }
+
   update(s: Ship, time: number, dt: number): void {
     const ch = s.alive ? s.channel : null;
     this.group.visible = !!ch && !ch.trail;
-    if (!ch || ch.trail) return;
+    if (!ch || ch.trail) { this.onto = undefined; return; }
     this.setLook(ch);
     const u = this.mat.uniforms;
     u.uTime.value = time;
     const look = this.look!.split(':')[0];
     const color = ch.color;
-    let len: number, ang = s.angle, ox = s.x, oy = s.y, near: number, far: number;
+    let len: number, ang = s.angle, ox = s.x, oy = s.y, near: number, far: number, onward = 0;
     this.tip.visible = true;
     const bounce = ch.damagePerSecond > 0 ? s.channelBounce : null;
     this.corner.visible = !!bounce;
@@ -411,13 +427,17 @@ export class HeldBeam {
       // Out from the hull to whatever it is burning.
       ang = turned(s.angle, s.channelAim);
       ox += Math.cos(ang) * s.r; oy += Math.sin(ang) * s.r;
-      len = Math.max(1, s.channelLength);
+      // (One that bounces turns where it met the edge.)
+      len = Math.max(1, bounce ? s.channelLength : this.follow(s.channelOn, false, ox, oy, ang, s.channelLength, dt));
       near = far = (ch.width ?? 4) * (lookUp(BEAM_GLOW, look) ?? BEAM_GLOW.projector);
       u.uOpacity.value = 0.6 + 0.08 * wave(time, 60);
       this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * wave(time, 47)));
       this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * flicker(time, s.id)));
       const end = { x: ox + Math.cos(ang) * len, y: oy + Math.sin(ang) * len };
-      if (bounce) { end.x += Math.cos(bounce.angle) * bounce.length; end.y += Math.sin(bounce.angle) * bounce.length; }
+      if (bounce) {
+        onward = this.follow(bounce.on, true, end.x, end.y, bounce.angle, bounce.length, dt);
+        end.x += Math.cos(bounce.angle) * onward; end.y += Math.sin(bounce.angle) * onward;
+      }
       this.host.particles(end.x, end.y, this.sparks.due(BURN_SPARK_RATE, dt), color, 80, 0.3);
     } else {
       const t = s.tractorTarget;
@@ -435,11 +455,11 @@ export class HeldBeam {
     this.group.position.set(ox, oy, ch.damagePerSecond > 0 ? 6 : 2);
     this.group.rotation.z = ang;
     // One ribbon all the way, bent where it bounces.
-    const path = bounce ? bent(len, normAngle(bounce.angle - ang), bounce.length, 15) : straight(len, 31);
+    const path = bounce ? bent(len, normAngle(bounce.angle - ang), onward, 15) : straight(len, 31);
     this.tip.position.set(path[path.length - 2], path[path.length - 1], 0);
     this.corner.position.x = len;
     this.corner.scale.copy(this.muzzle.scale);
-    u.uLen.value = len + (bounce?.length ?? 0);
+    u.uLen.value = len + onward;
     layRibbon(this.geo, path, (sAlong, total) => lerp(near, far, sAlong / Math.max(1, total)));
     for (const f of [this.muzzle, this.tip, this.corner]) f.material.color.set(color).multiplyScalar(ch.damagePerSecond > 0 ? 1.4 : 0.8);
   }

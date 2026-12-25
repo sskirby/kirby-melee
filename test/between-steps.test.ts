@@ -39,7 +39,7 @@ test('a turn is drawn part-way, the short way round, and so are a flare, a held 
   const { w, s, t, between } = setup();
   w.hazards.push({ id: 900, kind: 'hazard', type: 'flare', phase: 'firing', x: 0, y: 0, t: 1, duration: 1, angle: radians(0), front: 100, caught: [], color: '#ffffff', alive: true });
   s.angle = radians(Math.PI - 0.01);
-  s.channelLength = 200; s.channelAim = radians(0.1); s.channelBounce = { angle: radians(2), length: 60 };
+  s.channelLength = 200; s.channelAim = radians(0.1); s.channelBounce = { angle: radians(2), length: 60, on: null };
   s.tether = { target: t, t: 1, reel: 0, minLength: 0, length: 80 };
   between.remember();
   s.angle = radians(-Math.PI + 0.01);

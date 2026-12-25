@@ -2,7 +2,7 @@
 // Nothing is drawn (test/bare-game.ts), so how it looks, and that the shaders compile, is checked in e2e/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Color, NormalBlending, Quaternion, Vector3 } from 'three';
+import { Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
 import type { Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
@@ -13,7 +13,7 @@ import type { Prop } from '../src/props.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
-import type { PowerUp, Ship } from '../src/entities.ts';
+import type { Drone, PowerUp, Projectile, Ship } from '../src/entities.ts';
 import type { TweakFiles } from '../src/types.ts';
 
 const NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
@@ -907,4 +907,84 @@ test('a mine turns slowly, but in the jaws of a claw only as that does', async (
   rock.held = held;
   r.render(w, 0);
   assert.ok(quaternion.angleTo(was) < 1e-6);
+});
+
+/** Whether something solid of this hull is drawn at (x, y), seen from above. */
+function covers(hull: Object3D, x: number, y: number): boolean {
+  hull.updateWorldMatrix(true, true);
+  return new Raycaster(new Vector3(x, y, 1000), new Vector3(0, 0, -1)).intersectObject(hull).some(({ object }) => ((object as Mesh).material as MeshBasicMaterial).blending === NormalBlending);
+}
+
+test('a held beam is drawn up to the hull it burns, not to the edge of the circle it counts as', async () => {
+  const { w, r } = await fighting(['concord_explorer', 'dominion_wedge']), [s, t] = w.ships;
+  /** Where the beam is drawn to end, fired at the Wedge's flank. */
+  const end = (shield = 0) => {
+    Object.assign(s, { x: 700, y: 540, vx: 0, vy: 0, angle: 0, energy: 25 });
+    Object.assign(t, { x: 940, y: 540, vx: 0, vy: 0, angle: Math.PI / 2, shield });
+    w.step([{ primary: true }]);
+    for (let i = 0; i < 60; i++) r.runOn(w, 1 / 60); // (the hull turns to where it is now, and the beam's end follows)
+    const beam = r.shipView(s.id)!.held;
+    return beam.group.localToWorld(beam.tip.position.clone());
+  };
+  const tip = end(), { hull } = r.shipView(t.id)!;
+  assert.ok(t.x - tip.x < t.r * 0.7, `${t.x - tip.x} short of the middle`);
+  assert.ok(covers(hull, tip.x + 1, tip.y) && !covers(hull, tip.x - 1, tip.y));
+  near(end(3).x, t.x - t.r, 1, 'a shield stops it at its bubble');
+});
+
+test('an instant beam and its sparks reach the hull it hits', async () => {
+  const { w, r } = await fighting(['ragnarok_ark', 'dominion_wedge']), [s, t] = w.ships;
+  Object.assign(s, { x: 700, y: 540, vx: 0, vy: 0, angle: 0 });
+  Object.assign(t, { x: 940, y: 540, vx: 0, vy: 0, angle: Math.PI / 2 });
+  r.runOn(w, 1 / 60);
+  const sparks: number[] = [], spawn = r.spawnParticles.bind(r);
+  r.spawnParticles = (x, ...rest) => { sparks.push(x); spawn(x, ...rest); };
+  use(w, s, 'primary');
+  const events = w.drainEvents().filter((e) => e.type === 'beam' || e.type === 'hit');
+  assert.deepEqual(events.map((e) => e.type).sort(), ['beam', 'hit']);
+  r.handleEvents(events, w);
+  const { obj } = r.effects.at(-1)!, tip = obj.localToWorld(obj.children.at(-1)!.position.clone()), { hull } = r.shipView(t.id)!;
+  assert.ok(covers(hull, tip.x + 1, tip.y) && !covers(hull, tip.x - 1, tip.y), `ends at ${tip.x}`);
+  assert.equal(sparks.filter((x) => Math.abs(x - tip.x) < 0.1).length, 2, `${sparks}`);
+});
+
+test('a beam is drawn to where its target was when it fired, though that has jumped away since', async () => {
+  const { w, r } = await fighting(['ragnarok_ark', 'chrome_raider']), [s, t] = w.ships;
+  Object.assign(s, { x: 500, y: 540, vx: 0, vy: 0, angle: 0 });
+  Object.assign(t, { x: 740, y: 540, vx: 0, vy: 0 });
+  r.runOn(w, 1 / 60);
+  use(w, s, 'primary');
+  const events = w.drainEvents(), beam = events.find((e) => e.type === 'beam')!, hit = events.find((e) => e.type === 'hit')!;
+  const before = r.beamLength(beam);
+  t.x = 2000;
+  assert.equal(r.beamLength(beam), before);
+  assert.equal(r.beamLength(hit.by!.beam!), before, 'and its sparks are there too');
+  assert.ok(before < 240);
+});
+
+test('a decoy is met at its hull, and a mine, whose ring is no hull, at its edge', async () => {
+  const { w, r } = await fighting(['ragnarok_ark', 'dominion_wedge']), [, t] = w.ships;
+  const decoy = { ...w.drones[0], id: 5001, kind: 'drone', type: 'decoy', x: 900, y: 900, r: t.r, angle: Math.PI / 2, owner: t, alive: true, vx: 0, vy: 0, color: '#ffffff' } as unknown as Drone;
+  const mine = { id: 5002, kind: 'projectile', look: 'mine', x: 900, y: 1100, r: 10, angle: 0, owner: t, alive: true, vx: 0, vy: 0, color: '#ffffff' } as unknown as Projectile;
+  w.drones.push(decoy); w.projectiles.push(mine);
+  r.sync(w, 0);
+  const reach = r.toHull(5001, 700, 900, 0, 200 - t.r);
+  assert.ok(reach > 200 - t.r * 0.7 && reach < 200, `${reach}`);
+  assert.equal(r.toHull(5002, 700, 1100, 0, 190), 190);
+});
+
+test('beams reach rocks too, across the edge of the arena as well, and one on something gone ends where it did', async () => {
+  const { w, r } = await fighting(['ragnarok_ark', 'dominion_wedge']), [s] = w.ships;
+  const rock = w.spawnAsteroid({ x: 900, y: 900, vx: 0, vy: 0, r: 40 });
+  r.runOn(w, 1 / 60);
+  const { hull } = r.views.get(rock.id) as AsteroidView;
+  const reach = r.toHull(rock.id, 700, 900, 0, 160);
+  assert.ok(reach > 150 && reach < 200, `${reach}`);
+  assert.ok(covers(hull, 700 + reach + 1, 900) && !covers(hull, 700 + reach - 1, 900));
+  const { width } = w.arena;
+  rock.x = -width / 2 + 100;
+  r.runOn(w, 0);
+  near(r.toHull(rock.id, width / 2 - 100, 900, 0, 160), reach, 0.01, 'across the edge');
+  assert.equal(r.toHull(987654, s.x, s.y, 0, 123), 123);
+  assert.equal(r.toHull(null, s.x, s.y, 0, 123), 123);
 });

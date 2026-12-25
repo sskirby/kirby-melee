@@ -26,6 +26,7 @@ import { Pulses } from './fx/fields.ts';
 import { RockChunks } from './fx/rock-chunks.ts';
 import { Ground } from './fx/ground.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
+import { hullAlong } from './fx/hull-line.ts';
 import { ShipYard } from './ship-yard.ts';
 import type { RockLook } from './views/view.ts';
 import { builtFrom, drawables, makeView, rockLook, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type ShipView } from './views/index.ts';
@@ -41,7 +42,7 @@ import { apart, crowdRoom, duelRoom, edgeSpot, follow, followWorld, heldBy, isCr
 import { FULL_TURN, fromDegrees, type Radians } from './angles.ts';
 import { fightColors } from './sides.ts';
 import type { PowerUp, Ship, SimEvent, World } from './sim.ts';
-import type { Point } from './entities.ts';
+import type { BeamLine, Point } from './entities.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
@@ -511,11 +512,14 @@ export class Renderer {
         case 'explosion':
           this.explode(e, world);
           break;
-        case 'hit':
-          this.spawnParticles(e.x, e.y, 10 + e.amount * 6, '#ffcf8a', 120, 0.45);
+        case 'hit': {
+          // A beam hits at the edge of the ship's circle: its sparks fly from the hull, where it is drawn to end.
+          const beam = e.by?.beam, on = beam ? this.beamLength(beam) - beam.length : 0, angle = beam?.angle ?? 0;
+          this.spawnParticles(e.x + Math.cos(angle) * on, e.y + Math.sin(angle) * on, 10 + e.amount * 6, '#ffcf8a', 120, 0.45);
           this.shakeAtLeast(Math.min(6, e.amount * 1.5));
           this.shipView(e.id)?.hit(e.amount, e.by?.look === 'beam');
           break;
+        }
         case 'refused':
           if (world.ships.some((s) => s.id === e.id && this.ownSeats.has(s.player))) this.shipView(e.id)?.refuse();
           break;
@@ -623,10 +627,11 @@ export class Renderer {
           break;
         }
         case 'beam': {
-          const fx = instantBeam(this.fxHost, e);
+          const length = this.beamLength(e);
+          const fx = instantBeam(this.fxHost, { ...e, length });
           const follow = e.arc ? null : this.beamAnchor(e, world);
           this.effects.push({ ...fx, t: 0, update: (k) => { fx.update(k); follow?.(fx.obj); } });
-          this.spawnParticles(e.x + Math.cos(e.angle) * e.length, e.y + Math.sin(e.angle) * e.length, 6, e.color, 80, 0.3);
+          this.spawnParticles(e.x + Math.cos(e.angle) * length, e.y + Math.sin(e.angle) * length, 6, e.color, 80, 0.3);
           break;
         }
       }
@@ -650,9 +655,27 @@ export class Renderer {
 
   /** What the beam effects (src/fx/beams.ts) draw with. */
   get fxHost(): FxHost {
-    return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), arena: this.arena };
+    return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), arena: this.arena, toHull: (...a) => this.toHull(...a) };
   }
   _fxHost?: FxHost;
+
+  /** How long to draw a beam that was fired. */
+  beamLength({ on, x, y, angle, length }: BeamLine): number { return this.toHull(on?.id, x, y, angle, length, on); }
+
+  /**
+   * How long to draw a beam from (x, y) that ends after `length` at the edge of the circle that thing `on` counts as, so
+   * that it reaches its hull instead. `at`: where that was then, if not where it is now (it may have jumped, or be gone).
+   * Shots and small drones all but fill their circles, and a shield's bubble stops a beam at the edge, so those stay as they are.
+   */
+  toHull(on: number | null | undefined, x: number, y: number, angle: number, length: number, at?: Point): number {
+    const view = on == null ? undefined : this.views.get(on), world = this.fight;
+    if (!view?.hull || !world) return length;
+    if (world.ships.some((s) => s.id === on && s.shield > 0)) return length;
+    const is = (e: { id: number }) => e.id === on;
+    const place = at ?? world.ships.find(is) ?? world.asteroids.find(is) ?? world.drones.find(is);
+    if (!place) return length;
+    return hullAlong(view.obj, view.hull, this.arena.dx(place, { x, y }), this.arena.dy(place, { x, y }), angle) ?? length;
+  }
 
   /**
    * A beam's fading afterglow outlives the step that fired it, and the ship

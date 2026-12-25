@@ -19,6 +19,8 @@ export interface EntityView<E> {
   cut?(): void;
   /** The top of this view's meshes. The renderer moves it to the entity's position before `update`. */
   obj: THREE.Object3D;
+  /** The part of `obj` that beams are drawn up to (hullAlong), for a thing big enough for it to show. */
+  hull?: THREE.Object3D;
   /** Pose the meshes for this frame. `frameDt` is the seconds since the last drawn frame. */
   update(e: E, world: World, frameDt: number): void;
   /**

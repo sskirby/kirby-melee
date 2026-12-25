@@ -86,10 +86,12 @@ export interface Ship extends Body {
   channelAcc: number;
   /** How far a held beam reaches this step (for drawing). */
   channelLength: number;
+  /** The id of what it ends on there: null for nothing, or the central body. */
+  channelOn: number | null;
   /** How far off the nose a held beam points this step: one that tracks swings to stay on its target. */
   channelAim: Radians;
-  /** Which way it goes on from there, and how far, if it bounced off something (a bank shot). */
-  channelBounce: { angle: Radians; length: number } | null;
+  /** Which way it goes on from there, how far and what it ends on, if it bounced off something (a bank shot). */
+  channelBounce: { angle: Radians; length: number; on: number | null } | null;
   /** A grapple line this ship fired. */
   tether: Tether | null;
   /** Status effects put on this ship by enemy weapons, in seconds left. */
@@ -355,8 +357,10 @@ type At = Point & { color: Color };
 /** What blew up. */
 export type ExplosionKind = 'mine' | 'blast' | 'shot' | 'drone' | 'ship' | 'asteroid';
 type ShipAt = At & { id: number };
-/** What struck something, so the sound can tell weapons apart: a shot's look and whether it has mass, or a beam or a blast. */
-export type HitBy = { look: string; kinetic: boolean };
+/** What struck something, so the sound can tell weapons apart: a shot's look and whether it has mass, or a beam or a blast. `beam`: the line of the beam that did it, up to there. */
+export type HitBy = { look: string; kinetic: boolean; beam?: BeamLine };
+/** A beam from where it left, this way and this far, and what it ended on, with where that was at the time. */
+export interface BeamLine extends Point { angle: Radians; length: number; on?: Point & { id: number } }
 
 export type SimEvent =
   | { type: 'ability'; id: number; slot: Slot; ability: Ability['type']; look?: string; charge?: number }
@@ -385,7 +389,7 @@ export type SimEvent =
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number; /** The asteroids that a broken one leaves. */ pieces?: number[]; /** How an asteroid was going, for its splinters. */ vx?: number; vy?: number } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
-  | { type: 'beam'; x: number; y: number; angle: Radians; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string }
+  | ({ type: 'beam'; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string } & BeamLine)
   | { type: 'decloak' | 'tether' | 'snap' | 'ram'; id: number; x: number; y: number }
   | { type: 'deflect'; id: number; x: number; y: number; by?: HitBy }
   | { type: 'hit'; id: number; x: number; y: number; amount: number; by?: HitBy }
