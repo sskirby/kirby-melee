@@ -350,6 +350,22 @@ export const MIGRATIONS: Migration[] = [
       ],
     }])),
   },
+  {
+    note: 'research stations are held for a minute, and there is a quest in a meteor shower',
+    run: (m) => {
+      const file = 'config/campaign.json', was = { ships: [1, 3], score: [14, 22], skill: 'normal', hazards: 'low' };
+      m.transform(file, 'places', (places) => (!Array.isArray(places) ? places : places.map((p) => {
+        if (!isObj(p) || p.id !== 'station' || !Array.isArray(p.options)) return p;
+        const held = (o: Json): boolean => isObj(o) && isObj(o.guards) && Object.keys(o.guards).length === 4 && Object.entries(was).every(([k, v]) => JSON.stringify((o.guards as Record<string, Json>)[k]) === JSON.stringify(v));
+        if (!p.options.some(held)) return p; // (other guards are the player's own)
+        return {
+          ...p, ...(typeof p.description === 'string' ? { description: p.description.replace('Get them out, and', 'Hold its ships off while they pack, and') } : {}),
+          options: p.options.map((o) => (held(o) ? { ...(o as Record<string, Json>), guards: { ...was, ships: [3, 3], score: [14, 20], holdOut: { seconds: 60, first: 0, every: 12, toTheEnd: false }, setting: { shower: false, asteroids: 1 } } } : o)),
+        };
+      })));
+      m.transform(file, 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'shower-season') ? list : [...list, SHOWER_SEASON]));
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -473,6 +489,20 @@ export class Migrator {
     delete this.files[from];
   }
 }
+
+/** A quest of the campaign, as it first came. */
+const SHOWER_SEASON: Json = {
+  id: 'shower-season',
+  name: 'Shower season',
+  turns: 6,
+  text: '"We came down in the middle of a meteor shower. We can\'t get out alone, and nothing that flies wants to come in."',
+  steps: [
+    { text: 'Find the stranded crew, where the meteors come from.', go: { distance: [2, 4] } },
+    { text: 'Keep a ship alive in the shower for 60 seconds, until everyone is aboard. Somebody else has heard the call too.', fight: { name: 'Fly into the shower', guards: { ships: [1, 2], score: [14, 20], skill: 'normal', hazards: 'normal', holdOut: { seconds: 60, first: 20, every: 15, toTheEnd: true }, setting: { shower: true, asteroids: 2 } } } },
+  ],
+  gives: { crew: 30 },
+  failed: 'Nobody answers from the shower any more.',
+};
 
 /** The keys both players had until they could pick them. */
 const KEYS_BEFORE: readonly PlayerKeys[] = [
