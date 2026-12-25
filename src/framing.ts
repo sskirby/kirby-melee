@@ -6,7 +6,6 @@
 // follows the ships for the widest and the squarest windows the game is played
 // in, which between them see all that any other window does.
 
-import { angleOf, type Radians } from './angles.ts';
 import type { Arena } from './arena.ts';
 import type { Point } from './entities.ts';
 import type { World } from './sim.ts';
@@ -283,69 +282,10 @@ export function screenSpots(arena: Arena, view: View, width: number, height: num
   return spots;
 }
 
-/** Room to keep between a pointer at the edge of the window and that edge, in CSS pixels: enough to clear the players' panels at the top, and the sound button at the bottom. */
-const EDGE_ROOM: EdgeRoom = { side: 80, top: 165, bottom: 75 };
-/** In a melee the pointers have names of up to 16 letters, and the others' boxes are under one another at the right (its foot: with a power-up at work on each). */
-const CROWD_ROOM: EdgeRoom = { side: 110, top: 45, bottom: 75, corners: { left: { width: 375, height: 235 }, right: { width: 375, height: 235 } } };
 /**
- * ...but on a phone, where little of the fight is to be covered, the pointers are right at the edges, over the controls (which touches
- * still reach). Those to ships are only arrows, and there is the pause button at the top. (Its boxes grow past the middle with power-ups at work: it isn't kept clear of that.)
+ * The way from the middle of the window to a thing that is out of view, down the screen: the short way round the arena.
+ * Null while it is in view. (src/edge-pointers.ts puts a pointer there.)
  */
-const CROWD_ROOM_PHONE: EdgeRoom = { side: 24, top: 70, bottom: 24, corners: { left: { width: 185, height: 65 }, right: { width: 185, height: 155 } } };
-/** ...while the one to a power-up has its name there too. (`side` is for the shortest name: Game.putPointer keeps a longer one on the screen.) */
-const POWER_UP_ROOM_PHONE: EdgeRoom = { side: 40, top: 70, bottom: 24, corners: { left: { width: 230, height: 65 }, right: { width: 230, height: 155 } } };
-/** `corners`: what to keep the middle of a pointer clear of in the upper corners, besides. */
-export interface EdgeRoom { side: number; top: number; bottom: number; corners?: Record<'left' | 'right', { width: number; height: number }> }
-/** ...and with two people at one screen, the box of the second is as big as the first's, over the others. (They have a keyboard, so it is no phone.) */
-const PAIR_ROOM: EdgeRoom = { ...CROWD_ROOM, corners: { left: { width: 375, height: 235 }, right: { width: 375, height: 355 } } };
-/** Partners in a team have their boxes on the same side, so either column can be as long as the right one is without teams. */
-const evenRoom = (room: EdgeRoom, height: number): EdgeRoom => ({ ...room, corners: { left: { ...room.corners!.left, height }, right: { ...room.corners!.right, height } } });
-const TEAM_ROOM = evenRoom(CROWD_ROOM, 355), TEAM_ROOM_PHONE = evenRoom(CROWD_ROOM_PHONE, 155), POWER_UP_TEAM_ROOM_PHONE = evenRoom(POWER_UP_ROOM_PHONE, 155);
-export const crowdRoom = (phone: boolean, of: 'ship' | 'power-up', people = 1, teamed = false): EdgeRoom => (teamed || (phone && !people /* who watches has two boxes on each side */) ? !phone ? TEAM_ROOM : of === 'ship' ? TEAM_ROOM_PHONE : POWER_UP_TEAM_ROOM_PHONE : people > 1 ? PAIR_ROOM : !phone ? CROWD_ROOM : of === 'ship' ? CROWD_ROOM_PHONE : POWER_UP_ROOM_PHONE);
-/** In a duel. (Its two panels on a phone end above the pointers there. On the practice range a phone has the buttons that change the ship under the pause button.) */
-export const duelRoom = (phone: boolean, practice = false): EdgeRoom => (!phone ? EDGE_ROOM : { ...POWER_UP_ROOM_PHONE, corners: undefined, top: practice ? 112 : POWER_UP_ROOM_PHONE.top });
-/** What is at the foot of a phone's screen besides the controls: a replay's timeline, or the online status line with Leave for whoever only watches. */
-export type Foot = 'free' | 'status' | 'timeline';
-/** A phone's room with that kept clear, and with the line that a power-up at work adds to a player's box (`boosted`). */
-export const phoneRoom = (room: EdgeRoom, foot: Foot, boosted: boolean): EdgeRoom => ({ ...room, top: Math.max(room.top, boosted ? 88 : 0), bottom: { free: room.bottom, status: 75, timeline: 118 }[foot] });
-/** In a low window (a phone's, whose panels are smaller) the room at the top and bottom is no more than this share of its height. */
-const EDGE_ROOM_SHARE = 0.37;
-
-/**
- * Where to put a pointer to a thing that is out of view: at the edge of the window, on the straight line from the middle of
- * it, the short way round the arena. `angle` is the way it points, clockwise from right as CSS turns things. Null while the thing is in view.
- */
-export function edgeSpot(arena: Arena, view: View, width: number, height: number, p: Point & { r: number }, room = EDGE_ROOM): { x: number; y: number; angle: Radians } | null {
-  if (screenSpots(arena, view, width, height, [p]).length) return null;
-  const dx = arena.dx(view, p), dy = -arena.dy(view, p); // down the screen
-  const roomX = Math.max(1, width / 2 - room.side), roomY = height / 2 - Math.min(dy < 0 ? room.top : room.bottom, height * EDGE_ROOM_SHARE);
-  let k = Math.min(roomX / Math.abs(dx), roomY / Math.abs(dy));
-  // Where the line goes into a corner that is taken, by its side or from below.
-  const corner = room.corners?.[dx < 0 ? 'left' : 'right'];
-  if (corner && dy < 0) k = Math.min(k, Math.max(Math.max(0, width / 2 - corner.width) / Math.abs(dx), Math.max(0, height / 2 - corner.height) / Math.abs(dy)));
-  return { x: width / 2 + dx * k, y: height / 2 + dy * k, angle: angleOf(dx, dy) };
-}
-
-/** What a pointer keeps at least between itself and the sides of the screen, however long its name, in CSS pixels. */
-export const SIDE_GAP = 6;
-/** The most room a pointer takes, in CSS pixels: to a ship by name, to one on a phone, where it is only an arrow, and to a power-up. */
-const POINTER_WIDTH = { named: 200, arrow: 36, powerUp: 130 }, POINTER_HEIGHT = 24;
-
-/**
- * Move each pointer to a ship that would lie over an earlier one, or over the power-up's (`taken`), down until it is clear of them
- * all, or up where that would take it into the `room` at the foot of a window this big.
- */
-export function apart<T extends Point>(spots: readonly T[], { width: across, height }: { width: number; height: number }, phone: boolean, taken: Point | null = null, room = CROWD_ROOM): T[] {
-  const placed: T[] = [], width = phone ? POINTER_WIDTH.arrow : POINTER_WIDTH.named, foot = height - Math.min(room.bottom, height * EDGE_ROOM_SHARE);
-  // The power-up's may have been moved in from the side to have its name on the screen (Game.putPointer).
-  const inward = POINTER_WIDTH.powerUp / 2 + SIDE_GAP, named = taken && { x: clamp(taken.x, inward, across - inward), y: taken.y };
-  for (const s of spots) {
-    const beside = (p: Point, y: number, apartBy: number) => Math.abs(p.x - s.x) < apartBy && Math.abs(p.y - y) < POINTER_HEIGHT;
-    const over = (y: number) => (named && beside(named, y, (width + POINTER_WIDTH.powerUp) / 2)) || placed.some((p) => beside(p, y, width));
-    let y = s.y;
-    while (over(y)) y++;
-    if (y > foot) for (y = s.y; over(y);) y--;
-    placed.push({ ...s, y });
-  }
-  return placed;
+export function wayOut(arena: Arena, view: View, width: number, height: number, p: Point & { r: number }): Point | null {
+  return screenSpots(arena, view, width, height, [p]).length ? null : { x: arena.dx(view, p), y: -arena.dy(view, p) };
 }
