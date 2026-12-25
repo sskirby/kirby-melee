@@ -647,7 +647,7 @@ async function sinking(tweaks?: TweakFiles) {
   k.setRendering(true);
   k.tick(1 / 60);
   const { ships } = k.world!;
-  ships.forEach((s, i) => Object.assign(s, { x: i ? -250 : 250, y: 0, vx: 0, vy: 0, angle: i ? Math.PI : 0 }));
+  ships.forEach((s, i) => Object.assign(s, { x: (i ? -1.4 : 1.4) * k.world!.centralBody.r, y: 0, vx: 0, vy: 0, angle: i ? Math.PI : 0 }));
   /** The colour of each ship's arrow, if it shows. */
   const now = () => ships.map(({ id }) => {
     const mesh = (k.renderer.views.get(id) as unknown as { arrow?: { mesh: Mesh<never, ShaderMaterial> } }).arrow?.mesh;

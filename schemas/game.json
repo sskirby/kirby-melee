@@ -89,12 +89,16 @@
       },
       "thrustMultiplier": {
        "$ref": "#/definitions/NonNegative"
+      },
+      "fallMultiplier": {
+       "$ref": "#/definitions/NonNegative"
       }
      },
      "required": [
       "radiusMultiplier",
       "maxSpeedMultiplier",
-      "thrustMultiplier"
+      "thrustMultiplier",
+      "fallMultiplier"
      ],
      "additionalProperties": false,
      "description": "Inside `radiusMultiplier` central-body radii, a ship's engine is stronger and may pass its top speed: `thrustMultiplier` x and up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge.",

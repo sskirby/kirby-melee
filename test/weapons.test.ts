@@ -17,7 +17,7 @@ import { shootDown, spawnProjectile } from '../src/sim/projectiles.ts';
 import { degrees, normAngle, radians, toDegrees, toRadians } from '../src/angles.ts';
 
 test('charged lance fires after its charge time and pierces', () => {
-  const { w, s, t } = duel('veiled_crescent', 'iron_swarm');
+  const { w, s, t } = duel('veiled_crescent', 'iron_swarm', { rules: weightless }); // (or the lighter one falls out of its line of fire)
   w.step([{ primary: true }]);
   assert.ok(s.charging);
   for (let i = 0; i < ability(s.cfg, 'primary', 'beam').chargeTime / w.dt + 2; i++) w.step([{}]);

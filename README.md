@@ -10,7 +10,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - Every ship has its own **thrust**, **turn rate**, top speed, mass and two abilities.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
   (inverse-square gravity). Energy weapons ignore gravity. Inside the dashed ring around it,
-  a ship's engine is stronger and can push it past its top speed, more the closer it gets: dive in and burn to slingshot out.
+  a ship falls faster than it climbs, and its engine is stronger and can push it past its top speed, more the closer it gets: dive in and burn to slingshot out.
   A ship too deep to climb out gets an arrow showing which way to burn: mostly sideways, to spiral out.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Destroyed rocks come back `asteroids.respawnDelay` seconds later (set `asteroids.respawn` to `false` to keep them gone).
   Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the

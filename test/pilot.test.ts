@@ -751,7 +751,8 @@ test('the computer Basilica Dreadnought leans in at an enemy beyond the reach of
 test('a computer ship whose guns point backwards or sideways closes in on an enemy that waits for it', () => {
   const none: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
   // The Basilica starts side-on, its guns lined up but out of reach, and is there to fire them: it can't stop, so it only has to stay near.
-  for (const [ship, side, near, end] of [['ravager_hulk', 180, 220, Infinity], ['basilica_dreadnought', 90, 650, 800], ['basilica_dreadnought', -90, 650, 800]] as const) {
+  // (At -90 the enemy falls to the central body.)
+  for (const [ship, side, near, end] of [['ravager_hulk', 180, 220, Infinity], ['basilica_dreadnought', 90, 650, 800], ['basilica_dreadnought', -90, 650, 850]] as const) {
     const { w, s, t } = scene(byId(ship));
     enemyAt(700, side)({ w, s, t });
     const pilot = new AIPilot(w, s);

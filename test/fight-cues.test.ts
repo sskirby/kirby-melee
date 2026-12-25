@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { resultCue, ShipWatch } from '../src/fight-cues.ts';
 import { HitGlow } from '../src/fx/hit-flash.ts';
 import { isPowered } from '../src/sim/abilities.ts';
-import { duel, run } from './arena.ts';
+import { duel, run, weightless } from './arena.ts';
 import type { Input, Slot } from '../src/types.ts';
 
 /** A duel whose refused presses are noted down. */
 function refusals(id: string) {
-  const d = duel(id, 'iron_swarm');
+  const d = duel(id, 'iron_swarm', { rules: weightless }); // or it falls to the surface while a test waits
   const seen: Slot[] = [];
   d.w.onEvent = (e) => { if (e.type === 'refused' && e.id === d.s.id) seen.push(e.slot); };
   return { ...d, seen, play: (seconds: number, input: Partial<Input> = {}) => run(d.w, seconds, [input]) };

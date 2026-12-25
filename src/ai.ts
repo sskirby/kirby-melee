@@ -24,7 +24,7 @@ import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
 import { inHazardPath } from './sim/hazards.ts';
-import { burnEngine, statMultiplier } from './sim/ships.ts';
+import { burnEngine, flyOn, statMultiplier } from './sim/ships.ts';
 import { cos, hypot, sin } from './trig.ts';
 
 // Distances are in arena units, times in seconds.
@@ -521,7 +521,7 @@ export class AIPilot {
       if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
       if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP);
       const weightless = !!s.buff?.ab.ignoreGravity && t < s.buff.t;
-      w.integrate(ghost, !weightless, FALL_FORECAST_STEP);
+      flyOn(w, ghost, !weightless, FALL_FORECAST_STEP);
     }
     return false;
   }
@@ -1040,8 +1040,8 @@ export class AIPilot {
     const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy };
     for (let t = step; t < Math.min(ab.lifetime || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
       w.integrate(bomb, ab.gravity, step);
-      w.integrate(us, true, step);
-      w.integrate(them, true, step);
+      flyOn(w, us, true, step);
+      flyOn(w, them, true, step);
       if (arena.touching({ ...bomb, r: ab.radius }, w.centralBody)) return false;
       const clear = !ab.explode!.hurtsOwner || arena.distance(bomb, us) > ab.explode!.radius + s.r;
       if (clear && t > w.game.combat.projectileArmTime && arena.distance(bomb, them) < (near + enemy.r) * TRIP_AIM) return true;
@@ -1091,7 +1091,7 @@ export class AIPilot {
     for (let t = 0, stopped = false; t < lookAhead && !stopped; t += step) {
       stopped = inTheWay.some((b) => meets(b, t)) || walls.some((wall) => t <= wall.t && wallDist(w, wall, bomb) < ab.radius + SHOT_TOUCH_ROOM);
       w.integrate(bomb, ab.gravity, step);
-      w.integrate(us, true, step);
+      flyOn(w, us, true, step);
       for (const b of inTheWay) w.integrate(b, b.falls, step);
     }
     return arena.distance(bomb, us) < ab.explode.radius + s.r + OWN_BLAST_ROOM;

@@ -2,7 +2,7 @@
 // abilities it is using, and grapple lines.
 
 import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.ts';
-import { inverseMass, kick, limitSpeed, moveApart, speedAlong, speedOf } from '../motion.ts';
+import { inverseMass, kick, limitSpeed, moveApart, pullPerDistance, speedAlong, speedOf, speedToward } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
 import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
@@ -84,7 +84,7 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
 
   s.thrusting = !!input.thrust;
   if (s.thrusting) burnEngine(world, s, s, dt);
-  world.integrate(s, !buff?.ignoreGravity);
+  flyOn(world, s, !buff?.ignoreGravity);
   if (c.gear) updateGear(world, s);
   if (s.trail) {
     s.trailTimer -= dt;
@@ -183,6 +183,26 @@ export function burnEngine(world: World, s: Ship, body: Moving, dt: number): voi
   // ship that gravity or a dive made faster. Inside the central body's slingshot zone
   // it may push further, so even a slow ship can dive, burn and climb out of a heavy body's pull.
   limitSpeed(body, Math.max(before, maxSpeed * world.slingshotMultiplier('maxSpeedMultiplier', distance)));
+}
+
+/**
+ * Moves a ship on by one step (of `dt` seconds), under gravity or not: the ship itself, or a copy of it in a forecast.
+ * In the slingshot zone the central body pulls a ship harder while it falls, and as usual while it climbs, so a dive
+ * leaves it faster than it came. The extra goes with the square of how straight down it is heading: in full on every
+ * inward drift, it would drag a circling ship to the surface in a second or two.
+ */
+export function flyOn(world: World, body: Moving, gravity: boolean, dt = world.dt): void {
+  const extra = (world.game.centralBody.slingshot?.fallMultiplier ?? 1) - 1;
+  if (gravity && extra && world.inSlingshotZone(body)) {
+    const dx = world.arena.dx(body, world.centralBody), dy = world.arena.dy(body, world.centralBody);
+    const distance = hypot(dx, dy), falling = speedToward(body.vx, body.vy, dx, dy, distance);
+    if (falling > 0) {
+      const straightDown = falling / speedOf(body);
+      const pull = pullPerDistance(world.GM, distance * distance, world.game.physics.gravitySoftening) * extra * straightDown * straightDown;
+      kick(body, dx, dy, pull * dt);
+    }
+  }
+  world.integrate(body, gravity, dt);
 }
 
 /** Buffs, a transformed mode and power-ups multiply a ship's thrust, top speed, turning and damage. */
