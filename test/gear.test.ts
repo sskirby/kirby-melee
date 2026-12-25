@@ -118,9 +118,9 @@ test('bank shot: a ship that dodges a laser that bounced is passed by the others
 });
 
 test('bank shot: lightning that aims itself and bounces is stopped by a shot that it arced to', () => {
-  const { w, s, t, bolts } = novaAtBody({ x: 40, y: 300 }, [{ x: 160, y: 0 }, { x: 89, y: 150 }], { everyShot: false, chain: { jumps: 1, range: 300 } });
+  const { w, t, bolts } = novaAtBody({ x: 40, y: 300 }, [{ x: 160, y: 0 }, { x: 89, y: 150 }], { everyShot: false, chain: { jumps: 1, range: 300 } });
   bolts[1].shootable = true; // so the arc goes to it, and not to the other
-  w.useAbility(s, 'primary');
+  w.step(FIRE); // (its arc and its bounce land together, once both are worked out)
   assert.equal(bolts[1].alive, false);
   assert.equal(t.crew, t.cfg.crew);
 });
