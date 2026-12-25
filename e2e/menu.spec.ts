@@ -287,14 +287,44 @@ test('a team battle says what each team costs and how many ships it has, with le
   await openGame(page);
   await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); k.setHuman(1, true); });
   await page.addStyleTag({ content: '.room-line { letter-spacing: 0.6px }' }); // as wide as in a wider font, or with a cost such as 99.6
-  for (const [width, spent] of [[640, false], [700, false], [800, false], [960, false], [1000, false], [1024, false], [1060, true], [1280, false]] as const) {
+  for (const [width, spent, budget] of [[500, false, 300], [500, false, 100], [530, false, 300], [640, false], [700, false], [800, false], [960, false], [1000, false], [1024, false], [1060, true], [1280, false]] as const) {
     await page.setViewportSize({ width, height: 768 });
+    if (budget) await page.evaluate((budget) => { const k = window.kirbyMelee; for (const i of [0, 1]) for (let n = 0; n < 99 && k.picks[i].budget !== budget; n++) k.stepBudget(i, k.picks[i].budget! < budget ? 1 : -1); }, budget);
     // The words that show, each of them whole.
     const lines = await page.locator('#players .budget').evaluateAll((budgets) => budgets.map((b) => [...b.querySelectorAll('.room-line')].map((line) => {
       const l = line.getBoundingClientRect();
       return [...line.querySelectorAll('.word')].filter((w) => { const r = w.getBoundingClientRect(); return r.top < l.bottom - 1 && r.right <= l.right + 1; }).map((w) => w.textContent).join('');
     }).join(' / ')));
     for (const line of lines) expect(line, `${width} wide`).toMatch(spent ? /^[\d.]+ pts spent \/ \d+ ships?$/ : /^[\d.]+ pts( spent)? \/ \d+ ships?$/);
+  }
+});
+
+test('in a narrow window the menu is no wider than the window, and the columns hold all their buttons', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const outside = () => page.evaluate(() => [...document.querySelectorAll('#menu button, #menu input, .player, #gauntlet')].filter((el) => {
+    const r = el.getBoundingClientRect(), column = el.parentElement!.closest('.player, #gauntlet')?.getBoundingClientRect();
+    return r.width > 0 && (r.left < (column?.left ?? 0) || r.right > (column?.right ?? innerWidth) || (el instanceof HTMLButtonElement && el.scrollWidth > el.clientWidth + 1 && !el.matches('.keep')));
+  }).map((el) => (el.tagName === 'SECTION' ? el.className : el.textContent)));
+  for (const online of [false, true]) {
+    if (online) await goOnline(page);
+    for (const mode of online ? ['duel', 'team'] as const : ['duel', 'team', 'gauntlet', 'campaign'] as const) {
+      await page.evaluate((mode) => window.kirbyMelee.setMode(mode), mode);
+      for (const width of [400 /* 500, zoomed to 125% */, 480, 500, 530, 600, 660, 661]) {
+        await page.setViewportSize({ width, height: 700 });
+        expect(await outside(), `${mode} at ${width}${online ? ' online' : ''}`).toEqual([]);
+        expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), `${mode} at ${width}`).toBeLessThanOrEqual(0);
+        if (width < 500) continue;
+        // What the mode is about ends above the columns, and the filter box has room for the words in it.
+        expect(await page.locator('#menu .intro').evaluate((el) => el.scrollHeight - el.clientHeight), `${mode} at ${width}`).toBeLessThanOrEqual(0);
+        const cut = await page.locator('#players .find').evaluateAll((boxes) => (boxes as HTMLInputElement[]).filter((box) => {
+          const style = getComputedStyle(box), pen = document.createElement('canvas').getContext('2d')!;
+          pen.font = style.font;
+          return pen.measureText(box.placeholder).width > box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        }).length);
+        expect(cut, `${mode} at ${width}`).toBe(0);
+      }
+    }
   }
 });
 
