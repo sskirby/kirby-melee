@@ -13,7 +13,6 @@ import { World } from '../src/sim.ts';
 import { loadConfig } from '../src/config.ts';
 import { framed } from '../src/framing.ts';
 import { controlsFor } from '../src/key-layouts.ts';
-import { powerUpToShow } from '../src/sim/power-ups.ts';
 import { byId, calm, config, hold, run, weightless } from './arena.ts';
 import { openGame } from './bare-game.ts';
 import { readJson } from './helpers.ts';
@@ -231,11 +230,14 @@ test('a replay of a fight that the crew flew has the crate it called for, seen b
 test('a ship called while others are lost comes after theirs, and is the one that was named', () => {
   for (const [reserve, dead] of [[1, 0.5], [1, 2], [1, 2.9], [2, 0], [2, 0.5], [2, 2], [2, 2.9]]) {
     const w = battle([A, B, C, C, A].slice(0, 3 + reserve)), what = `${reserve} in reserve, lost for ${dead} s`;
+    run(w, 8); // (longer than anyone who is lost waits)
     w.ships[0].alive = false; w.ships[0].lostFor = dead;
     run(w, w.dt / 2);
     const named = nextInReserve(w);
     assert.equal(named?.id, reserve === 2 ? A.id : undefined, what);
+    const seat = w.ships[5];
     assert.equal(sendHelp(w, 'reserve', help), reserve === 2, what);
+    if (seat) { seat.lostFor = 0; assert.ok(!framed(w).includes(seat), 'the camera waits for it'); seat.lostFor = Math.min(1.5, w.ships[0].lostFor); }
     run(w, 6);
     assert.equal(w.ships[0].cfg.id, C.id, what);
     assert.ok(w.ships[0].alive, what);
@@ -273,7 +275,7 @@ test('a crate called on the way into the planet circles it instead', () => {
   }
 });
 
-test('a crate doesn\'t keep the arena\'s own power-ups away, and pilots and the pointer find it beside one', () => {
+test('a crate doesn\'t keep the arena\'s own power-ups away, and pilots find it beside one', () => {
   const rules = { ...weightless, powerUps: { ...weightless.powerUps, enabled: true } }, first = (call: boolean) => {
     const w = battle([A, B, C, A], rules), [s] = w.ships;
     if (call) { sendHelp(w, 'crate', help); w.powerUps[0].t = 0.1; }
@@ -286,7 +288,6 @@ test('a crate doesn\'t keep the arena\'s own power-ups away, and pilots and the 
   assert.equal(new AIPilot(w, s).powerUpToFetch(), null);
   s.crew = 1;
   sendHelp(w, 'crate', help);
-  assert.equal(powerUpToShow(w), w.powerUps[1]);
   delete w.powerUps[1].presence;
   assert.ok(new AIPilot(w, s).powerUpToFetch());
 });

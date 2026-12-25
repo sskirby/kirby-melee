@@ -30,7 +30,6 @@ import { MatchStats, NetStats, countEvent, describeDevice, reportDuel, reportedS
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
-import { powerUpToShow } from './sim/power-ups.ts';
 import { canHelp, HELP_KINDS, nextInReserve } from './ark-help.ts';
 import { MatchFlow, isBuild, percent, shipToBuild, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
 import { COOP_SIDES, type CoopRun } from './coop.ts';
@@ -923,7 +922,7 @@ export class Game extends MatchFlow {
       el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${angleOf(way.x, way.y)}rad)`;
       pointers.push({ el, way });
     };
-    const what = world && powerUpToShow(world)?.what;
+    const what = out.find((p) => p.what)?.what;
     fill('power-up-pointer', undefined, what?.color, what?.name);
     world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, i, this.colors[i], this.pointerName(i)));
     if (!pointers.length) return;

@@ -120,9 +120,6 @@ export function spawnPowerUp(world: World, what: PowerUpKind | null = rollKind(w
   return p;
 }
 
-/** The one that is pointed to when it is out of view: one that was sent before any other. */
-export const powerUpToShow = (world: Pick<World, 'powerUps'>): PowerUp | undefined => world.powerUps.find((p) => p.sent) ?? world.powerUps[0];
-
 function rollKind(world: World): PowerUpKind | null {
   const { kinds } = world.game.powerUps;
   const total = kinds.reduce((sum, k) => sum + k.weight, 0);
