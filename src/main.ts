@@ -486,7 +486,7 @@ export class Game extends MatchFlow {
   private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
     const own = this.renderer.ownSeats = new Set(this.playersHere());
-    this.renderer.people = new Set(this.people());
+    this.renderer.people = new Set(this.people().filter((i) => i !== this.online?.wingman)); // (for good: a replay may come once the session with a wingman is over)
     this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a bright ring on each, none stands out)
     this.renderer.updateCamera(world, 0, true);
   }

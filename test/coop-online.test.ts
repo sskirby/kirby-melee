@@ -620,6 +620,15 @@ test('no start ring closes in on the ship that the computer flies for a player w
     game.online!.carryOn();
     next(game, (n) => p.tick(n), () => game.chooseCoop(game.online!.me, 0));
     assert.deepEqual(ringed(game), seat === 'host' ? [true, false, false, false] : [false, true, false, false], seat);
+    if (seat === 'guest') continue;
+    finish(game);
+    p.tickUntil(() => game.state === 'over', 400);
+    assert.equal(game.online!.wingman, null);
+    game.watchReplay();
+    for (let i = 0; i < 400 && game.overlay !== 'replay'; i++) { p.tick(1); await new Promise((done) => { setImmediate(done); }); }
+    p.tick(2);
+    assert.ok(game.overlay === 'replay' && game.world!.time < 1);
+    assert.deepEqual(ringed(game), [true, false, false, false], 'nor in the replay, with the room open for someone else by then');
   }
   // Someone who watches hears that the computer flies only after the fight has come.
   const r = await run(), { game } = await openGame(), { host } = r;
