@@ -12,11 +12,11 @@ import type { Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
-import { aimAgainstDrift, limitSpeed, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
+import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isLoose, isOwn } from './sim/common.ts';
 import { arcGap, arcsOnTo } from './sim/beams.ts';
-import { whirledRocks } from './sim/claw.ts';
+import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
 import { inHazardPath } from './sim/hazards.ts';
@@ -191,6 +191,8 @@ const GUNS_AWAY = fromDegrees(45);
 /** A rock whirling on the claw is let fly at an enemy it would reach within this many seconds, passing this share of the way from its middle to a miss. */
 const ROCK_FLIGHT_MAX = 1.2;
 const ROCK_AIM = 0.7;
+/** While its claw whirls something round it, a pilot re-plans after this share of its usual time: it goes round so fast that the moment to let go would slip by. */
+const WHIRL_REACTION = 0.5;
 /** Step of the forecast of where it goes off... */
 const BOMB_FORECAST_STEP = 0.05;
 /** ...and how far ahead that looks, however long the bomb lasts. */
@@ -379,7 +381,8 @@ export class AIPilot {
     this.countEnergy();
     this.thinkTimer -= this.world.dt;
     if (this.thinkTimer <= 0) {
-      this.thinkTimer = this.cfg.reactionTime * this.level.reactionTimeMultiplier;
+      const whirls = this.world.projectiles.some((p) => p.alive && p.whirl && p.owner === this.ship);
+      this.thinkTimer = this.cfg.reactionTime * this.level.reactionTimeMultiplier * (whirls ? WHIRL_REACTION : 1);
       this.aimError = toRadians(times(this.cfg.aimErrorDegrees, (this.rng() * 2 - 1) * this.level.aimErrorMultiplier));
       this.decision = this.think();
     }
@@ -991,10 +994,9 @@ export class AIPilot {
   rockWouldHit(ab: ProjectileAbility, enemy: Ship | null): boolean {
     if (!enemy || enemy.cloak > 0) return false;
     const w = this.world;
-    return whirledRocks(w, this.ship, ab).some((a) => {
-      const loose = { x: a.x, y: a.y, vx: a.vx, vy: a.vy };
-      limitSpeed(loose, w.game.physics.absoluteMaxSpeed); // it goes round faster than it can fly
-      const dx = w.arena.dx(a, enemy), dy = w.arena.dy(a, enemy), rvx = enemy.vx - loose.vx, rvy = enemy.vy - loose.vy;
+    const rocks = whirledRocks(w, this.ship, ab), slowed = letGoShare(w, rocks);
+    return rocks.some((a) => {
+      const dx = w.arena.dx(a, enemy), dy = w.arena.dy(a, enemy), rvx = enemy.vx - a.vx * slowed, rvy = enemy.vy - a.vy * slowed;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
       return t > 0 && t < ROCK_FLIGHT_MAX && separationAfter(dx, dy, rvx, rvy, t) < (a.r + enemy.r) * ROCK_AIM;
     });

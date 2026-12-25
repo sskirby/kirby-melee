@@ -1142,6 +1142,23 @@ test('a rock that the pilot lets fly hits an enemy that flies past, though it go
   assert.ok(thrown > 4, `${thrown}`);
 });
 
+test('a pilot of any skill thinks often enough to find the moment to let a rock fly', () => {
+  for (const [skill, share] of [['easy', 0.5], ['normal', 0.8], ['hard', 0.8]] as const) {
+    let thrown = 0, whirls = 0;
+    for (const distance of [300, 400, 500]) for (let off = 0; off < 360; off += 15) {
+      const at = scene(byId('scrap_krusha'));
+      enemyAt(distance, 40)(at); whirlingRock(off)(at);
+      const { w, s } = at, [rock] = w.asteroids, claw = w.projectiles[0], pilot = new AIPilot(w, s, skill);
+      Object.assign(s, { vx: 0, vy: 0 });
+      pilot.thinkTimer = (off / 360) * 0.1;
+      while (claw.whirl && rock.held) w.step([{ secondary: pilot.update().secondary }]);
+      whirls++;
+      if (!rock.held && rock.alive) thrown++;
+    }
+    assert.ok(thrown / whirls >= share, `${skill}: ${thrown} of ${whirls}`);
+  }
+});
+
 test('a pilot does not steer clear of a rock that hangs on a claw, which bumps into nothing', () => {
   const dodges = (held: boolean) => {
     const { w, s, t } = scene(byId('red_marlin'));

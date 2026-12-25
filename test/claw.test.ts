@@ -206,7 +206,7 @@ test('nothing touches a claw that holds a ship, or a missile that hangs on one',
   assert.deepEqual([claw.alive, claw.grip, missile.alive], [true, t, true]);
 });
 
-test('pressing the key again during the spins lets the rocks fly, at the speed they went round, and keeps the rest', () => {
+test('pressing the key again during the spins lets the rocks fly along the circle, as fast as anything may go, and keeps the rest', () => {
   const { w, s, t, claw } = thrown('zealot_lantern');
   const missile = missileAt(w, t, s.x + 250, s.y);
   assert.ok(until(w, () => !!missile.held));
@@ -449,6 +449,23 @@ test('rocks of one size hang side by side, are crushed at the hull, and fly apar
     w.onEvent = (e) => { if (e.type === 'explosion') gaps.push(w.arena.distance(s, e) - s.r); };
     assert.ok(until(w, () => !claw.alive));
     assert.ok(gaps.length === 3 && Math.max(...gaps) < 40, `${gaps}`);
+  }
+});
+
+test('rocks of different sizes on one claw don\'t bump into each other when let go', () => {
+  for (let after = 0; after < 0.6; after += 0.05) {
+    const { w, s, claw } = thrown();
+    const rocks = [rockAhead(w, s, 300, 0, 12)];
+    assert.ok(until(w, () => claw.returning));
+    rocks.push(rockAhead(w, s, 200, 10, 30));
+    assert.ok(until(w, () => !!claw.whirl));
+    run(w, 0.5 + after);
+    assert.ok(rocks.every((a) => a.held));
+    const bumps: string[] = [];
+    w.onEvent = (e) => { if (e.type === 'bump') bumps.push(JSON.stringify(e)); };
+    w.step([{ secondary: true }]);
+    run(w, 0.15);
+    assert.deepEqual(bumps, [], `${after}`);
   }
 });
 
