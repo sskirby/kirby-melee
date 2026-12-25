@@ -31,8 +31,8 @@ export function hexToward(from: Hex, way: number, steps = 1): Hex {
   return { row, col: slanted(from) + across * steps + (row - (row & 1)) / 2 };
 }
 
-/** Which of the six ways goes closest to another hex. */
-export function wayTo(from: Hex, to: Hex): number {
-  const a = hexCentre(from), b = hexCentre(to), along = WAYS.map((_, way) => { const c = hexCentre(hexToward(from, way)); return (c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y); });
+/** Which of the six ways goes closest to another hex, of those that are `open`. */
+export function wayTo(from: Hex, to: Hex, open: (way: number) => boolean = () => true): number {
+  const a = hexCentre(from), b = hexCentre(to), along = WAYS.map((_, way) => { if (!open(way)) return -Infinity; const c = hexCentre(hexToward(from, way)); return (c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y); });
   return along.indexOf(Math.max(...along));
 }

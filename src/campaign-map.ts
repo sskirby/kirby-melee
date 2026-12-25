@@ -6,7 +6,7 @@
 import { makeRng, clamp } from './util.ts';
 import { approach } from './curves.ts';
 import { FULL_TURN, QUARTER_TURN, angleOf, turned, type Radians } from './angles.ts';
-import { hexCentre, hexesOf, sameHex, wayTo, WAY_COUNT, type Hex } from './hex.ts';
+import { hexCentre, hexDistance, hexesOf, sameHex, WAY_COUNT, type Hex } from './hex.ts';
 import { factOf, guardsOf } from './campaign-words.ts';
 import { cardOf, questsOf } from './quests.ts';
 import { EMPTY_SPACE, NEBULA_KINDS, SKY_H, SKY_W, type SkySpec } from './skygen.ts';
@@ -46,8 +46,6 @@ const SKY_ROWS = 540;
 /** How dark the galaxy is behind the hexes, and how dark the unexplored part. */
 const DIMMED = 'rgba(4,7,15,0.25)', CLOUD = 'rgba(3,5,12,0.9)';
 const OURS = '#5fd68a', DANGER = '#ff9a80', GOODS = '#ffd27a', REACH = '#7fbeff', INK = '#dfe6f3';
-/** The edges of hexes that terrain lies in, by its look. */
-const EDGES = { star: '#ffbe46', blackHole: '#aa8cff', nebula: '#ff6ebe', belt: '#c8aa82', storm: '#8c82ff' } as const;
 /** The clouds of terrain. */
 const CLOUDS = { nebula: ['rgba(255,95,170,0.5)', 'rgba(70,190,220,0.42)', 'rgba(170,90,230,0.48)'], storm: ['rgba(90,60,200,0.42)', 'rgba(60,80,170,0.4)', 'rgba(150,120,255,0.25)'] } as const;
 const TONES = { ours: OURS, danger: DANGER, goods: GOODS } as const;
@@ -191,7 +189,8 @@ export class MapPainter {
     for (const p of this.patrols.keys()) if (!places.includes(p)) this.patrols.delete(p);
     for (const p of places) {
       if (!c.kindOf(p).moves) continue;
-      const to = hexCentre(p), at = this.patrols.get(p) ?? to, next = { x: follow(at.x, to.x, dt), y: follow(at.y, to.y, dt) };
+      const to = hexCentre(p), was = this.patrols.get(p) ?? to, far = Math.hypot(to.x - was.x, to.y - was.y) > (c.kindOf(p).moves! + 1) * Math.sqrt(3);
+      const at = far ? to : was /* (they came through a gate) */, next = { x: follow(at.x, to.x, dt), y: follow(at.y, to.y, dt) };
       this.patrols.set(p, next);
       going ||= next.x !== to.x || next.y !== to.y;
     }
@@ -218,7 +217,7 @@ export class MapPainter {
   private paint(): void {
     const g = this.canvas.getContext('2d'), { view, size, size: { width, height } } = this;
     if (!g || !view) return;
-    const { campaign: c, cursor } = view, { state } = c, hexes = hexesOf(c.rules.map), at = (h: Hex) => placeOf(h, size);
+    const { campaign: c, cursor } = view, { state } = c, hexes = hexesOf(c.rules.map), inReach = c.reach, at = (h: Hex) => placeOf(h, size);
     const ratio = this.canvas.width / width;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.fillStyle = EMPTY_SPACE;
@@ -233,7 +232,7 @@ export class MapPainter {
     this.paintCloud(g, hexes);
 
     hexes.forEach((h, i) => {
-      const reach = c.canMove(h), boss = sameHex(h, state.flagship);
+      const reach = inReach.has(i), boss = sameHex(h, state.flagship);
       outline(g, h, size, 0.97);
       if (reach || boss) { g.fillStyle = boss ? 'rgba(255,90,70,0.2)' : 'rgba(95,168,255,0.12)'; g.fill(); }
       g.strokeStyle = reach ? REACH : `rgba(190,210,255,${0.09 + 0.22 * this.uncovered[i]})`;
@@ -242,12 +241,6 @@ export class MapPainter {
     });
 
     this.paintTerrain(g);
-    for (const { h, kind } of this.terrainInSight('star', 'blackHole', 'nebula', 'belt', 'storm')) {
-      outline(g, h, size, 0.92);
-      g.strokeStyle = EDGES[kind.look];
-      g.lineWidth = 1.7;
-      g.stroke();
-    }
     if (view.probing && !sameHex(cursor, state.ark)) this.paintWays(g);
     outline(g, cursor, size, 0.9);
     g.strokeStyle = GOODS;
@@ -300,7 +293,7 @@ export class MapPainter {
     g.restore();
   }
 
-  /** Stars, black holes, rocks, and the lightning of storms; and which hexes they all lie in. */
+  /** Stars, black holes, rocks, and the lightning of storms. */
   private paintTerrain(g: CanvasRenderingContext2D): void {
     const { campaign: c, portraits, game } = this.view!;
     for (const { t, h, kind, own } of this.terrainInSight('star', 'blackHole', 'belt', 'storm')) {
@@ -353,7 +346,7 @@ export class MapPainter {
 
   /** The six ways a probe can go, and the one that is picked. */
   private paintWays(g: CanvasRenderingContext2D): void {
-    const { campaign: c, cursor } = this.view!, { ark } = c.state, picked = wayTo(ark, cursor);
+    const { campaign: c, cursor } = this.view!, picked = c.probeTo(cursor);
     for (let way = 0; way < WAY_COUNT; way++) {
       for (const h of c.probeWay(way)) {
         outline(g, h, this.size, 0.8);
@@ -389,23 +382,24 @@ export class MapPainter {
 
   /** The way that ships of the Dominion are headed: dots from hex to hex, and a mark where it ends. `chosen`: the player looks at it. */
   private paintHeading(g: CanvasRenderingContext2D, patrol: Place, chosen: boolean): void {
-    const { campaign: c } = this.view!, way = c.wayOf(patrol);
+    const { campaign: c } = this.view!, way = c.wayShown(patrol), whole = way.length === c.wayOf(patrol).length;
     if (!way.length) return;
     const spots = [this.patrols.get(patrol) ?? hexCentre(patrol), ...way.map(hexCentre)], end = spotOf(spots.at(-1)!, this.size), { hex: s } = end;
     g.save();
     g.globalAlpha = chosen ? 1 : 0.55;
     g.fillStyle = DANGER;
     for (let leg = 1; leg < spots.length; leg++) {
+      if (hexDistance(way[leg - 1], way[leg - 2] ?? patrol) > 1) continue; // (through a gate)
       const [from, to] = [spots[leg - 1], spots[leg]];
       for (const t of [0.25, 0.5, 0.75, 1]) {
-        const last = leg === spots.length - 1;
+        const last = whole && leg === spots.length - 1;
         if ((leg === 1 && t < 0.5) || (last && t > 0.5)) continue; // (clear of the ships and of the mark)
         const dot = spotOf({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }, this.size);
         onMap(g, dot, () => { g.beginPath(); g.arc(0, 0, dot.hex * 0.06, 0, FULL_TURN); g.fill(); });
       }
     }
     // Four corners around the hex's middle, as of a sight.
-    onMap(g, end, () => {
+    if (whole) onMap(g, end, () => {
       g.strokeStyle = DANGER;
       g.lineWidth = 2;
       for (let k = 0; k < 4; k++) { const a = (FULL_TURN * (k + 0.5)) / 4; g.beginPath(); g.arc(0, 0, s * 0.42, a - 0.45, a + 0.45); g.stroke(); }

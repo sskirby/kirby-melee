@@ -30,7 +30,7 @@
     },
     {
       "id": "storm", "look": "storm", "name": "Ion storm", "count": 1, "hexes": 7, "where": [0.2, 0.8],
-      "description": "It drifts on by 1 hex every turn. Ships of the Dominion go around it and can't see the ark in it, which sees only 1 hex itself. Energy comes back at half speed in battle.",
+      "description": "It drifts on by 1 hex every turn. Patrols go around it, and nobody sees the ark in it, which sees only 1 hex itself. Energy comes back at half speed in battle.",
       "hides": true, "sight": 1, "keepsOut": true, "drifts": 1, "battle": { "regen": 0.5 }
     }
   ],

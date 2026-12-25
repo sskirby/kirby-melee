@@ -9,6 +9,7 @@ import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
 import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES, SLOTS } from './abilities/index.ts';
 import { shotsPerUse } from './abilities/projectile.ts';
+import { isSolid } from './terrain.ts';
 import type { Ability, Config, Json, PowerUpKind, ReadJson, ShipConfig, ShipList } from './types.ts';
 
 /** A ship's JSON with every missing field filled in from the defaults. */
@@ -208,6 +209,9 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   const lies = campaign.terrain.map((t) => t.id), gates = campaign.places.filter((p) => p.gate).reduce((sum, p) => sum + p.count, 0);
   problems.push(...lies.flatMap((id, i): Problem[] => (lies.indexOf(id) < i
     ? [{ where: `config/campaign.json: terrain[${i}].id`, message: `is the same as terrain[${lies.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
+  campaign.terrain.forEach((t, i) => {
+    if (t.drifts && isSolid(t)) problems.push({ where: `config/campaign.json: terrain[${i}].drifts`, message: 'does nothing with blocks or leads: only what the ark can be in drifts', harmless: true });
+  });
   if (gates && gates !== 2) problems.push({ where: 'config/campaign.json: places', message: `have ${gates} with \`gate\`, and a gate has two ends`, harmless: true });
   const { by } = campaign.raids, raiders = campaign.places.find((p) => p.id === by);
   if (!raiders?.moves || !raiders.options.some((o) => o.guards)) problems.push({ where: 'config/campaign.json: raids.by', message: `is "${by}", which is not a place with moves and guards, so no raiders come`, harmless: true });

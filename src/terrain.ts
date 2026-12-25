@@ -41,7 +41,7 @@ export function drawTerrain({ terrain, map }: CampaignConfig, taken: readonly He
       const hexes = kind.leads ? pairOf(free) : isSolid(kind) ? free.slice(0, 1) : grow(free, kind.hexes, kind.look === 'belt', rng);
       if (!hexes.length) continue;
       if (isSolid(kind)) solid.push(...hexes);
-      all.push({ kind: kind.id, hexes, ...(kind.drifts ? { heading: rng() < 0.5 ? 1 : -1 } : {}) });
+      all.push({ kind: kind.id, hexes, ...(kind.drifts && !isSolid(kind) ? { heading: rng() < 0.5 ? 1 : -1 } : {}) });
     }
   }
   return all;
@@ -69,14 +69,14 @@ function grow(free: readonly Hex[], count: number, long: boolean, rng: Rng): Hex
 }
 
 /** Where this is after a turn. Once it has left the map it comes in again on the other side, in other rows. */
-export function drifted(t: Terrain, { drifts = 0 }: CampaignTerrain, { width, height }: { width: number; height: number }, rng: Rng): Terrain {
-  const { heading } = t;
-  if (!heading || !drifts) return t;
+export function drifted(t: Terrain, kind: CampaignTerrain, { width, height }: { width: number; height: number }, rng: Rng): Terrain {
+  const { heading } = t, { drifts } = kind;
+  if (!heading || !drifts || isSolid(kind)) return t;
   const moved = t.hexes.map(({ row, col }) => ({ row, col: col + heading * drifts })), cols = moved.map((h) => h.col), rows = moved.map((h) => h.row);
   if (Math.max(...cols) >= 0 && Math.min(...cols) < width) return { ...t, hexes: moved };
-  const over = heading > 0 ? -Math.max(...cols) : width - 1 - Math.min(...cols), high = Math.max(...rows) - Math.min(...rows);
+  const over = heading > 0 ? -Math.max(...cols) : width - 1 - Math.min(...cols), top = Math.min(...rows), high = Math.max(...rows) - top;
   // (By an even number of rows, or every second one would be half a hex off.)
-  const down = 2 * Math.floor((rng() * Math.max(1, height - high)) / 2) - Math.min(...rows) + (Math.min(...rows) & 1);
+  const choices = Math.floor((height - 1 - high - (top & 1)) / 2) + 1, down = choices > 0 ? 2 * Math.floor(rng() * choices) + (top & 1) - top : 0;
   return { ...t, hexes: moved.map(({ row, col }) => ({ row: row + down, col: col + over })) };
 }
 

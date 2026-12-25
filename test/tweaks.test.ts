@@ -474,7 +474,7 @@ test('migration 12: tweaks to the shots of the Concord Explorer\'s old beam are 
 
 test('migration 14: tweaked places of the campaign get patrols that move and raiders', async () => {
   const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign;
-  const old = places.filter((p) => p.id !== 'raiders').map(({ moves, ...p }) => ({ ...p, count: 2 })) as unknown as Json[];
+  const old = places.filter((p) => p.id !== 'raiders').map(({ moves, ...p }) => ({ ...p, count: p.gate ? p.count : 2 })) as unknown as Json[];
   const { files } = migrateTweaks({ [file]: { places: old } }, 13), problems: string[] = [];
   const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
   assert.deepEqual(campaign.places.filter((p) => p.moves).map((p) => [p.id, p.count]), [['patrol', 2], ['raiders', 0]]);
@@ -485,7 +485,7 @@ test('migration 14: tweaked places of the campaign get patrols that move and rai
 test('migration 15: tweaked places of the campaign get research stations, and patrols that give scans alone', async () => {
   const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, flying = ['patrol', 'raiders'];
   const old = places.filter((p) => p.id !== 'station').map((p) => ({
-    ...p, count: 2, ...(flying.includes(p.id) ? { description: p.description.replace('for scans of their ships', 'the plans of one of their ships'), options: p.options.map((o) => ({ ...o, gives: { ...o.gives, blueprints: 1 } })) } : {}),
+    ...p, count: p.gate ? p.count : 2, ...(flying.includes(p.id) ? { description: p.description.replace('for scans of their ships', 'the plans of one of their ships'), options: p.options.map((o) => ({ ...o, gives: { ...o.gives, blueprints: 1 } })) } : {}),
   }));
   const { files } = migrateTweaks({ [file]: { places: old as unknown as Json[] } }, 14), problems: string[] = [];
   const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));

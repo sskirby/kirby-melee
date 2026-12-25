@@ -1,7 +1,7 @@
 // What the campaign's map says and offers: the words for a hex and what is there, and the buttons for it
 // (src/campaign-ui.tsx draws them, Space presses the first of them, and Enter ends the turn). No page here, so the tests read it as it is.
 
-import { hexDistance, sameHex, wayTo, type Hex } from './hex.ts';
+import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, withNames, type QuestState } from './quests.ts';
 import { listed } from './util.ts';
 import type { Campaign, DominionNews, Outcome, Place, Scanned } from './campaign.ts';
@@ -76,20 +76,22 @@ function headedFacts(c: Campaign, place: Place): [string, string][] {
   return heading ? [[HEADED, heading]] : [];
 }
 
-/** What the terrain at a hex does, by its name. */
-const terrainFacts = (c: Campaign, at: Hex): [string, string][] => c.terrainAt(at).map((t) => [t.name, t.description]);
+/** Where the terrain at a hex leads or goes. */
+function goingFacts(c: Campaign, at: Hex): [string, string][] {
+  const { heading } = c.terrain.find((t) => t.heading && t.hexes.some((h) => sameHex(h, at))) ?? {};
+  return [
+    ...(c.isCharted(at) ? [['Leads to', 'the one at the other end of the dotted line'] as [string, string]] : []),
+    ...(heading ? [['Drifts', heading > 0 ? 'to the right' : 'to the left'] as [string, string]] : []),
+  ];
+}
+
+/** What the terrain at a hex does, by its name, once it is uncovered. */
+const terrainFacts = (c: Campaign, at: Hex): [string, string][] => (c.isSeen(at) ? [...c.terrainAt(at).map((t): [string, string] => [t.name, t.description]), ...goingFacts(c, at)] : []);
 
 /** A hex with nothing but terrain in it. */
 function terrainInfo(c: Campaign, at: Hex): HexInfo {
-  const [{ name, description, leads, drifts }, ...others] = c.terrainAt(at), heading = c.terrain.find((t) => c.terrainOf(t).name === name && t.hexes.some((h) => sameHex(h, at)))!.heading;
-  return {
-    title: name, text: description, ships: [],
-    facts: [
-      ...(leads && c.isCharted(at) ? [['Leads to', 'the one at the other end of the dotted line'] as [string, string]] : []),
-      ...(drifts && heading ? [['Drifts', heading > 0 ? 'to the right' : 'to the left'] as [string, string]] : []),
-      ...others.map((t): [string, string] => [t.name, t.description]),
-    ],
-  };
+  const [{ name, description }, ...others] = c.terrainAt(at);
+  return { title: name, text: description, ships: [], facts: [...goingFacts(c, at), ...others.map((t): [string, string] => [t.name, t.description])] };
 }
 
 /** Where what is at a place is headed, and what there is to do there. */
@@ -98,13 +100,13 @@ const workFacts = (c: Campaign, place: Place): [string, string][] =>
 
 /** What the player knows of a hex. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
-  const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
-  if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: [], ships: named(c.battle!.teamFleets[1].map((s) => s.id)) };
+  const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), lies = terrainFacts(c, at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
+  if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: lies, ships: named(c.battle!.teamFleets[1].map((s) => s.id)) };
   if (sameHex(at, state.flagship)) {
     const { flagship } = c, weak = state.places.filter((p) => c.kindOf(p).weakens), held = weak.filter((p) => p.held).length;
     return {
       title: 'The flagship', text: c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.',
-      facts: [['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : [])],
+      facts: [['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : []), ...lies],
       ships: [flagship, ...named(state.escorts)] as ShipConfig[],
     };
   }
@@ -114,16 +116,15 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
     const { fight, choose: endings } = stepOf(c, quest), there = place && seen ? place : null;
     return {
       title: cardOf(c, quest.id).name, text: questText(c, quest, stepOf(c, quest).text), quest: true,
-      facts: [...(endings ?? []).map((e): [string, string] => [questText(c, quest, e.name), questText(c, quest, e.text)]), ...(there && !there.held ? workFacts(c, there) : [])],
+      facts: [...(endings ?? []).map((e): [string, string] => [questText(c, quest, e.name), questText(c, quest, e.text)]), ...(there && !there.held ? workFacts(c, there) : []), ...lies],
       ships: named([...(fight?.ship ? [quest.ship!] : []), ...quest.guards ?? [], ...(there ? guardsOf(c, there) : [])]),
     };
   }
   if (place?.quest && seen && c.isKnown(place)) {
     const { name, text, turns } = cardOf(c, place.quest.id);
-    return { title: name, text: questText(c, place.quest, text), facts: [['Time', turnsText(turns)]], quest: true, ships: named(place.quest.ship ? [place.quest.ship] : []) };
+    return { title: name, text: questText(c, place.quest, text), facts: [['Time', turnsText(turns)], ...lies], quest: true, ships: named(place.quest.ship ? [place.quest.ship] : []) };
   }
   if (place && seen) {
-    const lies = terrainFacts(c, place);
     const kind = c.kindOf(place), each = goodsText(kind.eachTurn ?? {});
     const [raider] = c.raidersOf(place), goes = headedFacts(c, place);
     if (place.held) {
@@ -153,7 +154,7 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
   if (state.over) return [];
   if (state.battle) return [{ id: 'battle', label: c.caughtBy ? 'Fight them off' : 'Fly the battle', fights: true, run: () => null }];
   if (c.hunted) return [attack];
-  if (probing) return here || !c.canProbe ? [] : [{ id: 'probe', label: 'Send it this way', run: (x) => x.sendProbe(wayTo(x.state.ark, at)) }];
+  if (probing) return here || !c.canProbe ? [] : [{ id: 'probe', label: 'Send it this way', run: (x) => x.sendProbe(x.probeTo(at)) }];
   if (c.canMove(at)) return [{ id: 'move', label: 'Move here', run: (x) => x.move(at) }];
   if (!here) return [];
   return [
@@ -174,6 +175,12 @@ function questActions(c: Campaign, q: QuestState): MapAction[] {
 
 export const END_TURN: MapAction = { id: 'end', label: 'End turn', run: (c) => c.endTurn() };
 export const mayEndTurn = (c: Campaign): boolean => !c.hunted && !c.state.battle && !c.state.over;
+
+/** The six ways of a probe, as `Campaign.probeWay` counts them. */
+const WAY_NAMES = ['to the right', 'down and to the right', 'down and to the left', 'to the left', 'up and to the left', 'up and to the right'];
+export const PROBE_TEXT = 'It flies straight and uncovers every hex it crosses, until it runs into something. Pick one of the six ways on the map.';
+/** The way that is picked for a probe, for a screen reader. '' for none yet. */
+export const probeWayText = (c: Campaign, at: Hex): string => (sameHex(at, c.state.ark) ? '' : `It goes ${WAY_NAMES[c.probeTo(at)]}.`);
 
 /** Why there is no button for a hex, where the player may wonder. */
 export function whyNot(c: Campaign, at: Hex): string {
@@ -201,10 +208,11 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, through, probe } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
+    blocked && `Something was in the ark\'s way: ${blocked}.`,
     swung && `The ark swings round the star: ${swung} more hex${swung === 1 ? '' : 'es'} this turn.`,
     probe && `The probe hit something: ${probe}.`,
     probe === null && 'The probe flew off the map, with nothing in its way.',

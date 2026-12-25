@@ -5,7 +5,9 @@ import { Campaign, parseCampaign, type CampaignState, type Outcome, type Place }
 import { actionsAt, hexInfo, outcomeText, whyNot } from '../src/campaign-words.ts';
 import { loadConfig } from '../src/config.ts';
 import { hexDistance, hexesOf, hexToward, sameHex, WAY_COUNT, wayTo, type Hex } from '../src/hex.ts';
-import { battleTheme, type Terrain } from '../src/terrain.ts';
+import { battleTheme, drifted, type Terrain } from '../src/terrain.ts';
+import { makeRng } from '../src/util.ts';
+import { questsOf } from '../src/quests.ts';
 import { World } from '../src/sim.ts';
 import { worldOf } from './campaign-player.ts';
 import { readJson, shipById } from './helpers.ts';
@@ -20,7 +22,7 @@ const spot: CampaignPlace = { id: 'spot', look: 'wrecks', names: ['Spot'], descr
 function on(terrain: Terrain[], places: Partial<Place>[] = [], over: Partial<CampaignConfig> = {}): Campaign {
   const rules = { ...shipped, dominion: ['iron_swarm'], terrain: shipped.terrain.map((t) => ({ ...t, count: 0 })), places: [spot, patrolKind, ...gates].map((p) => ({ ...p, count: 0 })), ...over };
   const c = Campaign.start(rules, ships, 1);
-  Object.assign(c.state, { ark: at(4, 4), from: at(4, 4), flagship: at(0, 12), terrain, seen: [], places: places.map((p) => ({ kind: 'spot', name: 'Spot', guards: [[]], held: false, ...at(0, 0), ...p })) });
+  Object.assign(c.state, { ark: at(4, 4), from: at(4, 4), flagship: at(0, 12), terrain, seen: hexesOf(rules.map).flatMap((h, i) => (hexDistance(h, at(4, 4)) <= shipped.ark.sight ? [i] : [])), places: places.map((p) => ({ kind: 'spot', name: 'Spot', guards: [[]], held: false, ...at(0, 0), ...p })) });
   return c;
 }
 const lies = (kind: string, ...hexes: Hex[]): Terrain => ({ kind, hexes });
@@ -247,4 +249,194 @@ test('terrain and probes are kept, nonsense in them is refused, and an older cam
   assert.deepEqual([kept.terrain, kept.probes.left, kept.hidden], [[], shipped.probes.carried, false]);
   assert.ok(kept.endTurn());
   assert.ok(hexesOf(shipped.map).every((h) => !kept.terrainAt(h).length));
+});
+
+test('terrain lies as far along the way to the flagship as the config says', () => {
+  const where: [number, number] = [0.6, 0.8], rules = { ...shipped, terrain: shipped.terrain.map((t) => ({ ...t, where })) };
+  for (let seed = 0; seed < 20; seed++) {
+    const { ark, flagship, terrain = [] } = Campaign.start(rules, ships, seed).state;
+    assert.ok(terrain.length);
+    for (const h of terrain.flatMap((t) => t.hexes)) {
+      const along = hexDistance(h, ark) / (hexDistance(h, ark) + hexDistance(h, flagship));
+      assert.ok(along >= 0.6 && along <= 0.8, `seed ${seed}: ${along}`);
+    }
+  }
+});
+
+test('terrain that is not uncovered is not given away: the ark stops short of it when it gets there', () => {
+  const c = on([lies('nebula', at(4, 4)), lies('star', at(4, 6)), lies('belt', at(3, 5)), lies('black-hole', at(5, 5), at(0, 0))]), near = (h: Hex) => hexDistance(h, at(4, 4)) <= 1;
+  c.state.seen = hexesOf(c.rules.map).flatMap((h, i) => (near(h) && h.row === 4 ? [i] : []));
+  assert.equal(c.canMove(at(4, 6)), true);
+  assert.equal(whyNot(c, at(4, 6)), '');
+  assert.equal(c.reach.size, hexesOf(c.rules.map).filter((h) => hexDistance(h, at(4, 4)) <= 2).length - 1, 'every hex in reach looks alike');
+  assert.match(say(c.move(at(4, 6))), /^Something was in the ark's way: Star\. The ark swings/);
+  assert.deepEqual([c.state.ark, c.state.moved, c.isSeen(at(4, 6)), c.canMove(at(4, 6))], [at(4, 5), 1, true, false]);
+});
+
+test('an unexplored star right beside the ark costs it nothing, and unexplored rocks on its way stop it', () => {
+  const c = on([lies('star', at(4, 5)), lies('belt', at(4, 3), at(3, 3), at(5, 3), at(3, 2), at(5, 2))]);
+  c.state.seen = [];
+  assert.equal(say(c.move(at(4, 5))), 'Something was in the ark\'s way: Star.');
+  assert.deepEqual([c.state.ark, c.state.moved], [at(4, 4), 0]);
+  assert.equal(c.canMove(at(4, 2)), true);
+  c.move(at(4, 2));
+  assert.deepEqual([hexDistance(c.state.ark, at(4, 4)), c.movesLeft, c.isSeen(at(4, 3))], [1, 0, true]);
+});
+
+test('patrols neither fly into a storm nor pick a place in it to go to', () => {
+  const storm = [at(4, 7), at(4, 8), at(3, 7), at(5, 7)], c = on([{ kind: 'storm', hexes: storm, heading: 1 }], [patrol(at(4, 9), at(4, 8))]), [ship] = c.state.places;
+  assert.deepEqual(c.wayOf(ship), []);
+  for (let seed = 0; seed < 60; seed++) {
+    const one = Campaign.start({ ...shipped, raids: { ...shipped.raids, from: Infinity } }, ships, seed), inStorm = (h: Hex) => one.terrainAt(h).some((t) => t.keepsOut);
+    one.state.fleet = [];
+    for (let turn = 0; turn < 12; turn++) {
+      for (const p of one.patrols) assert.ok(!p.goal || !inStorm(p.goal), `seed ${seed}, turn ${turn}`);
+      const before = one.patrols.map((p) => ({ p, row: p.row, col: p.col })), storms = one.terrain.filter((t) => one.terrainOf(t).keepsOut).flatMap((t) => t.hexes);
+      one.endTurn();
+      for (const { p, ...was } of before) assert.ok(sameHex(p, was) || !storms.some((h) => sameHex(h, p)), `seed ${seed}, turn ${turn}`);
+    }
+  }
+});
+
+test('raiders fly through a storm, so that the warning of them stays', () => {
+  const c = on([lies('storm', at(4, 9), ...Array.from({ length: WAY_COUNT }, (_, way) => hexToward(at(4, 9), way)))], [{ ...at(4, 6), held: true, visited: true }, { ...patrol(at(4, 9), at(4, 6)), raid: true }]), [place, raiders] = c.state.places;
+  c.uncover(at(4, 9));
+  assert.deepEqual([c.wayOf(raiders).length, c.raidersOf(place)], [3, [raiders]]);
+});
+
+test('patrols pass a hidden ark by, but it still has to defend the place it hides at', () => {
+  const c = on([lies('nebula', at(4, 4))], [patrol(at(4, 5), at(4, 0))]), [ship] = c.state.places;
+  assert.equal((c.endTurn() as { caught: boolean }).caught, false);
+  assert.deepEqual([ship.row, ship.col], [4, 4]);
+  c.endTurn();
+  assert.deepEqual([c.state.battle, ship.col], [null, 3]);
+  const held = on([lies('nebula', at(4, 4))], [{ ...at(4, 4), held: true, visited: true }, { ...patrol(at(4, 5), at(4, 4)), raid: true }]);
+  assert.equal((held.endTurn() as { caught: boolean }).caught, true);
+  const open = on([], [patrol(at(4, 5), at(4, 0))]);
+  assert.equal((open.endTurn() as { caught: boolean }).caught, true, 'in the open it is caught');
+});
+
+test('a storm waits while the ark is caught, so that the battle is fought where it began', () => {
+  const c = on([{ kind: 'storm', hexes: [at(4, 3)], heading: 1 }], [patrol(at(4, 5), at(4, 4))]);
+  c.endTurn();
+  assert.ok(c.caughtBy);
+  assert.deepEqual([c.state.terrain![0].hexes, c.setting], [[at(4, 3)], {}]);
+  assert.deepEqual(info(c, c.state.ark).facts, []);
+});
+
+test('a turn in which something happened is no turn of lying low', () => {
+  const nebula = lies('nebula', at(4, 4)), low = shipped.terrain.find((t) => t.id === 'nebula')!.calms!;
+  const caught = on([], [patrol(at(4, 5), at(4, 0))]);
+  caught.endTurn();
+  caught.state.terrain = [nebula];
+  caught.settle([caught.state.fleet.map((s) => s.crew), [0]]);
+  assert.equal(caught.calms, 0, 'it was caught');
+  assert.ok(parseCampaign(JSON.stringify(caught.state), caught.rules, ships));
+  assert.equal(parseCampaign(JSON.stringify({ ...caught.state, busy: 'x' }), caught.rules, ships), null);
+  const worked = on([nebula], [{ ...at(4, 4) }]);
+  assert.equal(worked.calms, low);
+  worked.act(0);
+  assert.equal(worked.calms, 0, 'it has worked');
+  worked.endTurn();
+  assert.equal(worked.calms, low);
+  // Quests: taking one on, and the choice at its end.
+  const card = shipped.quests.list.find((q) => q.ship === undefined && q.steps.at(-1)!.choose)!, calls: CampaignPlace = { ...spot, options: [{ name: 'Answer', quest: true }] };
+  const quest = on([nebula], [{ ...at(4, 4), quest: { id: card.id } } as Partial<Place>], { places: [calls, patrolKind].map((p) => ({ ...p, count: 0 })) });
+  assert.ok(quest.act(0));
+  assert.equal(quest.calms, 0, 'it took on a quest');
+  const [q] = questsOf(quest);
+  Object.assign(q, { step: card.steps.length - 1, at: at(4, 4) });
+  delete quest.state.busy;
+  assert.ok(actionsAt(quest, at(4, 4))[0].run(quest));
+  assert.equal(quest.calms, 0, 'it chose how one ends');
+});
+
+test('a storm always comes in again whole, in the same shape, and the same after a reload', () => {
+  const kind = shipped.terrain.find((t) => t.id === 'storm')!, { map } = shipped, shape = (hexes: Hex[]) => hexes.flatMap((a) => hexes.map((b) => hexDistance(a, b)));
+  const tops = new Set<number>();
+  for (let seed = 0; seed < 200; seed++) for (const top of [2, 3]) {
+    const old: Terrain = { kind: 'storm', hexes: [at(top, 12), at(top + 1, 12), at(top + 1, 11), at(top + 2, 12)], heading: 1 }, { hexes } = drifted({ ...old, hexes: old.hexes.map((h) => ({ ...h, col: h.col + 1 })) }, kind, map, makeRng(seed));
+    assert.ok(hexes.every((h) => h.row >= 0 && h.row < map.height), `seed ${seed}: ${JSON.stringify(hexes)}`);
+    assert.deepEqual(shape(hexes), shape(old.hexes));
+    tops.add(hexes[0].row);
+  }
+  assert.deepEqual([...tops].sort(), [0, 1, 2, 3, 4, 5, 6], 'in any row it fits in');
+  const c = on([{ kind: 'storm', hexes: [at(4, 12)], heading: 1 }]), again = parseCampaign(JSON.stringify(c.state), c.rules, ships)!;
+  c.endTurn();
+  again.endTurn();
+  assert.deepEqual(again.state.terrain, c.state.terrain);
+  const ways = new Set(Array.from({ length: 20 }, (_, seed) => Campaign.start(shipped, ships, seed).state.terrain!.find((t) => t.heading)!.heading));
+  assert.equal(ways.size, 2, 'some go left and some right');
+});
+
+test('what blocks or leads elsewhere never drifts, whatever a mod says', () => {
+  const rules = { ...shipped, terrain: shipped.terrain.map((t) => ({ ...t, drifts: 1 })) }, c = Campaign.start(rules, ships, 1), hole = shipped.terrain.find((t) => t.leads)!;
+  assert.ok(c.terrain.every((t) => !t.heading || !(c.terrainOf(t).blocks || c.terrainOf(t).leads)));
+  const t: Terrain = { kind: hole.id, hexes: [at(1, 12), at(4, 4)], heading: 1 };
+  assert.equal(drifted(t, { ...hole, drifts: 1 }, shipped.map, makeRng(1)), t);
+});
+
+test('a hex beside the map is never uncovered', () => {
+  const c = on([]);
+  c.state.seen = hexesOf(c.rules.map).map((_, i) => i);
+  assert.deepEqual([at(3, -1), at(3, 13), at(3, 0)].map((h) => c.isSeen(h)), [false, false, true]);
+});
+
+test('at the edge of the map a probe goes on the nearest way that there is', () => {
+  const c = on([]);
+  c.state.ark = at(4, 0);
+  assert.equal(c.probeWay(4).length, 0);
+  const [send] = actionsAt(c, at(0, 0), true);
+  assert.match(say(send.run(c)), /flew off the map/);
+  assert.equal(c.probes.left, 1);
+  assert.ok(c.isSeen(at(0, 2)), 'up and to the right');
+});
+
+test('a probe is stopped by the flagship, a star and a place, and the way that is shown ends at what the map shows', () => {
+  const c = on([lies('star', at(4, 0))], [{ ...at(7, 2), name: 'Rime' }]);
+  c.state.flagship = at(4, 9);
+  assert.equal(c.probeWay(0).length, 5, 'the flagship is always on the map');
+  assert.equal(say(c.sendProbe(0)), 'The probe hit something: the flagship.');
+  assert.equal(say(c.sendProbe(3)), 'The probe hit something: Star.');
+  assert.equal(c.probeWay(2).length, 4);
+  c.state.noticed = [0];
+  assert.deepEqual(c.probeWay(2).at(-1), at(7, 2), 'a ? is on it too');
+  const hunted = on([]);
+  hunted.state.alarm = shipped.alarm.max;
+  assert.equal(hunted.canProbe, false);
+});
+
+test('the way of a patrol through a gate is shown only once both gates are found', () => {
+  const gate = (kind: string, h: Hex): Partial<Place> => ({ kind, name: kind, guards: [[]], ...h });
+  const c = on([], [patrol(at(4, 12), at(4, 1)), gate('gate', at(4, 2)), gate('far-gate', at(4, 10))]), [ship] = c.state.places, way = c.wayOf(ship);
+  assert.ok(way.some((h, i) => i && hexDistance(h, way[i - 1]) > 1));
+  c.state.noticed = [1];
+  assert.ok(c.wayShown(ship).length < way.length && c.wayShown(ship).every((h) => h.col > 8));
+  c.state.noticed = [1, 2];
+  assert.deepEqual(c.wayShown(ship), way);
+});
+
+test('the panel says what terrain does wherever there may be a battle', () => {
+  const names = (c: Campaign, h: Hex) => info(c, h).facts.map(([what]) => what);
+  const c = on([lies('nebula', at(4, 5)), { kind: 'storm', hexes: [at(4, 5), at(4, 6), at(0, 12)], heading: -1 }], [{ ...at(4, 6), held: true, visited: true }]);
+  assert.deepEqual(names(c, at(4, 5)), ['Drifts', 'Ion storm'], 'of the second kind there too');
+  assert.deepEqual(names(c, at(4, 6)), ['Ion storm', 'Drifts'], 'a place');
+  assert.ok(!names(c, at(0, 12)).includes('Ion storm'), 'not before it is uncovered');
+  c.uncover(at(0, 12));
+  assert.ok(names(c, at(0, 12)).includes('Ion storm'), 'the flagship');
+  const card = shipped.quests.list.find((q) => q.steps.some((s) => s.fight))!, step = card.steps.findIndex((s) => s.fight);
+  c.state.quests = [{ id: card.id, step, at: at(4, 5), until: 9, guards: [], ship: 'iron_swarm' }];
+  assert.ok(names(c, at(4, 5)).includes('Ion storm'), 'a quest');
+});
+
+test('a battle in terrain goes by the hazard level like any other', () => {
+  const rocks = (level: 'low' | 'high') => battleTheme(game, level, 3, { asteroids: 2 })!.asteroidCount;
+  assert.ok(rocks('high') > rocks('low'));
+});
+
+test('a black hole that was unexplored is uncovered by going in', () => {
+  const c = on([lies('black-hole', at(4, 6), at(1, 10))]);
+  c.state.seen = [];
+  c.move(at(4, 6));
+  assert.ok(c.isSeen(at(4, 6)) && c.isCharted(at(4, 6)));
 });
