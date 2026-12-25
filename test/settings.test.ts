@@ -91,6 +91,63 @@ test('the settings can have another key, and go without one that a player flies 
   }
 });
 
+test('Shift+F10 and Alt+F10 stay the browser\'s, as does an F10 that an input method takes, unless a player flies with F10', async () => {
+  const p = await openGame(), { game } = p;
+  for (const held of ['ShiftLeft', 'AltLeft']) {
+    p.down(held);
+    assert.ok(!p.down('F10').defaultPrevented, held);
+    for (const code of ['F10', held]) p.up(code);
+  }
+  for (const typing of [{ isComposing: true }, { keyCode: 229 }]) assert.ok(!p.page.window.send('keydown', { code: 'F10', ...typing }).defaultPrevented);
+  p.tick();
+  assert.equal(game.sidePage, null);
+  const [one, ...others] = game.config.controls.players;
+  const flown = await openGame({ saved: { 'kirbyMelee.settings': JSON.stringify({ keyLayout: 'custom', customKeys: { players: [{ ...one, thrust: 'ShiftLeft', primary: 'F10' }, ...others] } }) } });
+  flown.game.startMatch({ ships: ['red_marlin', 'iron_swarm'], humans: [true, true], seed: 1 });
+  for (const code of ['ShiftLeft', 'F10']) flown.down(code);
+  assert.ok(flown.game.keys.player(0).primary);
+});
+
+test('what a key or a button is held for does not happen behind the settings', async () => {
+  const p = await openGame(), { game } = p;
+  game.setMode('team');
+  game.startMatch({ seed: 1 });
+  p.tickUntil(() => { const s = game.world!.ships[0]; if (game.state === 'playing') game.world!.damageShip(s, 999, s.x, s.y); return game.state === 'between'; }, 600);
+  p.down('Escape');
+  p.tick(20);
+  assert.equal(game.hold?.action, 'leave');
+  p.press('F10');
+  p.tick(90);
+  assert.deepEqual([game.sidePage, game.state, game.hold], ['settings', 'between', null]);
+});
+
+test('the gear names no key that the screen uses for something else', async () => {
+  const p = await openGame(), { game } = p, controls = game.config.controls;
+  const title = () => /title="(Settings[^"]*)"/.exec(p.html('id="btn-settings"'))?.[1];
+  controls.settings = 'KeyN';
+  assert.equal(game.stepKeys.next, undefined);
+  controls.settings = 'ArrowLeft';
+  assert.ok(!('left' in game.steering.at(-1)!), 'nor does it move a highlight');
+  controls.settings = 'KeyH';
+  game.startMatch({ ships: ['red_marlin', 'iron_swarm'], humans: [true, true], seed: 1 });
+  const { world } = game;
+  world!.damageShip(world!.ships[0], 999, 0, 0);
+  p.tickUntil(() => game.state === 'over', 300);
+  assert.equal(title(), 'Settings (H)');
+  game.watchReplay();
+  p.tickUntil(() => p.shows('replay'), 300);
+  assert.equal(title(), 'Settings');
+  const map = await openGame();
+  map.game.config.controls.settings = 'Space';
+  map.game.setMode('campaign');
+  assert.equal(map.game.settingsKey, 'Space');
+  map.game.startMatch();
+  assert.ok(map.game.campaign && map.game.choosing);
+  assert.equal(map.game.settingsKey, undefined, 'which acts on the campaign\'s map');
+  const touch = await openGame({ touch: true });
+  assert.match(touch.html('id="btn-settings"'), /title="Settings"/, 'nor one on a touch screen');
+});
+
 test('a switch shows what is set, and the next visit has it', async () => {
   const p = await openGame(), { game } = p;
   game.openSidePage('settings');

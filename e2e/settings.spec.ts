@@ -28,6 +28,12 @@ test('a player sets their name, the volume and a switch, by mouse and by keys, a
   await page.keyboard.press('F10');
   await tick(page);
   await expect(page.locator('#btn-settings-close')).toBeFocused();
+  await page.evaluate(() => { const g = window.kirbyMelee; g.openSidePage(null); g.lobby.open(); });
+  await page.locator('#join-code').focus();
+  await page.keyboard.press('F10');
+  await tick(page);
+  await expect(screen(page)).toBeVisible();
+  await page.evaluate(() => { const g = window.kirbyMelee; g.openSidePage(null); g.leaveOnline(); g.openSidePage('settings'); });
   await screen(page).getByRole('slider', { name: 'Volume' }).focus();
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowUp');
