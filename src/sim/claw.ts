@@ -14,6 +14,7 @@ import { afflict, push } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { damage, damageShip, destroyAsteroid, evades, shotBy } from './damage.ts';
 import { afterTurns, isLoose, isOwn } from './common.ts';
+import { structures } from './platforms.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Asteroid, Point, Projectile, Ship } from '../entities.ts';
@@ -124,7 +125,7 @@ export function clawsCatch(world: World, ships: Ship[]): void {
     world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   }
   for (const p of claws) {
-    const at = p.returning ? undefined : world.platforms.find((d) => d.alive && d.side !== p.owner.side && arena.touching(p, d));
+    const at = p.returning ? undefined : structures(world).find((d) => d.alive && d.side !== p.owner.side && arena.touching(p, d));
     if (!at) continue;
     p.returning = true; // (it has no hold on something so heavy)
     damage(world, at, p.damage, p.x, p.y, p.owner, shotBy(p));

@@ -366,6 +366,15 @@ export const MIGRATIONS: Migration[] = [
       m.transform(file, 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'shower-season') ? list : [...list, SHOWER_SEASON]));
     },
   },
+  {
+    note: 'the Dominion has convoys on the campaign\'s map',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'convoy') ? places : [...places, {
+      id: 'convoy', look: 'convoy', names: ['Prison convoy'], count: 1, where: [0.2, 0.9],
+      fromAfar: 'Fat, slow ships of the Dominion, with an escort. What do they carry?', description: 'Transports full of prisoners, on their way to a camp. Shoot out their engines before they reach the far gate, and whoever is aboard is yours.',
+      options: [{ name: 'Stop the convoy', guards: { ships: [1, 2], score: [14, 22], skill: 'normal', hazards: 'low', convoy: { transports: 3, all: { aces: 1 } } }, gives: { crew: 12 } }],
+      alarm: 1, moves: 1, peaceful: true,
+    }])),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

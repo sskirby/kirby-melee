@@ -458,7 +458,7 @@ export function campaignResult(g: Game): Result | null {
   if (!c) return null;
   const [winner] = g.world?.winners() ?? [], quest = !!g.campaignNews && 'won' in g.campaignNews;
   const went = quest || winner === 0 ? 'won' : winner ? 'lost' : 'drawn', good = (c.state.over ?? went) === 'won';
-  return { ...battleResult(c, went, !!g.world?.held), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
+  return { ...battleResult(c, went, !!g.world?.held, !!g.world?.convoys.length), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
 }
 
 /** What the battle brought and cost. */
@@ -484,7 +484,7 @@ export function ArkBar({ g }: GameProps) {
     </div>);
 }
 
-/** How long there still is to last, in a battle that is won by that. (`updateHud` counts it down.) */
+/** How long there still is to last, in a battle that is won by that, or how many transports there are to stop. (`updateHud` keeps it up to date.) */
 export function HoldClock({ g }: GameProps) {
   const text = holdText(g.shown);
   return <div id="hold-clock" data-keep-clear role="timer" hidden={!text} className={cx('pointer-events-none absolute left-1/2 z-5 -translate-x-1/2 rounded-md border border-line bg-space/60 px-3 py-1 text-lg font-bold whitespace-nowrap text-gold tabular-nums phone:text-sm', // (Between the ships' boxes where there is room, or else at the bottom: between the thumbs, or over the ark's buttons.)

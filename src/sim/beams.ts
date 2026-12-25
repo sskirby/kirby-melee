@@ -7,6 +7,7 @@ import { shootDown } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { evades, damage, damageAsteroid, isGuarded, together, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
+import { structures } from './platforms.ts';
 import { angleOf, angularRadius, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
 import { clamp } from '../util.ts';
 import { Ray } from '../ray.ts';
@@ -209,15 +210,16 @@ function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, 
 }
 
 /** Would a chain beam, fired now this way and `width` wide, arc on to `target` from whatever it hits first? */
-export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship, stops: ShotFilter = canBeShot): boolean {
+export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Point & { id: number }, stops: ShotFilter = canBeShot): boolean {
   if (!ab.chain) return false;
   const ray = fromNose(world, s, angle), hits = beamHits(world, s, ab, ray, width, stops), hit = hits[0];
-  if (!hit || hit.t === target) return false;
+  const isTarget = (t: object) => 'id' in t && t.id === target.id; // (the pilot has a stand-in for a transport)
+  if (!hit || isTarget(hit.t)) return false;
   const from = hit.t.kind === 'centralBody' ? { ...ray.pointAt(hit.at), r: 0 } : hit.t;
   // What the beam goes through itself, no arc goes to.
   const pierced = new Set<number>();
   if (ab.pierces) for (const { t } of hits) { if (t.kind === 'centralBody') break; pierced.add(t.id); }
-  for (const next of arcs(world, s, ab.chain, from, pierced)) if (next === target) return true;
+  for (const next of arcs(world, s, ab.chain, from, pierced)) if (isTarget(next)) return true;
   return false;
 }
 
@@ -257,7 +259,7 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   };
   const shots = inReach(world.projectiles.filter(isLoose));
   if (ab.everyShot && shots.length) return shots;
-  for (const list of [shots, inReach(world.drones), inReach(world.ships), inReach(world.platforms)]) if (list.length) return list.slice(0, 1);
+  for (const list of [shots, inReach(world.drones), inReach(world.ships), inReach(structures(world))]) if (list.length) return list.slice(0, 1);
   return [];
 }
 

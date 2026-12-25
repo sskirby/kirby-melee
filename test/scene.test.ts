@@ -2,7 +2,7 @@
 // Nothing is drawn (test/bare-game.ts), so how it looks, and that the shaders compile, is checked in e2e/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
+import { Box3, Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
 import type { BufferGeometry, Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
@@ -11,6 +11,7 @@ import type { Game } from '../src/main.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
 import type { Prop } from '../src/props.ts';
 import { BEAM_HEIGHT } from '../src/fx/beams.ts';
+import { damageTransport } from '../src/sim/convoy.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
@@ -1211,6 +1212,57 @@ test('pieces of a broken rock look the same after the player changes how finely 
     game.tick(1 / 60);
     assert.deepEqual(looks(), before);
   }
+});
+
+test('a convoy\'s way is there while one is on it, its transports lie along it, and all is freed after', async () => {
+  const { game: k } = await openGame(), { ships, campaign } = k.config, { convoys: spec } = campaign;
+  k.newWorld(ships.slice(0, 2), [true, true], 2, { sides: [0, 1], convoy: { side: 1, count: 1, spec: { ...spec, first: 0 } } });
+  k.state = 'playing';
+  k.setRendering(true);
+  const w = k.world!, [c] = w.convoys, before = k.renderer.scene.children.length;
+  for (const s of w.ships) s.invuln = 999;
+  play(k, 60);
+  const [t] = w.transports, way = k.renderer.views.get(c.id)!, ship = k.renderer.views.get(t.id)!;
+  assert.ok(way && ship);
+  // From gate to gate, and no wider than those: the arena's other copies are only drawn where it is.
+  const box = new Box3().setFromObject(way.obj), long = box.max.x - box.min.x;
+  assert.ok(long > c.length && long < c.length + 1000, `${long}`);
+  assert.ok(box.max.y - box.min.y < 600);
+  const visible = () => way.obj.children[0].children.filter((o) => o.visible).length;
+  assert.equal(visible(), 2, 'no more come in: the arrows and the far gate');
+  const bar = ship.obj.children.at(-1)!;
+  t.hp = t.maxHp / 2;
+  ship.update(t, w, 0);
+  near(bar.scale.x, 0.5, 0.01, 'the bar');
+  let freed = 0;
+  (bar as Mesh<BufferGeometry>).geometry.addEventListener('dispose', () => freed++);
+  damageTransport(w, t, 999);
+  play(k, 3);
+  assert.deepEqual([k.renderer.views.has(t.id), freed], [false, 1]);
+  assert.ok(w.held);
+  assert.ok(k.renderer.scene.children.length <= before + 3);
+});
+
+test('the transport in front is pointed to while none is in view', async () => {
+  const { game: k } = await openGame(), { ships, campaign } = k.config;
+  k.newWorld(ships.slice(0, 2), [true, false], 2, { sides: [0, 1], convoy: { side: 1, count: 2, spec: { ...campaign.convoys, first: 0, every: 2 } } });
+  k.state = 'playing';
+  k.setRendering(true);
+  const w = k.world!, { arena } = w, [me] = w.ships, pointed = () => k.renderer.outOfView(w).filter((p) => p.transport);
+  for (const s of w.ships) s.invuln = 999;
+  play(k, 300);
+  assert.equal(w.transports.length, 2);
+  const look = (x: number, y: number) => { for (const s of w.ships) Object.assign(s, { x, y, vx: 0, vy: 0 }); k.renderer.updateCamera(w, 1, true); };
+  const [first] = w.transports, away = arena.pointAt(0.5, first.y > 0 ? 0.02 : 0.98);
+  look(away.x, away.y);
+  const [p, ...others] = pointed();
+  assert.deepEqual([p.transport, others.length], [campaign.convoys.color, 0]);
+  assert.equal(Math.sign(p.way.x), Math.sign(arena.dx(me, first)), 'the way to it');
+  const second = w.transports[1];
+  second.x = away.x; second.y = away.y;
+  assert.equal(pointed().length, 0, 'one behind it is in view');
+  look(first.x, first.y);
+  assert.equal(pointed().length, 0);
 });
 
 test('a platform shows its aiming line only while it aims, up to the planet at most, and goes when it is shot down', async () => {
