@@ -592,6 +592,15 @@ async function seated(seat: 'host' | 'guest') {
 const columns = (p: BareGame) => p.all('data-player').filter((html) => html.includes('data-offer')).map(words);
 const offers = (p: BareGame, i: number) => [0, 1, 2].flatMap((k) => p.all(`data-offer="${i}.${k}"`));
 
+test('the start rings close in on the two players\' ships, not on the computers\'', async () => {
+  for (const seat of ['host', 'guest'] as const) {
+    const { p: { game }, r } = await seated(seat);
+    game.setRendering(true);
+    fighting(r);
+    assert.deepEqual(game.world!.ships.map((s) => !!game.renderer.shipView(s.id)!.highlight), [true, true, false, false], seat);
+  }
+});
+
 test('the menu online has the gauntlet for two, and no run for one', async () => {
   const { p, r } = await seated('host');
   p.game.setMode('gauntlet');

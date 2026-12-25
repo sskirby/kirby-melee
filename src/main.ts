@@ -486,7 +486,8 @@ export class Game extends MatchFlow {
   private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
     const own = this.renderer.ownSeats = new Set(this.playersHere());
-    this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a ring on each, none stands out)
+    this.renderer.people = new Set(this.people());
+    this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a bright ring on each, none stands out)
     this.renderer.updateCamera(world, 0, true);
   }
 
@@ -617,8 +618,8 @@ export class Game extends MatchFlow {
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
   playersShips(): ReadonlySet<number> {
-    // (In a gauntlet played online the computers' ships take their keys as people's do, from the host.)
-    return new Set(this.world?.ships.filter((_, i) => 'human' in (this.controllers[i] ?? {}) && !(this.coopRun && COOP_SIDES[i])).map((s) => s.id));
+    const people = this.people();
+    return new Set(this.world?.ships.filter((_, i) => people.includes(i)).map((s) => s.id));
   }
 
   /** The page is out of sight: another tab or app is in front, or the phone sleeps. */

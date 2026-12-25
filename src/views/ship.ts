@@ -155,7 +155,7 @@ export class ShipView implements EntityView<Ship> {
   bubble?: ChargeGlow;
   exhaustPuffs = new Emission();
   sparks = new Emission();
-  /** The player ring closing in from wide at the start of a duel, so players can find their ships. Only on those that are to be pointed out. */
+  /** The player ring closing in from wide at the start of a duel, so players can find their ships. Not on the computer's. */
   highlight?: StartHighlight;
   /** The bright ring that keeps a ship that is pointed out easy to find all through the fight. */
   ownRing?: OwnRing;
@@ -183,7 +183,7 @@ export class ShipView implements EntityView<Ship> {
       model.root.add(ring);
       model.ring = ring;
       const seconds = r.startHighlightSeconds;
-      if (seconds > 0 && (host.pointedOut?.has(e.player) ?? true)) {
+      if (seconds > 0 && host.people.has(e.player)) {
         // The model is scaled up to the ship's size: the ring above is this many of those units out to its middle, and this thick.
         const size = model.root.scale.x, inner = shape.out(RING_INSET), outer = shape.out(RING_INSET + RING_WIDTH);
         this.highlight = new StartHighlight(color, seconds, (size * (inner + outer)) / 2, size * (outer - inner), size, shape.diamond);
