@@ -27,8 +27,8 @@ export interface Asteroid extends Body {
   kind: 'asteroid';
   hp: number;
   maxHp: number;
-  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. */
-  held?: { by: number; side: number; x: number; y: number };
+  /** Hanging on to a claw (src/sim/claw.ts). */
+  held?: Hold;
   /**
    * How much of a rock is there, 0 to 1 (missing = all of it): a new rock grows
    * in, and a shower rock shrinks away once it has wrapped and is out of sight.
@@ -142,8 +142,8 @@ export interface Drone extends Body {
   offY?: number;
   color: Color;
   returning: boolean;
-  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. */
-  held?: { by: number; side: number; x: number; y: number };
+  /** Hanging on to a claw (src/sim/claw.ts). */
+  held?: Hold;
 }
 
 /** The settings a shot is made from: an ability, or a few fields for a burst shard or a drone's bolt. */
@@ -195,12 +195,12 @@ export interface Projectile extends Body {
   hitId?: number;
   color: Color;
   look: string;
-  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. */
-  held?: { by: number; side: number; x: number; y: number };
+  /** Hanging on to a claw (src/sim/claw.ts). */
+  held?: Hold;
   /** The ship that this claw holds on to. */
   grip?: Ship | null;
-  /** A claw whirling its cargo round its ship: how far it has gone, in radians, and how much chain is out. */
-  whirl?: { turned: number; radius: number } | null;
+  /** A claw whirling its cargo round its ship: how far it has gone, in radians, which way it is from the ship, and how much chain is out. */
+  whirl?: { turned: number; at: Radians; radius: number } | null;
   /** This claw is back at its ship, and catches nothing more. */
   spun?: boolean;
 }
@@ -294,6 +294,9 @@ export interface Hazard extends Point {
   alive: boolean;
 }
 
+/** What hangs on a claw (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. `firm`: the jaws shut on it, so it stays just there. */
+export interface Hold { by: number; side: number; x: number; y: number; firm?: boolean }
+
 /** Something for the ships to fight over: whichever touches it first has it (src/sim/power-ups.ts). */
 export interface PowerUp extends Moving {
   id: number;
@@ -307,8 +310,8 @@ export interface PowerUp extends Moving {
   t: number;
   duration: number;
   alive: boolean;
-  /** Hanging on to a claw on its way home (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. */
-  held?: { by: number; side: number; x: number; y: number };
+  /** Hanging on to a claw (src/sim/claw.ts). */
+  held?: Hold;
 }
 
 /** One segment of a light wall, from (x, y) along (dx, dy). */

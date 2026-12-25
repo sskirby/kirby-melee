@@ -12,7 +12,7 @@ import { config, still, byId, duel, ships, withAbility } from './arena.ts';
 import { degrees, fromDegrees, radians, toRadians, turned } from '../src/angles.ts';
 import { makeRng } from '../src/util.ts';
 import { cos, sin } from '../src/trig.ts';
-import { burstFlak } from '../src/sim/projectiles.ts';
+import { burstFlak, spawnProjectile } from '../src/sim/projectiles.ts';
 import type { AbilityType, DroneType, Input, ShipConfig, Slot } from '../src/types.ts';
 import type { Projectile, Ship } from '../src/sim.ts';
 
@@ -61,6 +61,12 @@ const shotAt = (gap: number, extra: Partial<Projectile> = {}): Setup => ({ w, s,
 };
 /** What makes a shot a bomb with a wide blast. */
 const NOVA: Partial<Projectile> = { explode: { radius: 240, damage: 9, push: 0 } };
+/** A bomb that a Ragnarok Ark beamed in, drifting level with us this far above our hull, with this long left on its fuse. (Its gun is out of energy.) */
+const arkBomb = (gap: number, left: number, vy = 0): Setup => ({ w, s, t }) => {
+  const bomb = ability(byId('ragnarok_ark'), 'secondary', 'projectile');
+  spawnProjectile(w, t, { x: s.x, y: s.y + s.r + gap, angle: radians(0), speed: 0, vx: s.vx, vy: s.vy + vy, ab: bomb, ability: bomb }).age = bomb.lifetime - left;
+  t.energy = 0;
+};
 /** Falling at the central body from just above it, our nose `degreesOff` from straight away from it. */
 const falling = (degreesOff: number): Setup => ({ w, s }) => {
   Object.assign(s, { x: 0, y: w.centralBody.r + s.r + 30, vy: -100, angle: fromDegrees(90 + degreesOff) });
@@ -167,6 +173,9 @@ const rows: Row[] = [
 
   // Getting out of the way
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a shot about to hit', press: shotAt(80), leave: shotAt(400) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a bomb drifting level with it just before its fuse runs out', press: arkBomb(20, 0.2), leave: arkBomb(20, 1) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield early against a bomb on a timer that it is closing on', press: arkBomb(20, 0.2, -100), leave: arkBomb(20, 2.4, -100) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a bomb whose blast will not reach it', press: arkBomb(80, 0.2), leave: arkBomb(110, 0.2) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam the enemy has no energy for', press: beamBears(180), leave: both(beamBears(180), ({ t }) => { t.energy = 1; }) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam that has just fired, though the enemy\'s other ability is ready', press: beamBears(180), leave: both(beamBears(180), ({ t }) => { t.cd.primary = 0.3; }) },
@@ -315,7 +324,7 @@ const rows: Row[] = [
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a storm that outlasts its shield', press: both(shotAt(50, { zone: { radius: 150, damagePerSecond: 3, duration: 4 } }), shield(2)), leave: both(shotAt(50, { zone: { radius: 150, damagePerSecond: 3, duration: 4 } }), shield(5)) },
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a flak shell whose cloud outlasts its shield', press: both(shotAt(50, { flak: { radius: 45, damage: 1, duration: 0.6 } }), shield(0.5)), leave: both(shotAt(50, { flak: { radius: 45, damage: 1, duration: 0.6 } }), shield(1)) },
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a gravity well, which pulls a shielded ship too', press: both(shotAt(50, { well: { strength: 4e6, radius: 420, duration: 3.5 } }), shield(1)), leave: both(shotAt(50), shield(1)) },
-  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'judges a bomb on a timer by when it goes off, behind its shield', press: both(shotAt(50, { fuse: true, lifetime: 2, age: 0 }), shield(1)), leave: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.5 }), shield(1)) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'judges a bomb on a timer by when it goes off, behind its shield', press: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.81 }), shield(0.15)), leave: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.81 }), shield(1)) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'clears away shots that will outlast its shield', press: both(shotAt(80), shotAt(120), shield(0.05)), leave: both(shotAt(80), shotAt(120), shield(0.5)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'counts only shots that lightning can arc on to', press: both(enemyAt(150), shotAt(100, { shootable: true }), enemyShield(3)), leave: both(enemyAt(150), shotAt(100), enemyShield(3)) },
   { ship: withAbility('zealot_lantern', 'primary', { homing: { turnRate: 120, acceleration: 0, maxSpeed: 400 } }), slot: 'primary', type: 'projectile', decision: 'counts a homing shot without an engine as keeping its speed', press: both(enemyAt(700), enemyShield(2)), leave: both(enemyAt(700), enemyShield(2.6)) },
@@ -407,7 +416,7 @@ function whirlingRock(degreesOff: number): Setup {
     rockAt(120, degreesOff)(at);
     const { w, s } = at, rock = w.asteroids[0];
     w.useAbility(s, 'secondary');
-    Object.assign(w.projectiles[0], { whirl: { turned: 0, radius: 90 }, returning: true, spun: true });
+    Object.assign(w.projectiles[0], { whirl: { turned: 0, at: fromDegrees(degreesOff), radius: 90 }, returning: true, spun: true });
     rock.held = { by: w.projectiles[0].id, side: s.side, x: 30, y: 0 };
     Object.assign(rock, { vx: -600 * sin(toRadians(degrees(degreesOff))), vy: 600 * cos(toRadians(degrees(degreesOff))) });
   };

@@ -641,14 +641,15 @@ test('a hit says what struck the ship, so it can sound like it', () => {
 test('a shield or invulnerability stops shots, beams, blasts and corrosion, all of it, and only while it is up', () => {
   const weapons = [['iron_swarm', 'primary'], ['chrome_raider', 'primary'], ['concord_explorer', 'primary'], ['ragnarok_ark', 'secondary'], ['hex_bloom', 'primary']] as const;
   for (const [id, slot] of weapons) {
-    /** Crew lost to one use of the weapon with `guard` up for 3 seconds, in which it lands, and in the 3 after; then to a second use. */
+    /** Crew lost to one use of the weapon with `guard` up for 2 seconds (or until a bomb on a timer has gone off), in which it lands, and in the 3 after; then to a second use. */
     const lost = (guard: 'shield' | 'invuln' | null) => {
       const { w, s, t } = duel(id, 'dominion_wedge');
       let landed = 0;
       w.onEvent = (e: SimEvent) => { if ((e.type === 'hit' || e.type === 'deflect') && e.id === t.id) landed++; };
-      if (guard) t[guard] = 3;
+      const ab = s.cfg[slot], up = ab?.type === 'projectile' && ab.fuse ? ab.lifetime + 0.5 : 2;
+      if (guard) t[guard] = up;
       w.step([{ [slot]: true }]);
-      hold(w, 2.95, [{}], s, t);
+      hold(w, up - 0.05, [{}], s, t);
       assert.ok(landed > 0, `${id} landed, ${guard}`);
       hold(w, 3, [{}], s, t);
       const first = t.cfg.crew - t.crew;
