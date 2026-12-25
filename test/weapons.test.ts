@@ -481,6 +481,13 @@ test('a point-defense laser is stopped by a ship in front of the shot it is for'
   assert.equal(t.crew, t.cfg.crew - 1);
 });
 
+test('point-defense lasers hurt a ship in front of many shots only once a press', () => {
+  const { s, t, fire } = underFire([200, 220, 240, 260, 280].map((x) => ({ x, y: 0 })));
+  Object.assign(t, { x: s.x + 120, y: s.y });
+  assert.equal(fire(), 5);
+  assert.equal(t.crew, t.cfg.crew - 1);
+});
+
 test('with no shots in range, point defense fires one laser, at a ship', () => {
   const { s, t, fire, spent } = underFire([]);
   assert.equal(fire(), 0);

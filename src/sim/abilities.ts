@@ -10,7 +10,7 @@ import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isOwn, type JumpSpec } 
 import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
-import { fireBeam, inRange, autoTargets, stopsAimed } from './beams.ts';
+import { fireBeam, inRange, autoTargets } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -181,7 +181,9 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
       else {
         const off = swing(s, ab);
         if (!ab.autoAim) fireBeam(world, s, ab, turned(s.angle, off), { mult });
-        for (const aim of aims) fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), off), { mult, stops: stopsAimed(ab, aim) });
+        // Beams for every shot leave alone what one before them has hit: they pass the shots, and a ship in the way is hurt only once.
+        const hitSet = new Set<number>();
+        for (const aim of aims) fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), off), { hitSet, mult, stops: (p) => !hitSet.has(p.id) });
       }
       break;
     case 'shield':

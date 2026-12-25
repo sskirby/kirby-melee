@@ -11,7 +11,7 @@ import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility } from '../types.ts';
-import type { Asteroid, Body, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
+import type { Asteroid, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
 /** Which enemy shots a beam hits: usually those that can be shot down. */
 type ShotFilter = (p: Projectile) => boolean;
@@ -215,6 +215,3 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   for (const list of [shots, inReach(world.drones), inReach(world.ships)]) if (list.length) return list.slice(0, 1);
   return [];
 }
-
-/** Which shots an auto-aimed laser at this target hits. One that is a beam of many leaves the other shots to the others. */
-export const stopsAimed = (ab: BeamAbility, target: Body): ShotFilter => (p) => !ab.everyShot || p === target;

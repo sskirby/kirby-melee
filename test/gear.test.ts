@@ -11,7 +11,7 @@ import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { World, type Drone } from '../src/sim.ts';
 import { scorch } from '../src/sim/fields.ts';
 import { layMine } from '../src/sim/gear.ts';
-import { ricochet } from '../src/sim/projectiles.ts';
+import { ricochet, spawnProjectile } from '../src/sim/projectiles.ts';
 import type { FittedShip, Gear, ShipConfig } from '../src/types.ts';
 
 const { gauntlet } = await loadConfig(readJson);
@@ -77,6 +77,31 @@ test('swinging gun: a sweeping beam sweeps a little to one side, and one that ai
     };
     assert.ok(Math.abs(toDegrees(normAngle(first(2) - first(0))) - gearOf('swing').swing!.angle) < 1e-6, id);
   }
+});
+
+test('swinging gun: a laser for one shot that is off its aim still hits another in its way', () => {
+  const { w, s, t } = pair('nova_ascendant', ['swing']), { angle, shots } = gearOf('swing').swing!;
+  Object.assign(t, { x: s.x - 900, y: s.y });
+  for (const off of [0, angle]) spawnProjectile(w, t, { ...w.arena.pointFrom(s, fromDegrees(off), 200 + off / 10), angle: fromDegrees(0), speed: 0, ab: ability(byId('talon_interceptor'), 'primary', 'projectile') });
+  for (const p of w.projectiles) Object.assign(p, { vx: 0, vy: 0 });
+  const [, beside] = w.projectiles;
+  w.step([]);
+  s.gear!.shots = shots / 4; // the furthest it swings
+  w.step(FIRE);
+  assert.equal(beside.alive, false);
+});
+
+test('bank shot: point-defense lasers that bounce hurt an enemy only once a press', () => {
+  const { w, s, t } = pair('nova_ascendant', ['bank'], 'dominion_wedge'), body = w.centralBody;
+  Object.assign(s, { x: body.x - body.r - s.r - 90, y: body.y });
+  Object.assign(t, { x: s.x + 40, y: s.y + 230 });
+  for (let i = 0; i < 8; i++) spawnProjectile(w, t, { x: s.x + 180 + i, y: s.y, angle: fromDegrees(0), speed: 0, ab: ability(byId('talon_interceptor'), 'primary', 'projectile') });
+  for (const p of w.projectiles) Object.assign(p, { vx: 0, vy: 0 });
+  const [first] = w.projectiles;
+  w.useAbility(s, 'primary');
+  assert.ok(first.alive, 'inside the central body, where no laser gets to');
+  assert.equal(w.drainEvents().filter((e) => e.type === 'beam').length, 16);
+  assert.equal(t.crew, t.cfg.crew - 1);
 });
 
 test('swinging gun: the main gun costs less, and the special neither costs less nor swings', () => {
