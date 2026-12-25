@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { QUARTER_TURN } from './angles.ts';
 import { freeTree } from './dispose.ts';
+import { blackHoleView, CORONA, DISC, starView } from './fx/bodies.ts';
 import { PlanetLook } from './fx/planet.ts';
 import { buildShipModel } from './models.ts';
 import { addLights, type Renderer } from './render.ts';
@@ -49,6 +50,9 @@ export class Portraits {
 
   /** A planet of this type (game.json variety.centralBodyTypes), or of any: which, and its looks, go by the number. */
   planet(game: GameConfig, seed: number, type?: string): Portrait | null { return this.get(`planet ${seed} ${type}`, () => planetModel(game, seed, type)); }
+
+  /** A star or a black hole with its disc: which of them, if there are several, and its looks go by the number. */
+  body(game: GameConfig, seed: number, kind: 'star' | 'blackHole'): Portrait | null { return this.get(`${kind} ${seed}`, () => bodyModel(game, seed, kind)); }
 
   /** The rules or ships have changed: forget every picture. */
   clear(): void {
@@ -149,4 +153,10 @@ function planetModel(game: GameConfig, seed: number, type?: string): Model {
   const { centralBody } = rollTheme({ ...game, variety: { ...variety, centralBodyTypes: one } }, seed);
   const look = new PlanetLook({ ...centralBody, radius: 100 }, true);
   return { obj: look.obj, across: 220, free: () => look.dispose() };
+}
+
+function bodyModel(game: GameConfig, seed: number, kind: 'star' | 'blackHole'): Model {
+  const { variety } = game, { centralBody } = rollTheme({ ...game, variety: { ...variety, centralBodyTypes: variety.centralBodyTypes.filter((t) => t.kind === kind) } }, seed);
+  const { obj } = (kind === 'star' ? starView : blackHoleView)({ ...centralBody, radius: 100 });
+  return { obj, across: 200 * (kind === 'star' ? CORONA : DISC), free: () => freeTree(obj) };
 }

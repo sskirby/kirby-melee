@@ -175,6 +175,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
       ['config/campaign.json', `places[${i}].where[0]`, `places[${i}].where[1]`, where],
       ...options.map(({ guards }, k): (typeof pairs)[number] => ['config/campaign.json', `places[${i}].options[${k}].guards.score[0]`, `places[${i}].options[${k}].guards.score[1]`, guards?.score]),
     ]),
+    ...campaign.terrain.map(({ where }, i): (typeof pairs)[number] => ['config/campaign.json', `terrain[${i}].where[0]`, `terrain[${i}].where[1]`, where]),
     ...list.flatMap(({ score, steps }, i): (typeof pairs) => ([
       ['score', score],
       ...steps.flatMap(({ go, fight }, n) => [[`steps[${n}].go.distance`, go?.distance], [`steps[${n}].fight.guards.score`, fight?.guards.score]] as const),
@@ -204,6 +205,10 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   const kinds = campaign.places.map((p) => p.id);
   problems.push(...kinds.flatMap((id, i): Problem[] => (kinds.indexOf(id) < i
     ? [{ where: `config/campaign.json: places[${i}].id`, message: `is the same as places[${kinds.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
+  const lies = campaign.terrain.map((t) => t.id), gates = campaign.places.filter((p) => p.gate).reduce((sum, p) => sum + p.count, 0);
+  problems.push(...lies.flatMap((id, i): Problem[] => (lies.indexOf(id) < i
+    ? [{ where: `config/campaign.json: terrain[${i}].id`, message: `is the same as terrain[${lies.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
+  if (gates && gates !== 2) problems.push({ where: 'config/campaign.json: places', message: `have ${gates} with \`gate\`, and a gate has two ends`, harmless: true });
   const { by } = campaign.raids, raiders = campaign.places.find((p) => p.id === by);
   if (!raiders?.moves || !raiders.options.some((o) => o.guards)) problems.push({ where: 'config/campaign.json: raids.by', message: `is "${by}", which is not a place with moves and guards, so no raiders come`, harmless: true });
   campaign.improvements.forEach(({ id }, i) => {

@@ -18,7 +18,7 @@ const swarm = shipById(ships, 'iron_swarm'), raider = shipById(ships, 'chrome_ra
 const guards: CampaignGuards = { ships: [1, 1], score: [14, 14], skill: 'easy', hazards: 'low' };
 const place = (over: Partial<CampaignPlace> = {}): CampaignPlace => ({ id: 'spot', look: 'wrecks', names: ['Spot'], description: '', count: 1, where: [0, 1], options: [{ name: 'Search', gives: { metal: 7, crew: 3 } }], alarm: 1, ...over });
 const rules = (over: Partial<CampaignConfig> = {}): CampaignConfig => ({
-  ...structuredClone(shipped), start: { metal: 40, crew: 60, ships: ['iron_swarm', 'chrome_raider'] }, dominion: ['iron_swarm'], places: [place()], ...over,
+  ...structuredClone(shipped), start: { metal: 40, crew: 60, ships: ['iron_swarm', 'chrome_raider'] }, dominion: ['iron_swarm'], terrain: [], places: [place()], ...over,
 });
 /** A campaign with the ark on its first place already. */
 function there(over: Partial<CampaignConfig> = {}): Campaign {
@@ -343,7 +343,7 @@ test('a kept campaign that makes no sense is refused', () => {
   const parse = (over: object) => parseCampaign(JSON.stringify({ ...state, ...over }), r, ships);
   assert.ok(parse({}));
   for (const text of [null, '', '{', '7', '[]', '{}']) assert.equal(parseCampaign(text, r, ships), null, String(text));
-  for (const key of Object.keys(state) as (keyof CampaignState)[]) assert.equal(parseCampaign(JSON.stringify(without(state, key)), r, ships), null, `without ${key}`);
+  for (const key of Object.keys(without(state, 'terrain')) as (keyof CampaignState)[]) assert.equal(parseCampaign(JSON.stringify(without(state, key)), r, ships), null, `without ${key}`);
   for (const wrong of [
     { version: 2 }, { metal: -1 }, { crew: -0.5 }, { crew: '5' }, { alarm: 'x' }, { ark: { row: 99, col: 0 } }, { fleet: [{ id: 'nobody', crew: 1 }] }, { fleet: [{ id: 'iron_swarm', crew: 0 }] },
     { blueprints: ['nobody'] }, { seen: [9999] }, { noticed: [1] }, { places: [{ ...state.places[0], kind: 'gone' }] }, { places: [{ ...state.places[0], guards: [] }] }, { places: [{ ...state.places[0], visited: 'yes' }] },

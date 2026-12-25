@@ -6,7 +6,7 @@
 import { makeRng, clamp } from './util.ts';
 import { approach } from './curves.ts';
 import { FULL_TURN, QUARTER_TURN, angleOf, turned, type Radians } from './angles.ts';
-import { hexCentre, hexesOf, sameHex, type Hex } from './hex.ts';
+import { hexCentre, hexesOf, sameHex, wayTo, WAY_COUNT, type Hex } from './hex.ts';
 import { factOf, guardsOf } from './campaign-words.ts';
 import { cardOf, questsOf } from './quests.ts';
 import { EMPTY_SPACE, NEBULA_KINDS, SKY_H, SKY_W, type SkySpec } from './skygen.ts';
@@ -14,13 +14,16 @@ import { runBands } from './texture-jobs.ts';
 import { skyPalettes } from './views/sky.ts';
 import type { Campaign, Place } from './campaign.ts';
 import type { Portraits } from './portraits.ts';
-import type { Color, GameConfig, ShipConfig } from './types.ts';
+import type { Terrain } from './terrain.ts';
+import type { CampaignTerrain, Color, GameConfig, ShipConfig } from './types.ts';
 
 /** What the map shows. */
 export interface MapView {
   campaign: Campaign;
   /** The hex the player is looking at. */
   cursor: Hex;
+  /** The player is picking a way for a probe. */
+  probing?: boolean;
   game: GameConfig;
   ships: readonly ShipConfig[];
   portraits: Portraits;
@@ -43,6 +46,10 @@ const SKY_ROWS = 540;
 /** How dark the galaxy is behind the hexes, and how dark the unexplored part. */
 const DIMMED = 'rgba(4,7,15,0.25)', CLOUD = 'rgba(3,5,12,0.9)';
 const OURS = '#5fd68a', DANGER = '#ff9a80', GOODS = '#ffd27a', REACH = '#7fbeff', INK = '#dfe6f3';
+/** The edges of hexes that terrain lies in, by its look. */
+const EDGES = { star: '#ffbe46', blackHole: '#aa8cff', nebula: '#ff6ebe', belt: '#c8aa82', storm: '#8c82ff' } as const;
+/** The clouds of terrain. */
+const CLOUDS = { nebula: ['rgba(255,95,170,0.5)', 'rgba(70,190,220,0.42)', 'rgba(170,90,230,0.48)'], storm: ['rgba(90,60,200,0.42)', 'rgba(60,80,170,0.4)', 'rgba(150,120,255,0.25)'] } as const;
 const TONES = { ours: OURS, danger: DANGER, goods: GOODS } as const;
 
 export interface MapSize {
@@ -222,6 +229,7 @@ export class MapPainter {
     }
     g.fillStyle = DIMMED;
     g.fillRect(0, 0, width, height);
+    this.paintClouds(g);
     this.paintCloud(g, hexes);
 
     hexes.forEach((h, i) => {
@@ -232,11 +240,19 @@ export class MapPainter {
       g.lineWidth = reach ? 1.6 : 1;
       g.stroke();
     });
+
+    this.paintTerrain(g);
+    for (const { h, kind } of this.terrainInSight('star', 'blackHole', 'nebula', 'belt', 'storm')) {
+      outline(g, h, size, 0.92);
+      g.strokeStyle = EDGES[kind.look];
+      g.lineWidth = 1.7;
+      g.stroke();
+    }
+    if (view.probing && !sameHex(cursor, state.ark)) this.paintWays(g);
     outline(g, cursor, size, 0.9);
     g.strokeStyle = GOODS;
     g.lineWidth = 2.5;
     g.stroke();
-
     for (const p of c.patrols) if (c.isSeen(p)) this.paintHeading(g, p, sameHex(p, cursor) || (!!p.goal && sameHex(p.goal, cursor)));
     for (const place of [...state.places].sort((a, b) => a.row - b.row)) { // (what is nearer goes over what is behind it)
       const spot = spotOf(this.patrols.get(place) ?? hexCentre(place), size), { x, y, hex: s } = spot;
@@ -262,6 +278,89 @@ export class MapPainter {
     shadow(g, ark, 0.55);
     if (look) picture(g, view.portraits.ship(look), ark.x, ark.y - s * HOVER, s * 1.5, this.ark.turn);
     if (!c.placeAt(state.ark)) write(g, 'Ark', ark.x, ark.y + s * 0.88, s * 0.34, '#bfe0ff', true);
+  }
+
+  /** Where terrain lies that the player can see, hex by hex, with a number of its own for each hex. */
+  private terrainInSight(...looks: CampaignTerrain['look'][]): { h: Hex; kind: CampaignTerrain; t: Terrain; own: number }[] {
+    const { campaign: c } = this.view!;
+    return c.terrain.flatMap((t, i) => t.hexes.map((h, k) => ({ h, kind: c.terrainOf(t), t, own: c.state.seed % 1000 + i * 131 + k * 17 }))).filter(({ h, kind }) => looks.includes(kind.look) && c.isSeen(h)).sort((a, b) => a.h.row - b.h.row);
+  }
+
+  /** Nebulas and storms: soft cloud that runs over the edges of their hexes. */
+  private paintClouds(g: CanvasRenderingContext2D): void {
+    g.save();
+    for (const { h, kind, own } of this.terrainInSight('nebula', 'storm')) {
+      const rng = makeRng(own), centre = hexCentre(h), colors = CLOUDS[kind.look as keyof typeof CLOUDS];
+      g.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < 6; k++) {
+        const a = rng() * FULL_TURN, out = 0.2 + rng() * 0.5, spot = spotOf({ x: centre.x + Math.cos(a) * out, y: centre.y + Math.sin(a) * out }, this.size);
+        onMap(g, spot, () => glow(g, spot.hex * rng.range(0.7, 1.25), colors[k % colors.length]));
+      }
+    }
+    g.restore();
+  }
+
+  /** Stars, black holes, rocks, and the lightning of storms; and which hexes they all lie in. */
+  private paintTerrain(g: CanvasRenderingContext2D): void {
+    const { campaign: c, portraits, game } = this.view!;
+    for (const { t, h, kind, own } of this.terrainInSight('star', 'blackHole', 'belt', 'storm')) {
+      const rng = makeRng(own), spot = placeOf(h, this.size), { x, hex: s } = spot, y = spot.y - s * HOVER;
+      if (kind.look === 'star' || kind.look === 'blackHole') {
+        const look = portraits.body(game, own, kind.look), size = s * (kind.look === 'star' ? 3 : 2.4);
+        if (kind.look === 'blackHole') picture(g, look, x, y, size);
+        g.save();
+        g.globalCompositeOperation = 'lighter'; // (as bright as in a battle, where they glow)
+        picture(g, look, x, y, size);
+        g.restore();
+        const [one, two] = t.hexes;
+        if (kind.leads && c.isCharted(h) && sameHex(h, one)) this.dotted(g, one, two);
+      } else if (kind.look === 'belt') {
+        for (let k = 0; k < 7; k++) {
+          const dx = rng.range(-0.75, 0.75), dy = rng.range(-0.6, 0.6), size = rng.range(0.16, 0.42);
+          picture(g, portraits.rock(own % 40 + k % 3), x + dx * s, y + s * HOVER + dy * s, size * s, own + k);
+        }
+      } else {
+        g.save();
+        g.strokeStyle = '#d9c8ff';
+        g.shadowColor = '#a57bff';
+        g.shadowBlur = s * 0.25;
+        for (let k = 0; k < 2; k++) {
+          let bx = x + rng.range(-0.55, 0.55) * s, by = spot.y - rng.range(0.35, 0.6) * s;
+          g.lineWidth = s * (k ? 0.03 : 0.05);
+          g.globalAlpha = k ? 0.5 : 0.85;
+          g.beginPath();
+          g.moveTo(bx, by);
+          for (let n = 0; n < 4; n++) { bx += rng.range(-0.18, 0.18) * s; by += rng.range(0.12, 0.26) * s; g.lineTo(bx, by); }
+          g.stroke();
+        }
+        g.restore();
+      }
+    }
+  }
+
+  /** A line of dots from one hex to another, straight across the map. */
+  private dotted(g: CanvasRenderingContext2D, from: Hex, to: Hex): void {
+    const a = hexCentre(from), b = hexCentre(to), n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2);
+    g.save();
+    g.fillStyle = '#b9a5ff';
+    g.globalAlpha = 0.6;
+    for (let k = 2; k < n - 1; k++) {
+      const dot = spotOf({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }, this.size);
+      onMap(g, dot, () => { g.beginPath(); g.arc(0, 0, dot.hex * 0.07, 0, FULL_TURN); g.fill(); });
+    }
+    g.restore();
+  }
+
+  /** The six ways a probe can go, and the one that is picked. */
+  private paintWays(g: CanvasRenderingContext2D): void {
+    const { campaign: c, cursor } = this.view!, { ark } = c.state, picked = wayTo(ark, cursor);
+    for (let way = 0; way < WAY_COUNT; way++) {
+      for (const h of c.probeWay(way)) {
+        outline(g, h, this.size, 0.8);
+        g.fillStyle = way === picked ? 'rgba(255,210,122,0.4)' : 'rgba(255,210,122,0.1)';
+        g.fill();
+      }
+    }
   }
 
   /** Dark cloud with soft edges over what is unexplored. */
@@ -325,6 +424,7 @@ export class MapPainter {
     if (kind.look === 'planet') picture(g, portraits.planet(game, own, kind.planet), x, y, s * 1.35);
     else if (kind.look === 'mine') for (const [k, dx, dy, big] of [[0, -0.3, -0.05, 0.72], [1, 0.32, 0.14, 0.6], [2, 0.1, -0.42, 0.42]] as const) picture(g, portraits.rock(own + k), x + dx * s, y + dy * s, big * s, own + k);
     else if (kind.look === 'station') station(g, x, y, s * 0.62);
+    else if (kind.look === 'gate') gate(g, x, y, s * 0.72);
     else if (kind.look === 'call') beacon(g, x, y, s * 0.6);
     else if (kind.look === 'derelict') { g.globalAlpha *= 0.6; picture(g, ship(wreck), x, y, s * 1.2, own); }
     else if (kind.look === 'wrecks') for (const [k, dx, dy] of [[0, -0.32, -0.12], [1, 0.3, 0.2], [2, 0.12, -0.36]] as const) { g.globalAlpha = here ? 0.35 : 0.6; picture(g, ship(c.rules.dominion[(own + k) % Math.max(1, c.rules.dominion.length)]), x + dx * s, y + dy * s, s * 0.62, own + k * 2); }
@@ -353,6 +453,25 @@ function beacon(g: CanvasRenderingContext2D, x: number, y: number, r: number): v
   for (const dx of [-0.36, 0, 0.36]) { g.beginPath(); g.moveTo(0, -r * 0.45); g.lineTo(dx * r, r * 0.42); g.stroke(); }
   g.fillStyle = '#ffe7b0';
   g.beginPath(); g.arc(0, -r * 0.55, r * 0.17, 0, FULL_TURN); g.fill();
+  g.restore();
+}
+
+/** A gate: a ring that stands up, with light in it. `r`: half its height. */
+function gate(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const ring = (by: number, color: string, width: number, from = 0, to: number = FULL_TURN) => { g.beginPath(); g.ellipse(0, 0, r * by * 0.72, r * by, 0, from, to); g.strokeStyle = color; g.lineWidth = r * width; g.stroke(); };
+  g.save();
+  g.translate(x, y);
+  g.rotate(0.14);
+  const light = g.createRadialGradient(0, 0, 0, 0, 0, r * 0.8);
+  light.addColorStop(0, 'rgba(210,240,255,0.9)');
+  light.addColorStop(0.5, 'rgba(90,170,255,0.55)');
+  light.addColorStop(1, 'rgba(60,110,255,0.1)');
+  g.beginPath(); g.ellipse(0, 0, r * 0.55, r * 0.78, 0, 0, FULL_TURN); g.fillStyle = light; g.fill();
+  ring(0.86, '#4b586e', 0.26);
+  ring(0.9, '#8d9ab0', 0.13);
+  ring(0.95, '#d3dbe7', 0.04, FULL_TURN * 0.5, FULL_TURN * 0.85);
+  g.fillStyle = '#ff9a80';
+  for (let k = 0; k < 6; k++) { const a = (FULL_TURN * (k + 0.5)) / 6; g.beginPath(); g.arc(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.86, r * 0.07, 0, FULL_TURN); g.fill(); }
   g.restore();
 }
 

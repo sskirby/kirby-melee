@@ -653,7 +653,7 @@ export interface CampaignOption {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'gate';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -683,7 +683,41 @@ export interface CampaignPlace {
   weakens?: UpgradeStats;
   /** Hexes a turn, for ships that go about. */
   moves?: Count;
+  gate?: boolean;
 }
+
+/** What lies between the places of the campaign's map (src/terrain.ts). */
+export interface CampaignTerrain {
+  /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
+  id: string;
+  look: 'star' | 'blackHole' | 'nebula' | 'belt' | 'storm';
+  name: string;
+  description: string;
+  count: Count;
+  /** @asType integer @minimum 1 @maximum 30 */
+  hexes: number;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  where: NonNegativeRange;
+  blocks?: boolean;
+  leads?: boolean;
+  swing?: Count;
+  stops?: boolean;
+  sight?: Count;
+  hides?: boolean;
+  calms?: NonNegative;
+  keepsOut?: boolean;
+  drifts?: Count;
+  battle?: {
+    body?: CentralBodyKind;
+    asteroids?: Positive;
+    regen?: Positive;
+    hazards?: HazardLevel;
+  };
+}
+
 
 /** What a quest brings at its end. */
 export type CampaignGift = NonNullable<CampaignOption['gives']> & {
@@ -777,6 +811,12 @@ export interface CampaignConfig {
     every: number;
     by: string;
   };
+  probes: {
+    carried: Count;
+    /** @asType integer @minimum 1 */
+    every: number;
+  };
+  terrain: CampaignTerrain[];
   blueprints: {
     /** @asType integer @minimum 1 */
     scans: number;

@@ -6,6 +6,34 @@
   "alarm": { "max": 20, "eachTurn": 0.5 },
   "patrols": { "sight": 3, "huntFrom": 12 },
   "raids": { "from": 6, "every": 4, "by": "raiders" },
+  "probes": { "carried": 2, "every": 4 },
+  "terrain": [
+    {
+      "id": "star", "look": "star", "name": "Star", "count": 2, "hexes": 1, "where": [0.1, 0.9],
+      "description": "Too hot to enter. Stop beside it and the ark swings round: 2 more hexes this turn. Battles beside it have solar flares.",
+      "blocks": true, "swing": 2, "battle": { "body": "star", "hazards": "high" }
+    },
+    {
+      "id": "black-hole", "look": "blackHole", "name": "Black hole", "count": 1, "hexes": 2, "where": [0.1, 0.9],
+      "description": "Whatever goes in comes out of another one, somewhere. Battles beside it have ion jets.",
+      "leads": true, "battle": { "body": "blackHole", "hazards": "high" }
+    },
+    {
+      "id": "nebula", "look": "nebula", "name": "Nebula", "count": 2, "hexes": 6, "where": [0.15, 0.95],
+      "description": "Nobody sees the ark in here, and it sees only 1 hex itself. Lie low for a whole turn and the alarm falls by 1, but nothing comes in.",
+      "hides": true, "sight": 1, "calms": 1
+    },
+    {
+      "id": "belt", "look": "belt", "name": "Asteroid belt", "count": 2, "hexes": 5, "where": [0.1, 0.95],
+      "description": "The ark has to feel its way: once in here it goes no further this turn. Battles are thick with rocks.",
+      "stops": true, "battle": { "asteroids": 2 }
+    },
+    {
+      "id": "storm", "look": "storm", "name": "Ion storm", "count": 1, "hexes": 7, "where": [0.2, 0.8],
+      "description": "It drifts on by 1 hex every turn. Ships of the Dominion go around it and can't see the ark in it, which sees only 1 hex itself. Energy comes back at half speed in battle.",
+      "hides": true, "sight": 1, "keepsOut": true, "drifts": 1, "battle": { "regen": 0.5 }
+    }
+  ],
   "blueprints": { "scans": 2, "room": 3, "choices": 3, "upgrades": ["reactor", "battery", "focus", "bunks", "engine", "gyros", "stripped", "armor", "swing", "bank", "mines", "exhaust", "ram"] },
   "improvements": [
     { "id": "automation", "name": "Automation", "icon": "M4 7h16v12H4zM6.500 10v3h3.500v-3zM14 10v3h3.500v-3zM8 15.500v1.500h8v-1.500zM11 2h2v4h-2zM1 11h2v5H1zM21 11h2v5h-2z", "description": "Takes a third less crew to build, and flies with as many", "build": { "metal": 1, "crew": 0.67 }, "room": 1 },
@@ -88,6 +116,20 @@
     "escorts": { "chance": 1, "ships": [2, 2], "score": [14, 20], "skill": "normal", "hazards": "normal" }
   },
   "places": [
+    {
+      "id": "gate", "look": "gate", "names": ["Near Gate"], "count": 1, "where": [0.2, 0.45],
+      "fromAfar": "A gate of the Dominion, one of two. Its patrols go in here and come out at the other one.",
+      "description": "A gate of the Dominion, one of two. Capture it, and only the ark can go through.",
+      "options": [{ "name": "Capture the gate", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "low" }, "holds": true }],
+      "alarm": 1, "gate": true
+    },
+    {
+      "id": "far-gate", "look": "gate", "names": ["Far Gate"], "count": 1, "where": [0.7, 0.95],
+      "fromAfar": "A gate of the Dominion, one of two. Its patrols go in here and come out at the other one.",
+      "description": "A gate of the Dominion, one of two. Capture it, and only the ark can go through.",
+      "options": [{ "name": "Capture the gate", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "low" }, "holds": true }],
+      "alarm": 1, "gate": true
+    },
     {
       "id": "barracks", "look": "planet", "names": ["Garrison", "Bulwark", "Redoubt"], "count": 1, "where": [0.4, 0.8],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",

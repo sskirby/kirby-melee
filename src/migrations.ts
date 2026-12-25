@@ -325,6 +325,19 @@ export const MIGRATIONS: Migration[] = [
     note: 'the keys are picked on the Keys page of the Settings, each player for themselves',
     run: (m) => m.toOwnKeys('config/controls.json'),
   },
+  {
+    note: 'the Dominion has two gates on the campaign\'s map',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => {
+      if (!Array.isArray(places)) return places;
+      const gate = (id: string, name: string, where: number[]): Json => ({
+        id, look: 'gate', names: [name], count: 1, where, alarm: 1, gate: true,
+        fromAfar: 'A gate of the Dominion, one of two. Its patrols go in here and come out at the other one.',
+        description: 'A gate of the Dominion, one of two. Capture it, and only the ark can go through.',
+        options: [{ name: 'Capture the gate', guards: { ships: [1, 3], score: [14, 22], skill: 'normal', hazards: 'low' }, holds: true }],
+      });
+      return [...places, ...[gate('gate', 'Near Gate', [0.2, 0.45]), gate('far-gate', 'Far Gate', [0.7, 0.95])].filter((g) => !places.some((p) => isObj(p) && isObj(g) && p.id === g.id))];
+    }),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

@@ -86,7 +86,7 @@ export function CampaignScreen({ g }: GameProps) {
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
         <aside id="map-panel" className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
-          {g.buildList ? <BuildList g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : <HexPanel g={g} c={c} />}
+          {g.buildList ? <BuildList g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
     </div>);
@@ -129,7 +129,7 @@ function GalaxyMap({ g, c }: MapProps) {
     watch.observe(box);
     return () => { watch.disconnect(); p.stop(); };
   }, [c]);
-  useEffect(() => { painter.current!.show({ campaign: c, cursor, game: g.config.game, ships: g.config.ships, portraits: g.portraits }); });
+  useEffect(() => { painter.current!.show({ campaign: c, cursor, probing: g.probing, game: g.config.game, ships: g.config.ships, portraits: g.portraits }); });
   useEffect(() => reveal(cursor), [cursor.row, cursor.col]);
   useKeysTakeFocus(g.steering.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
   useEffect(() => { // Space does what there is to do, and scrolls nothing. (A button that Tab moved to is pressed with it.)
@@ -178,6 +178,7 @@ function HexPanel({ g, c }: MapProps) {
       <div className="flex flex-wrap gap-2 phone:gap-1.5">
         {actions.map((a, i) => <ActionButton key={a.id} g={g} a={a} main={!i} hotkey={i ? undefined : 'Space'} />)}
         {mayEndTurn(c) && <ActionButton g={g} a={END_TURN} main={!actions.length} hotkey="Enter" />}
+        {c.canProbe && <Button id="map-aim" title="A probe flies straight and uncovers every hex it crosses" onClick={() => g.aimProbe(true)}>Send a probe <small>({c.probes.left} left)</small></Button>}
         {!c.state.battle && <Button id="map-build" onClick={() => g.showBuildList(true)}>Build ships</Button>}
       </div>
       {said && <p id="map-news" className="m-0 text-gold">{said}</p>}
@@ -188,6 +189,23 @@ function HexPanel({ g, c }: MapProps) {
         <SwitchButton pressed={g.crewFlies} onClick={() => g.setCrewFlies(true)}>Your crew flies</SwitchButton>
       </SwitchRow>
       {!g.touchUi && <Hint className="text-xs">{mapKeys(g).map(keyLabel).join(' ')} move over the map.</Hint>}
+    </>);
+}
+
+/** The player picks a way for a probe on the map. */
+function ProbePanel({ g, c }: MapProps) {
+  const { probes: { left }, rules: { probes: { carried, every } } } = c;
+  return (
+    <>
+      <div id="hex-info">
+        <h2 className="m-0 text-xl phone:text-md">Send a probe</h2>
+        <p className="m-0 mt-0.5">It flies straight and uncovers every hex it crosses, until it runs into something. Pick one of the six ways on the map.</p>
+        <p className="m-0 mt-2 opacity-75">{left} of {carried} left. A new one takes {turnsText(every)}.</p>
+      </div>
+      <div className="flex flex-wrap gap-2 phone:gap-1.5">
+        {actionsAt(c, g.cursor, true).map((a) => <ActionButton key={a.id} g={g} a={a} main hotkey="Space" />)}
+        <Button id="map-aim-off" onClick={() => g.aimProbe(false)}>Keep it</Button>
+      </div>
     </>);
 }
 

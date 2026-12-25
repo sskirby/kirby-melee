@@ -42,6 +42,9 @@ export function makeRng(seed = Date.now()): Rng {
   return next;
 }
 
+/** A list in an order that `rng` draws. */
+export const shuffled = <T>(list: readonly T[], rng: Rng): T[] => list.map((item) => ({ item, at: rng() })).sort((a, b) => a.at - b.at).map(({ item }) => item);
+
 /** The table's own entry of this name. A plain `table[name]` also finds what every object has, such as `constructor`: use this for a name from a config file. */
 export function lookUp<T>(table: Record<string, T>, name: string): T | undefined {
   return Object.hasOwn(table, name) ? table[name] : undefined;
