@@ -86,6 +86,10 @@ test('steps of a fraction leave a budget as short as it was, and one back where 
     thrice(() => host.stepSideBudget(0, -1));
     assert.deepEqual([host.fleets[0].budget, host.fleets[0].extra], [60, 0]);
   }
+  const { host } = await melee(2, { host: { 'config/teams.json': { meleeBudget: 60.375 } } });
+  host.setTwoTeams(true);
+  const at = [-1, 1].map((dir) => { host.stepSideBudget(0, dir); return host.fleets[0].budget; });
+  assert.deepEqual([at, host.fleets[0].extra], [[55.38, 60.38], 0]);
 });
 
 test('the budgets of two teams are shown to the hundredth, also as a hostile host sends them', async () => {
