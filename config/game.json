@@ -19,8 +19,9 @@
     "minDamage": 1,
     "slingshot": {
       "radiusMultiplier": 4.6,
-      "maxSpeedMultiplier": 4,
-      "thrustMultiplier": 2
+      "maxSpeedMultiplier": 6,
+      "thrustMultiplier": 6,
+      "fallMultiplier": 2
     },
     "solarFlares": {
       "interval": [6, 10],
@@ -571,7 +572,9 @@
       "minViewHeight": 700,
       "maxViewHeight": 1800,
       "margin": 200,
-      "followSpeed": 3
+      "followSpeed": 3,
+      "swingSpeed": 350,
+      "zoomSpeed": 0.25
     },
     "bloom": {
       "strength": 0.75,

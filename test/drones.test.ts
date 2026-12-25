@@ -254,7 +254,7 @@ test('a drone without a crew from the ship is gone when its time is up', () => {
   t.x = 2000; // too far for the swarm to reach
   w.step([{ secondary: true }]);
   const life = ability(s.cfg, 'secondary', 'summon').droneLifetime;
-  hold(w, life - 0.2, [{}], ...w.drones);
+  hold(w, life - 0.2, [{}], s, ...w.drones);
   assert.ok(w.drones.length > 0, 'still flying');
   run(w, 0.4);
   assert.equal(w.drones.length, 0);
