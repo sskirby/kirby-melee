@@ -458,7 +458,8 @@ export class Game extends MatchFlow {
   /** Have the renderer show this world, with the camera on its ships. */
   private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
-    this.renderer.ownSeats = new Set(this.playersHere());
+    const own = this.renderer.ownSeats = new Set(this.playersHere());
+    this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a ring on each, none stands out)
     this.renderer.updateCamera(world, 0, true);
   }
 

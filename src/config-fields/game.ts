@@ -205,7 +205,7 @@ export const GAME_DOCS: FileDocs = {
     'render.teamColors.blue': 'The blue team\'s colours, one per player.',
     'render.teamColors.orange': 'The orange team\'s colours, one per player.',
     'render.showPlayerRings': 'The coloured ring under each ship that shows whose it is.',
-    'render.startHighlightSeconds': 'At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). Needs showPlayerRings.',
+    'render.startHighlightSeconds': 'At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). In a campaign battle that you fly, only your own ship has it. Needs showPlayerRings.',
     'render.camera': 'How the camera follows the fight. In a meteor shower, rocks that have crossed the arena leave where no camera sees them, so this can change those fights.',
     'render.camera.minViewHeight': 'The camera never zooms in closer than this much arena showing, top to bottom.',
     'render.camera.maxViewHeight': 'With more than two ships in a fight, a player\'s camera never zooms out further than this much arena showing, top to bottom: it then stays with their own ship, and arrows point to the others.',
