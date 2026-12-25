@@ -35,16 +35,24 @@ async function scripts(line = ''): Promise<Rolldown.OutputChunk[]> {
   return chunks;
 }
 
+/** What a file of the build is made of. */
+const madeOf = (f: Rolldown.OutputChunk) => Object.entries(f.modules).filter(([, m]) => m.renderedLength).map(([id]) => id);
+
 test('a release that changes only the game leaves players the libraries they have, and Sentry comes without what the game never uses', async () => {
   const before = await scripts();
   const again = async (line: string) => {
     const after = (await scripts(line)).map((f) => f.fileName);
     return before.filter((f) => !after.includes(f.fileName)).map((f) => f.name).sort();
   };
-  assert.deepEqual(await again(`console.debug('an edited line');`), ['index'], 'files to download again');
+  assert.deepEqual(await again(`console.debug('an edited line');`), ['editor', 'index'], 'files to download again');
   // (Of three.js, the build holds what the game uses.)
-  assert.deepEqual(await again(`import { TorusKnotGeometry } from 'three'; console.debug('an edited line', TorusKnotGeometry);`), ['index', 'three']);
-  const used = (f: Rolldown.OutputChunk) => Object.entries(f.modules).filter(([, m]) => m.renderedLength).map(([id]) => id);
-  assert.deepEqual(used(before.find((f) => f.name === 'index')!).filter((id) => id.includes('/node_modules/')), [], 'libraries in the game\'s own file');
-  assert.deepEqual(before.flatMap(used).filter((id) => /@sentry\/(replay|feedback)/.test(id)), []);
+  assert.deepEqual(await again(`import { TorusKnotGeometry } from 'three'; console.debug('an edited line', TorusKnotGeometry);`), ['editor', 'index', 'three']);
+  assert.deepEqual(madeOf(before.find((f) => f.name === 'index')!).filter((id) => id.includes('/node_modules/')), [], 'libraries in the game\'s own file');
+  assert.deepEqual(before.flatMap(madeOf).filter((id) => /@sentry\/(replay|feedback)/.test(id)), []);
+  // What the page loads at the start leaves out the config editor, with the notes on every setting and its libraries.
+  const first = new Set([before.find((f) => f.isEntry)!.fileName]);
+  for (const name of first) for (const more of before.find((f) => f.fileName === name)!.imports) first.add(more);
+  const early = before.filter((f) => first.has(f.fileName)).flatMap(madeOf);
+  assert.ok(early.some((id) => id.endsWith('/src/main.ts')));
+  assert.deepEqual(early.filter((id) => /\/src\/(editor|config-edits|config-docs|config-fields)\b|\/node_modules\/(?!three|react|scheduler)/.test(id)), []);
 });
