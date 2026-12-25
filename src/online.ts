@@ -1092,12 +1092,12 @@ export class OnlineSession {
     const { link, inRun } = this, net = this.game.config.net;
     const seconds = inRun ? Infinity : net.rejoinSeconds && Math.max(net.rejoinSeconds, this.theirAway ? net.awaySeconds : 0);
     if (!seconds || !this.inMatch) return false;
-    const kept = !!link.token && !!link.holdSeat && link.holdSeat() !== 'gone';
-    if (!kept && !inRun) return false;
+    const kept = !!link.token && !!link.holdSeat, reached = kept && link.holdSeat!() !== 'gone'; // (the server may be there again later)
+    if (!reached && !inRun) return false;
     if (!kept) link.closeSeat?.();
     this.goneFor = goneFor;
     this.seatKept = kept;
-    this.shutOut = !kept;
+    this.shutOut = !reached;
     countEvent('online/held');
     this.heldAt = performance.now();
     this.heldUntil = this.heldAt + seconds * 1000;

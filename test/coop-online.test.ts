@@ -460,6 +460,16 @@ test('a host who waits for a guest is told once nobody can join with the room co
   lobby.brokerChanged(link, 'back');
   assert.equal(host.online!.noWayBack, '', 'the server can be reached again after all');
 
+  // The same if it stopped working before they were lost: their seat is kept, for when it does again.
+  const s = await run(), sLobby = new OnlineLobby(s.host);
+  s.hostLink.broker = 'gone';
+  s.hostLink.drop();
+  assert.match(s.host.online!.noWayBack, /nobody can join/);
+  sLobby.brokerChanged(s.hostLink as unknown as NetLink, 'back');
+  assert.equal(s.host.online!.noWayBack, '');
+  await backAgain(s);
+  assert.equal(s.guest.state, 'playing');
+
   // Also of one who said goodbye. And at the end of a run flown on, the room says how it stands itself.
   const q = await run(), qLobby = new OnlineLobby(q.host), qLink = q.hostLink as unknown as NetLink;
   q.guest.leaveOnline();
