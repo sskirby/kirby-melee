@@ -4,7 +4,6 @@
 // How a match ends is also modelled in tla/Match.tla. What shows on the screen is in test/online-screens.test.ts.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byId } from './arena.ts';
 import { room, browser, shipped, sleepThrough, wait, Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { GameState } from '../src/match-flow.ts';
@@ -376,11 +375,6 @@ test('the host refuses a guest team over its budget, and unreadies when the gues
   const theirs = host.picks[1].team;
   assert.deepEqual(theirs, guest.picks[1].team);
 
-  // A budget with no end of decimals would cover the buttons beside it.
-  host.online!.receive(pickOf(guest, { budget: 60.12345678901234 }));
-  assert.equal(host.picks[1].budget, 60.12);
-  host.online!.receive(pickOf(guest));
-
   // A modified guest claims the whole roster on its budget and says it's ready: refused.
   host.online!.setReady();
   host.online!.receive(pickOf(guest, { team: host.config.ships.map((s) => s.id), ready: true }));
@@ -392,17 +386,6 @@ test('the host refuses a guest team over its budget, and unreadies when the gues
   assert.deepEqual([host.state, readies(host), host.picks[1].team], ['menu', [false, true], [cheapest]]);
   host.online!.setReady();
   assert.deepEqual([host.state, host.teamMatch?.teams[1].map((s) => s.id)], ['playing', [cheapest]]);
-});
-
-test('in a team battle a guest\'s budget with a fraction is what the host goes by too', async () => {
-  const ships = (await browser()).config.ships, a = ships.find((s) => s.score > 20)!;
-  const tweaks = { 'config/teams.json': { defaultBudget: a.score + 0.4 }, [`config/ships/${a.id}.json`]: { score: a.score + 0.4 } } as TweakFiles;
-  const r = await room({ host: tweaks, guest: tweaks }), { host, guest } = r;
-  host.setMode('team');
-  r.settle();
-  assert.deepEqual([host.picks[1].budget, guest.picks[1].budget], [a.score + 0.4, a.score + 0.4]);
-  host.online!.receive(pickOf(guest, { team: [a.id], ready: true })); // a team that costs all of it
-  assert.deepEqual([readies(host), host.picks[1].team], [[false, true], [a.id]]);
 });
 
 test('hazard level changes that cross settle on one level, and a "ready" given at another level does not count', async () => {
@@ -1415,16 +1398,15 @@ test('a match sent to a guest who has begun one, or without saying how many had 
   assert.equal(s.guest.state, 'playing');
 });
 
-for (const fraction of [0, 0.4]) test(`a guest back in a team battle takes both budgets from the host, so that a rematch with the same teams can begin (scores of x + ${fraction})`, async () => {
-  const cost = { 'config/ships/red_marlin.json': { score: byId('red_marlin').score + fraction } } as TweakFiles;
+test('a guest back in a team battle takes both budgets from the host, so that a rematch with the same teams can begin', async () => {
   const r = await withToken(async () => {
-    const r = await room({ host: cost, guest: cost });
+    const r = await room();
     r.host.setMode('team');
     r.settle();
     // More than a page asks for at first.
-    const team = ['red_marlin'];
-    let budget = r.guest.ship('red_marlin').score;
-    for (const s of r.guest.config.ships) if (s.id !== 'red_marlin' && budget <= r.guest.config.teams.defaultBudget) { team.push(s.id); budget += s.score; }
+    const team: string[] = [];
+    let budget = 0;
+    for (const s of r.guest.config.ships) if (budget <= r.guest.config.teams.defaultBudget) { team.push(s.id); budget += s.score; }
     for (const g of [r.host, r.guest]) g.pick({ budget, team });
     r.settle();
     r.ready();

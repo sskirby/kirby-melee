@@ -67,7 +67,7 @@ import { seatToken, rememberSeat, type RoomToReopen } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { MELEE_SEATS, seatNames, type Leaving, type MatchFlow, type PlayerPick } from './match-flow.ts';
 import { MeleeRoom } from './melee.ts';
-import { wholeCents, type SideFleet } from './fleets.ts';
+import type { SideFleet } from './fleets.ts';
 import type { DuelResult } from './teams.ts';
 import { NO_TALLY, packTally, unpackTally, type Tally } from './tally.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
@@ -1775,7 +1775,7 @@ export class OnlineSession {
     const fleets = sent.map((f: { [K in keyof FleetView]?: unknown } | null): SideFleet | null => {
       const team = checkTeam(f?.team, (id) => !!this.game.shipById(id)), { budget, kept } = f ?? {};
       if (!team || !isNum(budget) || !Array.isArray(kept) || !kept.every((k) => isInt(k) && k in team)) return null;
-      return { team, budget: wholeCents(budget), extra: 0, keep: { of: String(team), places: kept } };
+      return { team, budget: Math.round(budget), extra: 0, keep: { of: String(team), places: kept } };
     });
     return fleets.every((f) => f !== null) ? fleets : null;
   }
@@ -1785,7 +1785,7 @@ export class OnlineSession {
     const g = this.game, isShip = (id: string) => !!g.shipById(id);
     return {
       ship: typeof sent.ship === 'string' && (sent.ship === RANDOM_SHIP || isShip(sent.ship)) ? sent.ship : pick.ship,
-      budget: isNum(sent.budget) ? g.withinBudgets(sent.budget) : pick.budget,
+      budget: isNum(sent.budget) ? g.withinBudgets(Math.round(sent.budget)) : pick.budget,
       team: checkTeam(sent.team, isShip),
     };
   }
@@ -1817,7 +1817,7 @@ export class OnlineSession {
       if (tm.over) return;
     }
     // (This page's own budget may be another one, and a rematch with these teams has to fit the host's.)
-    if (back) g.picks.forEach((p, i) => { p.budget = g.withinBudgets((budgets as number[])[i]); });
+    if (back) g.picks.forEach((p, i) => { p.budget = g.withinBudgets(Math.round((budgets as number[])[i])); });
     if (melee && this.me !== you) { // (they let us in to watch, before they noticed that we had been lost)
       this.me = you as number;
       if (!this.watching) this.sayWhoWeAre();

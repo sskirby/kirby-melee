@@ -41,11 +41,17 @@ export type NonNegative = number;
 export type Count = number;
 
 /**
- * How many times, where a big number costs nothing.
+ * How many times or points, where a big number costs nothing.
  * @asType integer
  * @minimum 0
  */
 export type WholeNumber = number;
+/**
+ * A whole number, at least 1.
+ * @asType integer
+ * @minimum 1
+ */
+export type PositiveWhole = number;
 
 /** [min, max] */
 export type Range = [number, number];
@@ -497,11 +503,11 @@ export interface NetConfig {
 }
 
 export interface TeamsConfig {
-  defaultBudget: NonNegative;
-  meleeBudget: NonNegative;
-  minBudget: NonNegative;
-  maxBudget: Positive;
-  budgetStep: Positive;
+  defaultBudget: WholeNumber;
+  meleeBudget: WholeNumber;
+  minBudget: WholeNumber;
+  maxBudget: PositiveWhole;
+  budgetStep: PositiveWhole;
   allowDuplicates: boolean;
   duplicateGap: WholeNumber;
   /**

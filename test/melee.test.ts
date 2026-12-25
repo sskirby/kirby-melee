@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, browser, sleepThrough, wait, type Room, type RoomLink } from './room.ts';
 import { SPECTATOR } from '../src/net.ts';
-import type { NetMessage } from '../src/protocol.ts';
 import { hashWorld } from '../src/netstate.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { TweakFiles } from '../src/types.ts';
@@ -50,69 +49,6 @@ test('in a melee the first four have a seat, the fifth watches, and all see the 
     assert.deepEqual(g.crowd.map((p) => p.budget), [60, 60, 60, 60]);
   }
   assert.equal(r.host.online!.watcherCount, 1);
-});
-
-test('budgets with a fraction are the same for everyone, who can all get ready', async () => {
-  for (const [tweak, budget] of [[{ meleeBudget: 60.4 }, 60.4], [{ minBudget: 60.6 }, 60.6], [{ maxBudget: 45.4 }, 45.4], [{ budgetStep: 0.25 }, 60.25]] as const) {
-    for (const twoTeams of [false, true]) {
-      const r = await melee(3, { host: { 'config/teams.json': tweak } });
-      if ('budgetStep' in tweak) for (let i = 0; i < 3; i++) r.host.stepBudget(i, 1);
-      if (twoTeams) r.host.setTwoTeams(true);
-      r.settle();
-      const what = JSON.stringify([tweak, twoTeams]);
-      for (const g of r.all((g) => g)) {
-        assert.deepEqual(g.crowd.map((p) => p.budget), [budget, budget, budget], what);
-        assert.deepEqual(g.fleets.map((f) => f.budget), r.host.fleets.map((f) => f.budget), what);
-      }
-      ready(r);
-      assert.deepEqual(r.all((g) => g.state), ['playing', 'playing', 'playing'], what);
-    }
-  }
-});
-
-test('steps of a fraction leave a budget as short as it was, and one back where it began is the usual one', async () => {
-  for (const [budgetStep, up] of [[0.1, 60.3], [0.125, 60.39], [0.001, 60.03]] as const) {
-    const r = await melee(2, { host: { 'config/teams.json': { budgetStep } } }), { host } = r;
-    const budgets = (of: (g: FakeGame) => number) => { r.settle(); return r.all(of); };
-    const thrice = (step: () => void) => { for (let i = 0; i < 3; i++) step(); };
-    thrice(() => host.stepBudget(0, 1));
-    assert.deepEqual(budgets((g) => g.crowd[0].budget), [up, up]);
-    thrice(() => host.stepBudget(0, -1));
-    assert.deepEqual([host.crowd[0].budget, host.crowd[0].chosen], [60, undefined]);
-    host.setTwoTeams(true);
-    thrice(() => host.stepSideBudget(0, 1));
-    assert.deepEqual(budgets((g) => g.fleets[0].budget), [up, up]);
-    assert.equal(host.fleets[0].extra, Number((up - 60).toFixed(2)));
-    thrice(() => host.stepSideBudget(0, -1));
-    assert.deepEqual([host.fleets[0].budget, host.fleets[0].extra], [60, 0]);
-  }
-  const { host } = await melee(2, { host: { 'config/teams.json': { meleeBudget: 60.375 } } });
-  host.setTwoTeams(true);
-  const at = [-1, 1].map((dir) => { host.stepSideBudget(0, dir); return host.fleets[0].budget; });
-  assert.deepEqual([at, host.fleets[0].extra], [[55.38, 60.38], 0]);
-});
-
-test('the budgets of two teams are shown to the hundredth, also as a hostile host sends them', async () => {
-  const r = await melee(4, { host: { 'config/teams.json': { meleeBudget: 20.1 } } }), { host, guest } = r;
-  host.setTwoTeams(true);
-  host.changeSide(host.crowd.findIndex((p) => p.side === 1)); // three against one: 20.1 each is 60.300000000000004
-  r.settle();
-  for (const g of r.all((g) => g)) assert.deepEqual(g.fleets.map((f) => f.budget), [60.3, 60.3]);
-  const { view } = host.online!;
-  host.online!.view = function (...to) { const said = view.apply(this, to) as Extract<NetMessage, { type: 'view' }>; said.fleets![0].budget = 60.12345678901234; return said; };
-  host.online!.syncView();
-  r.settle();
-  assert.equal(guest.fleets[0].budget, 60.12);
-});
-
-test('a "ready" that crosses a small step of the other team\'s budget does not count', async () => {
-  const r = await melee(2, { host: { 'config/teams.json': { budgetStep: 0.25 } } });
-  r.host.setTwoTeams(true);
-  r.settle();
-  r.guest.online!.setReady();
-  r.host.stepSideBudget(r.host.crowd[0].side!, 1);
-  r.settle();
-  for (const g of r.all((g) => g)) assert.equal(!!g.crowd[1].ready, false);
 });
 
 test('each player draws their own team, which the others see', async () => {
