@@ -111,14 +111,16 @@ test('one failed frame ends an online match, with a message', async (t) => {
   assert.deepEqual([k.online, stopped], [null, []]);
 });
 
-test('a game that stops while the config editor is on its way says so once that has not come', async () => {
-  const { p, k, stopped } = await running();
+test('a game that stops while the config editor is on its way says so at once, and the editor stays away', async () => {
+  const { p, k, stopped } = await running(), editor = k.editor!;
+  let come!: () => void;
   k.editor = undefined;
-  k.loadEditor = async () => { await new Promise((r) => setImmediate(r)); throw new Error('offline'); };
+  k.loadEditor = () => new Promise((resolve) => { come = () => resolve({ ConfigEditor: function () { return editor; } } as never); });
   k.openEditor();
   k.tick = fails();
   loop(p, 1000);
-  assert.deepEqual([goesOn, stopped], [false, []]);
-  for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
-  assert.deepEqual(stopped, ['frame test error']);
+  assert.deepEqual([goesOn, stopped, p.shows('tweaks-loading')], [false, ['frame test error'], false]);
+  come();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([k.editor, k.overlay, editor.edits.current], [editor, 'menu', null]);
 });

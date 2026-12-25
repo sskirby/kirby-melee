@@ -1,7 +1,5 @@
 // Line diff for the config editor's change markers. Pure, so it runs under Node too.
 
-import { diffArrays } from 'diff';
-
 /** A change that can be put back on its own: lines [start, end) of `after` replaced the `before` lines in `old`. */
 export interface Hunk { start: number; end: number; old: string[] }
 
@@ -17,16 +15,45 @@ export interface LineDiff {
  * lines of `before` were removed (reported at the line of `after` they sat above).
  */
 export function diffLines(before: string, after: string): LineDiff {
-  const changed = new Map<number, string[]>(), removed = new Map<number, string[]>();
-  let at = 0, gone: string[] = [];
-  for (const { value, added, removed: isGone } of diffArrays(before.split('\n'), after.split('\n'))) {
-    if (isGone) { gone = value; continue; } // (what is added in its place comes next)
-    if (added) value.forEach((_, i) => changed.set(at + i, i ? [] : gone));
-    else if (gone.length) removed.set(at, gone);
-    gone = [];
-    at += value.length;
+  const a = before.split('\n');
+  const b = after.split('\n');
+  // Skip the common start and end: edits are usually small.
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length, endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+  const n = endA - start, m = endB - start;
+
+  // Longest common subsequence over what's left.
+  const w = m + 1;
+  const lcs = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      lcs[i * w + j] = a[start + i] === b[start + j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+    }
   }
-  if (gone.length) removed.set(at, gone);
+
+  const changed = new Map<number, string[]>();
+  const removed = new Map<number, string[]>();
+  let i = 0, j = 0, gone: string[] = [];
+  const flush = (at: number) => {
+    if (!gone.length) return;
+    removed.set(at, [...(removed.get(at) ?? []), ...gone]);
+    gone = [];
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && a[start + i] === b[start + j]) { flush(start + j); i++; j++; continue; }
+    // Take removals first, so the added lines that follow can say what they replaced.
+    if (i < n && (j >= m || lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) {
+      gone.push(a[start + i]);
+      i++;
+    } else {
+      changed.set(start + j, gone);
+      gone = [];
+      j++;
+    }
+  }
+  flush(start + m);
   return { changed, removed };
 }
 

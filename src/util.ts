@@ -60,3 +60,11 @@ export function deepMerge(base: any, over: any): any {
   }
   return out;
 }
+
+/**
+ * Whether this is why `import('./file.ts')` failed: the browser could not get the file, whether the connection dropped or
+ * a new release has replaced it. Otherwise the file came and has a bug. Only the words tell them apart: Chrome's and Edge's
+ * "Failed to fetch dynamically imported module", Firefox's "error loading..." and Safari's "Importing a module script failed".
+ */
+export const notDownloaded = (err: unknown): boolean =>
+  err instanceof TypeError && /(fetch|loading) dynamically imported module|importing a module script failed/i.test(err.message);

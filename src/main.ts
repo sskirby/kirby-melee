@@ -22,7 +22,7 @@ import { isPowered } from './sim/abilities.ts';
 import { times, turnIn, type Radians } from './angles.ts';
 import { Sound } from './audio.ts';
 import { forgetInvite, OnlineLobby } from './online.ts';
-import { MatchStats, NetStats, countEvent, reportDuel, reportedShip, reportMatch, reportPlayerProblem } from './telemetry.ts';
+import { MatchStats, NetStats, countEvent, reportDuel, reportedShip, reportError, reportMatch, reportPlayerProblem } from './telemetry.ts';
 import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
@@ -34,7 +34,7 @@ import { sameHex, type Hex } from './hex.ts';
 import { Portraits } from './portraits.ts';
 import type { Campaign } from './campaign.ts';
 import { rampUp } from './curves.ts';
-import { clamp, clock } from './util.ts';
+import { clamp, clock, notDownloaded } from './util.ts';
 import { $ } from './element.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
@@ -244,7 +244,7 @@ export class Game extends MatchFlow {
   }
 
   setOverlay(name: Overlay): void {
-    $('#tweaks').hidden = name !== 'tweaks'; // the config editor is drawn by editor.ts, not ui.tsx
+    $('#tweaks').hidden = name !== 'tweaks' || !this.editor; // the config editor is drawn by editor.ts, not ui.tsx (but for LoadingEditor)
     if (name === 'campaign') { this.mapCursor = null; this.buildList = false; }
     if (name === 'pause') this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
     super.setOverlay(name);
@@ -289,23 +289,33 @@ export class Game extends MatchFlow {
     void editor.open();
   }
 
-  /** The page says that the editor is loading (index.html) until it has come. */
+  /** A screen of the UI's says that the editor is loading (LoadingEditor) until it has come. */
   private async firstOpenEditor(): Promise<void> {
-    let code;
     try {
-      code = await this.loadEditor();
+      const code = await this.loadEditor();
+      this.editor ??= new code.ConfigEditor(this.editorOptions());
     } catch (cause) {
-      reportPlayerProblem(new Error('The config editor did not load', { cause }), {});
+      const missing = notDownloaded(cause); // or the editor has a bug
+      if (missing) reportPlayerProblem(new Error('The config editor did not load', { cause }), {});
+      else reportError(cause, { where: 'config editor' });
       if (this.overlay !== 'tweaks') return;
-      this.editorClosed();
-      this.toast('Could not load the config editor. Check your internet connection, reload the page and try again.', 15000, !this.online);
+      this.closeEditor();
+      // (The file is gone, too, once a new release has replaced the one this page is from.)
+      this.toast(!missing ? 'Something went wrong in the config editor, so it could not open.'
+        : `Could not load the config editor. Check your internet connection, ${this.online ? 'and after this room, ' : ''}reload the page and try again.`, 15000, missing && !this.online);
       return;
     }
-    this.editor ??= new code.ConfigEditor(this.editorOptions());
-    if (this.overlay === 'tweaks') this.showEditor(this.editor); // (or the player has gone elsewhere meanwhile)
+    if (this.overlay !== 'tweaks') return; // the player has gone elsewhere meanwhile
+    this.render();
+    this.showEditor(this.editor);
   }
 
-  /** The player is done with the editor, or it never came. */
+  /** Close the editor, or stop waiting for it. */
+  closeEditor(): void {
+    if (this.editor) this.editor.close();
+    else this.editorClosed();
+  }
+
   private editorClosed(): void {
     if (this.stoppedBehindEditor) this.stoppedBehindEditor();
     else this.showMenu();
@@ -804,8 +814,11 @@ export class Game extends MatchFlow {
     if (!stopped) return true;
     this.sound.reset();
     const stop = () => { this.online?.close(); this.onStopped?.(err); };
-    if (this.overlay === 'tweaks') this.stoppedBehindEditor = stop; // there may be unsaved edits in it
-    else stop();
+    if (this.overlay === 'tweaks' && this.editor) this.stoppedBehindEditor = stop; // there may be unsaved edits in it
+    else {
+      if (this.overlay === 'tweaks') this.setOverlay('menu'); // or it would still open once it has come
+      stop();
+    }
     return false;
   }
 
@@ -909,10 +922,7 @@ export class Game extends MatchFlow {
   tick(dt: number): void {
     // The config editor owns the keyboard (it closes itself on Esc).
     if (this.overlay === 'tweaks') {
-      if (this.pausePressed()) {
-        if (this.editor) this.editor.close();
-        else this.editorClosed(); // (still loading)
-      }
+      if (this.pausePressed()) this.closeEditor();
       this.keys.clearPressed();
     }
     if (this.overlay === 'online') {

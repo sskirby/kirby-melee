@@ -35,6 +35,21 @@ async function saveAndReload(page: Page) {
   await waitForGame(page);
 }
 
+test('the first time, the editor is fetched: Close goes back to the menu meanwhile', async ({ page }) => {
+  let come = () => {};
+  const held = new Promise<void>((resolve) => { come = resolve; });
+  await page.route('**/assets/editor-*.js', async (route) => { await held; await route.continue(); });
+  await openGame(page);
+  await page.click('#btn-tweaks');
+  await expect(page.locator('#tweaks-loading')).toContainText('Loading the config editor');
+  await page.click('#tweaks-loading button');
+  await expect(page.locator('#menu')).toBeVisible();
+  await page.click('#btn-tweaks');
+  come();
+  await expect(page.locator('#tweaks .path')).toHaveText('config/game.json');
+  await expect(page.locator('#tweaks-loading')).toHaveCount(0);
+});
+
 test('a saved edit changes the game, survives a reload and is highlighted', async ({ page }) => {
   await openGame(page);
   await openEditor(page, TALON);

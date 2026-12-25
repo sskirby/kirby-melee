@@ -130,6 +130,7 @@ export function App({ g }: GameProps) {
       {ov === 'gauntlet' && <GauntletBetween g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />}
       {ov === 'campaign' && <CampaignScreen g={g} />}
       {ov === 'online' && <Online g={g} />}
+      {ov === 'tweaks' && !g.editor && <LoadingEditor g={g} />}
       {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place on that screen.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
@@ -223,6 +224,7 @@ function screenNews(g: Game): string {
   if (g.howToPlay) return 'How to play.';
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
+  if (g.overlay === 'tweaks' && !g.editor) return LOADING_EDITOR;
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
   if (g.overlay === 'gauntlet') return gauntletNews(g);
   if (g.overlay === 'campaign') return campaignNews(g);
@@ -1050,6 +1052,17 @@ function Teams({ g }: GameProps) {
 function watchersNote(g: Game): string {
   const n = g.online?.watcherCount;
   return !n ? '' : n === 1 ? '1 person is still watching.' : `${n} people are still watching.`;
+}
+
+const LOADING_EDITOR = 'Loading the config editor...';
+
+/** Until the config editor's code has come, the first time it is opened. The editor itself is not part of this UI. */
+function LoadingEditor({ g }: GameProps) {
+  return (
+    <Overlay id="tweaks-loading">
+      <p>{LOADING_EDITOR}</p>
+      <Button autoFocus onClick={() => g.closeEditor()}>Close <Shortcut g={g}>Esc</Shortcut></Button>
+    </Overlay>);
 }
 
 /** Host a game or join one by its room code. The first button takes the focus, for the keyboard (unless an invite link is being followed, or the dialog came up by itself). */
