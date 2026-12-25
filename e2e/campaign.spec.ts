@@ -27,6 +27,20 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#map-move').click();
   expect(await ark()).toEqual(to);
   await page.locator('#map-end').click();
+  // A ship that turns up under the mouse after a click, as one that caught the ark, shows its card only once the mouse moves.
+  const end = (await page.locator('#map-end').boundingBox())!, tip = page.locator('#ship-tip');
+  await page.evaluate(({ x, y, width, height }) => {
+    const ship = document.body.appendChild(document.createElement('div'));
+    ship.dataset.tipShip = 'iron_swarm';
+    ship.id = 'turned-up';
+    ship.style.cssText = `position:fixed;z-index:99;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+    return new Promise((done) => setTimeout(done, 200)); // (time for the browser to say what the mouse is on now)
+  }, end);
+  await expect(tip).toHaveCount(0);
+  await page.mouse.move(end.x + end.width / 2 + 3, end.y + end.height / 2);
+  await expect(tip).toContainText('Iron Swarm');
+  await page.evaluate(() => document.querySelector('#turned-up')!.remove());
+  await page.mouse.move(5, 5);
   await page.locator('#map-build').click();
   await page.getByRole('button', { name: 'Build the Iron Swarm' }).click();
   await page.locator('#map-build-done').click();

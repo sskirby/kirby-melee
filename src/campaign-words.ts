@@ -3,9 +3,10 @@
 
 import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { listed } from './util.ts';
-import type { Campaign, Outcome, Place } from './campaign.ts';
+import type { Campaign, DominionNews, Outcome, Place } from './campaign.ts';
 import type { CampaignGoods, CampaignOption, ShipConfig } from './types.ts';
 
+const turnsText = (n: number): string => `${n} turn${n === 1 ? '' : 's'}`;
 const shipsText = (n: number): string => `${n} ship${n === 1 ? '' : 's'}`;
 
 /** What something brings, in words: "20 metal and 1 blueprint". '' for nothing. */
@@ -27,9 +28,20 @@ export function guardsOf(c: Campaign, place: Place): string[] {
   return c.kindOf(place).options.flatMap((o, i) => (surelyGuarded(o) ? place.guards[i] : []));
 }
 
+/** Where ships that go about are headed, in words: "Iron Shoal, 2 turns away". '' if they stay where they are. */
+export function headingText(c: Campaign, patrol: Place): string {
+  const { goal } = patrol, turns = c.turnsOf(patrol);
+  if (!goal || !c.patrols.includes(patrol)) return '';
+  const { ark, trail } = c.state, there = c.placeAt(goal);
+  const to = sameHex(goal, ark) ? 'the ark' : patrol.raid ? there!.name : trail && sameHex(goal, trail) ? 'where it last saw the ark' : c.isSeen(goal) ? 'empty space' : 'unexplored space';
+  return turns ? `${to}, ${turnsText(turns)} away` : to;
+}
+
 /** The fact written over a place on the map. */
 export function factOf(c: Campaign, place: Place): { text: string; tone: 'ours' | 'danger' | 'goods' } | null {
   const { options, eachTurn } = c.kindOf(place);
+  const [raider] = c.raidersOf(place);
+  if (raider) return { text: `Raid in ${c.turnsOf(raider)}`, tone: 'danger' };
   if (place.held) return eachTurn ? { text: `+${goodsText(eachTurn)}`, tone: 'ours' } : null;
   const n = guardsOf(c, place).length;
   if (n) return { text: shipsText(n), tone: 'danger' };
@@ -53,6 +65,7 @@ export interface HexInfo {
 /** What the player knows of a hex. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
   const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
+  if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: [], ships: named(guardsOf(c, c.caughtBy)) };
   if (sameHex(at, state.flagship)) {
     const { flagship } = c, weak = state.places.filter((p) => c.kindOf(p).weakens), held = weak.filter((p) => p.held).length;
     return {
@@ -63,11 +76,17 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
   }
   if (place && seen) {
     const kind = c.kindOf(place), each = goodsText(kind.eachTurn ?? {});
-    if (place.held) return { title: place.name, text: 'Yours.', facts: each ? [['Every turn', each]] : [], ships: [] };
-    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: [], ships: named(guardsOf(c, place)) };
+    const [raider] = c.raidersOf(place), heading = headingText(c, place), goes: [string, string][] = heading ? [['Headed for', heading]] : [];
+    if (place.held) {
+      return {
+        title: place.name, text: raider ? `Yours, but raiders get here in ${turnsText(c.turnsOf(raider))}. Meet them, or be here with your fleet.` : 'Yours.',
+        facts: each ? [['Every turn', each]] : [], ships: raider ? named(guardsOf(c, raider)) : [],
+      };
+    }
+    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: goes, ships: named(guardsOf(c, place)) };
     return {
       title: place.name, text: kind.description,
-      facts: [...kind.options.map((o, i): [string, string] => [o.name, optionText(c, place, o, i)]), ...(each ? [['Then every turn', each] as [string, string]] : [])],
+      facts: [...goes, ...kind.options.map((o, i): [string, string] => [o.name, optionText(c, place, o, i)]), ...(each ? [['Then every turn', each] as [string, string]] : [])],
       ships: named(guardsOf(c, place)),
     };
   }
@@ -82,7 +101,7 @@ export interface MapAction { id: string; label: string; /** Leads to a battle, a
 export function actionsAt(c: Campaign, at: Hex): MapAction[] {
   const { state } = c, here = sameHex(at, state.ark), attack: MapAction = { id: 'flagship', label: c.hunted ? 'Meet the flagship' : 'Attack the flagship', fights: true, run: (x) => x.attackFlagship() };
   if (state.over) return [];
-  if (state.battle) return [{ id: 'battle', label: 'Fly the battle', fights: true, run: () => null }];
+  if (state.battle) return [{ id: 'battle', label: c.caughtBy ? 'Fight them off' : 'Fly the battle', fights: true, run: () => null }];
   if (c.hunted) return [attack];
   if (c.canMove(at)) return [{ id: 'move', label: 'Move here', run: (x) => x.move(at) }];
   if (!here) return [];
@@ -104,8 +123,16 @@ export function whyNot(c: Campaign, at: Hex): string {
   return c.movesLeft ? `Too far for this turn: the ark can go ${c.movesLeft} more hex${c.movesLeft === 1 ? '' : 'es'}.` : 'The ark can\'t go any further this turn.';
 }
 
-/** What came of the last thing that was done. '' if nothing worth a word. */
-export function outcomeText({ metal, crew, blueprints, lost }: Outcome, shipById: (id: string) => ShipConfig | undefined): string {
+/** What came of the last thing that was done, or of the turn that ended. '' if nothing worth a word. */
+export function outcomeText(came: Outcome | DominionNews, shipById: (id: string) => ShipConfig | undefined): string {
+  if ('taken' in came) {
+    return [
+      came.taken.length > 0 && `The Dominion took ${listed(came.taken)} back.`,
+      ...came.raids.map(({ place, turns }) => `Raiders are headed for ${place}: ${turnsText(turns)} away.`),
+      came.caught && 'Ships of the Dominion have caught the ark!',
+    ].filter(Boolean).join(' ');
+  }
+  const { metal, crew, blueprints, lost } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     goods && `You got ${goods}.`,

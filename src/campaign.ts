@@ -30,10 +30,14 @@ export interface Place extends Hex {
   held: boolean;
   /** The ark has been there, so the player knows what it gives. */
   visited?: boolean;
+  /** Where it is headed, if it is ships that go about. */
+  goal?: Hex;
+  /** They are on their way to take back the place at `goal`. */
+  raid?: boolean;
 }
 
-/** What the battle that is on is for: an option of the place where the ark is, or the flagship. */
-export type Cause = { option: number } | 'flagship';
+/** What the battle that is on is for: an option of the place where the ark is, ships that caught it (and where they are), or the flagship. */
+export type Cause = { option: number } | { caughtBy: Hex } | 'flagship';
 
 export interface CampaignState {
   version: 1;
@@ -63,6 +67,8 @@ export interface CampaignState {
   /** Who flies with the flagship (ids). */
   escorts: string[];
   battle: Cause | null;
+  /** Where the Dominion last saw the ark, until its ships have looked there. */
+  trail?: Hex | null;
   /** How many battles there have been. */
   battles: number;
   over: 'won' | 'lost' | null;
@@ -88,10 +94,24 @@ export interface Outcome {
   lost: string[];
 }
 
+/** What the Dominion did at the end of a turn, as far as the player can know. */
+export interface DominionNews {
+  /** The names of the places that it took back. */
+  taken: string[];
+  /** Raiders that came into sight: the name of the place they are headed for, and in how many turns they get there. */
+  raids: { place: string; turns: number }[];
+  /** Ships of the Dominion have caught the ark: a battle is on. */
+  caught: boolean;
+}
+
 /** How far apart the seeds of a campaign's battles are. */
 const SEED_STEP = 7919;
 /** Sets the draws of blueprints apart from those of the map and the battles. */
 const BLUEPRINT_SEED = 0xb1e;
+/** The same for where patrols go, and for raiders. */
+const PATROL_SEED = 0x9a7;
+/** The least number of hexes that a patrol goes before it turns. */
+const PATROL_LEG = 3;
 
 export class Campaign {
   readonly rules: CampaignConfig;
@@ -123,6 +143,7 @@ export class Campaign {
       escorts: drawGuards(rules.flagship.escorts, rng(), rules, ships, rng), battle: null, battles: 0, over: null,
     });
     campaign.look();
+    campaign.aim();
     return campaign;
   }
 
@@ -132,7 +153,11 @@ export class Campaign {
   placeAt(at: Hex): Place | undefined { return this.state.places.find((p) => sameHex(p, at)); }
   isSeen({ row, col }: Hex): boolean { return this.state.seen.includes(row * this.rules.map.width + col); }
   /** Is it known that something is at this place, even if not what? */
-  isNoticed(place: Place): boolean { return this.state.noticed.includes(this.state.places.indexOf(place)); }
+  isNoticed(place: Place): boolean {
+    // (What goes about is only known of while it is near, or where the map is uncovered.)
+    if (this.kindOf(place).moves) return this.isSeen(place) || hexDistance(place, this.state.ark) <= this.rules.ark.signals;
+    return this.state.noticed.includes(this.state.places.indexOf(place));
+  }
   /** Does the player know what a place gives? Only once the ark has been there: finding out is what exploring is for. */
   isKnown(place: Place): boolean { return !!place.visited || place.held || sameHex(place, this.state.ark); }
   /** What the config says of a place. */
@@ -195,11 +220,12 @@ export class Campaign {
   act(option: number): Outcome | 'battle' | null {
     if (!this.options[option] || this.needsShips(option)) return null;
     if (this.here!.guards[option].length) {
+      this.state.acted = true;
       this.begin({ option });
       return 'battle';
     }
     this.state.acted = true;
-    return this.gain(option, []);
+    return this.gain(this.here!, option, []);
   }
 
   /** Is this option of the place out of the question without a ship? So too if there might be an ambush, which the player can't know. */
@@ -215,31 +241,34 @@ export class Campaign {
       if (this.hunted) this.state.over = 'lost';
       return false;
     }
+    this.state.acted = true;
     this.begin('flagship');
     return true;
   }
 
   private begin(cause: Cause): void {
-    this.state.acted = true;
     this.state.battle = cause;
     this.state.battles++;
   }
 
   /** What an option brings, once nobody is in the way. `beaten`: the ships that were. */
-  private gain(option: number, beaten: string[]): Outcome {
-    const { state } = this, place = this.here!, kind = this.kindOf(place), { gives = {}, holds } = kind.options[option];
+  private gain(place: Place, option: number, beaten: string[]): Outcome {
+    const { state } = this, kind = this.kindOf(place), { gives = {}, holds } = kind.options[option];
     const { metal = 0, crew = 0 } = gives, blueprints = this.learn(gives.blueprints ?? 0, beaten);
     state.metal += metal;
     state.crew += crew;
     state.blueprints.push(...blueprints);
     this.alert(kind.alarm);
+    if (kind.alarm) state.trail = state.ark;
     if (holds) place.held = true;
-    else {
-      const gone = state.places.indexOf(place);
-      state.places.splice(gone, 1);
-      state.noticed = state.noticed.filter((i) => i !== gone).map((i) => (i > gone ? i - 1 : i));
-    }
+    else this.remove(place);
     return { metal, crew, blueprints, lost: [] };
+  }
+
+  private remove(place: Place): void {
+    const { state } = this, gone = state.places.indexOf(place);
+    state.places.splice(gone, 1);
+    state.noticed = state.noticed.filter((i) => i !== gone).map((i) => (i > gone ? i - 1 : i));
   }
 
   /** Blueprints that are new to the ark: of these ships first, then of any. */
@@ -260,13 +289,27 @@ export class Campaign {
     return [multiply, ...weaker].reduce<FittedShip>(upgraded, this.shipOf(ship) ?? cheapest(this.ships));
   }
 
+  /** The place that a battle is about, and which of its options. Null for the flagship. */
+  private foughtAt(cause: Cause): { place: Place; option: number } | null {
+    if (cause === 'flagship') return null;
+    if ('option' in cause) return { place: this.placeAt(this.state.ark)!, option: cause.option };
+    const place = this.state.places.find((p) => p.goal && sameHex(p, cause.caughtBy))!;
+    return { place, option: fightOf(place) };
+  }
+
+  /** The ships that have caught the ark and have to be fought now. */
+  get caughtBy(): Place | null {
+    const { battle } = this.state;
+    return battle && typeof battle === 'object' && 'caughtBy' in battle ? this.foughtAt(battle)!.place : null;
+  }
+
   /** The battle that is on, as it starts: the same however often it is asked for, so a page that is loaded again can't change it. */
   get battle(): CampaignBattle | null {
-    const { battle, fleet, places, escorts, seed, battles, ark } = this.state;
+    const { battle, fleet, escorts, seed, battles } = this.state;
     if (!battle) return null;
-    const last = battle === 'flagship', place = places.find((p) => sameHex(p, ark));
-    const { skill, hazards } = last ? this.rules.flagship.escorts : this.kindOf(place!).options[battle.option].guards!;
-    const theirs = this.shipsOf(last ? escorts : place!.guards[battle.option]);
+    const at = this.foughtAt(battle), last = !at;
+    const { skill, hazards } = at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
+    const theirs = this.shipsOf(at ? at.place.guards[at.option] : escorts);
     const teamFleets = [fleet.map(({ id, crew }) => ({ ...this.shipOf(id)!, aboard: crew })), last ? [this.flagship, ...theirs] : theirs];
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
     return {
@@ -299,11 +342,21 @@ export class Campaign {
       else { state.escorts = left(state.escorts, escorts); this.fallBack(); }
       return none;
     }
-    const place = this.here!, guards = place.guards[cause.option];
-    place.guards[cause.option] = left(guards, theirs);
-    if (!state.fleet.length || place.guards[cause.option].length) { this.fallBack(); return none; }
-    const gained = this.gain(cause.option, guards);
+    const { place, option } = this.foughtAt(cause)!, guards = place.guards[option];
+    place.guards[option] = left(guards, theirs);
+    if (!state.fleet.length || place.guards[option].length) {
+      if ('caughtBy' in cause) this.getAway(place); else this.fallBack();
+      return none;
+    }
+    const gained = this.gain(place, option, guards);
     return { ...gained, crew: gained.crew + rescued, lost };
+  }
+
+  /** The ark leaves for the free hex beside it that is furthest from these ships. */
+  private getAway(from: Hex): void {
+    const { state } = this, next = this.near(state.ark).filter((h) => !this.isTaken(h)).sort((a, b) => hexDistance(b, from) - hexDistance(a, from))[0];
+    if (next) state.ark = next;
+    this.look();
   }
 
   private fallBack(): void {
@@ -357,6 +410,107 @@ export class Campaign {
     if (this.free && state.fleet.includes(ship)) state.fleet = [ship, ...state.fleet.filter((s) => s !== ship)];
   }
 
+  // -------------------------------------------------------------- the Dominion's ships
+
+  private near(at: Hex): Hex[] { return this.hexes.filter((h) => hexDistance(h, at) === 1); }
+  private isTaken(at: Hex): boolean { return sameHex(at, this.state.flagship) || !!this.placeAt(at); }
+
+  /** The ships that go about the map: those that somebody still flies. */
+  get patrols(): Place[] { return this.state.places.filter((p) => this.kindOf(p).moves && fightOf(p) >= 0); }
+
+  /** The hexes these ships still have to go to where they are headed, around everything that is in the way. The last is where they are headed. */
+  wayOf(patrol: Place): Hex[] {
+    const { goal } = patrol;
+    if (!goal || sameHex(goal, patrol)) return [];
+    // How far each hex is from the goal, from there outwards.
+    const steps = new Map<Hex, number>(), start = this.hexes.find((h) => sameHex(h, goal));
+    let edge = start ? [start] : [];
+    for (let n = 0; edge.length; n++) {
+      for (const h of edge) steps.set(h, n);
+      if (edge.some((h) => hexDistance(h, patrol) === 1)) break;
+      edge = [...new Set(edge.flatMap((h) => this.near(h)))].filter((h) => !steps.has(h) && !this.isTaken(h));
+    }
+    const way: Hex[] = [];
+    for (let at: Hex = patrol; ;) {
+      const next = this.near(at).filter((h) => steps.has(h)).sort((a, b) => steps.get(a)! - steps.get(b)!)[0];
+      if (!next || (way.length && steps.get(next)! >= steps.get(way.at(-1)!)!)) return way;
+      way.push(at = next);
+    }
+  }
+
+  /** In how many turns these ships get to where they are headed. */
+  turnsOf(patrol: Place): number { return Math.ceil(this.wayOf(patrol).length / (this.kindOf(patrol).moves ?? 1)); }
+
+  /** The raiders on their way to this place that the player can see, the first to come first. */
+  raidersOf(place: Place): Place[] {
+    return this.patrols.filter((p) => p.raid && this.isSeen(p) && sameHex(p.goal!, place)).sort((a, b) => this.turnsOf(a) - this.turnsOf(b));
+  }
+
+  /** The Dominion's part of a turn: its ships go where they were headed, raiders set out, and all of them get their next goal. */
+  private dominionMoves(): DominionNews {
+    const { state } = this, news: DominionNews = { taken: [], raids: [], caught: false }, known = this.patrols.filter((p) => this.isSeen(p));
+    for (const p of this.patrols) {
+      for (let left = this.kindOf(p).moves!; left > 0; left--) {
+        const next = this.wayOf(p)[0], meets = !!next && sameHex(next, state.ark), hunts = !p.raid && !next && sameHex(p, state.ark) && sameHex(p.goal ?? p, state.ark);
+        // (An ark without ships gets out of their way.)
+        if ((meets || hunts) && state.fleet.length) {
+          if (!state.battle) this.begin({ caughtBy: { row: p.row, col: p.col } });
+          break;
+        }
+        if (!next) break;
+        const there = this.placeAt(next);
+        if (p.raid && there?.held && sameHex(next, p.goal!)) { this.retake(there, p); news.taken.push(there.name); break; }
+        if (there) break; // (the ark was there when it was seen)
+        Object.assign(p, { row: next.row, col: next.col });
+      }
+    }
+    this.sendRaiders();
+    this.aim();
+    news.caught = !!state.battle;
+    for (const p of this.patrols) if (p.raid && this.isSeen(p) && !known.includes(p)) news.raids.push({ place: this.placeAt(p.goal!)!.name, turns: this.turnsOf(p) });
+    return news;
+  }
+
+  /** Raiders take back a place, and stay to guard it. */
+  private retake(place: Place, raiders: Place): void {
+    place.held = false;
+    const option = this.kindOf(place).options.findIndex((o) => o.holds && o.guards);
+    if (option >= 0) place.guards[option] = raiders.guards[fightOf(raiders)];
+    this.remove(raiders);
+  }
+
+  /** The places held that nobody is on the way to, the nearest to the flagship first. */
+  private get targets(): Place[] {
+    const { places, flagship } = this.state;
+    return places.filter((p) => p.held && !this.patrols.some((q) => q.raid && q.goal && sameHex(q.goal, p))).sort((a, b) => hexDistance(a, flagship) - hexDistance(b, flagship));
+  }
+
+  /** Raiders set out from the flagship now and then, once the Dominion is alarmed enough. */
+  private sendRaiders(): void {
+    const { state, rules: { raids, alarm, places } } = this, kind = places.find((p) => p.id === raids.by), target = this.targets[0];
+    if (state.alarm < raids.from || state.turn % raids.every || !target || !kind?.moves) return;
+    const from = this.near(state.flagship).find((h) => !this.isTaken(h) && !sameHex(h, state.ark)), rng = makeRng(state.seed + state.turn * SEED_STEP + PATROL_SEED);
+    const guards = kind.options.map((o) => (o.guards ? drawGuards(o.guards, state.alarm / alarm.max, this.rules, this.ships, rng) : []));
+    if (!from || !guards.some((g) => g.length)) return;
+    state.places.push({ ...from, kind: kind.id, name: kind.names[0], held: false, guards, goal: { row: target.row, col: target.col }, raid: true });
+  }
+
+  /** Say where each patrol goes next: on to its goal, where the ark was seen if they hunt it, or somewhere else once it is there. */
+  private aim(): void {
+    const { state, rules: { patrols: { sight, huntFrom } } } = this, { ark } = state;
+    // (Seen by those who look for it now, or gone from where they looked.)
+    if (this.patrols.some((p) => hexDistance(p, ark) <= sight)) state.trail = ark;
+    else if (state.trail && this.patrols.some((p) => hexDistance(p, state.trail!) <= 1)) state.trail = null;
+    for (const p of this.patrols) {
+      if (p.raid && this.placeAt(p.goal!)?.held) continue;
+      if (p.raid) { p.raid = false; p.goal = undefined; }
+      if (state.alarm >= huntFrom && state.trail) { p.goal = { ...state.trail }; continue; }
+      if (p.goal && this.wayOf(p).length) continue;
+      const rng = makeRng(state.seed + state.turn * SEED_STEP + p.row * 101 + p.col + PATROL_SEED);
+      p.goal = shuffled(this.hexes.filter((h) => hexDistance(h, p) >= PATROL_LEG && !this.isTaken(h)), rng)[0] ?? { row: p.row, col: p.col };
+    }
+  }
+
   // -------------------------------------------------------------- turns
 
   /** What comes in each turn: from the ark itself, and from the places that are held. */
@@ -365,8 +519,8 @@ export class Campaign {
     return { metal: held.reduce((sum, g) => sum + (g.metal ?? 0), eachTurn.metal), crew: held.reduce((sum, g) => sum + (g.crew ?? 0), eachTurn.crew) };
   }
 
-  /** End the turn. Returns whether it could: not in a battle, nor once the flagship has come. */
-  endTurn(): boolean {
+  /** End the turn: income comes in and the Dominion moves. False if it can't end: in a battle, or once the flagship has come. */
+  endTurn(): DominionNews | false {
     if (!this.free || this.hunted) return false;
     const { state } = this, { metal, crew } = this.income;
     state.metal += metal;
@@ -375,9 +529,12 @@ export class Campaign {
     state.moved = 0;
     state.acted = false;
     this.alert(this.rules.alarm.eachTurn);
-    return true;
+    return this.hunted ? { taken: [], raids: [], caught: false } : this.dominionMoves();
   }
 }
+
+/** Which option of a place its ships guard, or -1 if there are none left. */
+const fightOf = (place: Place): number => place.guards.findIndex((g) => g.length > 0);
 
 const cheapest = (ships: readonly ShipConfig[]): ShipConfig => ships.reduce((a, b) => (b.score < a.score ? b : a));
 
@@ -459,13 +616,17 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
   const shipIds = (ids: string[]) => ids.every((id) => ships.some((ship) => ship.id === id));
   const kind = (p: Place) => rules.places.find((k) => k.id === p.kind);
   const here = s.places.find((p) => sameHex(p, s.ark));
+  const fought = (cause: Cause) => cause === 'flagship' || ('caughtBy' in cause
+    ? s.places.some((p) => p.goal && sameHex(p, cause.caughtBy) && kind(p)?.moves && fightOf(p) >= 0)
+    : !!here && !here.held && here.guards[cause.option]?.length > 0);
   return s.version === 1 && s.width === width && [s.seed, s.turn, s.moved, s.battles].every(count) && [s.metal, s.crew, s.alarm].every(amount)
     && typeof s.acted === 'boolean' && [s.ark, s.from, s.flagship].every(onMap)
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)
     && shipIds(s.blueprints) && shipIds(s.escorts)
     && s.seen.every((i) => count(i) && i < width * height) && s.noticed.every((i) => count(i) && i < s.places.length)
     && s.places.every((p) => onMap(p) && typeof p.name === 'string' && typeof p.held === 'boolean' && [undefined, true, false].includes(p.visited) && kind(p)?.options.length === p.guards.length && p.guards.every(shipIds)
+      && (!p.goal || onMap(p.goal)) && (!p.raid || !!p.goal)
       && p.guards.every((g, i) => !g.length || !!kind(p)!.options[i].guards))
-    && [null, 'won', 'lost'].includes(s.over)
-    && (s.battle === null || (s.fleet.length > 0 && (s.battle === 'flagship' || (!!here && !here.held && here.guards[s.battle.option]?.length > 0))));
+    && (!s.trail || onMap(s.trail)) && [null, 'won', 'lost'].includes(s.over)
+    && (s.battle === null || (s.fleet.length > 0 && fought(s.battle)));
 }

@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
-import { headingTo, hexAt, mapSize, placeOf } from '../src/campaign-map.ts';
-import { factOf, guardsOf, placesWithFact } from '../src/campaign-words.ts';
+import { frameTime, headingTo, hexAt, mapSize, placeOf } from '../src/campaign-map.ts';
+import { factOf, guardsOf, outcomeText, placesWithFact } from '../src/campaign-words.ts';
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { Config } from '../src/types.ts';
@@ -346,6 +346,51 @@ test('holding "Give it up" begins a new campaign', async () => {
   assert.equal(game.overlay, 'campaign');
   assert.notEqual(game.campaign!.state.seed, c.state.seed);
   assert.equal(game.campaign!.state.turn, 1);
+});
+
+test('the panel says where ships of the Dominion are headed, and which places they come for', async () => {
+  const { p, c } = await campaign(), { ark } = c.state, mine = c.state.places.find((x) => x.kind === 'mine')!, [patrol, other] = c.patrols;
+  c.state.seen.push(...hexesOf(c.rules.map).keys());
+  const headed = (at: Place) => { p.game.pointAt(at); return p.text('hex-info'); };
+  assert.match(headed(patrol), /Headed for ?empty space, \d+ turns? away/);
+  patrol.goal = { ...ark };
+  assert.match(headed(patrol), /Headed for ?the ark, \d+ turns? away/);
+  c.state.trail = patrol.goal = { row: 8, col: 12 };
+  assert.match(headed(patrol), /Headed for ?where it last saw the ark/);
+  Object.assign(mine, { held: true, guards: [[]] });
+  Object.assign(other, { raid: true, goal: { row: mine.row, col: mine.col } });
+  const n = c.turnsOf(other);
+  assert.ok(headed(other).includes(`${mine.name}, ${n} turn`));
+  assert.ok(headed(mine).includes(`raiders get here in ${n} turn`));
+  assert.match(factOf(c, mine)!.text, /^Raid in \d+$/);
+  c.state.seen = [mine.row * c.rules.map.width + mine.col];
+  assert.match(headed(mine), /Yours\./, 'nobody knows of raiders out of sight');
+});
+
+test('ships that catch the ark are shown on the map first, and fought from there', async () => {
+  const { p, c } = await campaign(), [patrol] = c.patrols, { row, col } = c.state.ark;
+  Object.assign(patrol, { row, col: col + 1, goal: { row, col } });
+  c.state.places = [patrol];
+  p.game.mapCursor = null;
+  p.game.render();
+  p.press('Enter');
+  assert.deepEqual([p.game.overlay, p.game.state], ['campaign', 'between']);
+  assert.match(p.text('map-panel'), /Caught!.*have caught the ark!/);
+  assert.match(p.buttons('map-panel')[0], /^Fight them off/);
+  p.press('Enter');
+  assert.equal(p.game.state, 'playing');
+  lose(p, ...patrol.guards[0].map((_, i) => 3 + i));
+  assert.match(p.text('over'), /^Battle won/);
+});
+
+test('the news of a turn: what was taken, who is on the way and who has caught the ark', () => {
+  const ship = () => undefined;
+  assert.equal(outcomeText({ taken: ['Rime', 'Iron Shoal'], raids: [{ place: 'Pyros', turns: 1 }], caught: false }, ship), 'The Dominion took Rime and Iron Shoal back. Raiders are headed for Pyros: 1 turn away.');
+  assert.equal(outcomeText({ taken: [], raids: [], caught: false }, ship), '');
+});
+
+test('nothing on the map moves away from where it is going when a frame began before the last change', () => {
+  assert.deepEqual([frameTime(500, 200), frameTime(500, 516), frameTime(500, 9000)], [0, 0.016, 0.1]);
 });
 
 test('the map fits its room, and the hex under the pointer is the one drawn there', () => {

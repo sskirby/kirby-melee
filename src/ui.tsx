@@ -1390,8 +1390,10 @@ function ShipCards({ g }: GameProps) {
       hide();
       closed = under ?? null;
     };
+    // After a click or a key press the mouse counts again once it moves: until then, only the page may be changing, under it.
+    let mouse = '', resting = false;
     const tap = (e: MouseEvent) => {
-      if (!touch) return;
+      if (!touch) { resting = true; return; }
       const on = e.target as Element | null;
       const el = on?.closest?.('[data-no-tip]') ? null : on?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
       // But a stylus hovers on its way to a tap, over the card it is opening: on that ship's own row, the tap is the ship's.
@@ -1399,8 +1401,6 @@ function ShipCards({ g }: GameProps) {
       if (!el || (el === shown.current && byTap.current)) { shut(e); return; }
       show(el, true);
     };
-    // After a key press the mouse counts again once it moves: until then, only the list may be moving, under it.
-    let mouse = '', resting = false;
     const over = (e: MouseEvent) => {
       const at = `${e.screenX} ${e.screenY}`;
       if (at !== mouse) resting = false;
