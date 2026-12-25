@@ -715,7 +715,7 @@
   },
   "WholeNumber": {
    "type": "integer",
-   "description": "How many times, where a big number costs nothing.",
+   "description": "How many times or points, where a big number costs nothing.",
    "minimum": 0
   },
   "BeamAbility": {

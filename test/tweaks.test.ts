@@ -5,7 +5,7 @@ import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, Twea
 import { browserReadJson, DownloadError, loadConfig, readJsonWithin } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
-import type { GameConfig } from '../src/types.ts';
+import type { GameConfig, Json } from '../src/types.ts';
 import { rollTheme } from '../src/theme.ts';
 import { memoryStorage } from './helpers.ts';
 
@@ -421,6 +421,20 @@ test('tweaks from a newer build are switched off, not overwritten', () => {
   assert.ok(r.newer);
   assert.deepEqual(r.files, {});
   assert.match(r.warnings[0], /newer version/);
+});
+
+test('migration 11: team budgets with a fraction become whole numbers that the game takes', async () => {
+  const teams = async (patch: Json) => {
+    const { files, warnings } = migrateTweaks({ 'config/teams.json': patch }, 10);
+    assert.deepEqual(warnings, []);
+    return (await loadConfig(tweakedReadJson(fsRead, files))).teams;
+  };
+  const { defaultBudget, meleeBudget, minBudget, maxBudget, budgetStep, drawSlack } = await teams({ defaultBudget: 99.5, meleeBudget: 60.4, minBudget: 0.2, maxBudget: 250.7, budgetStep: 2.5, drawSlack: 1.5 });
+  assert.deepEqual([defaultBudget, meleeBudget, minBudget, maxBudget, budgetStep, drawSlack], [100, 60, 0, 251, 3, 1.5]);
+  // A step of 0 would leave the budget where it is.
+  assert.equal((await teams({ budgetStep: 0.25 })).budgetStep, 1);
+  // What was taken out comes back as shipped.
+  assert.equal((await teams({ meleeBudget: null })).meleeBudget, 60);
 });
 
 test('a migration that throws removes the tweaks with a warning', () => {
