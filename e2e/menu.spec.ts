@@ -73,9 +73,10 @@ test('switching between modes moves neither the tabs, nor the players\' boxes, n
     return words.getBoundingClientRect().bottom - document.querySelector('#players')!.getBoundingClientRect().top;
   });
   const modes = [['duel'], ['team'], ['melee', false], ['melee', true], ['gauntlet'], ['campaign']] as const;
-  for (const who of ['alone', 'with a campaign to go on with', 'by touch', 'online'] as const) {
+  for (const who of ['alone', 'with a campaign to go on with', 'in a wide font', 'by touch', 'online'] as const) {
+    await page.locator('#menu-bar').evaluate((el, wide) => { el.style.letterSpacing = wide ? '1px' : ''; }, who === 'in a wide font');
     if (who === 'with a campaign to go on with') await page.evaluate(() => { const g = window.kirbyMelee; g.setMode('campaign'); g.startMatch(); g.showMenu(); });
-    else if (who !== 'alone') await page.evaluate((touch) => { window.kirbyMelee.touchUi = touch; }, who === 'by touch');
+    else if (who === 'by touch' || who === 'online') await page.evaluate((touch) => { window.kirbyMelee.touchUi = touch; }, who === 'by touch');
     if (who === 'online') await goOnline(page);
     for (const [width, height] of [[1920, 1080], [1440, 790], [1280, 720], [1010, 900], [1000, 700], [800, 600], [640, 720], [440, 800]]) {
       if (who === 'by touch' && width < 481) continue; // a phone held upright, which only says to turn it
