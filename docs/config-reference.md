@@ -727,6 +727,20 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `raids.from` | It sends raiders with at least this much alarm. |
 | `raids.every` | How many turns there are from one raid to the next. |
 | `raids.by` | Who comes: the `id` of one of the places, one with `moves`. There are more of them the fuller the alarm is. |
+| `blueprints` | How the ark learns to build ships, and builds them better. |
+| `blueprints.scans` | How many ships of a kind have to be beaten before the ark can build it: each gives one scan. |
+| `blueprints.room` | How many improvements a blueprint has room for. |
+| `blueprints.choices` | How many improvements there are to choose from each time. |
+| `blueprints.upgrades` | The gauntlet's upgrades that a blueprint can get: the `id` of each (gauntlet.json upgrades[]). One that isn't there is never offered. |
+| `improvements` | More improvements, which only the campaign has. |
+| `improvements[].id` | A name for the game to tell it by: every improvement needs its own. |
+| `improvements[].name` | What it is called. |
+| `improvements[].icon` | Its picture, as an SVG path in a square 24 wide, as in gauntlet.json upgrades[].icon. |
+| `improvements[].description` | What the player reads about it. |
+| `improvements[].build` | What it takes to build a ship is multiplied by this. |
+| `improvements[].build.metal` | The metal. |
+| `improvements[].build.crew` | The crew. The ship still has all of its own. |
+| `improvements[].room` | How much of a blueprint's room it takes: other improvements take 1. |
 | `dominion` | The ships the Dominion flies. |
 | `flagship` | The Dominion's flagship. Beating it wins the campaign. |
 | `flagship.ship` | The ship it is a stronger copy of. |
@@ -740,7 +754,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `flagship.escorts.hazards` | How many hazards the last battle has: "low", "normal" or "high". |
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
-| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks" or "patrol". |
+| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station" or "patrol". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
@@ -758,7 +772,8 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].gives` | What it brings, at once. |
 | `places[].options[].gives.metal` | Metal. |
 | `places[].options[].gives.crew` | People who come aboard the ark. |
-| `places[].options[].gives.blueprints` | Blueprints of ships that can't be built yet. Guards that were beaten give away their own first. |
+| `places[].options[].gives.blueprints` | Blueprints of ships that can't be built yet. Guards that were beaten give away their own first. (Scans of them come on top.) |
+| `places[].options[].gives.improvements` | Improvements for a blueprint. For each the player picks one of a few, and the blueprint that gets it. |
 | `places[].options[].holds` | The place is yours from then on, and brings `eachTurn`. Otherwise it is gone. |
 | `places[].eachTurn` | What the place brings every turn while you hold it. |
 | `places[].eachTurn.metal` | Metal. |

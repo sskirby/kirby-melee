@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './input.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, outcomeText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, outcomeText, scansText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
@@ -49,7 +50,7 @@ export function CampaignPanel({ g }: GameProps) {
         <>
           <p className="m-0">{keptCampaignNews(g)}</p>
           <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {c.state.fleet.map((f, i) => { const s = g.shipById(f.id)!; return <li key={i} data-tip-ship={s.id} title={s.name} className="cursor-help rounded-md border border-line bg-field p-1"><ShipPicture g={g} s={s} className="block size-14 phone:size-9" /></li>; })}
+            {c.state.fleet.map((f, i) => { const s = g.shipById(f.id)!; return <li key={i} data-tip-ship={s.id} data-tip-own="" title={s.name} className="cursor-help rounded-md border border-line bg-field p-1"><ShipPicture g={g} s={s} className="block size-14 phone:size-9" /></li>; })}
           </ul>
           <GiveUp g={g} />
         </>) : g.campaignUnfit ? <><p className="m-0">{UNFIT}</p><GiveUp g={g} /></> : (
@@ -82,7 +83,7 @@ export function CampaignScreen({ g }: GameProps) {
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
         <aside id="map-panel" className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
-          {g.buildList ? <BuildList g={g} c={c} /> : <HexPanel g={g} c={c} />}
+          {g.buildList ? <BuildList g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
     </div>);
@@ -158,10 +159,11 @@ function HexPanel({ g, c }: MapProps) {
           </dl>)}
         {ships.length > 0 && (
           <ul aria-label="Ships there" className="m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0 phone:mt-1">
-            {ships.map((s, i) => <li key={i} data-tip-ship={i || !boss ? s.id : undefined /* the flagship isn't what the card says */} title={s.name} className="cursor-help rounded-md border border-danger bg-field p-0.5"><ShipPicture g={g} s={s} className="block size-11 phone:size-8" /></li>)}
+            {ships.map((s, i) => <li key={i} data-tip-ship={i || !boss ? s.id : undefined /* the flagship isn't what the card says */} title={s.name} className="relative cursor-help rounded-md border border-danger bg-field p-0.5"><ShipPicture g={g} s={s} className="block size-11 phone:size-8" />{(i || !boss) && <ScanMark c={c} s={s} />}</li>)}
           </ul>)}
       </div>
       {why && <Hint className="text-sm phone:text-2xs">{why}</Hint>}
+      {c.choices.length > 0 && !c.state.battle && <Button id="map-improve" className="self-start border-gold! text-gold" onClick={() => g.showImprovements('')}>Choose an improvement</Button>}
       <div className="flex flex-wrap gap-2 phone:gap-1.5">
         {actions.map((a, i) => <ActionButton key={a.id} g={g} a={a} main={!i} />)}
         {mayEnd && <ActionButton g={g} a={END_TURN} main={!actions.length} />}
@@ -184,19 +186,19 @@ function FleetList({ g, c }: MapProps) {
     <section id="fleet" className="flex flex-col gap-1.5">
       <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your fleet, {fleet.length} of {c.rules.ark.docks} docks</h3>
       {fleet.length === 0 && <p className="m-0">No ships. Build some.</p>}
-      <CardList className="m-0 list-none overflow-visible p-0">
+      <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {fleet.map((f, i) => <FleetCard key={i} g={g} c={c} f={f} role={!i && !g.crewFlies ? 'You' : i < wing ? 'Wing' : 'Reserve'} first={!i} />)}
       </CardList>
     </section>);
 }
 
 function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: string; first: boolean }) {
-  const s = g.shipById(f.id)!, short = s.crew - f.crew, small = 'px-1.5 py-0.5 text-xs whitespace-nowrap phone:text-2xs';
+  const s = c.builtOf(f.id), short = s.crew - f.crew, small = 'px-1.5 py-0.5 text-xs whitespace-nowrap phone:text-2xs';
   return (
-    <Card data-tip-ship={s.id} className="flex items-center gap-2 px-2! py-1!">
-      <ShipPicture g={g} s={s} className="size-9 phone:size-7" />
+    <Card data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
+      <ShipPicture g={g} s={g.shipById(f.id)!} className="size-9 phone:size-7" />
       <div className="min-w-0 flex-1">
-        <div className="truncate font-semibold">{s.name}</div>
+        <div className="flex items-center gap-1.5"><span className="truncate font-semibold">{s.name}</span><Improvements c={c} id={s.id} /></div>
         <div className="flex items-center gap-1.5 text-xs whitespace-nowrap phone:text-2xs"><span className="block h-1.5 w-14 min-w-4 overflow-hidden rounded-sm bg-track"><span className="block h-full bg-crew" style={{ width: `${(100 * f.crew) / s.crew}%` }} /></span>{f.crew} / {s.crew} <span className="opacity-60">{role}</span></div>
       </div>
       <span data-no-tip className="flex flex-none gap-1">
@@ -210,22 +212,73 @@ function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: st
 function BuildList({ g, c }: MapProps) {
   const { blueprints, fleet, metal, crew } = c.state, full = fleet.length >= c.rules.ark.docks;
   const ships = blueprints.flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
+  const scans = Object.keys(c.state.scans ?? {}).flatMap((id) => g.shipById(id) ?? []);
   const cost = (n: number, have: number, what: string): ReactNode => <span className={cx(n > have && 'text-error')}>{n} {what}</span>;
   return (
     <>
       <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Build ships</h2><Button id="map-build-done" onClick={() => g.showBuildList(false)}>Done</Button></div>
       <p className="m-0 text-sm opacity-75 phone:text-2xs">{full ? 'All docks are taken.' : `${c.rules.ark.docks - fleet.length} of ${c.rules.ark.docks} docks are free.`} You have {goodsText({ metal, crew }) || 'nothing left'}.</p>
-      <CardList className="m-0 list-none overflow-visible p-0">
+      <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {ships.map((s) => {
           const need = c.costOf(s.id);
           return (
-            <Card key={s.id} data-tip-ship={s.id} className="flex items-center gap-2 px-2! py-1!">
+            <Card key={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
               <ShipPicture g={g} s={s} className="size-11 phone:size-8" />
-              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge></div><Detail>{cost(need.metal, metal, 'metal')}, {cost(need.crew, crew, 'crew')}</Detail></div>
+              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge> <Improvements c={c} id={s.id} /></div><Detail>{cost(need.metal, metal, 'metal')}, {cost(need.crew, crew, 'crew')}</Detail></div>
               <span data-no-tip><Button disabled={!c.canBuild(s.id)} className="px-2.5 py-1 disabled:opacity-45" aria-label={`Build the ${s.name}`} onClick={() => g.onMap((x) => x.build(s.id))}>Build</Button></span>
             </Card>);
         })}
       </CardList>
+      {scans.length > 0 && (
+        <section id="scans">
+          <h3 className="m-0 mb-1.5 text-sm font-normal opacity-75 phone:text-2xs">Scans: beat {c.rules.blueprints.scans} of a kind to build it</h3>
+          <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+            {scans.map((s) => <li key={s.id} data-tip-ship={s.id} title={s.name} className="relative cursor-help rounded-md border border-line bg-field p-0.5"><ShipPicture g={g} s={s} className="block size-11 phone:size-8" /><ScanMark c={c} s={s} /></li>)}
+          </ul>
+        </section>)}
+    </>);
+}
+
+/** Over a ship's picture: how many scans of it the ark has, as long as it can't build one. */
+function ScanMark({ c, s }: { c: Campaign; s: ShipConfig }) {
+  const scans = c.scansOf(s.id);
+  return scans && <span title="Scans: beat this many of a kind, and you can build it" className="absolute right-0 bottom-0 rounded-tl-sm bg-space/85 px-1 text-2xs leading-tight tabular-nums"><span className="sr-only">Scans: {scansText(scans)}</span><span aria-hidden="true">{scans.has}/{scans.needs}</span></span>;
+}
+
+/** What a blueprint has, as small pictures. */
+const Improvements = ({ c, id }: { c: Campaign; id: string }) => (
+  <span className="flex-none text-gold">{c.improvementsOf(id).map((one, i) => <span key={i} title={`${one.name}: ${one.description}`} className="mr-0.5 inline-block align-middle"><Icon d={one.icon} className="block size-3.5 phone:size-3" /><span className="sr-only">{one.name}</span></span>)}</span>);
+
+/** The improvements there are to choose from, and the blueprints that can get the one that is picked. */
+function ImproveList({ g, c }: MapProps) {
+  const { choices } = c, { room } = c.rules.blueprints, picked = choices.find((one) => one.id === g.improving);
+  const ships = c.state.blueprints.flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Improve a blueprint</h2><Button id="map-improve-later" onClick={() => g.showImprovements(null)}>Later</Button></div>
+      <p className="m-0 text-sm opacity-75 phone:text-2xs">Pick one of these, then the blueprint that gets it. Every ship of that kind has it from then on, those in your fleet too.</p>
+      <CardList className="m-0 flex-none list-none overflow-visible p-0">
+        {choices.map((one) => (
+          <li key={one.id}>
+            <button type="button" id={`improve-${one.id}`} aria-pressed={one === picked} onClick={() => g.showImprovements(one.id)}
+                    className={cx('flex w-full items-center gap-2.5 rounded-md border bg-field px-2.5 py-2 text-left phone:py-1', one === picked ? 'border-gold' : 'border-line hover:border-card-hover')}>
+              <Icon d={one.icon} className="size-6 text-gold phone:size-5" />
+              <span className="min-w-0"><b className="block">{one.name}</b><Detail>{one.description}</Detail></span>
+            </button>
+          </li>))}
+      </CardList>
+      {picked && (
+        <div id="improve-ships"><CardList className="m-0 flex-none list-none overflow-visible p-0">
+          {ships.map((s) => {
+            const may = c.canImprove(s.id, picked.id), used = c.improvementsOf(s.id).reduce((sum, one) => sum + one.room, 0);
+            return (
+              <Card key={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
+                <ShipPicture g={g} s={s} className="size-9 phone:size-7" />
+                <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Improvements c={c} id={s.id} /></div><Detail>{may ? `Room for ${room - used} more` : used + picked.room > room ? 'No room left' : 'Can\'t use it'}</Detail></div>
+                <span data-no-tip><Button disabled={!may} className="px-2.5 py-1 disabled:opacity-45" aria-label={`Give the ${s.name} ${picked.name}`} onClick={() => g.improve(s.id)}>Give</Button></span>
+              </Card>);
+          })}
+        </CardList></div>)}
     </>);
 }
 

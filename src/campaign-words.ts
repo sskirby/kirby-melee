@@ -3,15 +3,18 @@
 
 import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { listed } from './util.ts';
-import type { Campaign, DominionNews, Outcome, Place } from './campaign.ts';
+import type { Campaign, DominionNews, Outcome, Place, Scanned } from './campaign.ts';
 import type { CampaignGoods, CampaignOption, ShipConfig } from './types.ts';
 
 const turnsText = (n: number): string => `${n} turn${n === 1 ? '' : 's'}`;
 const shipsText = (n: number): string => `${n} ship${n === 1 ? '' : 's'}`;
 
+/** "1 of 2" scans. */
+export const scansText = ({ has, needs }: Scanned): string => `${has} of ${needs}`;
+
 /** What something brings, in words: "20 metal and 1 blueprint". '' for nothing. */
-export const goodsText = ({ metal = 0, crew = 0, blueprints = 0 }: CampaignGoods & { blueprints?: number }): string =>
-  listed([metal && `${metal} metal`, crew && `${crew} crew`, blueprints && `${blueprints} blueprint${blueprints === 1 ? '' : 's'}`].filter((s): s is string => !!s));
+export const goodsText = ({ metal = 0, crew = 0, blueprints = 0, improvements = 0 }: CampaignGoods & { blueprints?: number; improvements?: number }): string =>
+  listed([metal && `${metal} metal`, crew && `${crew} crew`, blueprints && `${blueprints} blueprint${blueprints === 1 ? '' : 's'}`, improvements && `${improvements === 1 ? 'an improvement' : `${improvements} improvements`} of a blueprint`].filter((s): s is string => !!s));
 
 /** Is it certain that an option is guarded, or may the player only be told that it could be? */
 const surelyGuarded = ({ guards }: CampaignOption): boolean => !!guards && (guards.chance ?? 1) >= 1;
@@ -135,11 +138,13 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.caught && 'Ships of the Dominion have caught the ark!',
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     goods && `You got ${goods}.`,
     blueprints.length > 0 && `You can now build the ${names(blueprints)}.`,
+    scanned.length > 0 && `Scans: ${listed(scanned.map((s) => `${shipById(s.id)?.name ?? s.id} ${scansText(s)}`))}.`,
+    offer && 'There is an improvement to choose for one of your blueprints.',
     lost.length > 0 && `You lost the ${names(lost)}.`,
   ].filter(Boolean).join(' ');
 }

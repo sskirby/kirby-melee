@@ -119,6 +119,8 @@ export class Game extends MatchFlow {
   mapCursor: Hex | null = null;
   /** The map's panel lists the ships that can be built. */
   buildList = false;
+  /** The list of improvements to choose from is open, with this one (id) picked: '' for none yet. Null if it is closed. */
+  improving: string | null = null;
   live?: string;
   toastText: string | null = null;
   /** A button on the toast, if it offers one. */
@@ -265,7 +267,7 @@ export class Game extends MatchFlow {
 
   setOverlay(name: Overlay): void {
     $('#tweaks').hidden = name !== 'tweaks' || !this.editor; // the config editor is drawn by editor.ts, not ui.tsx (but for LoadingEditor)
-    if (name === 'campaign') { this.mapCursor = null; this.buildList = false; }
+    if (name === 'campaign') { this.mapCursor = null; this.buildList = false; this.improving = this.campaign?.choices.length ? '' : null; }
     if (name === 'pause') this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
     super.setOverlay(name);
   }
@@ -607,12 +609,27 @@ export class Game extends MatchFlow {
   pointAt(h: Hex): void {
     this.mapCursor = h;
     this.buildList = false;
+    this.improving = null;
     this.render();
   }
 
   showBuildList(on: boolean): void {
     this.buildList = on;
     this.render();
+  }
+
+  /** Open the list of improvements to choose from, with this one picked ('' for none yet), or close it (null). */
+  showImprovements(picked: string | null): void {
+    this.improving = picked;
+    this.render();
+  }
+
+  /** Give this ship's blueprint the improvement that is picked, and go on to the next choice if there is one. */
+  improve(ship: string): void {
+    const { campaign, improving } = this;
+    if (!campaign || !improving || !campaign.canImprove(ship, improving)) return;
+    this.improving = campaign.state.offers!.length > 1 ? '' : null;
+    this.onMap((c) => c.improve(ship, improving));
   }
 
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
@@ -623,7 +640,7 @@ export class Game extends MatchFlow {
 
   /** On the campaign's map: either player's keys move the cursor, and Enter does what the panel's main button does. */
   campaignKeys(campaign: Campaign): void {
-    const enter = this.keys.consumeEnter() && !this.buildList /* which has buttons of its own */, { width, height } = campaign.rules.map; // first, as in pauseKeys
+    const enter = this.keys.consumeEnter() && !this.buildList && this.improving === null /* which have buttons of their own */, { width, height } = campaign.rules.map; // first, as in pauseKeys
     let { row, col } = this.cursor;
     for (const k of this.config.controls.players) {
       if (this.keys.consumeRepeating(k.left)) col--;
@@ -998,6 +1015,7 @@ export class Game extends MatchFlow {
       else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
       else if (this.state === 'between' && this.campaign && this.buildList) this.showBuildList(false);
+      else if (this.state === 'between' && this.campaign && this.improving !== null) this.showImprovements(null);
       else if (this.state === 'between' && this.campaign) this.showMenu(); // (nothing is lost: it is kept)
       else if (this.state === 'between') this.hold = { action: 'leave', by: 'Esc', seconds: 0 };
     }

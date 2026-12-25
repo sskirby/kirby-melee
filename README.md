@@ -389,8 +389,10 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 
 - **The map** is dark where the ark hasn't been. A **?** is a signal: something is there. Click a hex, or move over the map with your flying keys, to read what
   is known of it: who guards a place you can see from afar, what it gives only once the ark has been there. Enter or the big button does what can be done there. The ark goes a few hexes a turn and works at one place a turn.
-- **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Board derelicts and
-  beat patrols to learn how to build more kinds.
+- **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Every ship of the Dominion that you
+  destroy gives a **scan** of it, and two scans of a kind are a blueprint to build it from. Derelicts have whole blueprints aboard.
+- **Improvements** come from research stations. Pick one of three, and the blueprint that gets it: every ship of that kind has it from then on, those in your
+  fleet too. They are the gauntlet's upgrades, and two that make a ship cheaper to build. A blueprint has room for three.
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first
   ship. The rest of the fleet comes in as ships are lost. A ship that is lost is gone, and crew stays lost until you send more from the ark.
   A battle that you leave halfway begins again.

@@ -130,4 +130,11 @@ test('the map shows its ships and places, and fits beside its panel on a compute
     expect(await page.locator('#ship-tip').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     await page.mouse.move(1, 1);
   }
+  // On a phone the improvements to choose from keep their height when the blueprints are listed below them.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.offers = [['engine', 'gyros', 'mass']]; g.showImprovements(''); });
+  await page.locator('#improve-engine').click();
+  await expect(page.locator('#improve-engine')).toBeInViewport({ ratio: 1 });
+  await page.locator('#improve-ships button').first().click();
+  await expect(page.locator('#fleet')).toContainText('Bigger engine');
 });

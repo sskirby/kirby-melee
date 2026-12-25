@@ -174,6 +174,48 @@ test('a battle that nobody survives says so, and the way is clear', async () => 
   assert.deepEqual([c.state.fleet, planet.guards[0], planet.held], [[], [], false]);
 });
 
+test('a battle won against a ship that the ark can\'t build says how many scans of it there are', async () => {
+  const { p, c } = await campaign(), station = arkAt(p, c, 'station');
+  station.guards = [['mire_leech']];
+  p.game.render();
+  assert.match(p.text('campaign'), /Scans: 0 of 2/);
+  p.press('Enter');
+  lose(p, 3);
+  assert.match(p.text('over'), /Scans: Mire Leech 1 of 2\. ?There is an improvement to choose for one of your blueprints\./);
+  p.press('Enter');
+  assert.match(p.text('campaign'), /Improve a blueprint/, 'it opens with the map');
+  p.press('Escape');
+  p.game.showBuildList(true);
+  assert.match(p.text('scans'), /beat 2 of a kind to build it ?Scans: 1 of 2/);
+});
+
+test('choosing an improvement: later, or one of them and the blueprint that gets it', async () => {
+  const { p, c } = await campaign(), [ship] = c.state.fleet;
+  const shown = (id: string) => p.html('id="campaign"').includes(`id="${id}"`);
+  assert.ok(!shown('map-improve'));
+  c.state.offers = [['bunks', 'armor', 'mass'], ['engine']];
+  p.game.render();
+  assert.ok(shown('map-improve'));
+  p.game.showImprovements('');
+  assert.match(p.text('campaign'), /Extra bunks.*Mass production/);
+  assert.ok(!shown('improve-ships'), 'first which one');
+  p.press('Enter'); // (for the buttons, not the map)
+  assert.equal(c.state.turn, 1);
+  p.press('Escape');
+  assert.ok(!shown('improve-bunks'));
+  p.game.showImprovements('');
+  p.game.showImprovements('bunks');
+  assert.match(p.text('improve-ships'), /Room for 3 more/);
+  p.game.improve(ship.id);
+  assert.deepEqual(c.state.improved, { [ship.id]: ['bunks'] });
+  assert.equal(p.game.improving, '', 'on to the second choice');
+  p.game.showImprovements('engine');
+  p.game.improve(ship.id);
+  assert.equal(p.game.improving, null);
+  assert.match(p.text('fleet'), /Extra bunks ?Bigger engine/, 'its card shows them');
+  assert.equal(p.game.keptCampaign!.improvementsOf(ship.id).length, 2, 'and it is kept');
+});
+
 test('the crew flies in the player\'s place, if they say so', async () => {
   const { p, c } = await campaign();
   p.game.setCrewFlies(true);
