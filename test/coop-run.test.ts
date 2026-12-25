@@ -271,10 +271,15 @@ test('runs with tweaked rules are not kept', async () => {
   assert.match(p.text('over'), /Runs with tweaked ships or rules are not kept/);
 });
 
-test('online there is no gauntlet, also not for two', async () => {
-  const { game } = await coop();
-  game.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST');
-  assert.deepEqual([game.mode, game.inCoop], ['duel', false]);
+test('a gauntlet for two goes on into an online room, and one for a single player doesn\'t; both are back on leaving', async () => {
+  const { game } = await coop(), link = () => ({ send() {}, close() {} }) as unknown as NetLink;
+  game.connectOnline(link(), 0, 'TEST');
+  assert.deepEqual([game.mode, game.inCoop], ['gauntlet', true]);
   game.leaveOnline();
   assert.ok(game.inCoop);
+  game.setTogether(false);
+  game.connectOnline(link(), 0, 'TEST');
+  assert.equal(game.mode, 'duel');
+  game.leaveOnline();
+  assert.deepEqual([game.mode, game.inCoop], ['gauntlet', false]);
 });

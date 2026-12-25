@@ -56,10 +56,11 @@ duels, and the host changing its config tweaks in the editor between matches
 (they take time to load, for the host, who may close the editor meanwhile, and
 then for the guest), and either player changing the hazard level in the
 picker, and a guest who is lost in the middle of a match and comes back to it with
-none of what it knew. The lockstep is abstracted to "a copy can only play on while the other
+none of what it knew. The same goes for the fights of a gauntlet for two, between which each player settles on something, or
+takes it back, and the host says when both have; the host may have the computer fly on for a guest who is gone. The lockstep is abstracted to "a copy can only play on while the other
 side does". Switching between duel and team battle works just as
 the hazard level does, so the level stands for both. It leaves out spectators,
-leaving (so a guest who never comes back) and pausing, and melees (`src/melee.ts`), in which the host alone says who has which seat and what
+leaving (so a guest who never comes back, but from a gauntlet that the computer flies to its end) and pausing, and melees (`src/melee.ts`), in which the host alone says who has which seat and what
 is played: `test/melee-property.test.ts` tries those in random orders.
 
 | Property | Meaning |
@@ -71,6 +72,8 @@ is played: `test/melee-property.test.ts` tries those in random orders.
 | `LatestStands` | The guest's latest change of the hazard level (or mode) is never undone by the host's word on an earlier one |
 | `ReadyShown` | Once nothing is on its way, each player is shown as ready or not on the other's screen as on their own |
 | `ReadyStarts` | Once nothing is on its way and the host is done with its config, a match both players are ready for has started |
+| `PicksAgree` | Both screens go on from each fight of a gauntlet with the same picks |
+| `NothingOdd` | The guest can always act on the host's word on them |
 | no deadlock | Every match reaches its end on both screens (a guest left waiting shows up here) |
 
 ## Models
@@ -88,6 +91,7 @@ module, `node tools/tla.ts Match.Duel` just one.
 - `Match.Team.cfg`: team battles of two duels, and rematches.
 - `Match.Levels.cfg`: duel matches and a rematch, with both players changing the hazard level twice in all.
 - `Match.Rejoin.cfg`: team battles, with a guest that is lost twice and comes back, and a change of the hazard level.
+- `Match.Gauntlet.cfg`: a gauntlet of three fights, with a guest that is lost and comes back, and the computer flying for it.
 - `Match.Tweaks.cfg`: one duel, with the host changing its tweaks three times, back and forth between two configs.
 
 The sizes are small (a few ticks, two matches) so CI checks them all in a minute or two; the
