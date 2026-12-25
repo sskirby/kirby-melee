@@ -428,6 +428,45 @@ test('an ark that loses to a patrol gets away beside it, and one without ships i
   assert.deepEqual(spot(p), [4, 2]);
 });
 
+test('moving onto ships of the Dominion is an attack on them, and nothing gets past them without one', () => {
+  const at = { row: 4, col: 3 }, fresh = () => galaxy([{ ...at, goal: { row: 4, col: 8 } }]), c = fresh();
+  assert.ok(!c.reach.has(4 * shipped.map.width + 4), 'the hex behind them is too far to go around them');
+  assert.ok(c.canMove({ row: 3, col: 3 }));
+  assert.equal(c.move(at), true);
+  assert.deepEqual([c.state.battle, c.caughtBy, c.state.acted, c.battle!.teamFleets[1].map((s) => s.id)], [{ option: 0 }, null, true, ['iron_swarm']]);
+  assert.ok(parseCampaign(JSON.stringify(c.state), c.rules, ships)!.battle);
+  assert.equal(c.settle([[8, 12], [0]]).metal, 20);
+  assert.deepEqual([c.state.places, spot(c.state.ark), c.movesLeft], [[], [4, 3], 0]);
+  const lost = fresh();
+  lost.move(at);
+  lost.settle([[0, 0], [5]]);
+  assert.deepEqual([spot(lost.state.ark), lost.state.places.length], [[4, 2], 1], 'it falls back to where it came from');
+  const beaten = fresh();
+  beaten.state.places[0].guards = [[]];
+  assert.deepEqual([beaten.move({ row: 4, col: 4 }), beaten.state.battle], [true, null], 'nobody is left there');
+});
+
+test('an ark that runs into ships of the Dominion in the dark has to fight them there', () => {
+  const c = galaxy([{ row: 4, col: 3 }], { seen: [] });
+  assert.ok(c.canMove({ row: 4, col: 4 }), 'which gives nothing away');
+  const way = c.reach.get(4 * shipped.map.width + 4)!;
+  Object.assign(c.state.places[0], { row: way[0].row, col: way[0].col });
+  assert.equal((c.move({ row: 4, col: 4 }) as Outcome).met, true);
+  assert.deepEqual([spot(c.state.ark), c.state.moved, c.state.battle], [spot(way[0]), 1, { option: 0 }]);
+});
+
+test('an ark without ships can\'t go onto ships of the Dominion or past them, but it can leave them', () => {
+  const at = { row: 4, col: 3 }, c = galaxy([{ ...at, goal: at }, { kind: 'mine', row: 3, col: 2 }], { fleet: [] });
+  assert.deepEqual([c.canMove(at), c.move(at), c.canMove({ row: 4, col: 4 }), c.state.moved], [false, false, false, 0]);
+  assert.ok(c.canMove({ row: 3, col: 2 }), 'a place with guards is no such thing');
+  c.state.ark = at;
+  assert.equal(c.move({ row: 4, col: 4 }), true);
+  const dark = galaxy([{ row: 4, col: 4 }], { fleet: [], seen: [] });
+  assert.ok(dark.canMove({ row: 4, col: 4 }), 'which gives nothing away');
+  assert.equal((dark.move({ row: 4, col: 4 }) as Outcome).blocked, 'Patrol');
+  assert.deepEqual([hexDistance(dark.state.ark, { row: 4, col: 4 }), dark.state.moved, dark.state.battle, dark.isSeen({ row: 4, col: 4 })], [1, 1, null, true]);
+});
+
 test('patrols go for the ark once the alarm is high, as far as they know where it is', () => {
   const at = { row: 4, col: 6 }, before = galaxy([{ ...at, goal: { row: 8, col: 9 } }], { ark: { row: 4, col: 4 }, alarm: 5 });
   before.endTurn();

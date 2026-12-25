@@ -156,7 +156,8 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
   if (state.battle) return [{ id: 'battle', label: c.caughtBy ? 'Fight them off' : 'Fly the battle', fights: true, run: () => null }];
   if (c.hunted) return [attack];
   if (probing) return here || !c.canProbe ? [] : [{ id: 'probe', label: 'Send it this way', run: (x) => x.sendProbe(x.probeTo(at)) }];
-  if (c.canMove(at)) return [{ id: 'move', label: 'Move here', run: (x) => x.move(at) }];
+  const foes = c.isSeen(at) ? c.foesAt(at) : undefined;
+  if (c.canMove(at)) return [{ id: 'move', label: foes ? c.kindOf(foes).options.find((_, i) => foes.guards[i].length)!.name : 'Move here', fights: !!foes, run: (x) => x.move(at) }];
   if (!here) return [];
   return [
     ...questsHere(c).flatMap((q) => questActions(c, q)),
@@ -194,6 +195,7 @@ export function whyNot(c: Campaign, at: Hex): string {
   if (state.acted) return 'The ark has done its work for this turn.';
   if (here) return '';
   if (c.isSeen(at) && c.terrainAt(at).some((t) => t.blocks)) return ''; // (which says so)
+  if (!state.fleet.length && c.isSeen(at) && c.foesAt(at)) return 'You have no ships to fight them with, and the ark can\'t get past them.';
   if (hexDistance(state.ark, at) <= c.movesLeft) return 'There is no way there that short.';
   if (state.stuck) return 'The ark is among the rocks, and goes no further this turn.';
   return c.movesLeft ? `Too far for this turn: the ark can go ${c.movesLeft} more hex${c.movesLeft === 1 ? '' : 'es'}.` : 'The ark can\'t go any further this turn.';
@@ -209,11 +211,12 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, saved, aces = [], gone = [], fitted = [], plans = [] } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, saved, aces = [], gone = [], fitted = [], plans = [] } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
     blocked && `Something was in the ark\'s way: ${blocked}.`,
+    met && 'Ships of the Dominion are in the ark\'s way!',
     swung && `The ark swings round the star: ${swung} more hex${swung === 1 ? '' : 'es'} this turn.`,
     probe && `The probe hit something: ${probe}.`,
     probe === null && 'The probe flew off the map, with nothing in its way.',

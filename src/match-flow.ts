@@ -1285,7 +1285,7 @@ export abstract class MatchFlow {
     const came = what(campaign);
     this.campaignNews = came && typeof came === 'object' ? came as Outcome | DominionNews : null;
     this.campaigns.save(campaign);
-    if (campaign.battle && !(this.campaignNews && 'caught' in this.campaignNews) /* the player sees first who has caught the ark */) this.startBattle(crewFlies);
+    if (campaign.battle && !(this.campaignNews && ('caught' in this.campaignNews || this.campaignNews.met)) /* the player sees first who has caught the ark, or whom it ran into */) this.startBattle(crewFlies);
     else if (campaign.state.over) this.campaignOver(campaign);
     else this.render();
   }

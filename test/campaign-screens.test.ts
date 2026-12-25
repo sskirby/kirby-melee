@@ -708,6 +708,36 @@ test('without a ship nothing is offered that may be guarded, and the panel says 
   assert.match(p.text('map-panel'), noShips);
 });
 
+test('the button on ships of the Dominion attacks them from beside them, and without a ship the panel says why there is none', async () => {
+  const { p, c } = await campaign(), [patrol] = c.patrols, { row, col } = c.state.ark;
+  Object.assign(patrol, { row, col: col + 1 });
+  Object.assign(c.state, { places: [patrol], terrain: [] });
+  const { fleet } = c.state;
+  c.state.fleet = [];
+  p.game.pointAt(patrol);
+  assert.match(p.text('map-panel'), /You have no ships to fight them with, and the ark can't get past them\./);
+  assert.equal(p.buttons('map-panel').some((b) => /^(Move|Attack)/.test(b)), false);
+  c.state.fleet = fleet;
+  p.game.render();
+  assert.match(p.buttons('map-panel')[0], /^Attack the patrol/);
+  p.press('Space');
+  assert.equal(p.game.state, 'playing');
+});
+
+test('ships that the ark runs into are shown on the map first, and fought from there', async () => {
+  const { p, c } = await campaign(), [patrol] = c.patrols, { row, col } = c.state.ark;
+  Object.assign(patrol, { row, col: col + 1 });
+  Object.assign(c.state, { places: [patrol], terrain: [], seen: [] });
+  p.game.pointAt(patrol);
+  assert.match(p.buttons('map-panel')[0], /^Move here/);
+  p.press('Space');
+  assert.deepEqual([p.game.overlay, p.game.state], ['campaign', 'between']);
+  assert.match(p.text('map-panel'), /Ships of the Dominion are in the ark's way!/);
+  assert.match(p.buttons('map-panel')[0], /^Fly the battle/);
+  p.press('Space');
+  assert.equal(p.game.state, 'playing');
+});
+
 test('the flagship has no stat card, which would be of an ordinary ship of its kind', async () => {
   const { p, c } = await campaign();
   p.game.pointAt(c.state.flagship);
