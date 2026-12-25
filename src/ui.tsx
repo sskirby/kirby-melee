@@ -1359,7 +1359,7 @@ function SoundToggle({ g, short }: GameProps & { short: boolean }) {
             : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
         </svg>
         {/* (The smallest phones and windows have no room for the words beside the gear.) */}
-        <span className={cx(short && 'max-[620px]:sr-only')}>{label}</span>
+        <span className={cx(short && (shown === 'locked' && !g.touchUi ? 'max-[900px]:sr-only' /* or, online, the gear is over Leave */ : 'max-[620px]:sr-only'))}>{label}</span>
       </Button>
       {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
       {/* (Enter presses nothing on a slider, so on the pause screen it is the menu's: to go on, not to quit.) */}
