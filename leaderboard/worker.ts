@@ -2,6 +2,7 @@
 //
 //   GET  /runs?season=1   the best runs of a season that have been checked, and the best on its newest balance version
 //   GET  /runs/daily      what everyone flies today, and the best run of each player who has. ?day=20811 for one of the days before
+//   GET  /runs/health     whether runs get through and old ones are deleted, in numbers (Health below), for whoever looks after the game
 //   POST /runs            a finished run ({ name, secret, ...SentRun }), which nobody sees until its replay came to the same points
 //   POST /runs/delete     { secrets }: erases the runs that were sent with these, and says which those were ({ deleted: ids })
 //
@@ -143,15 +144,67 @@ const KEPT = 500;
 /** The others go so many days after they were sent. */
 const KEPT_DAYS = 30;
 
-/** Delete the runs that no list has any more. (Runs that wait, failed or were erased are none of this one's business.) */
-const tidy = async (env: Env, now: number) => env.DB.prepare(
-  `DELETE FROM runs WHERE id IN (SELECT id FROM (
+/** Delete the runs that no list has any more, and note how many. (Runs that wait, failed or were erased are none of this one's business.) */
+async function tidy(env: Env, now: number): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `DELETE FROM runs WHERE id IN (SELECT id FROM (
      SELECT id, sent_at, balance, MAX(balance) OVER (PARTITION BY season) AS newest,
        ROW_NUMBER() OVER (PARTITION BY season ORDER BY points DESC, id) AS place,
        ROW_NUMBER() OVER (PARTITION BY season, balance ORDER BY points DESC, id) AS place_on_version
      FROM runs WHERE status = 'shown' AND day IS NULL
-   ) WHERE sent_at < ? AND place > ${KEPT} AND NOT (balance IS newest AND place_on_version <= ${KEPT}))`,
-).bind(now - KEPT_DAYS * DAY_MS).all();
+   ) WHERE sent_at < ? AND place > ${KEPT} AND NOT (balance IS newest AND place_on_version <= ${KEPT})) RETURNING id`,
+  ).bind(now - KEPT_DAYS * DAY_MS).all();
+  await note(env, 'cleanUp', now, { deleted: results.length });
+}
+
+/** The numbers of `GET /runs/health`. Times are in seconds. */
+interface Counts {
+  /** The runs not checked yet, and how long the oldest has waited. */
+  waiting: { runs: number; oldest: number | null };
+  /** The same for those whose replay broke down, which are tried again an hour later. */
+  retrying: { runs: number; oldest: number | null };
+  /** The runs that went live in the last 24 hours, how many of those after a replay that broke down, and how long after they were sent the others did. */
+  live: { runs: number; retried: number; median: number | null; slowest: number | null };
+  /** The runs that failed their check in the last 24 hours, by why. */
+  failed: { problem: string; runs: number }[];
+  /** All that is stored, by status ('unchecked', 'shown', 'failed', 'removed' by the owner, 'deleted' by the player), how many of those are daily runs, and the size of their keys. */
+  stored: { status: string; runs: number; daily: number; bytes: number }[];
+  /** Daily runs and days that are older than those kept. Counted just after they are deleted, so any is one too many. */
+  overdue: { runs: number; days: number };
+}
+/** `at`: when it was counted. `cleanUp`: when the runs on no list were last deleted, and how many. Null until the timer has done either once. */
+export type Health = { [K in 'runs' | 'cleanUp']: (K extends 'runs' ? Counts : { deleted: number }) & { at: number } | null };
+
+const note = (env: Env, part: keyof Health, at: number, said: object) =>
+  env.DB.prepare('INSERT INTO health (part, at, said) VALUES (?, ?, ?) ON CONFLICT (part) DO UPDATE SET at = excluded.at, said = excluded.said').bind(part, at, JSON.stringify(said)).all();
+
+/** Count how the leaderboard is doing. It reads every run, so only the timer does it, and whoever asks gets what it noted. */
+async function count(env: Env, now: number): Promise<void> {
+  const since = now - DAY_MS, seconds = (ms: number) => Math.round(ms / 1000);
+  const all = async <T>(sql: string, ...values: number[]) => (await env.DB.prepare(sql).bind(...values).all<T>()).results;
+  const wait = async (which: string) => {
+    const [{ runs, first }] = await all<{ runs: number; first: number | null }>(`SELECT COUNT(*) AS runs, MIN(sent_at) AS first FROM runs WHERE status = 'unchecked' AND ${which}`);
+    // (One may have come since the timer went off.)
+    return { runs, oldest: first === null ? null : Math.max(0, seconds(now - first)) };
+  };
+  const live = await all<{ ms: number; breakdowns: number }>(`SELECT checked_at - sent_at AS ms, breakdowns FROM runs WHERE status = 'shown' AND checked_at >= ? ORDER BY ms`, since);
+  const took = live.filter((r) => !r.breakdowns).map((r) => seconds(r.ms));
+  const [overdue] = await all<Counts['overdue']>('SELECT (SELECT COUNT(*) FROM runs WHERE day < ?1) AS runs, (SELECT COUNT(*) FROM days WHERE day < ?1) AS days', firstKept(dayAt(now)));
+  const counts: Counts = {
+    waiting: await wait('breakdowns = 0'),
+    retrying: await wait('breakdowns > 0'),
+    live: { runs: live.length, retried: live.length - took.length, median: took[took.length >> 1] ?? null, slowest: took.at(-1) ?? null },
+    failed: await all(`SELECT CASE WHEN problem LIKE 'said %' THEN 'other points' ELSE substr(problem, 1, 100) END AS problem, COUNT(*) AS runs FROM runs WHERE status = 'failed' AND checked_at >= ? GROUP BY 1 ORDER BY runs DESC, 1 LIMIT 20`, since),
+    stored: await all('SELECT status, COUNT(*) AS runs, COUNT(day) AS daily, SUM(LENGTH(keys)) AS bytes FROM runs GROUP BY status ORDER BY status'),
+    overdue,
+  };
+  await note(env, 'runs', now, counts);
+}
+
+async function healthOf(env: Env): Promise<Health> {
+  const { results } = await env.DB.prepare('SELECT part, at, said FROM health').all<{ part: keyof Health; at: number; said: string }>();
+  return { runs: null, cleanUp: null, ...Object.fromEntries(results.map(({ part, at, said }) => [part, { at, ...JSON.parse(said) }])) };
+}
 
 /** The workflow that checks runs. */
 const CHECK = 'https://api.github.com/repos/sskirby/star-melee/actions/workflows/leaderboard-check.yml';
@@ -234,6 +287,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/runs/delete') return request.method === 'POST' ? erase(request, env) : answer(405, { error: 'method' });
     if (url.pathname === '/runs/daily') return request.method === 'GET' ? daily(env, url.searchParams.get('day')) : answer(405, { error: 'method' });
+    if (url.pathname === '/runs/health') return request.method === 'GET' ? answer(200, await healthOf(env)) : answer(405, { error: 'method' });
     if (url.pathname !== '/runs') return answer(404, { error: 'not-found' });
     if (request.method === 'GET') {
       const season = Number(url.searchParams.get('season'));
@@ -246,12 +300,21 @@ export default {
   /**
    * Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the last one.
    * If the last check failed, the next is started on the hour. The runs of days that are no longer kept go then too, and
-   * once a day the runs that no list has.
+   * once a day the runs that no list has. Then it counts how things stand, for `GET /runs/health`.
    */
   async scheduled({ scheduledTime }: { scheduledTime: number }, env: Env): Promise<void> {
     const onTheHour = scheduledTime % HOUR_MS < TICK_MS;
-    if (onTheHour) for (const table of ['runs', 'days']) await env.DB.prepare(`DELETE FROM ${table} WHERE day < ?`).bind(firstKept(dayAt(scheduledTime))).all();
-    if (scheduledTime % DAY_MS < TICK_MS) await tidy(env, scheduledTime); // (once a day, as it reads every run)
-    if ((await waiting(env, scheduledTime)).ready) await startCheck(env, onTheHour);
+    // (Each part apart, so that one that fails doesn't stop the others. The owner hears of it once an hour.)
+    const attempt = async (what: string, work: () => Promise<unknown>) => {
+      try { await work(); } catch (e) {
+        console.error(`could not ${what}:`, e);
+        if (onTheHour) await report('timer-failed', `The leaderboard's timer could not ${what}`, { problem: String(e) });
+      }
+    };
+    await attempt('start the check', async () => { if ((await waiting(env, scheduledTime)).ready) await startCheck(env, onTheHour); });
+    if (!onTheHour) return;
+    await attempt('delete old days', async () => { for (const table of ['runs', 'days']) await env.DB.prepare(`DELETE FROM ${table} WHERE day < ?`).bind(firstKept(dayAt(scheduledTime))).all(); });
+    if (scheduledTime % DAY_MS < TICK_MS) await attempt('delete runs that are on no list', () => tidy(env, scheduledTime)); // (once a day, as it reads every run)
+    await attempt('count the runs', () => count(env, scheduledTime));
   },
 };

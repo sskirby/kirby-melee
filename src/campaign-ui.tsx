@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
 import { cardOf, questsOf, questText, stepOf } from './quests.ts';
@@ -47,7 +47,7 @@ const GiveUp = ({ g }: GameProps) => <div><HoldButton g={g} action="newCampaign"
 export function CampaignPanel({ g }: GameProps) {
   const c = g.keptCampaign, on = c && !c.state.over, { wing } = g.config.campaign;
   return (
-    <Panel color="var(--color-gold)" id="campaign-panel" className="flex w-[640px] max-w-[96vw] flex-col gap-3 self-start px-4 py-3.5 phone:mx-auto phone:gap-1.5 phone:px-3 phone:py-2">
+    <Panel color="var(--color-gold)" id="campaign-panel" className="flex max-h-full w-[640px] max-w-[96vw] flex-col gap-3 self-start overflow-y-auto px-4 py-3.5 phone:mx-auto phone:gap-1.5 phone:px-3 phone:py-2">
       <h2 className="m-0 text-lg text-gold phone:text-md">{on || g.campaignUnfit ? 'Your campaign' : 'A new campaign'}</h2>
       {on ? (
         <>
@@ -458,7 +458,7 @@ export function campaignResult(g: Game): Result | null {
   if (!c) return null;
   const [winner] = g.world?.winners() ?? [], quest = !!g.campaignNews && 'won' in g.campaignNews;
   const went = quest || winner === 0 ? 'won' : winner ? 'lost' : 'drawn', good = (c.state.over ?? went) === 'won';
-  return { ...battleResult(c, went), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
+  return { ...battleResult(c, went, !!g.world?.held), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
 }
 
 /** What the battle brought and cost. */
@@ -482,4 +482,11 @@ export function ArkBar({ g }: GameProps) {
       {g.help === 'asked' && HELP_KINDS.map((kind, i) => <Button key={kind} id={`btn-help-${kind}`} className={look} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{kind === 'reserve' && next && g.touchUi ? 'Reserve' /* (there is no room for its name) */ : names[kind]}{letter(g.helpKey(i))}</Button>)}
       <Button id="btn-ark" className={look} aria-expanded={g.help === 'asked'} onClick={() => g.askArk()}>{g.help === 'asked' ? 'Not now' : 'Call the ark'}{letter(arkKey)}</Button>
     </div>);
+}
+
+/** How long there still is to last, in a battle that is won by that. (`updateHud` counts it down.) */
+export function HoldClock({ g }: GameProps) {
+  const text = holdText(g.shown);
+  return <div id="hold-clock" data-keep-clear role="timer" hidden={!text} className={cx('pointer-events-none absolute left-1/2 z-5 -translate-x-1/2 rounded-md border border-line bg-space/60 px-3 py-1 text-lg font-bold whitespace-nowrap text-gold tabular-nums phone:text-sm', // (Between the ships' boxes where there is room, or else at the bottom: between the thumbs, or over the ark's buttons.)
+    g.touchUi ? 'bottom-3' : 'top-2.5 max-[899px]:top-auto max-[899px]:bottom-28')}>{text}</div>;
 }

@@ -1,6 +1,8 @@
 // What the campaign's map says and offers: the words for a hex and what is there, and the buttons for it
 // (src/campaign-ui.tsx draws them, Space presses the first of them, and Enter ends the turn). No page here, so the tests read it as it is.
 
+import { secondsToHold } from './sim/hold-out.ts';
+import type { World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
 import { listed } from './util.ts';
@@ -24,7 +26,7 @@ const surelyGuarded = ({ guards }: CampaignOption): boolean => !!guards && (guar
 /** One line about a thing the ark can do: what it brings, and who is in the way as far as the player may know. */
 export function optionText(c: Campaign, place: Place, option: CampaignOption, i: number): string {
   const gives = goodsText(option.gives ?? {}), n = place.guards[i].length, { guards } = option;
-  const danger = !guards ? '' : surelyGuarded(option) ? (n ? `${shipsText(n)} to beat${place.weak ? ', short of crew' : ''}` : 'its guards are gone') : 'perhaps an ambush';
+  const danger = !guards ? '' : surelyGuarded(option) ? (n ? `${shipsText(n)} to ${guards.holdOut ? `hold off for ${guards.holdOut.seconds} seconds${guards.holdOut.toTheEnd ? '' : ', or beat'}` : 'beat'}${place.weak ? ', short of crew' : ''}` : 'its guards are gone') : 'perhaps an ambush';
   return [gives, danger].filter(Boolean).join(', ');
 }
 
@@ -250,10 +252,16 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
 }
 
 /** How a battle went, for the headline of its result. */
-export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn'): { title: string; sub: string } {
+export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held = false): { title: string; sub: string } {
   const { over, turn, battles, fleet } = c.state;
   if (over === 'won') return { title: 'The galaxy is free!', sub: `The flagship is beaten, on turn ${turn}, after ${battles} battle${battles === 1 ? '' : 's'}.` };
   if (over === 'lost') return { title: 'The ark is lost', sub: `The flagship caught it on turn ${turn}.` };
-  if (went === 'won') return { title: 'Battle won', sub: `${shipsText(fleet.length)} left.` };
+  if (went === 'won') return { title: held ? 'You held out' : 'Battle won', sub: `${shipsText(fleet.length)} left.` };
   return { title: went === 'drawn' ? 'Nobody is left' : 'Battle lost', sub: fleet.length ? 'The ark falls back.' : 'The ark falls back, without a ship left. Build more.' };
+}
+
+/** What the clock says in a battle that is won by lasting. '' in any other, or once it is decided. */
+export function holdText(world: World | null | undefined): string {
+  const left = world ? secondsToHold(world) : null;
+  return left === null ? '' : `Hold out: ${Math.ceil(left)} s`;
 }
