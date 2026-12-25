@@ -13,30 +13,35 @@
   "places": [
     {
       "id": "barracks", "look": "planet", "names": ["Garrison", "Bulwark", "Redoubt"], "count": 1, "where": [0.4, 0.8],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A barracks world of the Dominion. Free it, and the flagship has a fifth less crew.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "low" }, "gives": { "crew": 15 }, "holds": true }],
       "eachTurn": { "crew": 4 }, "alarm": 2, "weakens": { "crew": 0.8 }
     },
     {
       "id": "reactor", "look": "planet", "planet": "magma", "names": ["Pyros", "Cinder", "Furnace"], "count": 1, "where": [0.4, 0.8],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A reactor world of the Dominion. Free it, and the flagship has less energy, which comes back more slowly.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal" }, "gives": { "crew": 15 }, "holds": true }],
       "eachTurn": { "crew": 4 }, "alarm": 2, "weakens": { "energy": 0.8, "regen": 0.7 }
     },
     {
       "id": "colony", "look": "planet", "names": ["Verdance", "New Halcyon", "Rime", "Thalassa"], "count": 2, "where": [0.2, 0.7],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A colony that the Dominion holds down. Its people will join your crews.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "easy", "hazards": "low" }, "gives": { "crew": 20 }, "holds": true }],
       "eachTurn": { "crew": 5 }, "alarm": 2
     },
     {
       "id": "mine", "look": "mine", "names": ["Cinder Belt", "Iron Shoal", "The Grindstone", "Rust Reef"], "count": 3, "where": [0.1, 0.8],
+      "fromAfar": "A mine among dense rocks, and somebody is guarding it.",
       "description": "A mine among dense rocks.",
       "options": [{ "name": "Take the mine", "guards": { "ships": [1, 2], "score": [14, 20], "skill": "easy", "hazards": "high" }, "gives": { "metal": 10 }, "holds": true }],
       "eachTurn": { "metal": 4 }, "alarm": 1
     },
     {
       "id": "derelict", "look": "derelict", "names": ["Silent Hope", "Last Lantern", "Grey Pilgrim", "Long Farewell"], "count": 3, "where": [0, 0.9],
+      "fromAfar": "A dead ship with its lights still on. What is left aboard?",
       "description": "A dead ship with its lights still on. Its plans may still be in there, and so may something else.",
       "options": [
         { "name": "Strip it for metal", "gives": { "metal": 20 } },
@@ -46,12 +51,14 @@
     },
     {
       "id": "wrecks", "look": "wrecks", "names": ["The Boneyard", "Broken Fleet", "Shattered Line"], "count": 3, "where": [0, 0.9],
+      "fromAfar": "What is left of an old battle. Who knows what is still out there.",
       "description": "What is left of an old battle. Searching it takes a while, and somebody may notice.",
       "options": [{ "name": "Search the wrecks", "gives": { "metal": 15, "crew": 10 } }],
       "alarm": 1
     },
     {
       "id": "patrol", "look": "patrol", "names": ["Dominion patrol"], "count": 3, "where": [0.3, 1],
+      "fromAfar": "Dominion ships on watch. What do they carry?",
       "description": "Dominion ships on watch. Beat them for their metal, and the plans of one of their ships.",
       "options": [{ "name": "Attack the patrol", "guards": { "ships": [2, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20, "blueprints": 1 } }],
       "alarm": 0

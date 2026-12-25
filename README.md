@@ -380,7 +380,7 @@ Pick **Campaign** at the top of the menu to lead an ark ship through a galaxy th
 campaign has a new map. It is saved in the browser after every step, and goes on from there; there is one at a time.
 
 - **The map** is dark where the ark hasn't been. A **?** is a signal: something is there. Click a hex, or move over the map with your flying keys, to read what
-  is known of it; Enter or the big button does what can be done there. The ark goes a few hexes a turn and works at one place a turn.
+  is known of it: who guards a place you can see from afar, what it gives only once the ark has been there. Enter or the big button does what can be done there. The ark goes a few hexes a turn and works at one place a turn.
 - **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Board derelicts and
   beat patrols to learn how to build more kinds.
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first
