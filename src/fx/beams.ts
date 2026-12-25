@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { Projectile, Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
 import { BEAM_GLOW, BOLT_TAPER, TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
-import { angleOf } from '../angles.ts';
+import { angleOf, turned } from '../angles.ts';
 import { freeMaterial, markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
 import { flicker, lerp, wave } from '../curves.ts';
@@ -76,7 +76,7 @@ export const LOOKS: Record<string, BeamStyle> = {
 };
 
 /** Held beams (channel abilities), by `look`. */
-export const HELD_LOOKS = ['tractor', 'web', 'projector'] as const;
+export const HELD_LOOKS = ['tractor', 'web', 'projector', 'phaser'] as const;
 
 // ---------------------------------------------------------------- the ribbon shader
 
@@ -374,6 +374,8 @@ export class HeldBeam {
       web: [0.06, 0.6, 0, [1, 0, 0], [60, 120, 0.35], [3, 90, 3], 0.22],
       // A burning beam: a hot rippling core with two strands spiralling round it.
       projector: [0.16, 0.7, 0.2, [44, 700, 0.35], [24, 900, 0.3], [2, 40, 40], 0.45],
+      // A phaser held on: a rippling core inside a thick sheath, like the instant one (LOOKS.phaser).
+      phaser: [0.24, 0.7, 0, [38, 900, 0.5], [26, 700, 0.25], [0, 1, 0], 0.55],
     };
     const [core, white, crackle, ripple, bands, strands, glow] = lookUp(knobs, look) ?? knobs.tractor;
     u.uCore.value = core; u.uWhite.value = white; u.uCrackle.value = crackle; u.uGlow.value = glow;
@@ -394,10 +396,11 @@ export class HeldBeam {
     let len: number, ang = s.angle, ox = s.x, oy = s.y, near: number, far: number;
     this.tip.visible = true;
     if (ch.damagePerSecond > 0) {
-      // Out from the nose to whatever it is burning.
-      ox += Math.cos(s.angle) * s.r; oy += Math.sin(s.angle) * s.r;
+      // Out from the hull to whatever it is burning.
+      ang = turned(s.angle, s.channelAim);
+      ox += Math.cos(ang) * s.r; oy += Math.sin(ang) * s.r;
       len = Math.max(1, s.channelLength);
-      near = far = (ch.width ?? 4) * BEAM_GLOW.projector;
+      near = far = (ch.width ?? 4) * (lookUp(BEAM_GLOW, look) ?? BEAM_GLOW.projector);
       u.uOpacity.value = 0.6 + 0.08 * wave(time, 60);
       this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * wave(time, 47)));
       this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * flicker(time, s.id)));
@@ -415,12 +418,12 @@ export class HeldBeam {
       this.muzzle.scale.setScalar(s.r * (look === 'web' ? 1.1 : 0.9));
       this.tip.scale.setScalar((t?.r ?? 20) * (look === 'web' ? 3 : 2.6) * (1 + 0.08 * wave(time, 12)));
     }
-    this.group.position.set(ox, oy, look === 'projector' ? 6 : 2);
+    this.group.position.set(ox, oy, ch.damagePerSecond > 0 ? 6 : 2);
     this.group.rotation.z = ang;
     this.tip.position.x = len;
     u.uLen.value = len;
     layRibbon(this.geo, straight(len, 31), (sAlong, total) => lerp(near, far, sAlong / Math.max(1, total)));
-    for (const f of [this.muzzle, this.tip]) f.material.color.set(color).multiplyScalar(look === 'projector' ? 1.4 : 0.8);
+    for (const f of [this.muzzle, this.tip]) f.material.color.set(color).multiplyScalar(ch.damagePerSecond > 0 ? 1.4 : 0.8);
   }
 
   dispose(): void {

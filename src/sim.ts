@@ -6,7 +6,7 @@
 
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { degrees, toRadians, type Radians } from './angles.ts';
+import { degrees, radians, toRadians, type Radians } from './angles.ts';
 import { kick, limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { withHazardLevel, type HazardLevel } from './hazard-level.ts';
@@ -231,7 +231,7 @@ export class World {
       cd: { primary: 0, secondary: 0 },
       shield: 0, invuln: 0, arriving: 0, cloak: 0,
       buff: null, boost: null, charging: null, sweep: null, salvo: { primary: null, secondary: null }, spool: null,
-      channel: null, tractorTarget: null, ranDry: { primary: false, secondary: false }, channelAcc: 0, channelLength: 0,
+      channel: null, tractorTarget: null, ranDry: { primary: false, secondary: false }, channelAcc: 0, channelLength: 0, channelAim: radians(0),
       tether: null,
       // Invert swaps left and right, freeze locks the helm, shutdown kills every system.
       status: { invert: 0, freeze: 0, shutdown: 0 },

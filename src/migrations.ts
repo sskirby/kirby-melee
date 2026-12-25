@@ -245,6 +245,15 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    note: 'the Concord Explorer\'s main gun is a beam held on (a channel), which costs drainPerSecond and does damagePerSecond',
+    run: (m) => {
+      const file = 'config/ships/concord_explorer.json', gun = getAt(m.files[file], ['primary']);
+      if (!isObj(gun) || 'type' in gun) return; // (a gun of another type is the player's own)
+      const both = ['name', 'color', 'range', 'width', 'look', 'sound']; // what the two types share
+      for (const field of Object.keys(gun)) if (!both.includes(field)) m.drop(file, `primary.${field}`, 'its beam is held on now: tweak primary.damagePerSecond and primary.drainPerSecond instead');
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

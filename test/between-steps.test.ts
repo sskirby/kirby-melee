@@ -39,16 +39,17 @@ test('a turn is drawn part-way, the short way round, and so are a flare, a held 
   const { w, s, t, between } = setup();
   w.hazards.push({ id: 900, kind: 'hazard', type: 'flare', phase: 'firing', x: 0, y: 0, t: 1, duration: 1, angle: radians(0), front: 100, caught: [], color: '#ffffff', alive: true });
   s.angle = radians(Math.PI - 0.01);
-  s.channelLength = 200;
+  s.channelLength = 200; s.channelAim = radians(0.1);
   s.tether = { target: t, t: 1, reel: 0, minLength: 0, length: 80 };
   between.remember();
   s.angle = radians(-Math.PI + 0.01);
-  s.channelLength = 204;
+  s.channelLength = 204; s.channelAim = radians(0.2);
   s.tether.length = 78;
   w.hazards[0].front = 102;
   w.hazards[0].t = 0.5;
   assert.ok(Math.abs(Math.cos(drawn(between, 0.5, () => s.angle)) + 1) < 1e-9);
   assert.equal(drawn(between, 0.5, () => s.channelLength), 202);
+  assert.ok(Math.abs(drawn(between, 0.5, () => s.channelAim) - 0.15) < 1e-9);
   assert.equal(drawn(between, 0.5, () => s.tether!.length), 79);
   assert.deepEqual(drawn(between, 0.5, () => [w.hazards[0].front, w.hazards[0].t]), [101, 0.75]);
   // However fast the config has a flare go. The next one starts afresh.

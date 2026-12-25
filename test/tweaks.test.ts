@@ -437,6 +437,19 @@ test('migration 11: team budgets with a fraction become whole numbers that the g
   assert.equal((await teams({ meleeBudget: null })).meleeBudget, 60);
 });
 
+test('migration 12: tweaks to the shots of the Concord Explorer\'s old beam are dropped, and the rest of its tweaks kept', async () => {
+  const file = 'config/ships/concord_explorer.json';
+  const { files, warnings } = migrateTweaks({ [file]: { crew: 30, primary: { damage: 5, energyCost: 1, range: 600 } } }, 11);
+  assert.deepEqual(files, { [file]: { crew: 30, primary: { range: 600 } } });
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /primary\.damagePerSecond/);
+  const tweaked = (await loadConfig(tweakedReadJson(fsRead, files))).ships.find((s) => s.id === 'concord_explorer')!;
+  assert.deepEqual([tweaked.primary!.type, (tweaked.primary as { range: number }).range], ['channel', 600]);
+  const own = { [file]: { primary: { type: 'beam', damage: 5 } } };
+  assert.deepEqual(migrateTweaks(structuredClone(own), 11).files, own);
+  assert.deepEqual(migrateTweaks({ [file]: { primary: { damage: 5 } } }, 11).files, {});
+});
+
 test('a migration that throws removes the tweaks with a warning', () => {
   const r = migrateTweaks({ x: 1 }, 1, [{ note: 'broken', run: () => { throw new Error('boom'); } }]);
   assert.deepEqual(r.files, {});

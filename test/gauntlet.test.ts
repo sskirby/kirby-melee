@@ -227,8 +227,9 @@ test('upgrades that change how a ship plays are built into it side by side, and 
   assert.ok(!('gear' in talon));
 });
 
-test('every shipped upgrade suits every ship, but for a gun with no aim to swing, and none is offered that would do nothing', () => {
-  for (const u of gauntlet.upgrades) for (const ship of ships) assert.equal(suits(ship, u), !(u.id === 'swing' && ship.id === 'polite_disagreement'), `${u.id} on ${ship.id}`);
+test('every shipped upgrade suits every ship, but for a gun with no aim to swing or beams that are only held on, and none is offered that would do nothing', () => {
+  const without: Record<string, string[]> = { swing: ['polite_disagreement', 'concord_explorer'], bank: ['concord_explorer'] };
+  for (const u of gauntlet.upgrades) for (const ship of ships) assert.equal(suits(ship, u), !without[u.id]?.includes(ship.id), `${u.id} on ${ship.id}`);
   const layer = ability(shipById(ships, 'mire_leech'), 'secondary', 'projectile');
   const bare: ShipConfig = { ...talon, primary: layer, secondary: undefined }; // its only weapon lays mines
   const useless = gauntlet.upgrades.filter((u) => !suits(bare, u)).map((u) => u.id);

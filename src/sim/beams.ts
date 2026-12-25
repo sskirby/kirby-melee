@@ -6,11 +6,12 @@ import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
-import { angleOf, type Radians } from '../angles.ts';
+import { angleOf, angularRadius, normAngle, radians, times, toRadians, type Radians } from '../angles.ts';
+import { clamp } from '../util.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
-import type { BeamAbility } from '../types.ts';
+import type { BeamAbility, ChannelAbility } from '../types.ts';
 import type { Asteroid, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
 /** Which enemy shots a beam hits: usually those that can be shot down. */
@@ -220,4 +221,26 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   if (ab.everyShot && shots.length) return shots;
   for (const list of [shots, inReach(world.drones.filter((d) => d.held?.side !== s.side)), inReach(world.ships)]) if (list.length) return list.slice(0, 1);
   return [];
+}
+
+/**
+ * What a held beam that tracks (trackArc) stays on, and how far off the nose that has it point (`aim`): the nearest
+ * enemy ship or decoy with any of its hull in the arc and in range, else the nearest other drone. Null if there is none.
+ */
+export function trackedTarget(world: World, s: Ship, ab: ChannelAbility): { target: Target; aim: Radians } | null {
+  if (!(ab.trackArc > 0)) return null;
+  const half = times(toRadians(ab.trackArc), 0.5);
+  let best: { target: Target; aim: Radians } | null = null, bestShip = false, bestD = Infinity;
+  for (const t of world.hostileTargets(s)) {
+    if (isCloaked(t)) continue;
+    const d = world.arena.distance(s, t), off = normAngle(world.arena.bearing(s, t) - s.angle);
+    // (The beam starts at the edge of the hull.)
+    if (d - s.r - t.r > ab.range || Math.abs(off) > half + angularRadius(t.r, d)) continue;
+    const ship = t.kind === 'ship' || t.type === 'decoy';
+    if (bestShip && !ship) continue;
+    if (ship === bestShip && d >= bestD) continue;
+    best = { target: t, aim: radians(clamp(off, -half, half)) };
+    bestShip = ship; bestD = d;
+  }
+  return best;
 }

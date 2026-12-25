@@ -26,6 +26,8 @@ const JUMPED = {
   t: (was: number, is: number) => is > was,
   /** How far a held beam reaches: it may meet something else. */
   channelLength: (was: number, is: number) => Math.abs(is - was) > PUSH,
+  /** Which way it points, off the nose: it may have locked on to something else. */
+  channelAim: (was: number, is: number) => Math.abs(is - was) > FLIP,
   /** A klaw's chain. */
   length: (was: number, is: number) => Math.abs(is - was) > PUSH,
   /** How much of a rock is there. */

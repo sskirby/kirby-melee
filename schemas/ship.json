@@ -865,6 +865,9 @@
     "damagePerSecond": {
      "$ref": "#/definitions/NonNegative"
     },
+    "trackArc": {
+     "$ref": "#/definitions/Degrees"
+    },
     "width": {
      "$ref": "#/definitions/NonNegative"
     },

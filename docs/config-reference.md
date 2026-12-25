@@ -137,7 +137,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 
 ### `channel`
 
-Works while the key is held, draining energy every second, and cuts out when the battery is empty until it has charged up a little (`combat.heldRestartSeconds` in `config/game.json`). It locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag); with damagePerSecond it is a beam that burns whatever is in front; with trail it lays a light wall behind the ship. A ship with one in each slot works one at a time: the primary's, while both keys are held.
+Works while the key is held, draining energy every second, and cuts out when the battery is empty until it has charged up a little (`combat.heldRestartSeconds` in `config/game.json`). It locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag); with damagePerSecond it is a beam that burns whatever is in front, and with trackArc too it swings to stay on an enemy there; with trail it lays a light wall behind the ship. A ship with one in each slot works one at a time: the primary's, while both keys are held.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -148,11 +148,12 @@ Works while the key is held, draining energy every second, and cuts out when the
 | `drainPerSecond` | `5` | Energy it uses per second while held. |
 | `range` | `350` | How far it reaches. |
 | `damagePerSecond` | `0` | Makes it a held beam that burns whatever is in front of the ship, this much per second. |
+| `trackArc` | `0` | With damagePerSecond: the beam swings to stay on the nearest enemy ship or decoy (or else drone) in range within this many degrees at the front of the ship, half to each side of the nose. Something in between still stops it. 0 = always straight ahead. |
 | `pullForce` | `8000` | How hard it pulls the locked-on enemy toward the ship. |
 | `drag` | `0` | How much of the locked-on enemy's speed it bleeds off. |
 | `trail` |  | Lays a light wall behind the ship instead: { duration (s), damage, spacing }. |
 | `width` | `4` | How thick it is drawn. |
-| `look` |  | How it is drawn: tractor, web or projector. |
+| `look` |  | How it is drawn: tractor, web, projector or phaser. |
 
 ### `shield`
 

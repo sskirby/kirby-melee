@@ -149,14 +149,14 @@ function offTheRock(ship: ShipConfig | string, ids: string[], { cloak = false, b
 }
 
 test('bank shot: shots and beams bounce off a rock and turn on the enemy', () => {
-  for (const ship of ['talon_interceptor', 'concord_explorer', 'chrome_raider']) { // a bolt, a beam and a shell that blows up
+  for (const ship of ['talon_interceptor', 'ragnarok_ark', 'chrome_raider']) { // a bolt, a beam and a shell that blows up
     assert.equal(offTheRock(ship, []), 0, ship);
     assert.ok(offTheRock(ship, ['bank']) > 0, ship);
   }
 });
 
 test('bank shot: nothing turns on an enemy that is cloaked, or behind the rock', () => {
-  for (const ship of ['talon_interceptor', 'concord_explorer']) {
+  for (const ship of ['talon_interceptor', 'ragnarok_ark']) {
     assert.equal(offTheRock(ship, ['bank'], { cloak: true }), 0);
     assert.equal(offTheRock(ship, ['bank'], { behind: true }), 0);
   }
@@ -393,7 +393,7 @@ test('bank shot: any other shot has all its time again', () => {
 });
 
 test('bank shot: shots and beams turn on a decoy that looks nearer than the ship', () => {
-  for (const ship of ['talon_interceptor', 'concord_explorer']) {
+  for (const ship of ['talon_interceptor', 'ragnarok_ark']) {
     const { w, s, t } = pair(ship, ['bank'], 'red_marlin');
     const rock = w.spawnAsteroid(at(200, 400, 30));
     rock.hp = rock.maxHp = 1e6;
@@ -417,11 +417,11 @@ test('bank shot: beams bounce off the central body too, but once, and held ones 
     w.step(FIRE);
     return { bounced: w.drainEvents().filter((e) => e.type === 'beam' && e.arc).length, lost: crew - t.crew };
   };
-  const off = beams('concord_explorer', () => {});
+  const off = beams('ragnarok_ark', () => {});
   assert.equal(off.bounced, 1);
   assert.ok(off.lost > 0);
   // A rock on the way from the body to the enemy: that is where it ends.
-  const twice = beams('concord_explorer', (w) => { const body = w.centralBody.r, r = w.spawnAsteroid(at((-body - 300) / 2, 150, 30)); r.hp = 1e6; });
+  const twice = beams('ragnarok_ark', (w) => { const body = w.centralBody.r, r = w.spawnAsteroid(at((-body - 300) / 2, 150, 30)); r.hp = 1e6; });
   assert.deepEqual(twice, { bounced: 1, lost: 0 });
   const { w, s, t } = pair('zealot_lantern', ['bank']);
   s.x = -400; s.y = 0; t.x = -300; t.y = 300;
@@ -463,7 +463,7 @@ test('mine layer: with no room for a mine at the central body, none is laid, and
 });
 
 test('mine layer: a mine can be shot down', () => {
-  const { w, s, t } = pair('tomb_scythe', ['mines'], 'concord_explorer');
+  const { w, s, t } = pair('tomb_scythe', ['mines'], 'ragnarok_ark');
   layMine(w, s);
   const [mine] = w.projectiles;
   s.y = -900;
