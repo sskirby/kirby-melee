@@ -132,6 +132,7 @@ export function App({ g }: GameProps) {
       {ov === 'gauntlet' && <BetweenFights g={g} roasts={<Roasts g={g} />} leave={<HoldButton g={g} action="leave" hotkey="Esc" id="btn-between-quit">End the run</HoldButton>} />}
       {ov === 'campaign' && <CampaignScreen g={g} />}
       {ov === 'online' && <Online g={g} />}
+      {ov === 'tweaks' && !g.editor && <LoadingEditor g={g} />}
       {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place on that screen.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
@@ -226,6 +227,7 @@ function screenNews(g: Game): string {
   if (g.howToPlay) return 'How to play.';
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
+  if (g.overlay === 'tweaks' && !g.editor) return LOADING_EDITOR;
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
   if (g.overlay === 'gauntlet') return g.coopRun ? coopNews(g) : gauntletNews(g);
   if (g.overlay === 'campaign') return campaignNews(g);
@@ -237,7 +239,7 @@ function screenNews(g: Game): string {
 function noteNews(g: Game): string {
   // (A guest being taken back into a fight goes through every step of joining again and again: it is told once.)
   if (g.overlay === 'online') return g.lobby.back && !g.lobby.error ? g.lobby.back.why : g.lobby.status;
-  if (g.overlay === 'menu') return g.online && g.editor.saving ? LOADING_TWEAKS : g.spectating ? watchingNote(g) : '';
+  if (g.overlay === 'menu') return g.online && g.editor?.saving ? LOADING_TWEAKS : g.spectating ? watchingNote(g) : '';
   if (g.overlay === 'over' || g.overlay === 'replay') return g.parted ? partedNote(g) : rematchNote(g);
   if (g.overlay === 'between') return g.parted ? partedNote(g) : betweenNote(g);
   return '';
@@ -322,7 +324,7 @@ function Menu({ g }: GameProps) {
       </div>
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only the ship lists give way. */}
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
-      {g.online && g.editor.saving
+      {g.online && g.editor?.saving
         ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
         : melee
         ? (
@@ -1059,6 +1061,17 @@ function Teams({ g }: GameProps) {
 function watchersNote(g: Game): string {
   const n = g.online?.watcherCount;
   return !n ? '' : n === 1 ? '1 person is still watching.' : `${n} people are still watching.`;
+}
+
+const LOADING_EDITOR = 'Loading the config editor...';
+
+/** Until the config editor's code has come, the first time it is opened. The editor itself is not part of this UI. */
+function LoadingEditor({ g }: GameProps) {
+  return (
+    <Overlay id="tweaks-loading">
+      <p>{LOADING_EDITOR}</p>
+      <Button autoFocus onClick={() => g.closeEditor()}>Close <Shortcut g={g}>Esc</Shortcut></Button>
+    </Overlay>);
 }
 
 /** Host a game or join one by its room code. The first button takes the focus, for the keyboard (unless an invite link is being followed, or the dialog came up by itself). */
