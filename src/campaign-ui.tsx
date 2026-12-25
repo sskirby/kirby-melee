@@ -6,9 +6,10 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './input.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, outcomeText, scansText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, outcomeText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
+import { cardOf, questsOf, questText, stepOf } from './quests.ts';
 import type { Improvement } from './improvements.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
@@ -70,11 +71,11 @@ export function campaignNews(g: Game): string {
   const c = g.campaign;
   if (!c) return '';
   if (g.improving !== null) return [g.improvedNow, news(g), 'Improve a blueprint.', ...c.choices.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
-  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id));
-  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => what === HEADED).map(([, where]) => `${HEADED} ${where}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
+  const { title, text, facts, ships, quest } = hexInfo(c, g.cursor, (id) => g.shipById(id));
+  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => quest || what === HEADED).map(([what, that]) => `${what}${what === HEADED ? '' : ':'} ${that.replace(/\.$/, '')}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
 }
 
-const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id)) : '');
+const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id), g.config.campaign.quests.list) : '');
 
 export function CampaignScreen({ g }: GameProps) {
   const c = g.campaign;
@@ -172,6 +173,7 @@ function HexPanel({ g, c }: MapProps) {
         {!c.state.battle && <Button id="map-build" onClick={() => g.showBuildList(true)}>Build ships</Button>}
       </div>
       {said && <p id="map-news" className="m-0 text-gold">{said}</p>}
+      <QuestList g={g} c={c} />
       <FleetList g={g} c={c} />
       <SwitchRow id="who-flies" label="Battles">
         <SwitchButton pressed={!g.crewFlies} onClick={() => g.setCrewFlies(false)}>You fly</SwitchButton>
@@ -181,12 +183,30 @@ function HexPanel({ g, c }: MapProps) {
     </>);
 }
 
+/** The quests that the player has taken on: what is next, and how long there is for it. Pressing one shows where on the map. */
+function QuestList({ g, c }: MapProps) {
+  const quests = questsOf(c), { turn } = c.state;
+  if (!quests.length) return null;
+  return (
+    <section id="quests" className="flex flex-col gap-1.5">
+      <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your quests, {quests.length} of {c.rules.quests.carried}</h3>
+      {quests.map((q) => {
+        const left = (q.lent ? q.lent.back : q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name;
+        return (
+          <Button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(q.at)} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
+            <span className="flex items-baseline justify-between gap-2"><b>{cardOf(c, q.id).name}</b><span className={cx('text-xs whitespace-nowrap phone:text-2xs', !lent && left < 2 ? 'text-error' : 'text-gold')}>{lent ? `Back in ${turnsText(left)}` : left > 0 ? `${turnsText(left)} left` : 'Last turn'}</span></span>
+            <Detail>{lent ? `The ${lent} is away.` : questText(c, q, stepOf(c, q).text)}</Detail>
+          </Button>);
+      })}
+    </section>);
+}
+
 /** The fleet: who flies, who waits in reserve, and the crew each ship has left. */
 function FleetList({ g, c }: MapProps) {
   const { fleet } = c.state, { wing } = c.rules;
   return (
     <section id="fleet" className="flex flex-col gap-1.5">
-      <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your fleet, {fleet.length} of {c.rules.ark.docks} docks</h3>
+      <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your fleet, {fleet.length > c.rules.ark.docks ? `${fleet.length} ships with ${c.rules.ark.docks} docks` : `${fleet.length} of ${c.rules.ark.docks} docks`}</h3>
       {fleet.length === 0 && <p className="m-0">No ships. Build some.</p>}
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {fleet.map((f, i) => <FleetCard key={i} g={g} c={c} f={f} role={!i && !g.crewFlies ? 'You' : i < wing ? 'Wing' : 'Reserve'} first={!i} />)}
@@ -267,11 +287,11 @@ function ImproveList({ g, c }: MapProps) {
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {choices.map((one) => (
           <li key={one.id}>
-            <button type="button" id={`improve-${one.id}`} aria-pressed={one === picked} onClick={() => g.showImprovements(one.id)}
+            <Button type="button" id={`improve-${one.id}`} aria-pressed={one === picked} onClick={() => g.showImprovements(one.id)}
                     className={cx('flex w-full items-center gap-2.5 rounded-md border bg-field px-2.5 py-2 text-left phone:py-1', one === picked ? 'border-gold' : 'border-line hover:border-card-hover')}>
               <Icon d={one.icon} className="size-6 text-gold phone:size-5" />
               <span className="min-w-0"><b className="block">{one.name}</b><Detail>{one.description}</Detail></span>
-            </button>
+            </Button>
           </li>))}
       </CardList>
       {picked && (
@@ -294,7 +314,8 @@ function ImproveList({ g, c }: MapProps) {
 export function campaignResult(g: Game): Result | null {
   const c = g.campaign;
   if (!c) return null;
-  const [winner] = g.world?.winners() ?? [], went = winner === undefined ? 'drawn' : winner ? 'lost' : 'won', good = (c.state.over ?? went) === 'won';
+  const [winner] = g.world?.winners() ?? [], quest = !!g.campaignNews && 'won' in g.campaignNews;
+  const went = quest || winner === 0 ? 'won' : winner ? 'lost' : 'drawn', good = (c.state.over ?? went) === 'won';
   return { ...battleResult(c, went), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
 }
 

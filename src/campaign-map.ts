@@ -8,6 +8,7 @@ import { approach } from './curves.ts';
 import { FULL_TURN, QUARTER_TURN, angleOf, turned, type Radians } from './angles.ts';
 import { hexCentre, hexesOf, sameHex, type Hex } from './hex.ts';
 import { factOf, guardsOf } from './campaign-words.ts';
+import { cardOf, questsOf } from './quests.ts';
 import { EMPTY_SPACE, NEBULA_KINDS, SKY_H, SKY_W, type SkySpec } from './skygen.ts';
 import { runBands } from './texture-jobs.ts';
 import { skyPalettes } from './views/sky.ts';
@@ -242,6 +243,14 @@ export class MapPainter {
       if (c.isSeen(place)) this.paintPlace(g, place, spot);
       else if (c.isNoticed(place)) write(g, '?', x, y + s * 0.28, s * 0.85, GOODS, true);
     }
+    for (const q of questsOf(c)) {
+      const { x, y, hex: s } = at(q.at), place = c.placeAt(q.at);
+      if (q.lent) continue;
+      onMap(g, at(q.at), () => { g.beginPath(); g.arc(0, 0, s * 0.6, 0, FULL_TURN); g.strokeStyle = GOODS; g.lineWidth = 2; g.setLineDash([s * 0.2, s * 0.14]); g.stroke(); g.setLineDash([]); });
+      if (sameHex(q.at, state.ark) || (place && c.isSeen(place))) continue; // (which has a name there itself)
+      if (!place || !c.isNoticed(place)) write(g, '!', x, y + s * 0.26, s * 0.85, GOODS, true); // (or it has a '?')
+      write(g, cardOf(c, q.id).name, x, y + s * 0.84, s * 0.3, GOODS, false, s * 1.75);
+    }
     const home = at(state.flagship);
     shadow(g, home, 0.6);
     picture(g, view.portraits.ship(c.flagship), home.x, home.y - home.hex * HOVER, home.hex * 1.6, -QUARTER_TURN);
@@ -316,6 +325,7 @@ export class MapPainter {
     if (kind.look === 'planet') picture(g, portraits.planet(game, own, kind.planet), x, y, s * 1.35);
     else if (kind.look === 'mine') for (const [k, dx, dy, big] of [[0, -0.3, -0.05, 0.72], [1, 0.32, 0.14, 0.6], [2, 0.1, -0.42, 0.42]] as const) picture(g, portraits.rock(own + k), x + dx * s, y + dy * s, big * s, own + k);
     else if (kind.look === 'station') station(g, x, y, s * 0.62);
+    else if (kind.look === 'call') beacon(g, x, y, s * 0.6);
     else if (kind.look === 'derelict') { g.globalAlpha *= 0.6; picture(g, ship(wreck), x, y, s * 1.2, own); }
     else if (kind.look === 'wrecks') for (const [k, dx, dy] of [[0, -0.32, -0.12], [1, 0.3, 0.2], [2, 0.12, -0.36]] as const) { g.globalAlpha = here ? 0.35 : 0.6; picture(g, ship(c.rules.dominion[(own + k) % Math.max(1, c.rules.dominion.length)]), x + dx * s, y + dy * s, s * 0.62, own + k * 2); }
     else guardsOf(c, place).slice(0, 2).forEach((id, k) => picture(g, ship(id), x + (k ? 0.34 : -0.26) * s, y + (k ? 0.18 : -0.12) * s, s * (k ? 0.75 : 0.95), -QUARTER_TURN));
@@ -324,6 +334,26 @@ export class MapPainter {
     if (fact) write(g, fact.text, x, y - s * 0.56, s * 0.28, TONES[fact.tone], true);
     write(g, place.name, x, spot.y + s * 0.82, s * 0.3, place.held ? OURS : INK, false, s * 1.75);
   }
+}
+
+/** Somebody who calls for help: a small beacon that sends out rings. `r`: how far they go. */
+function beacon(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  g.save();
+  g.translate(x, y + r * 0.35);
+  g.strokeStyle = GOODS;
+  for (const [k, by] of [0.45, 0.75, 1.05].entries()) {
+    g.globalAlpha *= k ? 0.7 : 1;
+    g.lineWidth = r * 0.09;
+    for (const side of [0, FULL_TURN / 2]) { g.beginPath(); g.arc(0, -r * 0.55, r * by, side - 0.65, side + 0.65); g.stroke(); }
+  }
+  g.globalAlpha = 1;
+  // A tripod with a lamp on it.
+  g.strokeStyle = '#aeb9ca';
+  g.lineWidth = r * 0.1;
+  for (const dx of [-0.36, 0, 0.36]) { g.beginPath(); g.moveTo(0, -r * 0.45); g.lineTo(dx * r, r * 0.42); g.stroke(); }
+  g.fillStyle = '#ffe7b0';
+  g.beginPath(); g.arc(0, -r * 0.55, r * 0.17, 0, FULL_TURN); g.fill();
+  g.restore();
 }
 
 /** A research station: a wheel seen from the side and above, on spokes around a hub, with its lights on. `r`: half its width. */

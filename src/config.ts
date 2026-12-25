@@ -1,6 +1,7 @@
 // Loads every JSON file under config/ and fills in what they leave out, so a mod
 // only has to specify what it changes. Works in the browser (fetch) and in Node (fs).
 
+import { speaksOfShip } from './quests.ts';
 import { deepMerge } from './util.ts';
 import { ABILITY_DEFAULTS, BURST_DEFAULTS, SHIP_DEFAULTS } from './config-defaults.ts';
 import { checkFile, ConfigError, describeProblems, fillIn, problemText, solidColors, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
@@ -157,6 +158,7 @@ const POWER_UP_MULTIPLIERS = ['damageMultiplier', 'regenMultiplier', 'thrustMult
 /** Settings that are fine on their own but not together, which a schema can't say. None stops the game. */
 function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config): Problem[] {
   const { asteroids, centralBody, powerUps, variety } = game;
+  const { list } = campaign.quests;
   const pairs: [file: string, low: string, high: string, range: readonly (number | undefined)[] | undefined][] = [
     ['config/game.json', 'asteroids.minRadius', 'asteroids.maxRadius', [asteroids.minRadius, asteroids.maxRadius]],
     ['config/game.json', 'match.gate.openSeconds', 'match.gate.waitSeconds', [game.match.gate.openSeconds, game.match.gate.waitSeconds]],
@@ -173,6 +175,10 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
       ['config/campaign.json', `places[${i}].where[0]`, `places[${i}].where[1]`, where],
       ...options.map(({ guards }, k): (typeof pairs)[number] => ['config/campaign.json', `places[${i}].options[${k}].guards.score[0]`, `places[${i}].options[${k}].guards.score[1]`, guards?.score]),
     ]),
+    ...list.flatMap(({ score, steps }, i): (typeof pairs) => ([
+      ['score', score],
+      ...steps.flatMap(({ go, fight }, n) => [[`steps[${n}].go.distance`, go?.distance], [`steps[${n}].fight.guards.score`, fight?.guards.score]] as const),
+    ] as const).map(([field, range]) => ['config/campaign.json', `quests.list[${i}].${field}[0]`, `quests.list[${i}].${field}[1]`, range])),
     ...([
       ['asteroids.count', asteroids.count],
       ['asteroids.layouts.belt.radius', asteroids.layouts.belt?.radius],
@@ -202,6 +208,18 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   if (!raiders?.moves || !raiders.options.some((o) => o.guards)) problems.push({ where: 'config/campaign.json: raids.by', message: `is "${by}", which is not a place with moves and guards, so no raiders come`, harmless: true });
   campaign.improvements.forEach(({ id }, i) => {
     if ((campaign.blueprints.upgrades.includes(id) && ids.includes(id)) || campaign.improvements.findIndex((one) => one.id === id) < i) problems.push({ where: `config/campaign.json: improvements[${i}].id`, message: `is "${id}", which another improvement has, and that one is then used for both`, harmless: true });
+  });
+  list.forEach((card, i) => {
+    const { id, ship, steps } = card;
+    const say = (where: string, message: string) => problems.push({ where: `config/campaign.json: quests.list[${i}].${where}`, message, harmless: true });
+    const first = list.findIndex((q) => q.id === id);
+    if (first < i) say('id', `is the same as quests.list[${first}].id, which is then used for both`);
+    if (ship !== undefined && ship !== 'new' && ship !== 'lost' && !ships.some((s) => s.id === ship)) say('ship', `is "${ship}", which is not a ship in the ship list, so the quest never comes up`);
+    if (ship === undefined && speaksOfShip(card)) say('ship', 'is missing, but the quest speaks of one, so it never comes up');
+    steps.forEach((step, n) => {
+      if ([step.go, step.fight, step.lend, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, fight, lend and choose, so the quest never comes up');
+      if (step.choose && n < steps.length - 1) say(`steps[${n}].choose`, 'ends the quest, so the steps after it are never played');
+    });
   });
   const { ark, start, dominion, flagship } = campaign;
   const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship]];
