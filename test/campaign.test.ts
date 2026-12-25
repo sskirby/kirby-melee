@@ -477,6 +477,7 @@ test('ships in the way of a quest don\'t keep the ark from its own battle after 
   const at = { row: 4, col: 3 }, c = galaxy([at], { quests: [{ id: 'last-duel', ship: 'kharr_raptor', step: 0, at, until: 1 }] });
   assert.equal(c.move(at), true);
   c.settle([[8, 12], [0]]);
+  assert.equal(c.movesLeft, 0, 'it goes no further');
   assert.equal(c.fightFor(c.state.quests![0]), true);
 });
 
@@ -500,7 +501,7 @@ test('an ark that loses a battle doesn\'t fall back onto ships that have come th
     const c = galaxy([{ row: 4, col: 2 }, { kind: 'mine', row: 5, col: 2 }], { ark: { row: 5, col: 2 }, from: { row: 4, col: 2 } });
     assert.equal(c.act(0), 'battle');
     c.settle([crew, [5]]);
-    assert.ok(!c.foesAt(c.state.ark) && hexDistance(c.state.ark, { row: 5, col: 2 }) === 1);
+    assert.deepEqual([!!c.foesAt(c.state.ark), hexDistance(c.state.ark, { row: 4, col: 2 }), hexDistance(c.state.ark, { row: 5, col: 2 }), c.state.from], [false, 1, 2, c.state.ark]);
   }
 });
 

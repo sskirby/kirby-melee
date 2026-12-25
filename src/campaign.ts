@@ -359,8 +359,10 @@ export class Campaign {
 
   /** How many hexes the ark can still go this turn. */
   get movesLeft(): number {
-    return !this.free || this.hunted || this.state.acted || this.state.stuck ? 0 : Math.max(0, this.ark.moves + (this.state.swung ?? 0) - this.state.moved);
+    return !this.free || this.hunted || this.state.acted || this.state.stuck ? 0 : this.movesUnused;
   }
+  /** The same, whatever else may keep it where it is. */
+  private get movesUnused(): number { return Math.max(0, this.ark.moves + (this.state.swung ?? 0) - this.state.moved); }
 
   /** Ships of the Dominion that are at this hex now: some that go about, or the flagship. The ark doesn't get past them without a battle. */
   foesAt(at: Hex): Place | 'flagship' | undefined { return sameHex(at, this.state.flagship) ? 'flagship' : this.patrols.find((p) => sameHex(p, at)); }
@@ -748,8 +750,11 @@ export class Campaign {
     }
     // (The scans first: what the place gives may be for a ship that they make a blueprint of, or another than that.)
     const learnt = this.scan(beaten), gained = this.gain(place, option, guards);
-    // (Ships that were in the way of a quest don't keep the ark from it.)
-    if (this.kindOf(place).moves && questsHere(this).length) state.acted = false;
+    // (Ships that were in the way of a quest's own battle don't keep the ark from it. It goes no further all the same.)
+    if (this.kindOf(place).moves && questsHere(this).some((q) => stepOf(this, q).fight)) {
+      state.moved += this.movesUnused;
+      state.acted = false;
+    }
     return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...this.scanned(beaten) }, gained)!;
   }
 
@@ -836,9 +841,11 @@ export class Campaign {
   }
 
   private fallBack(): Outcome | null {
-    const { from } = this.state;
-    if (this.foesAt(from)) return this.getAway(from); // (they have come there since)
-    this.state.ark = from;
+    const { state } = this, { from, ark } = state;
+    // (If others have come there since, to the nearest free hex, away from those it lost to.)
+    const back = this.foesAt(from) && this.freeHexes.sort((a, b) => hexDistance(a, from) - hexDistance(b, from) || hexDistance(b, ark) - hexDistance(a, ark))[0];
+    if (back) state.from = back;
+    state.ark = state.from;
     return this.look();
   }
 
