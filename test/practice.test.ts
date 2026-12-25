@@ -14,13 +14,17 @@ const pilots = ({ game }: BareGame) => game.picks.map((p) => (p.target ? 'target
 const lit = (p: BareGame) => [...p.html('data-player="1"').matchAll(/<button[^>]*aria-pressed="true"[^>]*>(Human|Computer|Target)</g)].map((m) => m[1]);
 const flown = ({ game }: BareGame) => game.world!.ships[0].cfg.id;
 
-/** The range, with these ships. */
-async function onTheRange(ship = 'red_marlin', target = 'iron_swarm', open?: Parameters<typeof openGame>[0]) {
+/** The range, with these ships, on a field picked by chance unless there is a seed. */
+async function onTheRange(ship = 'red_marlin', target = 'iron_swarm', open?: Parameters<typeof openGame>[0], seed?: number) {
   const p = await openGame(open), { game } = p;
   game.choose(0, ship);
   game.choose(1, target);
   game.setTarget();
-  p.press('Enter');
+  if (seed === undefined) p.press('Enter');
+  else {
+    game.startMatch({ seed });
+    p.tick(); // (a heading is only put in its usual range by a step)
+  }
   assert.deepEqual([game.state, game.practice], ['playing', true]);
   return p;
 }
@@ -123,7 +127,8 @@ test('the target is remembered between visits, but not one for the computer to f
 });
 
 test('the target presses nothing, and whoever is lost comes back: no result ever comes up', async () => {
-  const p = await onTheRange(), { game } = p;
+  // (a set field: on some, the drifting target is lost on its own too, and is one gate ahead)
+  const p = await onTheRange(undefined, undefined, undefined, 5), { game } = p;
   for (const key of ['ArrowUp', 'ArrowLeft', 'Period', 'Slash']) p.down(key); // (player 2's keys fly nobody)
   const world = game.world!, angle = world.ships[1].angle;
   p.tick(120);
