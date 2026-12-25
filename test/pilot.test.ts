@@ -1076,6 +1076,22 @@ test('the computer pilot knows when a nova that waits for its owner to get clear
   assert.ok(new AIPilot(w, s).flightTime({ ...nova, fuse: true }, t) > new AIPilot(w, s).flightTime(nova, t) + 0.5, 'a timer takes no notice of the trigger');
 });
 
+test('the forecast that a nova will trip on the enemy knows the central body and the time it takes to arm', () => {
+  const { w, s, t } = duel('nova_ascendant', 'dominion_wedge', { rules: weightless }), { r } = w.centralBody;
+  const nova = ability(s.cfg, 'secondary', 'projectile'), trips = (ab = nova) => new AIPilot(w, s).willTrip(ab, t);
+  /** We are to the left of the central body, this high, and the enemy is beyond it, 150 higher. */
+  const across = (y: number) => { Object.assign(s, { x: -r - 150, y }); Object.assign(t, { x: s.x + 450, y: y + 150 }); };
+  across(r + 60);
+  assert.equal(trips(), true, 'over the central body');
+  across(0);
+  assert.equal(trips(), false, 'into it');
+  // One that need not wait for us, and ends before or after it is armed.
+  const { hurtsOwner: _, ...explode } = nova.explode!, quick = { ...nova, lifetime: 0.24, explode };
+  Object.assign(s, { x: 0, y: 1000 }); Object.assign(t, { x: 200, y: 1000 });
+  assert.equal(trips(quick), false, 'gone before it is armed');
+  assert.equal(trips({ ...quick, lifetime: 0.5 }), true);
+});
+
 test('the computer brawler reverses course when rushing into a close enemy, not when drawing away', () => {
   const { w, s, t } = duel('starwing_brawler', 'iron_swarm');
   const pilot = new AIPilot(w, s);
