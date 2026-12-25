@@ -404,7 +404,7 @@ campaign has a new map. It is saved in the browser after every step, and goes on
   You can have two at a time, and each has to be done within a few turns. Its hex is marked **!** on the map.
 - **Battles** are flown by the first three ships of your fleet against up to three of the Dominion's, or your crew flies them if you prefer. You fly the first
   ship. The rest of the fleet comes in as ships are lost. A ship that is lost is gone, and crew stays lost until you send more from the ark.
-  A battle that you leave halfway begins again.
+  One that you fly counts down 3, 2, 1, Go! first (`countdown` in `config/campaign.json`). A battle that you leave halfway begins again.
 - **The Dominion moves too.** Its patrols go one hex a turn. Where the map is uncovered you see them, and dots show where they are headed. With more alarm, raiders
   set out to take back places you hold, and later the patrols come for the ark. If they catch it, you have to fight them. Meet raiders on their way, or be at the place with your fleet.
 - **The flagship** waits at the far side with far more crew and energy than any other ship. Some planets weaken it once they are free. Whatever you do raises the

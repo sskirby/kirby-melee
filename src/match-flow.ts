@@ -1277,7 +1277,7 @@ export abstract class MatchFlow {
 
   /**
    * The player does something on the map: `what` is any of the campaign's own methods (src/campaign.ts), such as
-   * `(c) => c.move(hex)`. If a battle comes of it, that begins at once, and `crewFlies` says who flies it.
+   * `(c) => c.move(hex)`. If a battle comes of it, that comes up at once, and `crewFlies` says who flies it.
    */
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
     const { campaign } = this;
@@ -1427,7 +1427,12 @@ export abstract class MatchFlow {
       this.holdSound();
       this.setOverlay('pause');
     }
-    else if (this.state === 'paused') { this.state = 'playing'; this.holdSound(); this.setOverlay(null); }
+    else if (this.state === 'paused') {
+      if (this.startsIn > 0) this.startsIn = this.config.campaign.countdown; // all of it again: the fingers have left the keys
+      this.state = 'playing';
+      this.holdSound();
+      this.setOverlay(null);
+    }
   }
 
   /** End the match early and go back to the picker (online: leave the game). */

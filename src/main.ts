@@ -916,7 +916,7 @@ export class Game extends MatchFlow {
 
   frame(now: number): void {
     if (this.played && now - this.last < UP_WITHIN_MS) this.isUp();
-    if (this.matchStats && this.fighting) this.matchStats.frame(now - this.last);
+    if (this.matchStats && this.fighting && this.startsIn <= 0) this.matchStats.frame(now - this.last);
     const passed = (now - this.last) / 1000, dt = Math.min(0.1, passed);
     if (this.online) this.online.asleep += passed - dt;
     this.last = now;

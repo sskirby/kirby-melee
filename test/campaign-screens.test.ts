@@ -99,7 +99,7 @@ test('a battle that the player flies counts down from 3 with everything standing
   assert.ok(!p.shows('countdown'), 'not over the pause menu');
   p.tick(300);
   p.press('Escape');
-  assert.equal(p.text('countdown'), '2', 'it goes on where it was');
+  assert.equal(p.text('countdown'), '3', 'it begins again: the fingers have left the keys');
   assert.equal(world.time, 0);
   p.game.quitMatch();
   const demo = p.game.world!, before = demo.time;
@@ -115,6 +115,30 @@ test('a battle that the player flies counts down from 3 with everything standing
   p.game.setMode('duel');
   p.game.startMatch();
   assert.ok(!p.shows('countdown'), 'nor in a duel');
+});
+
+test('the countdown lasts as long as the config says, and is no part of the play that is reported', async (t) => {
+  Object.assign(globalThis, { requestAnimationFrame: () => 0 });
+  t.after(() => { Reflect.deleteProperty(globalThis, 'requestAnimationFrame'); });
+  const start = async (countdown: number) => {
+    const p = await openGame({ tweaks: { 'config/campaign.json': { countdown } } });
+    p.game.setMode('campaign');
+    p.game.newCampaign(7);
+    p.game.campaign!.state.alarm = p.game.campaign!.rules.alarm.max;
+    p.game.onMap((x) => x.attackFlagship(), false);
+    return p;
+  };
+  const p = await start(2);
+  assert.equal(p.text('countdown'), '2');
+  const frames = (n: number) => { for (let i = 0; i < n; i++) { p.game.frame(p.game.last + 1000 / 60); p.tick(); } };
+  frames(60);
+  assert.equal(p.game.matchStats!.frames, 0);
+  frames(90);
+  assert.ok(p.game.matchStats!.frames >= 29 && p.game.matchStats!.frames <= 31);
+  const none = await start(0);
+  assert.ok(!none.shows('countdown'), '0: none');
+  none.tick(2);
+  assert.ok(none.game.world!.time > 0);
 });
 
 test('the keys move over the map, and Space goes there', async () => {

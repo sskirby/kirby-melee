@@ -158,7 +158,7 @@ export function App({ g }: GameProps) {
 function StartCountdown({ text }: { text: string }) {
   return (
     <div id="countdown" aria-hidden className="pointer-events-none absolute inset-x-0 top-[22%] text-center">
-      <span key={text} className="inline-block text-6xl font-bold text-gold text-shadow-lg motion-safe:animate-count phone:text-5xl">{text}</span>
+      <span key={text} className="inline-block text-[min(120px,12vw)] font-bold text-gold text-shadow-lg motion-safe:animate-count phone:text-5xl">{text}</span>
     </div>);
 }
 

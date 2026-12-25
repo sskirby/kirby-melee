@@ -68,7 +68,6 @@
   --text-3xl: 26px;
   --text-4xl: 42px;
   --text-5xl: 54px;
-  --text-6xl: 120px;
 
   --animate-nudge: nudge 1.6s ease-in-out infinite;
   @keyframes nudge { 50% { opacity: 0.55; } }
