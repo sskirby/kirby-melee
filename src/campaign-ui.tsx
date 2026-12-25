@@ -26,13 +26,12 @@ const ShipPicture = ({ g, s, className }: GameProps & { s: ShipConfig; className
 
 // ---------------------------------------------------------------- menu
 
-/** Said when the campaign that is kept can't go on. Tweaks can be undone, a new release can't. */
-const unfit = (g: Game) => `There is a campaign under way that doesn't fit the ships and rules in use now. It stays kept${g.tweaks.saved ? ', and goes on with the tweaks you had then.' : ', but the game has changed since you began it.'}`;
+const UNFIT = 'There is a campaign under way that doesn\'t fit the ships and rules in use now. It stays kept: if your tweaks have changed since, put them back as they were to go on with it. If not, the game itself has changed.';
 
 /** How the campaign that is kept stands, for a screen reader too. */
 export function keptCampaignNews(g: Game): string {
   const c = g.keptCampaign;
-  if (g.campaignUnfit) return unfit(g);
+  if (g.campaignUnfit) return UNFIT;
   if (!c || c.state.over) return 'No campaign is under way.';
   const { turn, fleet, places, metal, crew, alarm } = c.state, held = places.filter((p) => p.held).length;
   return `Turn ${turn}. ${fleet.length} ship${fleet.length === 1 ? '' : 's'}, ${Math.floor(metal)} metal, ${Math.floor(crew)} crew, ${held} place${held === 1 ? '' : 's'} held. Alarm ${Math.floor(alarm)} of ${c.rules.alarm.max}.`;
@@ -53,7 +52,7 @@ export function CampaignPanel({ g }: GameProps) {
             {c.state.fleet.map((f, i) => { const s = g.shipById(f.id)!; return <li key={i} data-tip-ship={s.id} title={s.name} className="cursor-help rounded-md border border-line bg-field p-1"><ShipPicture g={g} s={s} className="block size-14 phone:size-9" /></li>; })}
           </ul>
           <GiveUp g={g} />
-        </>) : g.campaignUnfit ? <><p className="m-0">{unfit(g)}</p><GiveUp g={g} /></> : (
+        </>) : g.campaignUnfit ? <><p className="m-0">{UNFIT}</p><GiveUp g={g} /></> : (
         <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 phone:gap-0.5 phone:text-xs">
           <li>Every campaign has a new map, and takes an hour or so. It is saved after every step, so stop whenever you like.</li>
           <li>You fly the first ship of your fleet{wing > 1 && `, and up to ${wing - 1 === 1 ? 'one more flies' : `${wing - 1} more fly`} with you`}. Crew you lose stays lost until the ark sends more.</li>
@@ -134,7 +133,7 @@ function GalaxyMap({ g, c }: MapProps) {
     <div ref={room} id="map-room" className="flex min-h-0 min-w-0 flex-1 overflow-auto">
       <canvas ref={canvas} id="map" role="img" aria-label="Map of the galaxy" className="m-auto block flex-none cursor-pointer"
               onClick={(e) => {
-                const box = e.currentTarget.getBoundingClientRect(), h = hexAt(c.rules.map, size.current!, e.clientX - box.left, e.clientY - box.top);
+                const box = e.currentTarget.getBoundingClientRect(), h = hexAt(c.rules.map, size.current!, e.clientX - box.left, e.clientY - box.top, c.state.places.filter((p) => c.isSeen(p)));
                 if (h) g.pointAt(h);
               }}
               onDoubleClick={() => { if (c.canMove(g.cursor)) g.onMap((x) => x.move(g.cursor)); }} />

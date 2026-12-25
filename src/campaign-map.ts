@@ -33,6 +33,8 @@ const MARGIN = 0.35, HEADROOM = 0.35;
 const FAR = 0.78, TILT = 0.92;
 /** How far above its hex a thing hovers, in hexes, which its shadow shows. */
 const HOVER = 0.16;
+/** How far above and beside the middle of a hex the fact over its place reaches, and from where up, in hexes. */
+const FACT = { from: 0.45, to: 0.95, beside: 0.6 };
 /** How fast fog goes and the ark flies, as the rate of `approach`. */
 const RATE = 5;
 /** How many rows of pixels the sky is painted in: it is small, and dimmed. */
@@ -74,8 +76,13 @@ function spotOf({ x, y }: { x: number; y: number }, { hex, width, top, across, d
   return { x: width / 2 + (x + Math.sqrt(3) / 2 + MARGIN - across / 2) * scale * hex, y: top + down * scale * deep * FAR * TILT * hex, hex: scale * hex, flat: scale * TILT };
 }
 
-/** The hex at a spot on the map, or null outside it. */
-export function hexAt(map: { width: number; height: number }, size: MapSize, x: number, y: number): Hex | null {
+/** The hex at a spot on the map, or null outside it. `places`: those whose fact is written over them, which stands out over the hexes behind. */
+export function hexAt(map: { width: number; height: number }, size: MapSize, x: number, y: number, places: readonly Hex[] = []): Hex | null {
+  const over = places.find((p) => {
+    const at = placeOf(p, size), up = (at.y - y) / at.hex;
+    return up > FACT.from && up < FACT.to && Math.abs(x - at.x) < FACT.beside * at.hex;
+  });
+  if (over) return { row: over.row, col: over.col };
   // spotOf the other way round
   const { hex, width, top, across, deep } = size, far = (y - top) / (deep * FAR * TILT * hex), down = far / (FAR + (1 - FAR) * far), scale = FAR / (1 - (1 - FAR) * down);
   const flat = { x: (x - width / 2) / (scale * hex) + across / 2 - Math.sqrt(3) / 2 - MARGIN, y: down * deep - 1 - MARGIN };

@@ -258,10 +258,7 @@ test('a campaign that the rules in use don\'t allow stays kept, and the menu say
   const { p } = await campaign(), { game } = p, text = localStorage.getItem(KEPT), own = game.config;
   game.showMenu();
   play(p, { ...own, campaign: { ...own.campaign, map: { ...own.campaign.map, width: 15 } } });
-  assert.match(p.text('campaign-panel'), /doesn't fit the ships and rules in use now\. It stays kept, but the game has changed/);
-  game.tweaks = { ...game.tweaks, saved: 1 };
-  game.render();
-  assert.match(p.text('campaign-panel'), /goes on with the tweaks you had then/);
+  assert.match(p.text('campaign-panel'), /doesn't fit the ships and rules in use now\. It stays kept: if your tweaks have changed since, put them back .* If not, the game itself has changed\./);
   p.tick(60);
   const demo = game.world;
   p.press('Enter');
@@ -339,6 +336,15 @@ test('the map fits its room, and the hex under the pointer is the one drawn ther
     }
     assert.equal(hexAt(map, size, -size.hex, 0), null);
   }
+});
+
+test('a click on the fact over a place is a click on the place, also where it stands out over the hex behind', () => {
+  const map = { width: 14, height: 9 }, size = mapSize(map, { width: 940, height: 620 }), places = [{ row: 0, col: 3 }, { row: 4, col: 6 }, { row: 8, col: 2 }];
+  for (const p of places) {
+    const { x, y, hex } = placeOf(p, size);
+    for (const dx of [-0.5, 0, 0.5]) assert.deepEqual(hexAt(map, size, x + dx * hex, y - 0.8 * hex, places), p);
+  }
+  for (const h of hexesOf(map)) { const { x, y } = placeOf(h, size); assert.deepEqual(hexAt(map, size, x, y, places), h); }
 });
 
 test('the map lies tilted: its far side is smaller and flatter, its rows closer together and level', () => {
