@@ -481,6 +481,13 @@ test('ships in the way of a quest don\'t keep the ark from its own battle after 
   assert.equal(c.fightFor(c.state.quests![0]), true);
 });
 
+test('ships that catch the ark where a quest goes on cost it nothing of the turn', () => {
+  const at = { row: 4, col: 2 }, c = galaxy([{ row: 4, col: 3, goal: at }], { quests: [{ id: 'last-duel', ship: 'kharr_raptor', step: 1, at, until: 9, guards: [] }] });
+  assert.equal((c.endTurn() as DominionNews).caught, true);
+  c.settle([[8, 12], [0]]);
+  assert.equal(c.movesLeft, 2);
+});
+
 test('what came of a quest is told before the battle with the ships that are there', () => {
   const at = { row: 4, col: 3 }, card = shipped.quests.list.find((q) => q.id === 'smugglers-run')!, list = [{ ...card, steps: card.steps.slice(0, 1), gives: { metal: 45 } }];
   const c = galaxy([at], { quests: [{ id: card.id, step: 0, at, until: 9 }] }, { quests: { ...shipped.quests, list } }), came = c.move(at) as Outcome;

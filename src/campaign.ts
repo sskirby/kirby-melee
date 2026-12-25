@@ -751,7 +751,7 @@ export class Campaign {
     // (The scans first: what the place gives may be for a ship that they make a blueprint of, or another than that.)
     const learnt = this.scan(beaten), gained = this.gain(place, option, guards);
     // (Ships that were in the way of a quest's own battle don't keep the ark from it. It goes no further all the same.)
-    if (this.kindOf(place).moves && questsHere(this).some((q) => stepOf(this, q).fight)) {
+    if (state.acted && this.kindOf(place).moves && questsHere(this).some((q) => stepOf(this, q).fight)) {
       state.moved += this.movesUnused;
       state.acted = false;
     }
@@ -843,9 +843,9 @@ export class Campaign {
   private fallBack(): Outcome | null {
     const { state } = this, { from, ark } = state;
     // (If others have come there since, to the nearest free hex, away from those it lost to.)
-    const back = this.foesAt(from) && this.freeHexes.sort((a, b) => hexDistance(a, from) - hexDistance(b, from) || hexDistance(b, ark) - hexDistance(a, ark))[0];
-    if (back) state.from = back;
-    state.ark = state.from;
+    const back = !this.foesAt(from) ? from : this.freeHexes.sort((a, b) => hexDistance(a, from) - hexDistance(b, from) || hexDistance(b, ark) - hexDistance(a, ark))[0];
+    state.ark = back ?? ark;
+    state.from = state.ark;
     return this.look();
   }
 
