@@ -67,6 +67,14 @@ const arkBomb = (gap: number, left: number, vy = 0): Setup => ({ w, s, t }) => {
   spawnProjectile(w, t, { x: s.x, y: s.y + s.r + gap, angle: radians(0), speed: 0, vx: s.vx, vy: s.vy + vy, ab: bomb, ability: bomb }).age = bomb.lifetime - left;
   t.energy = 0;
 };
+/** We are just above the central body, and such a bomb beside us, with most of its fuse left, is about to fly into it from this far above it. */
+const bombLanding = (above: number): Setup => (scene) => {
+  const { w, s } = scene, bodyR = w.centralBody.r;
+  Object.assign(s, { x: 0, y: bodyR + s.r + 40, vx: 0, vy: 0 });
+  arkBomb(20, 2)(scene);
+  const bomb = w.projectiles.at(-1)!;
+  Object.assign(bomb, { x: 0, y: bodyR + bomb.r + above, vy: -100 });
+};
 /** Falling at the central body from just above it, our nose `degreesOff` from straight away from it. */
 const falling = (degreesOff: number): Setup => ({ w, s }) => {
   Object.assign(s, { x: 0, y: w.centralBody.r + s.r + 30, vy: -100, angle: fromDegrees(90 + degreesOff) });
@@ -176,6 +184,7 @@ const rows: Row[] = [
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a bomb drifting level with it just before its fuse runs out', press: arkBomb(20, 0.2), leave: arkBomb(20, 1) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield early against a bomb on a timer that it is closing on', press: arkBomb(20, 0.2, -100), leave: arkBomb(20, 2.4, -100) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a bomb whose blast will not reach it', press: arkBomb(80, 0.2), leave: arkBomb(110, 0.2) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a bomb about to go off on the central body, before its fuse runs out', press: bombLanding(20), leave: bombLanding(60) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam the enemy has no energy for', press: beamBears(180), leave: both(beamBears(180), ({ t }) => { t.energy = 1; }) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam that has just fired, though the enemy\'s other ability is ready', press: beamBears(180), leave: both(beamBears(180), ({ t }) => { t.cd.primary = 0.3; }) },
