@@ -148,7 +148,7 @@ export function HoldButton({ g, action, hotkey, className, children, ...props }:
     pressedBy.current = finger;
     // Let go anywhere: the button may be gone by then, when the next duel starts under it.
     const until = new AbortController(), { signal } = until;
-    const release = () => { until.abort(); g.releaseButton(); };
+    const release = () => { until.abort(); g.releaseButton(action); };
     for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (e) => { if (e.pointerId === finger) release(); }, { signal }); // (not a thumb still resting from the fight)
     window.addEventListener('blur', release, { signal });
     window.addEventListener('keyup', (e) => { if (isPress(e)) release(); }, { signal });
@@ -156,7 +156,7 @@ export function HoldButton({ g, action, hotkey, className, children, ...props }:
   return (
     <Button {...props} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
             style={filled ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled}%, transparent ${filled}%)` } : undefined}
-            onPointerDown={(e) => { if (!e.button) { letSlide(e); start(e.pointerId); } }} onPointerLeave={(e) => { if (e.pointerId === pressedBy.current) g.releaseButton(); /* not a mouse resting where a key's button was */ }} onBlur={() => g.releaseButton()}
+            onPointerDown={(e) => { if (!e.button) { letSlide(e); start(e.pointerId); } }} onPointerLeave={(e) => { if (e.pointerId === pressedBy.current) g.releaseButton(action); /* not a mouse resting where a key's button was */ }} onBlur={() => { if (pressedBy.current === undefined) g.releaseButton(action); /* (the mouse takes the focus away as it presses) */ }}
             onKeyDown={(e) => { if (isPress(e) && !e.repeat) start(); }} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */}>
       {children}
       {/* On a touch screen the bar says it. */}

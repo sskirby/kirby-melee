@@ -701,15 +701,20 @@ export class Campaign {
   }
 
   canBuild(id: string): boolean {
-    const { fleet, blueprints, metal, crew } = this.state;
+    const { fleet, blueprints, metal } = this.state;
     if (!this.free || fleet.length >= this.rules.ark.docks || !blueprints.includes(id)) return false;
-    return metal >= this.costOf(id).metal && crew >= 1;
+    return metal >= this.costOf(id).metal && this.crewFor(id).aboard > 0;
   }
 
-  /** How many people go into building a ship now, and how many it then flies with: where the ark has too few for a full crew, all of them, and as large a part of its crew. */
+  /**
+   * How many people go into building a ship now, and how many it then flies with. Where the ark has too few for a full crew, all
+   * of them go. If the blueprint takes fewer than fly with it, they count for as many more, and if it takes more, those come first.
+   */
   crewFor(id: string): { sent: number; aboard: number } {
-    const needs = this.costOf(id).crew, all = this.builtOf(id).crew, has = Math.floor(this.state.crew);
-    return has >= needs ? { sent: needs, aboard: all } : { sent: has, aboard: Math.max(1, Math.floor((all * has) / needs)) };
+    const needs = this.costOf(id).crew, all = this.builtOf(id).crew, has = this.state.crew;
+    if (has >= needs) return { sent: needs, aboard: all };
+    const flying = Math.max(0, has - Math.max(0, needs - all));
+    return { sent: has, aboard: Math.max(flying, Math.floor((all * flying) / Math.min(needs, all))) };
   }
 
   build(id: string): boolean {

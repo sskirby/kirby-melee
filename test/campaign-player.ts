@@ -48,7 +48,7 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
     }
     c.fillAll();
     for (;;) {
-      const best = state.blueprints.filter((id) => c.canBuild(id)).sort((a, b) => c.costOf(b).metal - c.costOf(a).metal)[0];
+      const best = state.blueprints.filter((id) => c.canBuild(id) && state.crew >= c.costOf(id).crew).sort((a, b) => c.costOf(b).metal - c.costOf(a).metal)[0];
       if (!best) return;
       c.build(best);
     }

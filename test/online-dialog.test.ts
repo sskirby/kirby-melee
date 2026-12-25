@@ -500,7 +500,7 @@ for (const how of ['by button', 'by holding Esc']) test(`between two duels a hos
   if (how === 'by button') {
     game.holdButton('stopWaiting');
     play(p, 0.5);
-    game.releaseButton(); // too early
+    game.releaseButton('stopWaiting'); // too early
     play(p, 1.5);
     assert.deepEqual([game.state, game.overlay], ['between', 'between']);
     game.holdButton('stopWaiting');

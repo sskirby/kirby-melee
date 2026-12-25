@@ -328,6 +328,21 @@ test('a ship can be built with less than a full crew, and gets the rest later', 
   assert.equal(built().crew, 1);
 });
 
+test('with other rules too, a ship built short is never cheaper to fill up, and holds no more than its crew', () => {
+  /** What a ship with this crew takes and gets from an ark with so many people, if building takes `times` as many. */
+  const build = (crew: number, has: number, times = 1) => {
+    const own = rules(), c = Campaign.start({ ...own, improvements: own.improvements.map((i) => ({ ...i, build: { metal: 1, crew: times } })) }, ships.map((s) => (s === swarm ? { ...s, crew } : s)), 1);
+    Object.assign(c.state, { crew: has, metal: 1000, improved: times === 1 ? {} : { iron_swarm: ['automation'] } });
+    return c.build('iron_swarm') ? [c.state.fleet.at(-1)!.crew, c.state.crew] : null;
+  };
+  assert.deepEqual(build(7.5, 7.5), [7.5, 0]);
+  assert.deepEqual(build(3.3, 3), [3, 0]);
+  assert.deepEqual(build(0.5, 0.9)?.[0], 0.5);
+  assert.deepEqual(build(8, 24, 3), [8, 0]);
+  assert.deepEqual(build(8, 20, 3), [4, 0], 'the 16 that it takes on top come first');
+  assert.equal(build(8, 16, 3), null);
+});
+
 test('the ark crews a ship that has lost some, as far as its people go, and any ship can lead', () => {
   const c = Campaign.start(rules(), ships, 1), [first, second] = c.state.fleet;
   second.crew = 2;

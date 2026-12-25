@@ -764,7 +764,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `improvements[].description` | What the player reads about it. |
 | `improvements[].build` | What it takes to build a ship is multiplied by this. |
 | `improvements[].build.metal` | The metal. |
-| `improvements[].build.crew` | The crew. The ship still has all of its own. |
+| `improvements[].build.crew` | The crew. The ship still flies with all of its own, or with as large a part as the ark has people for. |
 | `improvements[].room` | How much of a blueprint's room it takes: other improvements take 1. |
 | `quests` | Short jobs for the ark, which calls on the map lead to (places[].options[].quest). |
 | `quests.carried` | How many the player can have at once. |
