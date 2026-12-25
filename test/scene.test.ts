@@ -262,7 +262,7 @@ test('a flak shell is drawn at half the size it hits at, one that a mod makes lo
 });
 
 /** Each ship's start ring after `seconds` of a fresh duel: whether it shows, how far through it is, and the plain ring it ends on. */
-function startRings(k: Game, seconds: number, setup: () => void = () => {}, humans = [false, false]) {
+function startRings(k: Game, seconds: number, setup: () => void = () => {}, humans = [true, true]) {
   k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans, seed: 5 });
   k.setRendering(true);
   setup();
@@ -302,7 +302,20 @@ test('the start ring follows its setting, needs the player rings, and hides a cl
   assert.deepEqual(shown(startRings(k, 0.1, () => { render.showPlayerRings = true; k.world!.ships[0].cloak = 5; })), [false, true], 'a cloaked ship is not given away');
 });
 
-test('in a battle of a campaign only the ship that the player flies is pointed out, or all of them if the crew flies', async () => {
+test('the start ring is on the ships that people fly, not on the computer\'s or a target, nor in the menu\'s demo', async () => {
+  const { game: k } = await openGame(), of = (...humans: boolean[]) => shown(startRings(k, 0.1, undefined, humans));
+  const ringed = () => { k.setRendering(true); play(k, 6); return k.world!.ships.map((s) => !!k.renderer.shipView(s.id)!.highlight); };
+  assert.deepEqual(ringed(), [false, false], 'the demo');
+  assert.deepEqual([of(true, false), of(false, true), of(false, false)], [[true, null], [null, true], [null, null]]);
+  k.quitMatch();
+  k.setHuman(0, true);
+  k.setTarget();
+  k.startMatch();
+  assert.ok(k.practice);
+  assert.deepEqual(ringed(), [true, false], 'a target to practise on');
+});
+
+test('in a battle of a campaign only the ship that the player flies has a start ring, and none if the crew flies', async () => {
   const { game: k } = await openGame();
   k.setMode('campaign');
   /** Which ships of the flagship's battle have a start ring to be seen. */
@@ -320,9 +333,9 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
   assert.deepEqual(k.world!.ships.map((s) => !!k.renderer.shipView(s.id)!.highlight), [true, false, false, false, false, false]);
   k.quitMatch();
   k.setMode('campaign');
-  assert.deepEqual(pointedOut(true), [true, true, true, true, true, true]);
+  assert.deepEqual(pointedOut(true), Array(6).fill(false));
   k.quitMatch();
-  assert.deepEqual(shown(startRings(k, 0.1, undefined, [true, false])), [true, true], 'and both in a duel against the computer after it');
+  assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'and both in a duel of two people after it');
 });
 
 test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {

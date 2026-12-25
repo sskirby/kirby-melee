@@ -1149,10 +1149,13 @@ test('two shots that can be shot down take each other out', () => {
   assert.deepEqual([a.alive, b.alive], [false, false]);
 });
 
+/** A Teardrop whose needles pierce but can't be shot down, which only a mod has. */
+const unstopped = withAbility('teardrop_probe', 'primary', { stoppedByShots: false });
+
 test('a shot that shoots down a missile or a mine is used up, unless it pierces or is flak', () => {
   /** Puts player 1's shot in the middle of two of player 2's, and says what is left. */
-  const meet = (id: string, slot: Slot, foe: string, foeSlot: Slot, first = true) => {
-    const { w, s, t } = duel(id, foe, { rules: weightless });
+  const meet = (id: string, slot: Slot, foe: string, foeSlot: Slot, first = true, aCfg = byId(id)) => {
+    const { w, s, t } = duel(id, foe, { aCfg, rules: weightless });
     const fire = [() => w.useAbility(s, slot), () => { w.useAbility(t, foeSlot); t.cd[foeSlot] = 0; w.useAbility(t, foeSlot); }];
     for (const f of first ? fire : fire.reverse()) f();
     for (const p of w.projectiles) Object.assign(p, { x: 0, y: 900 });
@@ -1168,10 +1171,54 @@ test('a shot that shoots down a missile or a mine is used up, unless it pierces 
   }
   const mine = meet('talon_interceptor', 'primary', 'mire_leech', 'secondary');
   assert.deepEqual([mine.shot.alive, mine.left], [false, 1], 'and at the first mine');
-  for (const id of ['teardrop_probe', 'torch_corvette']) {
-    const through = meet(id, 'primary', 'talon_interceptor', 'secondary');
-    assert.deepEqual([through.shot.alive, through.left], [true, 0], `${id} flies on`);
+  const flak = meet('torch_corvette', 'primary', 'talon_interceptor', 'secondary');
+  assert.deepEqual([flak.shot.alive, flak.left], [true, 0], 'flak flies on');
+  const piercing = meet('teardrop_probe', 'primary', 'talon_interceptor', 'secondary', true, unstopped);
+  assert.deepEqual([piercing.shot.alive, piercing.left], [true, 0], 'and so does a piercing shot');
+});
+
+test('fast shots that fly at each other never skip past one another between two steps', () => {
+  for (const id of ['teardrop_probe', 'talon_interceptor']) for (const beside of [0, 5]) for (let start = 0; start < 20; start++) {
+    const { w, s, t } = duel('teardrop_probe', id, { rules: weightless });
+    w.useAbility(s, 'primary');
+    w.useAbility(t, 'primary');
+    const needle = w.projectiles.find((p) => p.owner === s)!, shot = w.projectiles.find((p) => p.owner === t)!;
+    w.projectiles = [needle, shot];
+    Object.assign(needle, { x: 0, y: 900, vx: 900, vy: 0 });
+    Object.assign(shot, { x: 200 + start * 0.8, y: 900 + beside, vx: -900, vy: 0 });
+    run(w, 0.2);
+    assert.deepEqual([needle.alive, shot.alive], [false, false], `${id}, ${beside} beside, from ${shot.x}`);
   }
+});
+
+test("the Teardrop's needles and ordinary shots take each other out, but a beam goes through needles unless it aims at them", () => {
+  /** Player 1's shot where player 2's needle is: which are left. */
+  const meet = (id: string, slot: Slot = 'primary', { first = true, aCfg = byId(id) } = {}) => {
+    const { w, s, t } = duel(id, 'teardrop_probe', { aCfg, rules: weightless });
+    const fire = [() => w.useAbility(s, slot), () => w.useAbility(t, 'primary')];
+    for (const f of first ? fire : fire.reverse()) f();
+    const shot = w.projectiles.find((p) => p.owner === s)!, needle = w.projectiles.find((p) => p.owner === t)!;
+    w.projectiles = w.projectiles.filter((p) => p === shot || p === needle); // (some fire several)
+    for (const p of w.projectiles) Object.assign(p, { x: 0, y: 900 });
+    w.collide();
+    return [shot.alive, needle.alive];
+  };
+  for (const first of [true, false]) assert.deepEqual(meet('talon_interceptor', 'primary', { first }), [false, false], 'a bolt');
+  assert.deepEqual(meet('teardrop_probe'), [false, false], 'another needle');
+  assert.deepEqual(meet('talon_interceptor', 'secondary'), [false, false], 'a missile');
+  assert.deepEqual(meet('teardrop_probe', 'primary', { aCfg: unstopped }), [true, false], 'a shot that pierces flies on');
+  assert.deepEqual(meet('torch_corvette'), [true, false], 'and so does flak');
+
+  const { w, s, t } = duel('nova_ascendant', 'teardrop_probe', { rules: weightless });
+  w.useAbility(t, 'primary');
+  const [needle] = w.projectiles;
+  Object.assign(needle, { x: 125, y: 400, vx: 0, vy: 0 });
+  w.step([{}, {}]); // (a beam passes shots fired in the same step)
+  w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+  assert.ok(needle.alive);
+  assert.ok(t.crew < t.cfg.crew, 'the beam hits the ship behind the needle');
+  w.useAbility(s, 'primary');
+  assert.equal(needle.alive, false, 'point defense aims at it');
 });
 
 test('a shot that carries something leaves it where it shoots a missile down', () => {

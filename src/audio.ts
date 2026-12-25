@@ -876,7 +876,7 @@ export class Sound {
     const cues = this.watch.look(world.ships, told); // even while nothing can be heard, or old news would sound once it can
     if (!this.ready) return;
     this.letGo();
-    if (view) this.listener = { x: view.x, halfWidth: Math.max(200, (view.width ?? world.arena.width) / 2), arena: world.arena };
+    if (view) this.listener = { x: view.x, halfWidth: Math.max(200, (view.width || world.arena.width /* a window of no size has no width */) / 2), arena: world.arena };
     for (const { cue, ship } of cues) if (cue !== 'lowCrew' || this.ownSeats.has(ship.player)) this.play(this.cfg.events[cue], ship.x);
     const want = new Set<string>();
     for (const s of world.ships) {

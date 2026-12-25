@@ -150,7 +150,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     vy: sin(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vy ?? 0),
     angle: o.angle, r: ab.radius * (o.size ?? 1), mass: ab.mass ?? 0, damage: (o.damage ?? ab.damage) * (o.mult ?? 1),
     age: 0, lifetime: ab.lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null, drift: ab.drift ?? null,
-    shootable: !!ab.shootable, destroysProjectiles: !!ab.destroysProjectiles,
+    shootable: !!ab.shootable, stoppedByShots: !!ab.stoppedByShots, destroysProjectiles: !!ab.destroysProjectiles,
     triggerRadius: ab.triggerRadius ?? 0, burst: ab.burst ?? null,
     tether: ab.tether ?? null, well: ab.well ?? null,
     speed: o.speed ?? ab.speed ?? 0, mult: o.mult ?? 1,

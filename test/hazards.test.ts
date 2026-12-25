@@ -410,9 +410,10 @@ for (const kind of ['star', 'blackHole'] as const) {
     const { w, s, t } = firing(kind, 'mire_leech', 'talon_interceptor');
     const mine = leave(w, s, 'secondary', 500, 0), missile = leave(w, t, 'secondary', 450, 20);
     const bolt = leave(w, t, 'primary', 550, 0), beside = leave(w, s, 'secondary', -20, 400);
+    const needle = spawnProjectile(w, t, { x: 600, y: 0, angle: radians(0), speed: 0, ab: ability(byId('teardrop_probe'), 'primary', 'projectile') });
     const burnt: SimEvent[] = [];
     for (let i = 0; i < 0.4 / w.dt; i++) { w.step([]); burnt.push(...w.drainEvents().filter((e) => e.type === 'explosion')); }
-    assert.deepEqual([mine.alive, missile.alive, bolt.alive, beside.alive], [false, false, true, true]);
+    assert.deepEqual([mine.alive, missile.alive, bolt.alive, needle.alive, beside.alive], [false, false, true, true, true]);
     assert.deepEqual(burnt.map((e) => e.type === 'explosion' && e.what), ['shot', 'shot'], 'each is seen to burn up');
   });
 

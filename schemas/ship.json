@@ -332,6 +332,9 @@
     "shootable": {
      "type": "boolean"
     },
+    "stoppedByShots": {
+     "type": "boolean"
+    },
     "destroysProjectiles": {
      "type": "boolean"
     },
