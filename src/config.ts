@@ -203,6 +203,18 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   campaign.improvements.forEach(({ id }, i) => {
     if ((campaign.blueprints.upgrades.includes(id) && ids.includes(id)) || campaign.improvements.findIndex((one) => one.id === id) < i) problems.push({ where: `config/campaign.json: improvements[${i}].id`, message: `is "${id}", which another improvement has, and that one is then used for both`, harmless: true });
   });
+  const { list } = campaign.quests;
+  list.forEach(({ id, ship, steps, gives }, i) => {
+    const say = (where: string, message: string) => problems.push({ where: `config/campaign.json: quests.list[${i}].${where}`, message, harmless: true });
+    const first = list.findIndex((q) => q.id === id), gifts = [gives, ...steps.flatMap((s) => s.choose?.map((e) => e.gives))];
+    if (first < i) say('id', `is the same as quests.list[${first}].id, which is then used for both`);
+    if (ship !== undefined && ship !== 'new' && ship !== 'lost' && !ships.some((s) => s.id === ship)) say('ship', `is "${ship}", which is not a ship in the ship list, so the quest never comes up`);
+    if (ship === undefined && (gifts.some((g) => g?.ship || g?.blueprint) || steps.some((s) => s.fight?.ship || s.fight?.fly === 'ship'))) say('ship', 'is missing, but the quest speaks of one, so it never comes up');
+    steps.forEach((step, n) => {
+      if ([step.go, step.fight, step.lend, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, fight, lend and choose, so the quest never comes up');
+      if (step.choose && n < steps.length - 1) say(`steps[${n}].choose`, 'ends the quest, so the steps after it are never played');
+    });
+  });
   const { ark, start, dominion, flagship } = campaign;
   const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship]];
   for (const [where, id] of named) {

@@ -311,6 +311,14 @@ export const MIGRATIONS: Migration[] = [
       ];
     }),
   },
+  {
+    note: 'calls for help on the campaign\'s map lead to quests',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'call') ? places : [...places, {
+      id: 'call', look: 'call', names: ['A call for help', 'A faint call', 'A call in the dark'], count: 3, where: [0.1, 0.85], alarm: 0,
+      fromAfar: 'Somebody is calling, on a channel that the Dominion doesn\'t listen to.', description: 'Nobody is calling any more.',
+      options: [{ name: 'Take it on', quest: true }],
+    }])),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

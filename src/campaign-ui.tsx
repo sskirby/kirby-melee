@@ -6,9 +6,10 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './input.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, outcomeText, scansText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, outcomeText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
+import { cardOf, questsOf, questText, stepOf } from './quests.ts';
 import type { Improvement } from './improvements.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
@@ -74,7 +75,7 @@ export function campaignNews(g: Game): string {
   return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => what === HEADED).map(([, where]) => `${HEADED} ${where}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
 }
 
-const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id)) : '');
+const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id), g.config.campaign.quests.list) : '');
 
 export function CampaignScreen({ g }: GameProps) {
   const c = g.campaign;
@@ -172,6 +173,7 @@ function HexPanel({ g, c }: MapProps) {
         {!c.state.battle && <Button id="map-build" onClick={() => g.showBuildList(true)}>Build ships</Button>}
       </div>
       {said && <p id="map-news" className="m-0 text-gold">{said}</p>}
+      <QuestList g={g} c={c} />
       <FleetList g={g} c={c} />
       <SwitchRow id="who-flies" label="Battles">
         <SwitchButton pressed={!g.crewFlies} onClick={() => g.setCrewFlies(false)}>You fly</SwitchButton>
@@ -179,6 +181,24 @@ function HexPanel({ g, c }: MapProps) {
       </SwitchRow>
       {!g.touchUi && <Hint className="text-xs">{(['left', 'right', 'thrust', 'down'] as const).map((k) => g.config.controls.players[0][k]).filter((k) => k !== undefined).map(keyLabel).join(' ')} move over the map.</Hint>}
     </>);
+}
+
+/** The quests that the player has taken on: what is next, and how long there is for it. Pressing one shows where on the map. */
+function QuestList({ g, c }: MapProps) {
+  const quests = questsOf(c), { turn } = c.state;
+  if (!quests.length) return null;
+  return (
+    <section id="quests" className="flex flex-col gap-1.5">
+      <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your quests, {quests.length} of {c.rules.quests.carried}</h3>
+      {quests.map((q) => {
+        const left = (q.lent ? q.lent.back : q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name;
+        return (
+          <button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(q.at)} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
+            <span className="flex items-baseline justify-between gap-2"><b>{cardOf(c, q.id).name}</b><span className={cx('text-xs whitespace-nowrap phone:text-2xs', !lent && left < 2 ? 'text-error' : 'text-gold')}>{lent ? `Back in ${turnsText(left)}` : left > 0 ? `${turnsText(left)} left` : 'Last turn'}</span></span>
+            <Detail>{lent ? `The ${lent} is away.` : questText(c, q, stepOf(c, q).text)}</Detail>
+          </button>);
+      })}
+    </section>);
 }
 
 /** The fleet: who flies, who waits in reserve, and the crew each ship has left. */
