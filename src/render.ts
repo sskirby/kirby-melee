@@ -133,6 +133,10 @@ export class Renderer {
   revealCloaked: ReadonlySet<number> = new Set();
   /** The players flying from this screen: an ability refused for want of energy shows on their ships. */
   ownSeats: ReadonlySet<number> = new Set();
+  /** The players that people fly (see ViewHost). */
+  people: ReadonlySet<number> = new Set();
+  /** The one of them who is gone, if any (see ViewHost). */
+  wingman: number | null = null;
   /** The players whose ships are pointed out among the others, if any (see ViewHost). */
   pointedOut: ReadonlySet<number> | null = null;
   /** Seconds counted down before the fight (see ViewHost). */
