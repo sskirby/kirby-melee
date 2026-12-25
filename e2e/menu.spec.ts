@@ -56,6 +56,33 @@ test('the Fight button is on screen in short windows, and nothing moves between 
   }
 });
 
+test('switching between modes moves neither the tabs, nor the players\' boxes, nor the buttons under them', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const places = () => page.evaluate(() => {
+    const at = (sel: string) => { const r = document.querySelector(sel)!.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), bottom: Math.round(r.bottom) }; };
+    const players = at('#players'), menu = document.querySelector('#menu')!;
+    return { tabs: at('#mode-tabs'), players: [players.y, players.bottom] /* (some modes have more of them, side by side) */, fight: at('#btn-fight'), last: at('#menu-bar > div > :last-child'), scrolls: menu.scrollHeight - menu.clientHeight };
+  });
+  /** What the words over the boxes stick out of their room by. */
+  const spill = () => page.evaluate(() => document.querySelector('#menu .intro')!.getBoundingClientRect().bottom - document.querySelector('#players')!.getBoundingClientRect().top);
+  const modes = [['duel'], ['team'], ['melee', false], ['melee', true], ['gauntlet'], ['campaign']] as const;
+  for (const who of ['alone', 'by touch', 'online'] as const) {
+    if (who !== 'alone') await page.evaluate((touch) => { window.kirbyMelee.touchUi = touch; }, who === 'by touch');
+    if (who === 'online') await goOnline(page);
+    for (const [width, height] of [[1920, 1080], [1440, 790], [1280, 720], [1010, 900], [1000, 700], [800, 600], [640, 720]]) {
+      await page.setViewportSize({ width, height });
+      let duel: Awaited<ReturnType<typeof places>> | undefined;
+      for (const [mode, twoTeams] of who === 'online' ? modes.slice(0, 4) : modes) {
+        await page.evaluate(([mode, twoTeams]) => { window.kirbyMelee.setMode(mode); if (twoTeams !== undefined) window.kirbyMelee.setTwoTeams(twoTeams); }, [mode, twoTeams] as const);
+        const now = await places(), what = `${mode}${twoTeams ? ' in teams' : ''} ${who} at ${width}x${height}`;
+        expect(now, what).toEqual(duel ??= now);
+        expect(await spill(), `${what}: the words end above the boxes`).toBeLessThanOrEqual(0);
+      }
+    }
+  }
+});
+
 test('online in a short window, the status bar covers neither the Ready button nor the hint', async ({ page }) => {
   await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } });
   await goOnline(page);

@@ -28,7 +28,9 @@ export const coopHelp = (fights: number): string =>
 /** How the daily run differs (src/day.ts). */
 export const DAILY_HELP = 'Everyone flies the same ship today, against the same opponents and with the same upgrades to pick from. Fly it as often as you like: your best run counts.';
 
-/** What the campaign is about (src/campaign.ts). */
+/** What the campaign is about, on the menu, where it has the room of the other modes' words: two lines. */
+export const CAMPAIGN_INTRO = 'Lead an ark ship through a galaxy that the Dominion holds, turn by turn. Build a fleet from the ships you beat, and destroy the flagship before it comes for you. How to play tells you more.';
+/** ...and in full, on the How to play screen (src/campaign.ts). */
 export const CAMPAIGN_HELP = 'Lead an ark ship through a galaxy that the Dominion holds, turn by turn. Find metal and crew, scan the ships you beat until you can build them, improve them, build a fleet, and beat the flagship before it comes for you. Some planets make it weaker once you free them. Metal makes the ark itself better as well, and old shipyards have rare parts for it. Once in each battle that you fly it can help: call it, then pick a repair crate, a volley, or a ship of your reserve early. A ship that wins a few battles is an ace, with a perk of its own. Calls for help lead to quests. Stars, black holes, nebulas, asteroid belts and storms help or hinder the ark, and the Dominion\'s ships use two gates: click one to read how. Probes uncover the map in a straight line. Dots on the map show where its ships are headed.';
 
 /** One subject: a heading and a few short sentences. */
