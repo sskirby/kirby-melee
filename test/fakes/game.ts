@@ -23,6 +23,7 @@ export class FakeGame extends MatchFlow {
     open: (code?: string) => { this.joining = code ?? null; },
     seated() {},
     comeBack: (code: string) => { this.joining = code; },
+    comeBackBehind: (code: string) => { this.joining = code; },
     reopen: (_link: NetLink, _code: string, reason: string, broker: BrokerState) => { this.awaiting = { reason, broker }; },
     cancel() {},
     askReload() {},
@@ -62,7 +63,7 @@ export class FakeGame extends MatchFlow {
   silence(): void {}
   dropInvite(): void {}
   humanInput(_i: number, keys: Input = NO_KEYS): Input { return keys; }
-  opponentJoined(): void { this.notify('Opponent joined!'); }
+  opponentJoined(): void { this.notify(this.online!.joinedNews); }
   toast(text: string): void { this.toastText = text; }
   notify(text: string | null): void {
     if (text === null) this.notices = [];

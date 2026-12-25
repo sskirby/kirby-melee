@@ -124,3 +124,14 @@ test('a game that stops while the config editor is on its way says so at once, a
   await new Promise((r) => setImmediate(r));
   assert.deepEqual([k.editor, k.overlay, editor.edits.current], [editor, 'menu', null]);
 });
+
+test('a frame that began before the game last looked at the clock does no harm to the camera', async () => {
+  // (As the first one often does: the browser gives the time the frame began, and the game's clock starts while it runs.)
+  const { p, k } = await running();
+  k.setRendering(true);
+  loop(p, 1, -5);
+  loop(p, 10);
+  const { x, y, h } = k.renderer.view;
+  assert.ok([x, y, h].every(Number.isFinite), `the camera is at ${x}, ${y}, ${h} high`);
+  assert.deepEqual(reports, []);
+});

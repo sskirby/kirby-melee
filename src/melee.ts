@@ -251,7 +251,7 @@ export class MeleeRoom {
         else this.tell();
         return true;
       case 'ask-mode':
-        if (pick && !this.playing && (msg.mode === 'duel' || msg.mode === 'team')) session.game.setMode(msg.mode);
+        if (pick && !this.playing && (msg.mode === 'duel' || msg.mode === 'team' || msg.mode === 'gauntlet')) session.game.setMode(msg.mode);
         else if (pick && !this.playing && msg.mode === 'melee' && typeof msg.teams === 'boolean') session.game.setTwoTeams(msg.teams);
         return true;
       case 'ask-fleet': if (pick && !this.playing) this.askedForFleet(i, msg); return true;

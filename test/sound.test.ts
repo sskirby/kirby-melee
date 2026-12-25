@@ -411,3 +411,13 @@ test('muting while the slider is held keeps the volume it was dragged to', () =>
   assert.equal(sound.toggleMute(), false);
   assert.equal(sound.volume, 0.25);
 });
+
+test('a sound comes from the side its ship is on, in a window of no size too', () => {
+  const { w, s } = duel('talon_interceptor', 'bastion_carrier');
+  const { sound } = fakeSound({});
+  for (const width of [0, NaN]) {
+    sound.update(w, { x: s.x - 100, width });
+    const pan = sound.pan(s.x);
+    assert.ok(pan > 0 && pan < 1, `${pan} for a width of ${width}`);
+  }
+});

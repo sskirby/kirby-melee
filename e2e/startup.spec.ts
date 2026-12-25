@@ -186,7 +186,7 @@ test.describe('saved tweaks that hang the page', () => {
       if (sessionStorage.getItem('crawled')) return;
       const { requestAnimationFrame } = window;
       let now = performance.now();
-      window.requestAnimationFrame = (run) => requestAnimationFrame(() => { run(now += 1500); sessionStorage.setItem('crawled', '1'); });
+      window.requestAnimationFrame = (run) => requestAnimationFrame(() => { run(now = Math.max(now, performance.now()) + 1500); sessionStorage.setItem('crawled', '1'); });
     });
     await start(page, TWEAKS);
     await page.waitForFunction(() => window.kirbyMelee.played > 2, null, { polling: 100 });
