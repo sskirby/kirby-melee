@@ -835,25 +835,35 @@ export class Campaign {
   /** The ships that start in the next battle. */
   get wing(): ShipConfig[] { return this.state.fleet.slice(0, this.rules.wing).map((s) => this.builtAs(s)); }
 
-  /** What building a ship takes: metal for its balance score, and a full crew. */
+  /** What building a ship takes: metal for its balance score, and a full crew, or as much of it as there is (`crewFor`). */
   costOf(id: string): Required<CampaignGoods> {
     const { score, crew } = this.builtOf(id), takes = this.improvementsOf(id).flatMap(({ build }) => build ?? []);
     return { metal: Math.ceil(takes.reduce((n, by) => n * by.metal, score)), crew: takes.length ? Math.ceil(takes.reduce((n, by) => n * by.crew, crew)) : crew };
   }
 
   canBuild(id: string): boolean {
-    const { fleet, blueprints, metal, crew } = this.state;
+    const { fleet, blueprints, metal } = this.state;
     if (!this.free || fleet.length >= this.ark.docks || !blueprints.includes(id)) return false;
-    const cost = this.costOf(id);
-    return metal >= cost.metal && crew >= cost.crew;
+    return metal >= this.costOf(id).metal && this.crewFor(id).aboard > 0;
+  }
+
+  /**
+   * How many people go into building a ship now, and how many it then flies with. Where the ark has too few for a full crew, all
+   * of them go. If the blueprint takes fewer than fly with it, they count for as many more, and if it takes more, those come first.
+   */
+  crewFor(id: string): { sent: number; aboard: number } {
+    const needs = this.costOf(id).crew, all = this.builtOf(id).crew, has = this.state.crew;
+    if (has >= needs) return { sent: needs, aboard: all };
+    const flying = Math.max(0, has - Math.max(0, needs - all));
+    return { sent: has, aboard: Math.max(flying, Math.floor((all * flying) / Math.min(needs, all))) };
   }
 
   build(id: string): boolean {
     if (!this.canBuild(id)) return false;
-    const { state } = this, cost = this.costOf(id);
-    state.metal -= cost.metal;
-    state.crew -= cost.crew;
-    state.fleet.push({ id, crew: this.builtOf(id).crew });
+    const { state } = this, { sent, aboard } = this.crewFor(id);
+    state.metal -= this.costOf(id).metal;
+    state.crew -= sent;
+    state.fleet.push({ id, crew: aboard });
     return true;
   }
 

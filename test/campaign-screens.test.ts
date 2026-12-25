@@ -265,12 +265,54 @@ test('building ships: what each takes, until the docks are full', async () => {
   assert.equal(c.state.fleet.length, 4);
   c.state.metal = 0;
   p.game.render();
-  assert.equal([...p.html('id="map-panel"').matchAll(/disabled=""/g)].length, c.state.blueprints.length);
+  assert.equal([...p.html('id="map-panel"').matchAll(/aria-disabled="true"/g)].length, c.state.blueprints.length);
+  Object.assign(c.state, { metal: 500, crew: 5 });
+  p.game.render();
+  assert.match(p.text('map-panel'), /Iron Swarm ?14 ?14 metal, 5 of 8 crew/);
+  c.state.crew = 0;
+  p.game.render();
+  assert.match(p.text('map-panel'), /Iron Swarm ?14 ?14 metal, 8 crew/);
+  assert.match(p.html('id="map-panel"'), /aria-label="Build the Iron Swarm \(hold\)"/);
   c.state.metal = c.state.crew = 500;
   for (let i = 0; i < 5; i++) p.game.onMap((x) => x.build('iron_swarm'));
   assert.match(p.text('map-panel'), /All docks are taken/);
   p.game.pointAt(c.state.ark);
   assert.match(p.text('fleet'), /6 of 6 docks.*Iron Swarm8 \/ 8 You.*Reserve/);
+});
+
+test('a ship is built once each time its button is held, not by a click', async () => {
+  const { p, c } = await campaign(), { game } = p, built = () => c.state.fleet.length - 3;
+  Object.assign(c.state, { metal: 500, crew: 500 });
+  game.dialogGrace = 0.2; // (left over from another screen)
+  p.tick(20);
+  game.showList('ships');
+  const press = (ship: string, frames: number) => { assert.ok(game.holdButton(`build ${ship}`)); p.tick(frames); game.releaseButton(`build ${ship}`); p.tick(30); };
+  for (let i = 0; i < 3; i++) press('iron_swarm', 6);
+  press('iron_swarm', 50);
+  assert.equal(built(), 0);
+  game.holdButton('build iron_swarm');
+  p.tick(30);
+  assert.equal([...p.html('id="map-panel"').matchAll(/linear-gradient/g)].length, 1, 'only its own button fills up');
+  game.releaseButton('build iron_swarm');
+  p.tick(30);
+  press('iron_swarm', 200);
+  assert.equal(built(), 1, 'one, however long it is held');
+  press('iron_swarm', 62);
+  assert.equal(built(), 2);
+  game.holdButton('build chrome_raider');
+  game.holdButton('build iron_swarm'); // with a second finger
+  game.releaseButton('build chrome_raider');
+  p.tick(62);
+  assert.equal(built(), 3);
+  assert.match(JSON.parse(localStorage.getItem(KEPT)!).fleet.at(-1).id, /iron_swarm/);
+  game.holdButton('build iron_swarm');
+  p.tick(30);
+  p.press('Escape');
+  p.tick(60);
+  assert.deepEqual([game.list, built()], [null, 3], 'closing the list stops it');
+  game.showList('ships');
+  c.state.metal = 0;
+  assert.equal(game.holdButton('build iron_swarm'), false);
 });
 
 test('the panel tells what is known of a hex, and no more', async () => {

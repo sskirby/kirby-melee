@@ -1,6 +1,6 @@
 // The campaign's screens in a browser: the map that is drawn, its buttons, clicks and layout. (The flow and the words:
 // test/campaign-screens.test.ts; its rules: test/campaign.test.ts.)
-import { test, expect, noPixels, openGame, waitForGame } from './fixtures.ts';
+import { test, expect, hold, noPixels, openGame, waitForGame } from './fixtures.ts';
 import { plainPictures } from './fakes/painter.ts';
 import { mapSize, placeOf } from '../src/campaign-map.ts';
 import type { Page } from '@playwright/test';
@@ -55,7 +55,23 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.evaluate(() => document.querySelector('#turned-up')!.remove());
   await page.mouse.move(5, 5);
   await page.locator('#map-build').click();
-  await page.getByRole('button', { name: 'Build the Iron Swarm' }).click();
+  const build = page.getByRole('button', { name: 'Build the Iron Swarm' });
+  await build.dblclick(); // not enough
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.length)).toBe(3);
+  await build.focus(); // which the mouse takes away
+  await hold(page, build);
+  // No button moves from under the mouse when the ark runs out of people or metal, whatever font there is.
+  for (const letterSpacing of ['', '1.5px']) expect(await page.evaluate((letterSpacing) => {
+    document.body.style.letterSpacing = letterSpacing;
+    const g = window.kirbyMelee, { state } = g.campaign!, { metal, crew, blueprints } = state;
+    const tops = (has: { metal: number; crew: number }) => { Object.assign(state, has); g.render(); return [...document.querySelectorAll('[aria-label^="Build the"]')].map((b) => b.getBoundingClientRect().top); };
+    state.blueprints = g.config.ships.map((s) => s.id);
+    const before = tops({ metal: 500, crew: 500 }), after = [{ metal: 500, crew: 14 }, { metal: 40, crew: 5 }, { metal: 20, crew: 0 }, { metal: 0, crew: 0 }].map(tops);
+    state.blueprints = blueprints;
+    tops({ metal, crew });
+    document.body.style.letterSpacing = '';
+    return after.map((now) => now.filter((top, i) => Math.abs(top - before[i]) > 1).length);
+  }, letterSpacing)).toEqual([0, 0, 0, 0]);
   await page.locator('#map-build-done').click();
   await expect(page.locator('#fleet li')).toHaveCount(4);
   await page.locator('#fleet li').nth(1).getByRole('button', { name: 'Lead' }).click();

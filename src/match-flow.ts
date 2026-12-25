@@ -42,10 +42,12 @@ import { cleanName } from './player-name.ts';
 import type { Config, FittedShip, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /**
- * What takes holding a button (HoldButton) or its key, as it can't be undone: leave a team battle or a gauntlet run, between its
+ * What takes holding a button (HoldButton) or its key, as it can't be undone: build a ship (its id) in a campaign, leave a team battle or a gauntlet run, between its
  * duels, give up on a silent opponent, as the host of a match that stands still, delete this browser's runs from the leaderboard, or give up a campaign for a new one.
  */
-export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns' | 'newCampaign';
+export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns' | 'newCampaign' | `build ${string}`;
+export const isBuild = (action: HeldAction): action is `build ${string}` => action.startsWith('build ');
+export const shipToBuild = (action: `build ${string}`): string => action.slice('build '.length);
 
 /** 'stopped': an online fight that stands still for good, as the other side has gone. */
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over' | 'stopped';
