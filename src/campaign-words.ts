@@ -5,7 +5,7 @@ import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, withNames, type QuestState } from './quests.ts';
 import { listed } from './util.ts';
 import type { Campaign, DominionNews, Outcome, Place, Scanned } from './campaign.ts';
-import type { CampaignGoods, CampaignOption, CampaignQuest, ShipConfig } from './types.ts';
+import type { CampaignGift, CampaignOption, CampaignQuest, ShipConfig } from './types.ts';
 
 export const turnsText = (n: number): string => `${n} turn${n === 1 ? '' : 's'}`;
 const shipsText = (n: number): string => `${n} ship${n === 1 ? '' : 's'}`;
@@ -14,8 +14,9 @@ const shipsText = (n: number): string => `${n} ship${n === 1 ? '' : 's'}`;
 export const scansText = ({ has, needs }: Scanned): string => `${has} of ${needs}`;
 
 /** What something brings, in words: "20 metal and 1 blueprint". '' for nothing. */
-export const goodsText = ({ metal = 0, crew = 0, blueprints = 0, improvements = 0 }: CampaignGoods & { blueprints?: number; improvements?: number }): string =>
-  listed([metal && `${metal} metal`, crew && `${crew} crew`, blueprints && `${blueprints} blueprint${blueprints === 1 ? '' : 's'}`, improvements && `${improvements === 1 ? 'an improvement' : `${improvements} improvements`} of a blueprint`].filter((s): s is string => !!s));
+export const goodsText = ({ metal = 0, crew = 0, blueprints = 0, improvements = 0, refits = 0, plans = 0 }: CampaignGift): string =>
+  listed([metal && `${metal} metal`, crew && `${crew} crew`, blueprints && `${blueprints} blueprint${blueprints === 1 ? '' : 's'}`, improvements && `${improvements === 1 ? 'an improvement' : `${improvements} improvements`} of a blueprint`,
+    plans && `the plans of ${plans === 1 ? 'a rare part' : `${plans} rare parts`} for the ark`, refits && `${refits === 1 ? 'a rare part' : `${refits} rare parts`} for the ark, fitted for free`].filter((s): s is string => !!s));
 
 /** Is it certain that an option is guarded, or may the player only be told that it could be? */
 const surelyGuarded = ({ guards }: CampaignOption): boolean => !!guards && (guards.chance ?? 1) >= 1;
@@ -208,7 +209,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, saved, aces = [], gone = [], fitted = [], plans = [] } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
@@ -227,8 +228,13 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     goods && `You got ${goods}.`,
     blueprints.length > 0 && `You can now build the ${names(blueprints)}.`,
     scanned.length > 0 && `Scans: ${listed(scanned.map((s) => `${shipById(s.id)?.name ?? s.id} ${scansText(s)}`))}.`,
+    ...fitted.map((one) => `The ark has a part that nobody builds any more. ${one.name}: ${one.description}.`),
+    ...plans.map((one) => `You can now build this into the ark. ${one.name}: ${one.description}.`),
     offer && 'There is an improvement to choose for one of your blueprints.',
     lost.length > 0 && `You lost the ${names(lost)}.`,
+    gone.length > 0 && `${listed(gone)} won\'t come home.`,
+    saved && `The sick bay saved ${saved} of the crew.`,
+    ...aces.map(({ id, name }) => `The ${names([id])} is an ace now: ${name}.`),
   ].filter(Boolean).join(' ');
 }
 

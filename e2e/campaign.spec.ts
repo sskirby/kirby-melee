@@ -154,7 +154,7 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   // Also those of the ships to build, in small windows: shorter or narrower ones.
   for (const [width, height] of [[1280, 720], [700, 500], [650, 700]]) {
     await page.setViewportSize({ width, height });
-    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.blueprints = ['iron_swarm', 'psion_arbiter', 'nova_ascendant']; g.showBuildList(true); });
+    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.blueprints = ['iron_swarm', 'psion_arbiter', 'nova_ascendant']; g.showList('ships'); });
     for (const i of [0, 1, 2]) {
       await page.locator('#map-panel [data-tip-ship]').nth(i).hover();
       const [tip, panel] = await Promise.all(['#ship-tip', '#map-panel'].map(async (q) => (await page.locator(q).boundingBox())!));
@@ -163,7 +163,7 @@ test('the map shows its ships and places, and fits beside its panel on a compute
     }
   }
   // One that is too tall for a low window keeps to the numbers, and is whole again in a higher one.
-  await page.evaluate(() => window.kirbyMelee.showBuildList(false));
+  await page.evaluate(() => window.kirbyMelee.showList(null));
   for (const [height, about] of [[340, false], [720, true]] as const) {
     await page.setViewportSize({ width: 844, height });
     await page.locator('#fleet li').first().hover();

@@ -46,7 +46,10 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
       const ids = [...state.fleet.map((s) => s.id), ...state.blueprints], pick = c.choices.flatMap(({ id }) => ids.flatMap((ship) => (c.canImprove(ship, id) ? [{ ship, id }] : [])))[0];
       if (!pick || !c.improve(pick.ship, pick.id)) break;
     }
+    while (c.newAce) c.choosePerk(c.newAce.perks[0].id);
     c.fillAll();
+    // What makes the ark better: a sick bay once it has a wing, and the rest only when there is no dock free for a ship.
+    for (const { id, saves } of c.rules.refits) if (state.fleet.length >= (saves ? c.rules.wing : c.ark.docks)) c.refit(id);
     for (;;) {
       const best = state.blueprints.filter((id) => c.canBuild(id)).sort((a, b) => c.costOf(b).metal - c.costOf(a).metal)[0];
       if (!best) return;

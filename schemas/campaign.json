@@ -239,6 +239,50 @@
     "$ref": "#/definitions/CampaignImprovement"
    }
   },
+  "refits": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/CampaignRefit"
+   }
+  },
+  "aces": {
+   "type": "object",
+   "properties": {
+    "wins": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "choices": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 6
+    },
+    "names": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1
+    },
+    "perks": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "wins",
+    "choices",
+    "names",
+    "perks"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "quests": {
    "type": "object",
    "properties": {
@@ -310,6 +354,8 @@
   "terrain",
   "blueprints",
   "improvements",
+  "refits",
+  "aces",
   "quests",
   "dominion",
   "flagship",
@@ -517,6 +563,86 @@
     "^_": {}
    }
   },
+  "CampaignRefit": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "name": {
+     "type": "string"
+    },
+    "icon": {
+     "type": "string",
+     "pattern": "^[Mm][MmLlHhVvCcSsQqTtAaZz0-9 ,.\\-]*$"
+    },
+    "description": {
+     "type": "string"
+    },
+    "metal": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "rare": {
+     "type": "boolean"
+    },
+    "adds": {
+     "type": "object",
+     "properties": {
+      "moves": {
+       "$ref": "#/definitions/Count"
+      },
+      "sight": {
+       "$ref": "#/definitions/Count"
+      },
+      "signals": {
+       "$ref": "#/definitions/Count"
+      },
+      "docks": {
+       "$ref": "#/definitions/Count"
+      },
+      "probes": {
+       "$ref": "#/definitions/Count"
+      },
+      "metal": {
+       "$ref": "#/definitions/Count"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "alarm": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "unseen": {
+     "$ref": "#/definitions/Count"
+    },
+    "soonerAces": {
+     "$ref": "#/definitions/Count"
+    },
+    "saves": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    }
+   },
+   "required": [
+    "id",
+    "name",
+    "icon",
+    "description",
+    "metal"
+   ],
+   "additionalProperties": false,
+   "description": "Something that makes the ark better, for good.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "CampaignQuest": {
    "type": "object",
    "properties": {
@@ -574,6 +700,12 @@
        "$ref": "#/definitions/Count"
       },
       "improvements": {
+       "$ref": "#/definitions/Count"
+      },
+      "refits": {
+       "$ref": "#/definitions/Count"
+      },
+      "plans": {
        "$ref": "#/definitions/Count"
       },
       "metal": {
@@ -691,6 +823,12 @@
           "$ref": "#/definitions/Count"
          },
          "improvements": {
+          "$ref": "#/definitions/Count"
+         },
+         "refits": {
+          "$ref": "#/definitions/Count"
+         },
+         "plans": {
           "$ref": "#/definitions/Count"
          },
          "metal": {
@@ -900,7 +1038,8 @@
     "station",
     "call",
     "patrol",
-    "gate"
+    "gate",
+    "shipyard"
    ],
    "description": "How a place looks on the map."
   },
@@ -921,6 +1060,12 @@
        "$ref": "#/definitions/Count"
       },
       "improvements": {
+       "$ref": "#/definitions/Count"
+      },
+      "refits": {
+       "$ref": "#/definitions/Count"
+      },
+      "plans": {
        "$ref": "#/definitions/Count"
       },
       "metal": {

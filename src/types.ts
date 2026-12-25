@@ -647,13 +647,13 @@ export interface CampaignGuards {
 export interface CampaignOption {
   name: string;
   guards?: CampaignGuards;
-  gives?: CampaignGoods & { blueprints?: Count; improvements?: Count };
+  gives?: CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
   holds?: boolean;
   quest?: boolean;
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'gate';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'gate' | 'shipyard';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -779,6 +779,25 @@ export interface CampaignImprovement {
   room: number;
 }
 
+/** Something that makes the ark better, for good. */
+export interface CampaignRefit {
+  /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
+  id: string;
+  name: string;
+  /** @pattern ^[Mm][MmLlHhVvCcSsQqTtAaZz0-9 ,.\-]*$ */
+  icon: string;
+  description: string;
+  metal: NonNegative;
+  rare?: boolean;
+  adds?: { moves?: Count; sight?: Count; signals?: Count; docks?: Count; probes?: Count; metal?: Count };
+  /** @minimum 0 @maximum 1 */
+  alarm?: number;
+  unseen?: Count;
+  soonerAces?: Count;
+  /** @minimum 0 @maximum 1 */
+  saves?: number;
+}
+
 /** config/campaign.json. */
 export interface CampaignConfig {
   map: {
@@ -827,6 +846,17 @@ export interface CampaignConfig {
     upgrades: string[];
   };
   improvements: CampaignImprovement[];
+  refits: CampaignRefit[];
+  aces: {
+    /** @asType integer @minimum 1 */
+    wins: number;
+    /** @asType integer @minimum 1 @maximum 6 */
+    choices: number;
+    /** @minItems 1 */
+    names: string[];
+    /** @uniqueItems true */
+    perks: string[];
+  };
   quests: { carried: Count; list: CampaignQuest[] };
   dominion: ShipId[];
   flagship: {
