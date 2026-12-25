@@ -233,8 +233,8 @@ test('a flak shell is drawn at half the size it hits at, one that a mod makes lo
 });
 
 /** Each ship's start ring after `seconds` of a fresh duel: whether it shows, how far through it is, and the plain ring it ends on. */
-function startRings(k: Game, seconds: number, setup: () => void = () => {}) {
-  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [false, false], seed: 5 });
+function startRings(k: Game, seconds: number, setup: () => void = () => {}, humans = [false, false]) {
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans, seed: 5 });
   k.setRendering(true);
   setup();
   play(k, Math.round(seconds * 60));
@@ -293,7 +293,7 @@ test('in a battle of a campaign only the ship that the player flies is pointed o
   k.setMode('campaign');
   assert.deepEqual(pointedOut(true), [true, true, true, true, true, true]);
   k.quitMatch();
-  assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'and both in a duel after it');
+  assert.deepEqual(shown(startRings(k, 0.1, undefined, [true, false])), [true, true], 'and both in a duel against the computer after it');
 });
 
 /** Everything a view is made of. */
