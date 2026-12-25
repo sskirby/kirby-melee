@@ -120,6 +120,8 @@ const rows: Row[] = [
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'sends out orbiting knives before the enemy is close', press: enemyAt(1000, 180), leave: enemyAt(1200) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova that would catch itself', press: enemyAt(420), leave: enemyAt(300) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy rushing in, which it would meet close by', press: enemyAt(420), leave: both(enemyAt(420), comingAtUs(150)) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'throws a nova that will pass near enough to trip on the enemy, not one that will pass wide', press: enemyAt(420, 18), leave: enemyAt(420, 35) },
+  { ship: withAbility('nova_ascendant', 'secondary', { explode: { radius: 240, damage: 9, push: 300, hurtsOwner: true } }), slot: 'secondary', type: 'projectile', decision: 'aims a nova with no trigger to touch', press: enemyAt(420, 3), leave: enemyAt(420, 18) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova with a rock in the way close by', press: both(enemyAt(420), rockAt(200, 90)), leave: both(enemyAt(420), rockAt(200)) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova into an enemy shot', press: both(enemyAt(420), shotAt(100)), leave: both(enemyAt(420), shotAhead(300)) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy that faces it and would shoot it down', press: both(enemyAt(420), turnedFromUs(60)), leave: both(enemyAt(420), turnedFromUs(30)) },
@@ -588,7 +590,9 @@ test('with a web as the primary and a burning beam as the secondary, the compute
 
 test('the forecast of where a nova goes off agrees with the simulation, whatever drifts past', () => {
   const none: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
-  const nova = withAbility('nova_ascendant', 'secondary', { inheritFraction: 0.5 }), ab = ability(nova, 'secondary', 'projectile');
+  // (No proximity trigger: a bomb that trips waits until it can't catch us, so it is not forecast.)
+  const { proximity: _, ...explode } = ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!;
+  const nova = withAbility('nova_ascendant', 'secondary', { inheritFraction: 0.5, explode }), ab = ability(nova, 'secondary', 'projectile');
   const reach = ab.explode!.radius + nova.radius + 60; // how near it may go off: OWN_BLAST_ROOM in src/ai.ts
   const seen = { holds: 0, throws: 0 };
   for (let seed = 1; seed <= 900; seed++) {
@@ -1029,6 +1033,9 @@ test('the computer pilot reacts to a shot that will hurt it, not to one that wil
   assert.equal(threat(100, { triggerRadius: 150 }), true, 'a mine with a 150 trigger');
   assert.equal(threat(100, { explode: { radius: 150, damage: 5 } }), true, 'a bomb with a 150 blast');
   assert.equal(threat(100, { explode: { radius: 60, damage: 5 } }), false, 'a bomb whose blast falls short');
+  assert.equal(threat(200, { x: s.x + 900, explode: { radius: 240, damage: 5 } }), false, 'a bomb still too far off to touch us');
+  assert.equal(threat(200, { x: s.x + 550, explode: { radius: 240, damage: 5, proximity: 220 } }), true, 'one whose trigger we reach sooner than its hull');
+  assert.equal(threat(200, { x: s.x + 550, explode: { radius: 240, damage: 5 } }), false, 'the same with no trigger');
   assert.equal(threat(100, { zone: { radius: 150 } }), true, 'a shot that leaves a storm');
   assert.equal(threat(100, { well: { radius: 150 } }), true, 'a shot that leaves a gravity well');
   assert.equal(threat(100, { homing: { turnRate: 90 } }), true, 'a homing shot');

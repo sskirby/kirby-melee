@@ -50,7 +50,7 @@ export interface ProjectileAbility extends AbilityBase {
   burst?: BurstConfig;
   tether?: TetherConfig;
   well?: { strength: number; radius: Positive; duration: NonNegative; softening?: NonNegative };
-  explode?: { radius: Positive; damage: number; push?: number; hurtsOwner?: boolean; chain?: { radiusPerSize: NonNegative } };
+  explode?: { radius: Positive; damage: number; push?: number; hurtsOwner?: boolean; proximity?: NonNegative; chain?: { radiusPerSize: NonNegative } };
   fuse?: boolean;
   spawnAt?: 'enemy';
   zone?: { radius: Positive; damagePerSecond: NonNegative; duration: NonNegative };
@@ -133,9 +133,10 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (c) => [['Corrodes', `${c.ticks} × ${c.damage}`]],
     },
     explode: {
-      doc: 'Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock\'s being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it.',
+      doc: 'Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, proximity, chain: { radiusPerSize } }. With proximity, also when an enemy ship or drone comes this close, but with hurtsOwner not while its owner is in the blast. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock\'s being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it.',
       card: (e) => {
         const rows: CardRow[] = [['Blast', `${e.damage} dmg, ${e.radius} wide${e.hurtsOwner ? ', hurts you too' : ''}`]];
+        if (e.proximity) rows.push(['Goes off within', `${e.proximity} of an enemy`]);
         if (e.chain) rows.push(['Solid things it destroys', 'blow up too']);
         return rows;
       },

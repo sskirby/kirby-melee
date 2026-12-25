@@ -88,6 +88,16 @@ export function updateProjectile(world: World, p: Projectile): void {
       }
     }
   }
+
+  if (p.alive && proximityTripped(world, p)) goOff(world, p);
+}
+
+/** Is an enemy near enough to set off this bomb's proximity trigger? One that hurts its owner waits until the owner is out of its blast. */
+function proximityTripped(world: World, p: Projectile): boolean {
+  const { proximity, hurtsOwner } = p.explode ?? {}, { owner } = p;
+  if (!proximity || p.fuse || p.age <= world.game.combat.projectileArmTime) return false;
+  if (hurtsOwner && owner.alive && inBlast(world, { x: p.x, y: p.y, radius: p.explode!.radius }, owner)) return false;
+  return world.hostileTargets(owner).some((t) => world.arena.distance(p, t) < proximity + t.r);
 }
 
 /** A shot's flight ends of itself, with its time up or its key let go: it bursts, opens or sets off what it carries. */

@@ -534,6 +534,33 @@ test('a nova bomb hurts everyone in the blast, its owner too', () => {
   assert.equal(s.crew, byId('nova_ascendant').crew - ab.explode!.damage);
 });
 
+test('a nova bomb goes off near an enemy that it would miss, once its own ship is out of the blast', () => {
+  const { proximity, radius, damage } = ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!;
+  /** Throws a bomb that flies past an enemy at rest, `gap` from its hull, and is level with it `ahead` of us. How far off is it when it blows, along its way? */
+  const throwPast = (gap: number, ahead: number, patch: object = {}) => {
+    const { w, s, t } = duel('nova_ascendant', 'dominion_wedge', { aCfg: withAbility('nova_ascendant', 'secondary', patch), rules: weightless });
+    Object.assign(t, { x: s.x + ahead, y: s.y + t.r + gap });
+    w.step([{ secondary: true }]);
+    const bomb = w.projectiles[0];
+    hold(w, 3, [{}], s, t);
+    assert.equal(bomb.alive, false);
+    return { at: bomb.x - s.x, clear: radius + s.r, own: s.cfg.crew - s.crew, theirs: t.cfg.crew - t.crew };
+  };
+  const passing = throwPast(proximity! - 20, 450);
+  assert.ok(passing.at > passing.clear && passing.at < 450, `on its way past the enemy (${passing.at})`);
+  assert.deepEqual([passing.own, passing.theirs], [0, damage]);
+
+  assert.ok(throwPast(proximity! + 20, 300).at > 500, 'flies on past one that is further off, to the end of its time');
+
+  const near = throwPast(proximity! - 60, 250);
+  assert.ok(near.at > near.clear && near.at < near.clear + 10, `holds until we are out of its blast (${near.at})`);
+  assert.deepEqual([near.own, near.theirs], [0, damage]);
+
+  const { hurtsOwner: _, ...harmless } = ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!;
+  assert.ok(throwPast(proximity! - 60, 250, { explode: harmless }).at < near.clear - 50, 'one that spares its owner need not wait');
+  assert.ok(throwPast(proximity! - 60, 300, { fuse: true }).at > 500, 'nor does one on a timer go off early');
+});
+
 test('an identity disc comes back to be caught and refunds energy', () => {
   const drained: ShipConfig = { ...byId('grid_lightjet'), energy: { max: 22, regenPerSecond: 0 } };
   const { w, s, t } = duel('grid_lightjet', 'dominion_wedge', { aCfg: drained });

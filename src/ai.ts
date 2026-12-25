@@ -810,7 +810,7 @@ export class AIPilot {
   flightTime(ab: ProjectileAbility, enemy: Ship): number {
     const { arena } = this.world, s = this.ship;
     const dx = arena.dx(s, enemy), dy = arena.dy(s, enemy), distance = Math.max(1, hypot(dx, dy));
-    const gap = Math.max(0, distance - s.r - enemy.r - (ab.triggerRadius ?? 0));
+    const gap = Math.max(0, distance - s.r - enemy.r - tripsFrom(ab));
     const fleeing = speedToward(enemy.vx, enemy.vy, dx, dy, distance);
     const launch = ab.speed + (ab.inheritVelocity ? speedToward(s.vx, s.vy, dx, dy, distance) * (ab.inheritFraction ?? 1) : 0);
     const engine = ab.homing ?? ab.drift;
@@ -988,7 +988,7 @@ export class AIPilot {
       return this.hostileWithin(range + WIDE_SHOT_MARGIN) || distance < range + enemy.r;
     }
     // A storm needn't hit: it is enough that it opens over the target.
-    const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r, off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
+    const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r + tripsFrom(ab), off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, size) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
     return distance < range && within(off, tolerance) && !this.bombsUs(ab, enemy);
   }
@@ -1008,7 +1008,7 @@ export class AIPilot {
   /**
    * Would the blast of this bomb, thrown now, catch us too? Either because an enemy can shoot it down on the
    * way, or because it meets something (or runs out of time) while we are near, if everything keeps drifting
-   * as it does now. (Takes it to leave the nose, straight ahead.)
+   * as it does now. (Takes it to leave the nose, straight ahead. Its proximity trigger never catches us: it waits until we are clear.)
    */
   bombsUs(ab: ProjectileAbility, enemy: Ship): boolean {
     if (!ab.explode?.hurtsOwner) return false;
@@ -1211,7 +1211,7 @@ export class AIPilot {
     if (guard <= 0 || p.tether || p.well) return false;
     const dx = arena.dx(s, p), dy = arena.dy(s, p), distance = hypot(dx, dy);
     const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-    const arrival = p.fuse ? (p.lifetime ? this.untilBlast(p) : Infinity) : Math.max(0, distance - s.r - p.triggerRadius) / Math.max(1, closingSpeed);
+    const arrival = p.fuse ? (p.lifetime ? this.untilBlast(p) : Infinity) : Math.max(0, distance - s.r - tripsFrom(p)) / Math.max(1, closingSpeed);
     return guard > arrival + (p.zone?.duration ?? 0) + (p.flak?.duration ?? 0); // a storm goes on for a while
   }
 
@@ -1242,7 +1242,7 @@ export class AIPilot {
       }
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : p.triggerRadius)) / closingSpeed < t)) continue;
+      if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : tripsFrom(p))) / closingSpeed < t)) continue;
       if (this.shieldStops(p)) continue;
       if (steers(p)) return true;
       // How near will it come, if we both keep going straight?
@@ -1262,6 +1262,11 @@ function guardLeft(s: Ship): number { return Math.max(s.shield, s.invuln); }
 /** Can this shot still turn toward us? Then where it is heading now says little about whether it will hit. */
 function steers(p: Projectile): boolean {
   return !!(p.homing || p.drift || p.orbit || p.returns);
+}
+
+/** From how far off an enemy sets this shot off: the trigger of a mine or of a bomb, 0 if it has to touch. */
+function tripsFrom(shot: { triggerRadius?: number; fuse?: boolean; explode?: ProjectileAbility['explode'] | null }): number {
+  return shot.triggerRadius || (shot.fuse ? 0 : shot.explode?.proximity ?? 0);
 }
 
 /**
