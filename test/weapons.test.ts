@@ -488,6 +488,15 @@ test('point-defense lasers hurt a ship in front of many shots only once a press'
   assert.equal(t.crew, t.cfg.crew - 1);
 });
 
+test('a ship that dodges one point-defense laser is passed by the others of that press too', () => {
+  const { s, t, bolts, fire } = underFire([200, 220, 240].map((x) => ({ x, y: 0 })));
+  Object.assign(t, { x: s.x + 120, y: s.y });
+  t.buff = { ab: { ...ability(byId('wraithsong_corsair'), 'secondary', 'buff'), evadeChance: 1 }, t: 5 };
+  assert.equal(fire(), 3);
+  assert.equal(t.crew, t.cfg.crew);
+  assert.deepEqual(bolts.map((b) => b.alive), [false, false, false]);
+});
+
 test('with no shots in range, point defense fires one laser, at a ship', () => {
   const { s, t, fire, spent } = underFire([]);
   assert.equal(fire(), 0);

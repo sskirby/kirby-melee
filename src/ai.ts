@@ -1045,7 +1045,8 @@ export class AIPilot {
       // Beams for every shot cost the same for one as for ten, so they wait until a shot is about to hit, or is nearly close enough for its blast to.
       // Not for a mine, which may never come nearer, nor with a drone about: either way, the shots in range keep them off the enemy.
       if (ab.everyShot && targets[0]?.kind === 'projectile') {
-        return this.incoming(EVERY_SHOT_WARNING, true) || targets.some((t) => t.kind === 'projectile' && t.triggerRadius > 0)
+        const shots = targets.filter((t) => t.kind === 'projectile');
+        return this.incoming(EVERY_SHOT_WARNING, shots) || shots.some((p) => p.triggerRadius > 0)
           || w.drones.some((d) => d.alive && d.owner.side !== s.side && w.arena.distance(s, d) - d.r <= ab.range);
       }
       return targets.length > 0;
@@ -1183,17 +1184,17 @@ export class AIPilot {
    * Is an enemy shot about to hit us within `t` seconds? A shot that is
    * closing on us but will pass wide of everything it could hurt us with
    * doesn't count, unless it steers. Nor does one that our own shield stops. A mine hits from as far off as it goes off,
-   * and with `blast`, a bomb, a storm and the like from as far off as they can hurt us, for what would set them off.
+   * and one that we would shoot down, if it is among `toShoot`, from as far off as the blast, storm or cloud it leaves can hurt us. (Then only those count.)
    */
-  incoming(t: number, blast = false): boolean {
+  incoming(t: number, toShoot: readonly Projectile[] | null = null): boolean {
     const w = this.world, s = this.ship;
-    for (const p of w.projectiles) {
+    for (const p of toShoot ?? w.projectiles) {
       if (p.owner.side === s.side) continue;
       const dx = w.arena.dx(s, p), dy = w.arena.dy(s, p);
       const distance = hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (!(closingSpeed > 0 && (distance - s.r - (blast ? harmReach(p) : p.triggerRadius)) / closingSpeed < t)) continue;
+      if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : p.triggerRadius)) / closingSpeed < t)) continue;
       if (this.shieldStops(p)) continue;
       if (steers(p)) return true;
       // How near will it come, if we both keep going straight?

@@ -21,28 +21,30 @@ const canBeShot: ShotFilter = (p) => p.shootable;
  * Hit-scan along `angle`; returns how far the beam reached.
  * opts: hitSet (a sweeping beam hits each target once), visualDuration,
  * mult (damage multiplier), width, emit (false for held beams, drawn by the renderer),
- * stops (which enemy shots it hits, and so ends on, rather than passing through).
+ * stops (which enemy shots it hits, and so ends on, rather than passing through),
+ * dodged (ships that dodge it are added; it passes those already there).
  */
 export function fireBeam(
   world: World,
   s: Ship, ab: BeamSpec, angle: Radians,
-  { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, stops = canBeShot }:
-    { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; stops?: ShotFilter } = {},
+  { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, stops = canBeShot, dodged = new Set() }:
+    { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; stops?: ShotFilter; dodged?: Set<number> } = {},
 ): number {
-  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, stops });
+  return shine(world, s, ab, fromNose(world, s, angle), angle, { hitSet, visualDuration, mult, width, emit, stops }, dodged);
 }
 
 /** A beam along `ray`, from the nose or, for a bank shot, from the body it bounced `off`. */
 function shine(
   world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians,
   { hitSet, visualDuration, mult, width, emit, stops }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; stops: ShotFilter },
+  dodged: Set<number>, // ships that dodged this beam, or one it goes with, which its arcs can't hit either
   off: Asteroid | CentralBody | null = null,
 ): number {
   let stopped: Asteroid | CentralBody | null = null; // the body it ended on, which a bank shot bounces off
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let first: ArcSource | null = null; // the first thing the beam hit, where a chain beam arcs on from
-  const dodged = new Set<number>(); // ships that dodged this beam, which its arcs can't hit either
+  const passes = new Set(dodged);
   const met = hitSet ?? new Set<number>(); // what it has hit or been dodged by, which it doesn't hit again once it has bounced
   const dmg = ab.damage * mult;
   for (const h of beamHits(world, s, ab, ray, drawn, stops)) {
@@ -56,7 +58,7 @@ function shine(
     }
     const t = h.t;
     if (met.has(t.id)) {
-      if (ab.pierces) continue;
+      if (ab.pierces || passes.has(t.id)) continue;
       stopT = h.at;
       if (t.kind === 'asteroid') stopped = t;
       break;
@@ -76,7 +78,7 @@ function shine(
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, met, dodged);
   if (stopped && emit && s.cfg.gear?.bankShot) {
     const at = ray.pointAt(stopT), way = bankCourse(world, s, at, stopped);
-    if (way !== null) shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops }, stopped);
+    if (way !== null) shine(world, s, ab, new Ray(world.arena, at.x, at.y, way), way, { hitSet: met, visualDuration, mult, width, emit, stops }, new Set(), stopped);
   }
   return stopT;
 }

@@ -58,6 +58,8 @@ const shotAt = (gap: number, extra: Partial<Projectile> = {}): Setup => ({ w, s,
   talon.useAbility(talon.ships[0], 'primary');
   w.projectiles.push({ ...talon.projectiles[0], id: w.nextId++, owner: t, x: s.x, y: s.y + s.r + gap, vx: 0, vy: -400, ...extra });
 };
+/** What makes a shot a bomb with a wide blast. */
+const NOVA: Partial<Projectile> = { explode: { radius: 240, damage: 9, push: 0 } };
 /** Falling at the central body from just above it, our nose `degreesOff` from straight away from it. */
 const falling = (degreesOff: number): Setup => ({ w, s }) => {
   Object.assign(s, { x: 0, y: w.centralBody.r + s.r + 30, vy: -100, angle: fromDegrees(90 + degreesOff) });
@@ -142,8 +144,9 @@ const rows: Row[] = [
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'fires a beam that aims itself when anything is in range', press: enemyAt(300, 180), leave: enemyAt(500) },
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'keeps its lasers for every shot until one is about to hit', press: shotAt(80), leave: shotAt(200) },
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'does not wait for a mine, which may never come nearer', press: shotAt(200, { triggerRadius: 30, vy: 0 }), leave: shotAt(200, { vy: 0 }) },
-  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'shoots a bomb down before its blast would reach', press: shotAt(250, { explode: { radius: 240, damage: 9, push: 0 } }), leave: shotAt(250) },
+  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'shoots a bomb down before its blast would reach', press: shotAt(250, NOVA), leave: shotAt(250) },
   { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'clears harmless shots away to get at a drone', press: both(shotAt(200), droneAt(100, 'fighter')), leave: both(shotAt(200), droneAt(500, 'fighter')) },
+  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'does not fire at harmless shots for a bomb that its lasers do not reach yet', press: both(shotAt(200), shotAt(260, NOVA)), leave: both(shotAt(200), shotAt(330, NOVA)) },
   { ship: withAbility('nova_ascendant', 'primary', { everyShot: false }), slot: 'primary', type: 'beam', decision: 'fires a beam for one shot at any in range', press: shotAt(200), leave: shotAt(400) },
   { ship: 'dawnstar_battleship', slot: 'secondary', type: 'beam', decision: 'saves its superweapon for a nearly full battery', press: both(enemyAt(600), energy(35)), leave: both(enemyAt(600), energy(28)) },
 
@@ -233,7 +236,8 @@ const rows: Row[] = [
     shotAt(100)({ w, s, t: s });
     w.arena.placeFrom(w.projectiles[0], t, t.angle, 100);
   }) },
-  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for every shot, one of which will strike an asteroid beside it', press: lightningForShots(120), leave: lightningForShots(-90) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for every shot, one of which will strike an asteroid beside it', press: lightningForShots(0, 120), leave: lightningForShots(0, -90) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for a shot behind an asteroid that passes a nearer shot, which other lightning takes', press: lightningForShots(120, 120), leave: lightningForShots(120, -90) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a beam that aims itself, wherever the enemy\'s nose points', press: beamBears(0, 'nova_ascendant'), leave: beamBears(0) },
   { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: both(falling(90), energy(6)), leave: enemyAt(400) },
@@ -409,12 +413,12 @@ function lightningAt(distance: number, more = 0): Setup {
     for (let i = 1; i <= more; i++) w.arena.placeFrom(rock(), s, turned(w.arena.bearing(s, first), fromDegrees(12 * i)), w.arena.distance(s, first));
   });
 }
-/** The same enemy and asteroid, but its lightning goes for every shot of ours: one close to it on its far side, and one further off this way, at 120 behind the asteroid. */
-function lightningForShots(deg: number): Setup {
+/** The same enemy and asteroid, but its lightning goes for every shot of ours: one close to it and one further off, in these directions (the asteroid is at 120, between the two distances). Each arcs once, and not to our shots. */
+function lightningForShots(near: number, far: number): Setup {
   return both(lightningAt(180), ({ w, s, t }) => {
-    t.cfg = withAbility('psion_arbiter', 'primary', { autoAim: true, everyShot: true });
-    for (const [angle, distance] of [[0, 100], [deg, 240]]) {
-      shotAt(0, { vx: 0, vy: 0 })({ w, s, t: s });
+    t.cfg = withAbility('psion_arbiter', 'primary', { autoAim: true, everyShot: true, chain: { jumps: 1, range: 300 } });
+    for (const [angle, distance] of [[near, 100], [far, 240]]) {
+      shotAt(0, { vx: 0, vy: 0, shootable: false })({ w, s, t: s });
       w.arena.placeFrom(w.projectiles.at(-1)!, t, fromDegrees(angle), distance);
     }
   });
