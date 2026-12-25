@@ -6,7 +6,7 @@ import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, isGuarded, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
-import { angleOf, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
+import { angleOf, angularRadius, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
 import { clamp } from '../util.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -215,12 +215,20 @@ export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians,
   return false;
 }
 
-/** Would the central body (or an asteroid, unless the beam `pierces`) stop a beam that leaves the nose this way before it gets to this target? */
-export function stoppedShort(world: World, s: Ship, ab: Pick<BeamSpec, 'range' | 'pierces'>, angle: Radians, target: Point & { r: number }): boolean {
-  const ray = fromNose(world, s, angle), reach = (t: Point & { r: number }) => ray.entry(t, t.r, ab.range);
-  const there = reach(target) ?? Math.max(0, ray.along(target)); // (level with one that it only grazes, as in beamHits)
-  const before = (t: Point & { r: number }): boolean => (reach(t) ?? Infinity) < there;
-  return before(world.centralBody) || (!ab.pierces && world.solidAsteroids().some((a) => a.held?.side !== s.side && before(a)));
+/**
+ * Would the central body stop a beam that leaves the nose this way before it gets to this target? Only the central body counts:
+ * a beam breaks most asteroids at once, so firing at one that is in the way clears it.
+ */
+export function stopsOnBody(world: World, s: Ship, range: number, angle: Radians, target: Point & { r: number }): boolean {
+  const ray = fromNose(world, s, angle), at = ray.entry(world.centralBody, world.centralBody.r, range);
+  return at !== null && at < (ray.entry(target, target.r, range) ?? ray.along(target)); // (level with one that it only grazes, as in beamHits)
+}
+
+/** Does the central body cover the whole of this target from the ship's beams, both edges of its hull as well as its middle? */
+export function behindBody(world: World, s: Ship, range: number, target: Point & { r: number }): boolean {
+  const { arena } = world, distance = arena.distance(s, target), toMiddle = arena.bearing(s, target);
+  const toEdge = angularRadius(target.r, Math.sqrt(Math.max(0, distance * distance - target.r * target.r)));
+  return [-1, 0, 1].every((side) => stopsOnBody(world, s, range, turned(toMiddle, times(toEdge, side)), target));
 }
 
 export function inRange(world: World, s: Ship, t: Target | null, range: number): boolean {
