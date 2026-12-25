@@ -202,5 +202,5 @@ export function autoTarget(world: World, s: Ship, ab: BeamAbility): Projectile |
     }
     return best;
   };
-  return nearest(world.projectiles.filter(isLoose)) ?? nearest(world.drones) ?? nearest(world.ships);
+  return nearest(world.projectiles.filter(isLoose)) ?? nearest(world.drones.filter((d) => d.held?.side !== s.side)) ?? nearest(world.ships);
 }

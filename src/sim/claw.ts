@@ -82,17 +82,23 @@ export function moveClaws(world: World): void {
     }
     if (p.returning) p.angle = arena.bearing(p.owner, p); // the chain pulls on its back
   }
-  const taken = new Map<number, number>(); // how much of each claw's chain its cargo takes up, out from the ship
+  const rows = new Map<number, [number, number]>(); // how far the cargo of each claw reaches to either side of it
   for (const c of everyCargo(world)) {
     if (!c.held || !c.alive) continue;
     const p = claws.get(c.held.by);
     if (!p) { delete c.held; continue; } // the claw is gone: it flies on as it was going
-    // On the way home it swings out behind the claw, clear of the ship, one thing behind the other.
+    // On the way home it swings out behind the claw, clear of the ship, one thing beside the other.
     if (p.returning && !p.grip) {
-      const step = SETTLE * dt, from = taken.get(p.id) ?? 0;
-      taken.set(p.id, from + 2 * c.r);
-      c.held.x += clamp(from + c.r - c.held.x, -step, step);
-      c.held.y -= clamp(c.held.y, -step, step);
+      const step = SETTLE * dt, row = rows.get(p.id);
+      let y = 0;
+      if (!row) rows.set(p.id, [c.r, c.r]);
+      else {
+        const side = row[0] <= row[1] ? 0 : 1;
+        y = (row[side] + c.r) * (side ? -1 : 1);
+        row[side] += 2 * c.r;
+      }
+      c.held.x += clamp(c.r - c.held.x, 0, step);
+      c.held.y += clamp(y - c.held.y, -step, step);
     }
     const ahead = cos(p.angle), aside = sin(p.angle);
     arena.place(c, p.x + c.held.x * ahead - c.held.y * aside, p.y + c.held.x * aside + c.held.y * ahead);

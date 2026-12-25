@@ -9,6 +9,7 @@ import { loadWorld, saveWorld, hashWorld } from '../src/netstate.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
 import { isPowered } from '../src/sim/abilities.ts';
 import { AIPilot } from '../src/ai.ts';
+import { lureOf } from '../src/sim/drones.ts';
 import { byId } from './arena.ts';
 import { World, type Ship } from '../src/sim.ts';
 
@@ -367,6 +368,15 @@ test('a partner\'s effector leaves alone the drone on a claw, which would then c
   assert.equal(drone.owner, t);
 });
 
+test('a decoy on a claw draws nobody, and a partner\'s laser aims past it', () => {
+  const scene = thrown('red_marlin'), { w, s, t } = scene;
+  const decoy = caughtDrone(scene, 'red_marlin');
+  assert.equal(decoy.type, 'decoy');
+  Object.assign(t, { x: s.x + 300, y: s.y });
+  assert.equal(lureOf(w, s), t);
+  assert.equal(w.autoTarget(s, ability(byId('nova_ascendant'), 'primary', 'beam')), t);
+});
+
 test('light walls leave alone what hangs on a claw, and the claw that holds a ship', () => {
   const scene = thrown('zealot_lantern'), { w, s, t, claw } = scene;
   const drone = caughtDrone(scene, 'bastion_carrier'), missile = missileAt(w, t, claw.x, claw.y);
@@ -399,17 +409,26 @@ test('a missile that meets a claw on its circle flies on, whichever was launched
   }
 });
 
-test('two rocks of one size hang one behind the other, and fly apart as two', () => {
-  const { w, s, claw } = thrown();
-  assert.ok(until(w, () => claw.returning));
-  const rocks = [rockAhead(w, s, 250, 18), rockAhead(w, s, 250, -18)];
-  assert.ok(until(w, () => !!claw.whirl));
-  run(w, 1);
-  const apart = () => w.arena.distance(rocks[0], rocks[1]);
-  assert.ok(rocks.every((a) => a.held) && Math.abs(apart() - 28) < 1, `${apart()}`);
-  w.step([{ secondary: true }]);
-  run(w, 1);
-  assert.ok(rocks.every((a) => a.alive && !a.held) && apart() > 40, `${apart()}`);
+test('rocks of one size hang side by side, are crushed at the hull, and fly apart when let go', () => {
+  for (const letGo of [true, false]) {
+    const { w, s, claw } = thrown();
+    assert.ok(until(w, () => claw.returning));
+    const rocks = [rockAhead(w, s, 250, 18), rockAhead(w, s, 250, -18), rockAhead(w, s, 200, 5)];
+    assert.ok(until(w, () => !!claw.whirl));
+    run(w, 1);
+    const apart = () => Math.min(...[[0, 1], [0, 2], [1, 2]].map(([i, j]) => w.arena.distance(rocks[i], rocks[j])));
+    assert.ok(rocks.every((a) => a.held) && Math.abs(apart() - 28) < 1, `${apart()}`);
+    if (letGo) {
+      w.step([{ secondary: true }]);
+      run(w, 1);
+      assert.ok(rocks.every((a) => a.alive && !a.held) && apart() > 30, `${apart()}`);
+      continue;
+    }
+    const gaps: number[] = [];
+    w.onEvent = (e) => { if (e.type === 'explosion') gaps.push(w.arena.distance(s, e) - s.r); };
+    assert.ok(until(w, () => !claw.alive));
+    assert.ok(gaps.length === 3 && Math.max(...gaps) < 40, `${gaps}`);
+  }
 });
 
 test('a rock let go across the arena\'s edge from the ship flies as fast as any other', () => {
