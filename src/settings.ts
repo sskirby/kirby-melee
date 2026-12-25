@@ -28,7 +28,7 @@ const lessMotion = typeof window === 'undefined' ? null : window.matchMedia('(pr
 
 /** What the player has set, here or on an earlier visit. */
 let picked: Partial<Settings> = loadSettings();
-/** The part of it set since the page opened, which counts even if it can't be saved. */
+/** The part of it that couldn't be saved. It counts until the page closes. */
 let here: Partial<Settings> = {};
 
 /** What the address asks for (?quality=low, ?fps), until the player sets it otherwise. */
@@ -55,7 +55,7 @@ export function setSetting<K extends keyof Settings>(key: K, value: Settings[K])
   picked = { ...picked, ...loadSettings() /* the game may be open in another tab, which has set others */, ...here };
   delete address[key];
   now = worked();
-  saveSettings(picked);
+  if (saveSettings(picked)) here = {};
 }
 
 /** Take over what was set in the config tweaks while these were still there, but for what the player has set since. */

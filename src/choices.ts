@@ -112,7 +112,12 @@ export function loadSettings(): Partial<Settings> {
   return out;
 }
 
-export function saveSettings(set: Partial<Settings>): void { write(SETTINGS_KEY, JSON.stringify(set)); }
+/** False if the browser keeps nothing for us. */
+export function saveSettings(set: Partial<Settings>): boolean {
+  const saved = JSON.stringify(set);
+  write(SETTINGS_KEY, saved);
+  return read(SETTINGS_KEY) === saved;
+}
 
 /** Has this browser's player closed the "Add to Home Screen" hint? */
 export const homeHintClosed = (): boolean => read(HOME_HINT_KEY) === 'closed';

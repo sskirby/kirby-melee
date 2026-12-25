@@ -96,6 +96,9 @@ test('a setting changed here leaves alone what another tab has saved since', asy
   p.page.localStorage.setItem('kirbyMelee.settings', '{"detail":"low","roasts":false}');
   p.game.changeSetting('frameRate', true);
   assert.deepEqual(JSON.parse(p.page.localStorage.getItem('kirbyMelee.settings')!), { detail: 'low', roasts: false, frameRate: true });
+  p.page.localStorage.setItem('kirbyMelee.settings', '{"frameRate":false}');
+  p.game.changeSetting('wayOut', false);
+  assert.equal(settings().frameRate, false, 'nor is an older choice of this one put back');
 });
 
 test('what can\'t be saved still counts until the page closes', async () => {
