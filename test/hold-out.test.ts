@@ -76,6 +76,14 @@ test('once the time is up the enemies who are left fly off, and it is won', () =
   assert.ok(crewLeft(w, 1).every((n) => n > 0), 'they weren\'t beaten');
 });
 
+test('either side can be the one that has to last, with more ships of the other\'s still to come', () => {
+  const w = new World(weightless, [A, A], { seed: 2, reserves: [[A], []], holdOut: { side: 1, seconds: 2 } });
+  for (const s of w.ships) s.invuln = 999;
+  run(w, 2.1);
+  end(w);
+  assert.deepEqual([w.over, w.held, w.winner], [true, true, 1]);
+});
+
 test('beating them all before that wins too, unless it goes on to the end', () => {
   for (const toTheEnd of [false, true]) {
     const w = battle({ arrivals: [0, 0, 0, 0], toTheEnd });

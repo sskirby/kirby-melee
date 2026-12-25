@@ -284,7 +284,7 @@ export class ShipView implements EntityView<Ship> {
     const drawn = this.host.abilityFx.ship(m, e, world, frameDt, e.cloak > 0 && !cloaked);
     this.hitFlash.update(frameDt, Math.max(0, ...world.ships.map((s) => (s === e ? 0 : s.channel?.damagePerSecond ?? 0))));
     const halo = e.buff && !drawn ? e.buff.ab : null;
-    this.shutdownSparks(e, frameDt);
+    if (e.alive) this.shutdownSparks(e, frameDt);
     m.halo.visible = !!halo;
     if (halo) {
       m.halo.material.color.set(halo.color ?? '#ffffff');
