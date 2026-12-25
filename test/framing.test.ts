@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { Arena } from '../src/arena.ts';
-import { follow, followSight, followWorld, heldBy, newSight, outOfSight, OwnView, screenSpots, wayOut, WIDEST, type View } from '../src/framing.ts';
+import { follow, followSight, followWorld, heldBy, newSight, outOfSight, OwnView, screenSpots, wayOut, type View } from '../src/framing.ts';
 import { config, ships, weightless } from './arena.ts';
 import type { Point } from '../src/entities.ts';
 import type { CameraConfig } from '../src/types.ts';
@@ -172,11 +172,7 @@ test('whatever a ship jumps to, no window sees past the simulation\'s two, and o
         follow(view, arena, pair, cam, aspect, every / 120);
         const { x, y, h } = view, w = h * aspect;
         const when = `jump ${n}, step ${i}, a ${aspect.toFixed(2)} window drawn every ${every}`;
-        if (every === 1) {
-          assert.ok(Math.abs(arena.dx(sight.wide, view)) + w / 2 <= sight.wide.h * WIDEST / 2 + 1e-6, when);
-          assert.ok(Math.abs(arena.dy(sight.square, view)) + h / 2 <= sight.square.h / 2 + 1e-6, when);
-        }
-        for (const edge of [{ x: x - w / 2, y }, { x: x + w / 2, y }, { x, y: y - h / 2 }, { x, y: y + h / 2 }]) assert.ok(!outOfSight(arena, sight, { ...edge, r: 0 }), when);
+        for (const edge of [{ x: x - w / 2, y }, { x: x + w / 2, y }, { x, y: y - h / 2 }, { x, y: y + h / 2 }]) assert.ok(!outOfSight(arena, sight, { ...edge, r: every === 1 ? -249 : 0 }), when); // (a slow screen has the slack of 250)
       }
     }
   }
@@ -337,6 +333,9 @@ test('in a crowd nothing near a ship that the view of everyone has not caught up
   assert.ok(hidden(2300, 1200, []));
   for (const [x, y] of [[2300, 1200], [-2300, 1200], [2300, -1300], [1500, 700]]) assert.ok(!hidden(x, y), `${x}, ${y}`);
   assert.ok(hidden(-1200, 0), 'beyond');
+  const near = { ...ship, x: 0, y: 200 };
+  assert.ok(hidden(0, -1150, [near]) && hidden(0, 1345, [near]), 'beyond it, up and down');
+  assert.ok(!hidden(0, 1100, [near]), 'a view can still be on its way round to the ship');
 });
 
 /** How far the first ship slides over a 16:9 screen in any one second of this, as a share of its height, and how far the view zooms. */
@@ -375,4 +374,83 @@ test('the camera keeps up with ships that fly along together, however fast', () 
   assert.ok(Math.max(...ahead) < 150, `at most ${Math.max(...ahead)} ahead of the middle`);
   assert.ok(Math.abs(ahead.at(-1)! - ahead.at(-1 - 2 / w.dt)!) < 5, 'it holds still on the screen');
   assert.ok(Math.abs(own.h - h) < 1, 'without zooming');
+});
+
+test('the camera holds still on ships that stand still, whatever speed they had, as behind the choice of an upgrade', () => {
+  const w = new World(weightless, [ships[0], ships[1]], { seed: 1 }), view: View = { x: 0, y: 0, h: 0 };
+  for (const s of w.ships) Object.assign(s, { vx: 900, vy: 0 });
+  followWorld(view, w, w.camera, 16 / 9, 0, true);
+  const { x, y, h } = view;
+  for (let i = 0; i < 5 * 60; i++) followWorld(view, w, w.camera, 16 / 9, 1 / 60);
+  assert.ok(w.arena.distance(view, { x, y }) < 1 && Math.abs(view.h - h) < 1, `from ${x}, ${y} to ${view.x}, ${view.y}`);
+});
+
+test('whoever watches a crowd sees all of the view of everyone, as fast as it zooms out for ships flying apart', () => {
+  const { w, all, own, look, watch } = crowd([{ x: -100, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }]);
+  watch(-1);
+  look(0, true);
+  for (let i = 0; i < 3 / w.dt; i++) {
+    w.arena.shift(w.ships[0], -700 * w.dt, 0);
+    w.arena.shift(w.ships[1], 700 * w.dt, 0);
+    look();
+    assert.ok(Math.abs(own.h - all.h) < 1e-6 && w.arena.distance(own, all) < 1e-6, `${own.h} of ${all.h}`);
+  }
+  assert.ok(all.h > 2000);
+});
+
+test('a window that had no size when the fight began, or that changes shape in it, shows the fight, and the arena only once', () => {
+  const arena = new Arena(config.arena.width, config.arena.height), cam = config.render.camera, all: View = { x: 0, y: 0, h: 0 }, own = new OwnView();
+  const pair = [0, 1].map((id) => ({ id, x: id * 400, y: 0, r: 30, alive: true }));
+  const look = (aspect: number, snap = false) => { follow(all, arena, pair, cam, aspect, 1 / 60, snap); own.update(all, arena, pair[0], cam, aspect, 1 / 60, snap); };
+  look(Infinity, true);
+  look(16 / 9);
+  assert.ok(all.h >= cam.minViewHeight && own.h >= cam.minViewHeight, `${all.h}, ${own.h}`);
+  pair[1].x = 2300;
+  look(3 / 4, true);
+  look(32 / 9);
+  assert.ok(Math.max(all.h, own.h) * 32 / 9 <= arena.width + 1e-6, `${all.h}, ${own.h}`);
+});
+
+test('a player\'s view does not lurch when their ship jumps a short way, nor when it turns to their next ship', () => {
+  const { w, own, look, watch } = crowd([{ x: 0, y: 0 }, { x: 900, y: 0 }, { x: 0, y: 600 }, { x: 60, y: 0 }]);
+  const moved = (change: () => void) => { const was = { x: own.x, y: own.y }; change(); look(1 / 60); return w.arena.distance(was, own); };
+  assert.ok(moved(() => { w.ships[0].x += 100; }) < 10);
+  assert.ok(moved(() => watch(3)) < 10, 'to a ship right beside it');
+});
+
+test('after a long jump a player\'s own ship is soon back in view', () => {
+  const { w, look, out } = crowd([{ x: -200, y: -850 }, { x: 100, y: 850 }, { x: 0, y: 0 }]);
+  w.ships[0].x = 2300;
+  let lost = 0;
+  for (let i = 0; i < 3 / w.dt; i++) { look(); if (out(w.ships[0]) > 0) lost += w.dt; }
+  assert.ok(lost < 0.5, `${lost.toFixed(2)} s`);
+});
+
+test('in a duel the player\'s own ship stays in view on every window when the short way to the other flips', () => {
+  for (const aspect of [3 / 4, 4 / 3, 16 / 10, 16 / 9, 2.17, 21 / 9, 32 / 9]) for (const [x, y, vx, vy] of [[2250, 0, 200, 0], [0, 1200, 0, 200]]) for (const mine of [0, 1]) {
+    const arena = new Arena(config.arena.width, config.arena.height), cam = config.render.camera, all: View = { x: 0, y: 0, h: 0 }, own = new OwnView();
+    const pair = [{ id: 0, x: 0, y: 0, r: 30, alive: true }, { id: 1, x, y, r: 30, alive: true }], me = pair[mine];
+    for (let i = 0; i < 8 * 60; i++) {
+      if (i < 3 * 60) arena.shift(pair[1], vx / 60, vy / 60);
+      follow(all, arena, pair, cam, aspect, 1 / 60, !i);
+      own.update(all, arena, me, cam, aspect, 1 / 60, !i, false);
+      assert.ok(Math.abs(arena.dx(own, me)) < own.h * aspect / 2 && Math.abs(arena.dy(own, me)) < own.h / 2, `ship ${mine}, a ${aspect.toFixed(2)} window, after ${(i / 60).toFixed(1)} s`);
+    }
+  }
+});
+
+test('a wreck does not hold the camera back from the ship that flies on', () => {
+  const arena = new Arena(config.arena.width, config.arena.height), cam = config.render.camera, view: View = { x: 0, y: 0, h: 0 };
+  const wreck = { id: 0, x: 0, y: 0, r: 30, alive: false }, me = { id: 1, x: 300, y: 0, r: 30, alive: true };
+  follow(view, arena, [wreck, me], cam, 16 / 9, 0, true);
+  const { x } = view;
+  arena.shift(me, 20, 0);
+  follow(view, arena, [wreck, me], cam, 16 / 9, 1 / 60);
+  assert.ok(view.x - x > 14, `it moved ${view.x - x} with a ship that flew 20`);
+});
+
+test('in a crowd the room beyond a player\'s ship is in sight while their view can still be on its way round it', () => {
+  const arena = new Arena(4800, 2700), sight = { wide: { x: 0, y: 0, h: 300 }, square: { x: 0, y: 0, h: 600 } }, ship = { id: 1, x: 200, y: 0, r: 30, alive: true };
+  assert.ok(!outOfSight(arena, sight, { x: 1100, y: 900, r: 20 }, [ship], 200));
+  assert.ok(outOfSight(arena, sight, { x: 1400, y: 900, r: 20 }, [ship], 200));
 });

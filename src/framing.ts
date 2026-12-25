@@ -41,7 +41,7 @@ type FramedWorld = Pick<World, 'ships' | 'gates' | 'over' | 'endTimer' | 'game'>
 const WRECK_SECONDS = 1.5;
 
 /** A ship or a gate to frame: `alive` is false for a wreck. */
-type Framed = Point & { id: number; r: number; alive: boolean; vx?: number; vy?: number };
+type Framed = Point & { id: number; r: number; alive: boolean };
 /** The way from the first thing framed to the one with this id. */
 type Way = Point & { id: number };
 
@@ -96,9 +96,11 @@ function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, a
  * the first ship it follows to each of them. The centre is the middle of the ships as the camera follows
  * them, moved by `shiftX`, `shiftY` on a window too small for a wreck and the survivor. The ways and that
  * middle are the same for every window shape, so all of them swing the same way round the arena
- * (but for a dead heat between the two ways, which a camera drawn less often can call differently: issue 174).
+ * (but for a dead heat between the two ways, which a camera drawn less often can call differently: issue 174). `places` is where the ships were.
  */
-export interface View { x: number; y: number; h: number; ways?: Way[]; shiftX?: number; shiftY?: number }
+export interface View { x: number; y: number; h: number; ways?: Way[]; shiftX?: number; shiftY?: number; places?: Place[] }
+/** Where a living ship (or a gate) was when a view last followed it. */
+type Place = Point & { id: number };
 
 /** The height a view centred here needs to hold all of these ships, with half the usual margin round them, as far as the arena allows. */
 function heightToHold(arena: Arena, centre: Point, ships: readonly Framed[], cam: CameraConfig, aspect: number): number {
@@ -125,10 +127,23 @@ function atMost(most: number, step: Point): Point {
 const zoomed = (h: number, to: number, k: number, cam: CameraConfig, dt: number): number =>
   clamp(h + (to - h) * k, h * exp(-cam.zoomSpeed * dt), h * exp(cam.zoomSpeed * dt));
 
-/** How fast the ships in view move all together, which the camera does with them. */
-function drift(ships: readonly Framed[]): Point {
-  const alive = ships.filter((s) => s.alive), mean = (of: (s: Framed) => number) => alive.reduce((sum, s) => sum + of(s), 0) / (alive.length || 1);
-  return { x: mean((s) => s.vx ?? 0), y: mean((s) => s.vy ?? 0) };
+/** A ship that is further than this from where it was a frame ago has jumped there... */
+const LEAP = 20;
+/** ...but for this much for each second the frame took: more than a ship flies. */
+const LEAP_SPEED = 1500;
+/** Whether something got from one of these places to the other in a frame of `dt` seconds by flying. */
+const flew = (arena: Arena, from: Point, to: Point, dt: number): boolean => arena.distance(from, to) <= LEAP + LEAP_SPEED * dt;
+
+/** How far the ships have flown all together since they were at `places`, which the camera does with them. (Not their speed: the camera goes on where the world stands still.) */
+function drift(arena: Arena, places: readonly Place[], ships: readonly Framed[], dt: number): Point {
+  let x = 0, y = 0, alive = 0;
+  for (const s of ships) {
+    if (!s.alive) continue;
+    alive++;
+    const was = places.find((p) => p.id === s.id);
+    if (was && flew(arena, was, s, dt)) { x += arena.dx(was, s); y += arena.dy(was, s); }
+  }
+  return { x: x / (alive || 1), y: y / (alive || 1) };
 }
 
 /**
@@ -138,7 +153,8 @@ function drift(ships: readonly Framed[]): Point {
  *
  * The centre moves along with the ships, and past them no faster than cam.swingSpeed: when the short way between them
  * flips, it has half the arena to swing across, and doing that at once is disorienting. The view stays big enough
- * meanwhile to hold them all, zooming no faster than cam.zoomSpeed unless a ship would be lost from view.
+ * meanwhile to hold them all, zooming no faster than cam.zoomSpeed unless a ship would be lost from view. (A window
+ * that isn't about 16:9 can be too small for that. One player's own view then stays with their ship, and an arrow points to the other.)
  */
 export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, dt: number, snap = false): void {
   if (Number.isNaN(aspect)) return; // a window of no size has nothing to show, and the view could never ease back from it
@@ -149,8 +165,8 @@ export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: 
   const k = snap ? 1 : shareClosed(cam.followSpeed, dt);
   let step = { x: arena.shortX(frame.x - middle.x) * k, y: arena.shortY(frame.y - middle.y) * k };
   if (!snap && k) {
-    const { x, y } = drift(ships), past = atMost(cam.swingSpeed * dt, { x: step.x - x * dt, y: step.y - y * dt });
-    step = { x: x * dt + past.x, y: y * dt + past.y };
+    const { x, y } = drift(arena, view.places ?? [], ships, dt), past = atMost(cam.swingSpeed * dt, { x: step.x - x, y: step.y - y });
+    step = { x: x + past.x, y: y + past.y };
   }
   shiftX += (frame.shiftX - shiftX) * k;
   shiftY += (frame.shiftY - shiftY) * k;
@@ -158,16 +174,18 @@ export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: 
   view.x = arena.shortX(middle.x + step.x + shiftX);
   view.y = arena.shortY(middle.y + step.y + shiftY);
   // (The same rule for every window shape, or one could see past the views of Sight.)
-  if (snap) view.h = frame.height;
+  if (snap || !view.h) view.h = frame.height;
   else {
     const hold = heightToHold(arena, view, ships, cam, aspect), { h } = view;
     view.h = zoomed(h, Math.max(frame.height, hold), k, cam, dt);
     // A ship about to leave the view, or one that has jumped out of it, can't wait for that.
     if (hold > h) view.h = Math.max(view.h, Math.min(h + (hold - h) * shareClosed(cam.followSpeed * ZOOM_OUT, dt), h * exp(MAX_ZOOM_OUT * dt)));
+    view.h = Math.min(view.h, maxViewHeight(arena, aspect)); // (a window that was another shape)
   }
   view.shiftX = shiftX;
   view.shiftY = shiftY;
   view.ways = frame.ways;
+  view.places = ships.filter((s) => s.alive).map(({ id, x, y }) => ({ id, x, y }));
 }
 
 /** Ease a player's camera toward the ships of a world: round the arena the same way as the simulation's own cameras (World.sight). */
@@ -176,15 +194,13 @@ export function followWorld(view: View, world: FramedWorld & Pick<World, 'arena'
   follow(view, world.arena, framed(world), cam, aspect, dt, snap);
 }
 
-/** A ship that is further than this from where it was a frame ago has jumped there... */
-const LEAP = 100;
-/** ...but for this much for each second the frame took: more than a ship flies. */
-const LEAP_SPEED = 1500;
+/** How much faster than cam.swingSpeed a player's view in a duel catches up with the view of everyone, which has swung at that speed already: slower, and the enemy would be out of view more. */
+const DUEL_SWING = 3;
 
 /**
- * What one player of a crowd sees: the view of everyone (followWorld), but no more than `maxViewHeight` of it, where their own
- * ship is. It lies inside the view of everyone, or no further out than room round that ship (when everyone's trails far behind it),
- * which is what the simulation goes by (outOfSight).
+ * What one player sees: the view of everyone (followWorld), but in a crowd no more than `maxViewHeight` of it, where their own
+ * ship is. It lies inside the view of everyone, or no further out than room round that ship, but for the seconds it can trail
+ * them by: the simulation allows for most of that (outOfSight, CROWD_SLACK).
  *
  * It moves along with that ship, and past it no faster than cam.swingSpeed, so the ship never darts across the screen when the
  * others are suddenly on its other side.
@@ -193,29 +209,32 @@ export class OwnView implements View {
   x = 0; y = 0; h = 0;
   /** What it moved along with in the last frame (nothing: with the view of everyone), and where that was. */
   private held: number | undefined;
-  private was: Point = { x: 0, y: 0 };
+  private was: View = { x: 0, y: 0, h: 0 };
 
-  /** Look at `all`, staying with `own` (nothing, for one who only watches: then it is all of it). */
-  update(all: View, arena: Arena, own: (Point & { id: number; r: number }) | undefined, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
+  /** Look at `all`, staying with `own` (nothing, for one who only watches: then it is all of it). In a duel (no `crowd`) it is all of it too, except where the window is too small for both. */
+  update(all: View, arena: Arena, own: (Point & { id: number; r: number }) | undefined, cam: CameraConfig, aspect: number, dt: number, snap = false, crowd = true): void {
     if (Number.isNaN(aspect)) return; // (as in `follow`)
-    const k = snap ? 1 : shareClosed(cam.followSpeed, dt), height = own ? Math.min(all.h, cam.maxViewHeight) : all.h;
-    this.h = snap ? height : zoomed(this.h, height, k, cam, dt);
+    const k = snap ? 1 : shareClosed(cam.followSpeed, dt), limited = own && crowd, height = limited ? Math.min(all.h, cam.maxViewHeight) : all.h;
+    const same = !snap && own?.id === this.held;
+    if (snap || !this.h) this.h = height;
+    // The view of everyone zooms as it should already: whoever sees that keeps up with it.
+    else this.h = Math.min(maxViewHeight(arena, aspect), zoomed(!limited && same ? this.h * height / this.was.h : this.h, height, k, cam, dt));
     // How far off the middle of its own view the ship may be. Within that, the view is the middle of `all`.
     const roomX = Math.max(0, this.h * aspect / 2 - cam.margin - (own?.r ?? 0)), roomY = Math.max(0, this.h / 2 - cam.margin - (own?.r ?? 0));
     const from = own ?? all, to = { x: clamp(arena.dx(from, all), -roomX, roomX), y: clamp(arena.dy(from, all), -roomY, roomY) };
-    const along = own?.id === this.held && arena.distance(this.was, from) <= LEAP + LEAP_SPEED * dt ? this.was : from;
+    const along = same && (!own || flew(arena, this.was, own, dt)) ? this.was : from;
     let at = { x: arena.dx(along, this), y: arena.dy(along, this) };
     // A ship that has jumped out of that room is soon back in it.
     if (own) at = { x: at.x + (clamp(at.x, -roomX, roomX) - at.x) * k, y: at.y + (clamp(at.y, -roomY, roomY) - at.y) * k };
-    const past = { x: to.x - at.x, y: to.y - at.y }, step = snap ? past : atMost(cam.swingSpeed * dt, past);
+    const past = { x: to.x - at.x, y: to.y - at.y }, step = snap ? past : atMost((crowd ? 1 : DUEL_SWING) * cam.swingSpeed * dt, past);
     this.x = arena.shortX(from.x + at.x + step.x);
     this.y = arena.shortY(from.y + at.y + step.y);
     this.held = own?.id;
-    this.was = { x: from.x, y: from.y };
+    this.was = { x: from.x, y: from.y, h: height };
   }
 }
 
-/** Whether each player's camera stays with their own ship when everyone doesn't fit: with more than two ships in the fight. */
+/** Whether a player's camera is limited to `maxViewHeight`, round their own ship: with more than two ships in the fight. */
 export const isCrowd = (world: Pick<World, 'ships'>): boolean => world.ships.length > 2;
 
 /** What the camera of whoever flies for `seat` stays with: their ship while the camera has it in view (framed), or the gate their next one comes through. */
@@ -259,19 +278,19 @@ export function followSight(sight: Sight, arena: Arena, ships: readonly Framed[]
 }
 
 /**
- * Whether something of radius r at p is out of sight on every player's screen. In a crowd a player's view stays with their own
+ * Whether something of radius r at p is out of sight on every player's screen. A player's view stays with their own
  * ship (OwnView), so it can reach past the view of everyone, as far as the room round that ship: `crowd` is what they may stay with.
  */
-export function outOfSight(arena: Arena, sight: Sight, p: Point & { r: number }, crowd: readonly Framed[] = [], margin = 0): boolean {
+export function outOfSight(arena: Arena, sight: Sight, p: Point & { r: number }, crowd: readonly Framed[] = [], margin = 0, slack = CROWD_SLACK): boolean {
   const { wide, square } = sight, dx = arena.dx(wide, p), dy = arena.dy(square, p);
   /** Whether it is on the way from the middle to a ship this far off, or in the room beyond. (`off`: from halfway there.) */
-  const onTheWay = (off: number, way: number, s: Framed) => Math.abs(off) <= Math.abs(way) / 2 + margin + s.r + CROWD_SLACK + p.r;
+  const onTheWay = (off: number, way: number, s: Framed) => Math.abs(off) <= Math.abs(way) / 2 + margin + s.r + slack + p.r;
   return (Math.abs(dx) > wide.h * WIDEST / 2 + SLACK + p.r && !crowd.some((s) => { const way = arena.dx(wide, s); return onTheWay(arena.shortX(dx - way / 2), way, s); }))
     || (Math.abs(dy) > square.h / 2 + SLACK + p.r && !crowd.some((s) => { const way = arena.dy(square, s); return onTheWay(arena.shortY(dy - way / 2), way, s); }));
 }
 
 /** Whether something is out of sight in this world. */
-export const unseen = (world: World, p: Point & { r: number }): boolean => outOfSight(world.arena, world.sight, p, isCrowd(world) ? framed(world) : [], world.camera.margin);
+export const unseen = (world: World, p: Point & { r: number }): boolean => outOfSight(world.arena, world.sight, p, framed(world), world.camera.margin, isCrowd(world) ? CROWD_SLACK : SLACK);
 
 /** A circle on the screen: its centre and radius in CSS pixels, from the window's top left. */
 export interface Spot { x: number; y: number; r: number }
