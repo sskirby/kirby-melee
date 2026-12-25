@@ -274,7 +274,7 @@ function BuildList({ g, c }: MapProps) {
   return (
     <>
       <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Build ships</h2><Button id="map-build-done" onClick={() => g.showBuildList(false)}>Done</Button></div>
-      {/* (Two lines high whatever it says, and the buttons as wide with "(hold)" as without: what is under the mouse stays there as the ark runs out.) */}
+      {/* (Two lines high whatever it says, and the rows and buttons below as large as they get: what is under the mouse stays there as the ark runs out.) */}
       <p className="m-0 min-h-[2.8em] text-sm opacity-75 phone:text-2xs">{full ? 'All docks are taken.' : `${c.rules.ark.docks - fleet.length} of ${c.rules.ark.docks} docks are free.`} You have {goodsText({ metal, crew }) || 'nothing left'}.</p>
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {ships.map((s) => {
@@ -282,8 +282,8 @@ function BuildList({ g, c }: MapProps) {
           return (
             <Card key={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
               <ShipPicture g={g} s={s} className="size-11 phone:size-8" />
-              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge> <Improvements c={c} id={s.id} /></div><Detail>{cost(need.metal, metal, 'metal')}, {aboard > 0 && aboard < all ? <span className="text-gold" title="It takes everyone the ark has left, and flies without a full crew until you send more">{aboard} of {all} crew</span> /* (short, or the rows would grow and move the buttons under the mouse) */ : cost(need.crew, crew, 'crew')}</Detail></div>
-              <span data-no-tip><HoldButton g={g} action={`build ${s.id}`} aria-disabled={!c.canBuild(s.id)} className="min-w-23 px-2.5 py-1 whitespace-nowrap aria-disabled:opacity-45 phone:min-w-0" aria-label={`Build the ${s.name} (hold)`}>Build</HoldButton></span>
+              <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Badge title="Balance score">{scoreText(s.score)}</Badge> <Improvements c={c} id={s.id} /></div><Detail><span data-longest={`${need.metal} metal, ${all} of ${all} crew`} className="grid *:[grid-area:1/1] before:invisible before:[grid-area:1/1] before:content-[attr(data-longest)]"><span>{cost(need.metal, metal, 'metal')}, {aboard > 0 && aboard < all ? <span className="text-gold" title="It takes everyone the ark has left, and flies without a full crew until you send more">{aboard} of {all} crew</span> : cost(need.crew, crew, 'crew')}</span></span></Detail></div>
+              <span data-no-tip><HoldButton g={g} action={`build ${s.id}`} aria-disabled={!c.canBuild(s.id)} steady className="px-2.5 py-1 whitespace-nowrap aria-disabled:opacity-45" aria-label={`Build the ${s.name} (hold)`}>Build</HoldButton></span>
             </Card>);
         })}
       </CardList>

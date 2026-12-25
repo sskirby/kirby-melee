@@ -138,9 +138,9 @@ export function Button({ big, selected, className, ...props }: ComponentProps<'b
  * A button for what can't be undone: only holding it for a second does it (`HeldAction` in match-flow.ts says what), with
  * the mouse, a finger, Enter or Space. It fills up meanwhile. A click or a tap does nothing but show the start of that bar.
  * `hotkey`: this key, held, does it too, wherever the focus is. The game times them all (`Game.holdOn`).
- * While `aria-disabled` it can't be held.
+ * While `aria-disabled` it can't be held. `steady`: it is as wide then as before.
  */
-export function HoldButton({ g, action, hotkey, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc' }) {
+export function HoldButton({ g, action, hotkey, steady, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc'; steady?: boolean }) {
   const off = !!props['aria-disabled'], filled = g.holdProgress(action) * 100;
   const pressedBy = useRef<number>(undefined); // the pointer that holds it; none when a key does
   const start = (finger?: number) => {
@@ -160,7 +160,7 @@ export function HoldButton({ g, action, hotkey, className, children, ...props }:
             onKeyDown={(e) => { if (isPress(e) && !e.repeat) start(); }} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */}>
       {children}
       {/* On a touch screen the bar says it. */}
-      {!off && <small className={cx(g.touchUi && 'sr-only')}> (hold{hotkey && !g.touchUi && ` ${hotkey}`})</small>}
+      {(!off || steady) && <small className={cx(g.touchUi && 'sr-only', off && 'invisible')}> (hold{hotkey && !g.touchUi && ` ${hotkey}`})</small>}
     </Button>);
 }
 /** A browser ties a finger to what it came down on, so that sliding off that says nothing (pointerleave) until it lifts. Untie it. */
