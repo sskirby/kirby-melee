@@ -26,6 +26,11 @@ type Fly = (battle: CampaignBattle) => [number[], number[]];
 export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
   const { state } = c;
   const refit = () => {
+    // The first improvement that is any good to a ship: one it has in the fleet if there is one.
+    while (c.choices.length) {
+      const ids = [...state.fleet.map((s) => s.id), ...state.blueprints], pick = c.choices.flatMap(({ id }) => ids.flatMap((ship) => (c.canImprove(ship, id) ? [{ ship, id }] : [])))[0];
+      if (!pick || !c.improve(pick.ship, pick.id)) break;
+    }
     for (const s of state.fleet) c.fill(s);
     for (;;) {
       const best = state.blueprints.filter((id) => c.canBuild(id)).sort((a, b) => c.costOf(b).metal - c.costOf(a).metal)[0];

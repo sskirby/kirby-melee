@@ -7,6 +7,7 @@
 //
 // Pure TypeScript with no DOM, so the tests and tools run it in Node.
 
+import { improved, improvementsOf, takes, type Improvement } from './improvements.ts';
 import { upgraded } from './gauntlet.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from './hex.ts';
 import { starters } from './sides.ts';
@@ -14,7 +15,7 @@ import { clamp, makeRng, type Rng } from './util.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { World } from './sim.ts';
 import type { Skill } from './skill.ts';
-import type { CampaignConfig, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, FittedShip, ShipConfig } from './types.ts';
+import type { CampaignConfig, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, FittedShip, GauntletUpgrade, ShipConfig } from './types.ts';
 
 /** A ship of the ark's fleet, with the crew it has left. */
 export interface FleetShip { id: string; crew: number }
@@ -58,6 +59,12 @@ export interface CampaignState {
   fleet: FleetShip[];
   /** The ships (ids) it can build. */
   blueprints: string[];
+  /** How many scans it has of ships (ids) that it can't build yet. */
+  scans?: Record<string, number>;
+  /** The improvements (ids) that blueprints have. */
+  improved?: Record<string, string[]>;
+  /** The improvements (ids) the player may choose from: one of each list. */
+  offers?: string[][];
   /** The hexes that are uncovered, as places in a list of all, row by row. */
   seen: number[];
   /** Places it knows are there, seen or not, as places in `places`. */
@@ -85,6 +92,9 @@ export interface CampaignBattle {
   seed: number;
 }
 
+/** A ship (id) that can't be built yet, how many scans of it there are and how many it needs. */
+export interface Scanned { id: string; has: number; needs: number }
+
 /** What came of the last thing that was done, for the player to read. */
 export interface Outcome {
   metal: number;
@@ -92,6 +102,10 @@ export interface Outcome {
   blueprints: string[];
   /** Ships (ids) of the fleet that were lost. */
   lost: string[];
+  /** Ships that the ark has more scans of now, but not enough to build them. */
+  scanned?: Scanned[];
+  /** There is an improvement to choose. */
+  offer?: boolean;
 }
 
 /** What the Dominion did at the end of a turn, as far as the player can know. */
@@ -108,6 +122,8 @@ export interface DominionNews {
 const SEED_STEP = 7919;
 /** Sets the draws of blueprints apart from those of the map and the battles. */
 const BLUEPRINT_SEED = 0xb1e;
+/** The same for improvements. */
+const IMPROVEMENT_SEED = 0x1f3;
 /** The same for where patrols go, and for raiders. */
 const PATROL_SEED = 0x9a7;
 /** The least number of hexes that a patrol goes before it turns. */
@@ -118,17 +134,20 @@ export class Campaign {
   readonly ships: readonly ShipConfig[];
   readonly state: CampaignState;
   private readonly hexes: readonly Hex[];
+  /** All that a blueprint can get. */
+  readonly improvements: readonly Improvement[];
 
-  /** Go on with a campaign from its state. */
-  constructor(rules: CampaignConfig, ships: readonly ShipConfig[], state: CampaignState) {
+  /** Go on with a campaign from its state. `upgrades`: the gauntlet's, which blueprints can get. */
+  constructor(rules: CampaignConfig, ships: readonly ShipConfig[], state: CampaignState, upgrades: readonly GauntletUpgrade[] = []) {
     this.rules = rules;
     this.ships = ships;
     this.state = state;
     this.hexes = hexesOf(rules.map);
+    this.improvements = improvementsOf(rules, upgrades);
   }
 
   /** A new campaign, on the map that this seed gives. */
-  static start(rules: CampaignConfig, ships: readonly ShipConfig[], seed: number): Campaign {
+  static start(rules: CampaignConfig, ships: readonly ShipConfig[], seed: number, upgrades: readonly GauntletUpgrade[] = []): Campaign {
     const rng = makeRng(seed), { width, height } = rules.map;
     // The ark starts at the left, in the middle rows, and the flagship is at the right.
     const ark = { row: Math.floor(rng.range(height * 0.3, height * 0.7)), col: 1 };
@@ -141,7 +160,7 @@ export class Campaign {
       fleet: fleet.map(({ id, crew }) => ({ id, crew })), blueprints: [...new Set(fleet.map((s) => s.id))],
       seen: [], noticed: [], places: drawPlaces(rules, ships, ark, flagship, rng), flagship,
       escorts: drawGuards(rules.flagship.escorts, rng(), rules, ships, rng), battle: null, battles: 0, over: null,
-    });
+    }, upgrades);
     campaign.look();
     campaign.aim();
     return campaign;
@@ -258,11 +277,13 @@ export class Campaign {
     state.metal += metal;
     state.crew += crew;
     state.blueprints.push(...blueprints);
+    this.tidy();
+    this.offer(gives.improvements ?? 0);
     this.alert(kind.alarm);
     if (kind.alarm) state.trail = state.ark;
     if (holds) place.held = true;
     else this.remove(place);
-    return { metal, crew, blueprints, lost: [] };
+    return { metal, crew, blueprints, lost: [], ...(gives.improvements && state.offers?.length ? { offer: true } : {}) };
   }
 
   private remove(place: Place): void {
@@ -276,6 +297,34 @@ export class Campaign {
     const { blueprints, seed, turn, ark } = this.state, rng = makeRng(seed + turn * SEED_STEP + ark.row * 101 + ark.col + BLUEPRINT_SEED);
     const fresh = (ids: string[]) => shuffled([...new Set(ids)].filter((id) => !blueprints.includes(id)), rng);
     return [...new Set([...fresh(beaten), ...fresh(this.ships.map((s) => s.id))])].slice(0, count);
+  }
+
+  /** A scan of each of these ships that can't be built yet. Returns the blueprints that come of it. */
+  private scan(beaten: readonly string[]): string[] {
+    const scans = this.state.scans ??= {};
+    for (const id of beaten) if (!this.state.blueprints.includes(id)) scans[id] = (scans[id] ?? 0) + 1;
+    return this.tidy();
+  }
+
+  /** The scans there are of these ships that still can't be built. */
+  private scanned(beaten: readonly string[]): { scanned?: Scanned[] } {
+    const scanned = [...new Set(beaten)].flatMap((id) => this.scansOf(id) ?? []);
+    return scanned.length ? { scanned } : {};
+  }
+
+  /** Make blueprints of the scans that are enough for one, and let go of scans and choices that are of no use any more. Returns those blueprints. */
+  tidy(): string[] {
+    const { state, rules: { blueprints: { scans: enough } } } = this, { scans = {} } = state;
+    const learnt = Object.keys(scans).filter((id) => scans[id] >= enough && !state.blueprints.includes(id));
+    state.blueprints.push(...learnt);
+    for (const id of state.blueprints) delete scans[id];
+    if (state.offers) state.offers = state.offers.filter((ids) => ids.some((id) => this.anyTakes(this.improvement(id)!)));
+    return learnt;
+  }
+
+  /** How many scans the ark has of a ship, out of how many it needs. Null if it can build it. */
+  scansOf(id: string): Scanned | null {
+    return this.state.blueprints.includes(id) ? null : { id, has: this.state.scans?.[id] ?? 0, needs: this.rules.blueprints.scans };
   }
 
   private alert(by: number): void { this.state.alarm = Math.min(this.rules.alarm.max, this.state.alarm + by); }
@@ -310,7 +359,7 @@ export class Campaign {
     const at = this.foughtAt(battle), last = !at;
     const { skill, hazards } = at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
     const theirs = this.shipsOf(at ? at.place.guards[at.option] : escorts);
-    const teamFleets = [fleet.map(({ id, crew }) => ({ ...this.shipOf(id)!, aboard: crew })), last ? [this.flagship, ...theirs] : theirs];
+    const teamFleets = [fleet.map(({ id, crew }) => ({ ...this.builtOf(id), aboard: crew })), last ? [this.flagship, ...theirs] : theirs];
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
     return {
       ships: starters(teamFleets, sides), sides, teamFleets, hazards, seed: (seed + battles * SEED_STEP) >>> 0,
@@ -323,33 +372,37 @@ export class Campaign {
     const { state } = this, cause = state.battle;
     if (!cause) throw new Error('There is no battle to settle.');
     state.battle = null;
-    const lost = state.fleet.filter((_, i) => !(ours[i] > 0)).map((s) => s.id);
+    const lost = state.fleet.filter((_, i) => !(ours[i] > 0)).map((s) => s.id), at = this.foughtAt(cause);
+    const beaten = (at ? at.place.guards[at.option] : state.escorts).filter((_, i) => !(theirs[at ? i : i + 1] > 0));
     let rescued = 0;
     state.fleet = state.fleet.flatMap((s, i) => {
       // (Crew that it took from others and has no place for go to the ark.)
-      const full = this.shipOf(s.id)!.crew;
+      const full = this.builtOf(s.id).crew;
       rescued += Math.max(0, ours[i] - full);
       return ours[i] > 0 ? [{ id: s.id, crew: Math.min(full, ours[i]) }] : [];
     });
     state.crew += rescued;
+    /** Nothing is won, but for scans of the ships that were beaten. */
+    const none = (): Outcome => ({ metal: 0, crew: rescued, blueprints: this.scan(beaten), lost, ...this.scanned(beaten) });
     const left = <T>(ships: T[], crew: readonly number[]) => ships.filter((_, i) => crew[i] > 0);
-    const none = { metal: 0, crew: rescued, blueprints: [], lost };
     if (cause === 'flagship') {
       const [flagship, ...escorts] = theirs;
       // (It wins the campaign even if nobody lives to see it, or an escort does.)
       if (!(flagship > 0)) state.over = 'won';
       else if (this.hunted && !state.fleet.length) state.over = 'lost';
       else { state.escorts = left(state.escorts, escorts); this.fallBack(); }
-      return none;
+      // (Nobody builds anything any more once it is over.)
+      return state.over ? { metal: 0, crew: rescued, blueprints: [], lost } : none();
     }
-    const { place, option } = this.foughtAt(cause)!, guards = place.guards[option];
+    const { place, option } = at!, guards = place.guards[option];
     place.guards[option] = left(guards, theirs);
     if (!state.fleet.length || place.guards[option].length) {
       if ('caughtBy' in cause) this.getAway(place); else this.fallBack();
-      return none;
+      return none();
     }
-    const gained = this.gain(place, option, guards);
-    return { ...gained, crew: gained.crew + rescued, lost };
+    // (The scans first: what the place gives may be for a ship that they make a blueprint of, or another than that.)
+    const learnt = this.scan(beaten), gained = this.gain(place, option, guards);
+    return { ...gained, crew: gained.crew + rescued, lost, blueprints: [...learnt, ...gained.blueprints], ...this.scanned(beaten) };
   }
 
   /** The ark leaves for the free hex beside it that is furthest from these ships. */
@@ -367,15 +420,20 @@ export class Campaign {
   // -------------------------------------------------------------- the fleet
 
   private shipOf(id: string): ShipConfig | undefined { return this.ships.find((s) => s.id === id); }
+  /** The improvements that the blueprint of this ship has. */
+  improvementsOf(id: string): Improvement[] { return (this.state.improved?.[id] ?? []).flatMap((has) => this.improvement(has) ?? []); }
+  private improvement(id: string): Improvement | undefined { return this.improvements.find((i) => i.id === id); }
+  /** A ship as the ark builds it, with what its blueprint has. */
+  builtOf(id: string): FittedShip { return improved(this.shipOf(id)!, this.improvementsOf(id)); }
   private shipsOf(ids: readonly string[]): ShipConfig[] { return ids.flatMap((id) => this.shipOf(id) ?? []); }
 
   /** The ships that start in the next battle. */
-  get wing(): ShipConfig[] { return this.shipsOf(this.state.fleet.slice(0, this.rules.wing).map((s) => s.id)); }
+  get wing(): ShipConfig[] { return this.state.fleet.slice(0, this.rules.wing).map((s) => this.builtOf(s.id)); }
 
   /** What building a ship takes: metal for its balance score, and a full crew. */
   costOf(id: string): Required<CampaignGoods> {
-    const { score, crew } = this.shipOf(id)!;
-    return { metal: Math.ceil(score), crew };
+    const { score, crew } = this.builtOf(id), takes = this.improvementsOf(id).flatMap(({ build }) => build ?? []);
+    return { metal: Math.ceil(takes.reduce((n, by) => n * by.metal, score)), crew: takes.length ? Math.ceil(takes.reduce((n, by) => n * by.crew, crew)) : crew };
   }
 
   canBuild(id: string): boolean {
@@ -390,7 +448,7 @@ export class Campaign {
     const { state } = this, cost = this.costOf(id);
     state.metal -= cost.metal;
     state.crew -= cost.crew;
-    state.fleet.push({ id, crew: cost.crew });
+    state.fleet.push({ id, crew: this.builtOf(id).crew });
     return true;
   }
 
@@ -398,10 +456,49 @@ export class Campaign {
   fill(ship: FleetShip): number {
     const { state } = this;
     if (!this.free || !state.fleet.includes(ship)) return 0;
-    const sent = clamp(this.shipOf(ship.id)!.crew - ship.crew, 0, state.crew);
+    const sent = clamp(this.builtOf(ship.id).crew - ship.crew, 0, state.crew);
     ship.crew += sent;
     state.crew -= sent;
     return sent;
+  }
+
+  /** Lists of improvements to choose from, of those that any of the blueprints can take. */
+  private offer(count: number): void {
+    const { state, rules: { blueprints: { choices } } } = this, { seed, turn, ark } = state;
+    const rng = makeRng(seed + turn * SEED_STEP + ark.row * 101 + ark.col + IMPROVEMENT_SEED);
+    for (let i = 0; i < count; i++) {
+      const drawn = shuffled(this.improvements.filter((one) => this.anyTakes(one)), rng).slice(0, choices);
+      if (drawn.length) (state.offers ??= []).push(drawn.map((one) => one.id));
+    }
+  }
+
+  private anyTakes(one: Improvement): boolean { return this.state.blueprints.some((id) => this.takes(id, one)); }
+  private takes(id: string, one: Improvement): boolean { return takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room); }
+
+  /** The improvements that the player may choose one of now. None if there is no such choice. */
+  get choices(): Improvement[] { return (this.state.offers?.[0] ?? []).flatMap((id) => this.improvement(id) ?? []); }
+
+  canImprove(id: string, improvement: string): boolean {
+    const one = this.choices.find((i) => i.id === improvement);
+    return this.free && !!one && this.state.blueprints.includes(id) && this.takes(id, one);
+  }
+
+  /** Give a blueprint one of the improvements on offer. The ships of that kind in the fleet get it at once, and crew for new bunks with it. */
+  improve(id: string, improvement: string): boolean {
+    if (!this.canImprove(id, improvement)) return false;
+    const { state } = this, before = this.builtOf(id).crew;
+    ((state.improved ??= {})[id] ??= []).push(improvement);
+    const more = this.builtOf(id).crew - before;
+    for (const ship of state.fleet) {
+      if (ship.id !== id) continue;
+      const crew = clamp(ship.crew + Math.max(0, more), 1, before + more);
+      state.crew += Math.max(0, ship.crew - crew); // (those that have no bunk any more)
+      ship.crew = crew;
+    }
+    // On to the next, if a blueprint can still take one of those.
+    state.offers = state.offers!.slice(1);
+    this.tidy();
+    return true;
   }
 
   /** Put a ship first in the fleet: the one the player flies. */
@@ -595,27 +692,29 @@ export function crewLeft(world: World, side: number): number[] {
 // -------------------------------------------------------------- saved campaigns
 
 /** A campaign that was kept as text, to go on with, or null if it makes no sense, or no longer does under these rules. */
-export function parseCampaign(text: string | null, rules: CampaignConfig, ships: readonly ShipConfig[]): Campaign | null {
+export function parseCampaign(text: string | null, rules: CampaignConfig, ships: readonly ShipConfig[], upgrades: readonly GauntletUpgrade[] = []): Campaign | null {
   let s: CampaignState;
   try { s = JSON.parse(text ?? 'null'); } catch { return null; }
-  try { if (!fits(s, rules, ships)) return null; } catch { return null; } // (something is missing in it)
-  // (A ship may have room for fewer than it had, after a tweak or in a newer release.)
-  s.fleet = s.fleet.map(({ id, crew }) => ({ id, crew: Math.min(crew, ships.find((ship) => ship.id === id)!.crew) }));
+  try { if (!fits(s, rules, ships, upgrades)) return null; } catch { return null; } // (something is missing in it)
   // (A campaign kept by a release that didn't keep track of where the ark has been.)
   const here = s.places.find((p) => sameHex(p, s.ark));
   if (here) here.visited = true;
-  return new Campaign(rules, ships, s);
+  const campaign = new Campaign(rules, ships, s, upgrades);
+  // (A ship may have room for fewer than it had, after a tweak or in a newer release.)
+  s.fleet = s.fleet.map(({ id, crew }) => ({ id, crew: Math.min(crew, campaign.builtOf(id).crew) }));
+  campaign.tidy(); // (as a tweak may ask for fewer scans, or leave less room)
+  return campaign;
 }
 
 /** Is this the state of a campaign that these rules could have come to? May throw if it is nothing like one. */
-function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfig[]): boolean {
+function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfig[], upgrades: readonly GauntletUpgrade[]): boolean {
   const { width, height } = rules.map;
   const count = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
   const amount = (n: unknown) => Number.isFinite(n) && (n as number) >= 0; // (a tweaked ship may take half a crew member)
   const onMap = (h: Hex) => count(h.row) && count(h.col) && h.row < height && h.col < width;
   const shipIds = (ids: string[]) => ids.every((id) => ships.some((ship) => ship.id === id));
   const kind = (p: Place) => rules.places.find((k) => k.id === p.kind);
-  const here = s.places.find((p) => sameHex(p, s.ark));
+  const here = s.places.find((p) => sameHex(p, s.ark)), offered = improvementsOf(rules, upgrades).map((i) => i.id), known = (ids: string[]) => ids.every((id) => offered.includes(id));
   const fought = (cause: Cause) => cause === 'flagship' || ('caughtBy' in cause
     ? s.places.some((p) => p.goal && sameHex(p, cause.caughtBy) && kind(p)?.moves && fightOf(p) >= 0)
     : !!here && !here.held && here.guards[cause.option]?.length > 0);
@@ -623,6 +722,8 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
     && typeof s.acted === 'boolean' && [s.ark, s.from, s.flagship].every(onMap)
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)
     && shipIds(s.blueprints) && shipIds(s.escorts)
+    && shipIds(Object.keys(s.scans ?? {})) && Object.values(s.scans ?? {}).every(count)
+    && shipIds(Object.keys(s.improved ?? {})) && Object.values(s.improved ?? {}).every(known) && (s.offers ?? []).every((ids) => ids.length > 0 && known(ids))
     && s.seen.every((i) => count(i) && i < width * height) && s.noticed.every((i) => count(i) && i < s.places.length)
     && s.places.every((p) => onMap(p) && typeof p.name === 'string' && typeof p.held === 'boolean' && [undefined, true, false].includes(p.visited) && kind(p)?.options.length === p.guards.length && p.guards.every(shipIds)
       && (!p.goal || onMap(p.goal)) && (!p.raid || !!p.goal)
