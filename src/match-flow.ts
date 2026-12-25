@@ -43,9 +43,10 @@ import type { Config, FittedShip, Input, PlayerKeys, ShipConfig, TweakFiles } fr
 
 /**
  * What takes holding a button (HoldButton) or its key, as it can't be undone: build a ship (its id) in a campaign, leave a team battle or a gauntlet run, between its
- * duels, give up on a silent opponent, as the host of a match that stands still, delete this browser's runs from the leaderboard, or give up a campaign for a new one.
+ * duels, give up on a silent opponent, as the host of a match that stands still, delete this browser's runs from the leaderboard, give up a campaign for a new one, or end a
+ * campaign's turn while the ark could still do something where it is.
  */
-export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns' | 'newCampaign' | `build ${string}`;
+export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns' | 'newCampaign' | 'endTurn' | `build ${string}`;
 export const isBuild = (action: HeldAction): action is `build ${string}` => action.startsWith('build ');
 export const shipToBuild = (action: `build ${string}`): string => action.slice('build '.length);
 
@@ -225,8 +226,8 @@ export abstract class MatchFlow {
   startsIn = -GO_SECONDS;
   /** Seconds counted down so far before the fight on screen. */
   waited = 0;
-  /** What Esc, or a button, is being held for, and for how many seconds so far. `letGo`: a button was let go too early, so many seconds ago. */
-  hold: { action: HeldAction; by: 'Esc' | 'button'; seconds: number; letGo?: number } | null = null;
+  /** What Esc, Enter or a button is being held for, and for how many seconds so far. `letGo`: Enter or a button was let go too early, so many seconds ago. */
+  hold: { action: HeldAction; by: 'Esc' | 'Enter' | 'button'; seconds: number; letGo?: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
   leaveHint = false;
   /** How smoothly the match being played draws, reported when it ends (src/telemetry.ts). Null in the menu's demo. */

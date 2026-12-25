@@ -182,6 +182,124 @@ test('Enter ends the turn whatever there is to do, and Space never does', async 
   assert.deepEqual([c.state.turn, c.state.ark.col], [2, ark.col + 2], 'however often it is pressed');
 });
 
+test('while the ark could still do something where it is, only holding Enter ends the turn', async () => {
+  const { p, c } = await campaign(), planet = arkAt(p, c, 'planet');
+  c.state.places = [planet]; // (nobody comes by)
+  p.game.render();
+  assert.equal(p.text('map-end'), 'End turn (hold Enter)');
+  p.press('Enter');
+  assert.match(p.html('id="map-end"'), /linear-gradient/, 'a tap shows the start of the bar');
+  p.tick(90);
+  assert.deepEqual([c.state.turn, p.game.hold], [1, null]);
+  p.press('KeyA');
+  assert.equal(p.text('map-end'), 'End turn (hold Enter)', 'wherever the cursor is');
+  p.down('Enter');
+  p.tick(50);
+  p.down('Enter'); // (the system repeats it)
+  assert.equal(c.state.turn, 1);
+  p.tick(15);
+  assert.equal(c.state.turn, 2);
+  p.tick(120);
+  assert.equal(c.state.turn, 2, 'one turn, however long it is held');
+  p.up('Enter');
+
+  p.down('Enter');
+  p.tick(30);
+  p.blur();
+  p.tick(60);
+  assert.equal(c.state.turn, 2, 'not while the player looks at another window');
+  p.up('Enter');
+
+  p.down('NumpadEnter');
+  p.tick(30);
+  p.game.showList('ships');
+  p.tick(60);
+  p.up('NumpadEnter');
+  p.game.showList(null);
+  assert.equal(c.state.turn, 2, 'nor once the ships to build are listed');
+
+  assert.ok(p.game.holdButton('endTurn'));
+  p.tick(70);
+  assert.equal(c.state.turn, 3, 'the button too');
+
+  c.state.acted = true;
+  p.game.render();
+  assert.equal(p.text('map-end'), 'End turn (Enter)', 'its work is done');
+  p.press('Enter');
+  assert.equal(c.state.turn, 4);
+  assert.equal(p.game.holdButton('endTurn'), true, 'a new turn, and there is work again');
+});
+
+test('a hold on Enter ends the turn only while Enter is held, on the map as it was', async () => {
+  const { p, c } = await campaign(), planet = arkAt(p, c, 'planet'), { game } = p;
+  const mine = { ...c.state.places.find((x) => x.kind === 'mine')!, row: planet.row, col: planet.col + (planet.col ? -1 : 1) };
+  c.state.places = [planet, mine];
+  const hold = (key: string, then: () => void) => { const { turn } = c.state; p.down(key); p.tick(30); then(); p.tick(60); p.up(key); p.tick(30); return c.state.turn - turn; };
+  assert.equal(hold('Enter', () => p.up('Enter')), 0);
+  assert.equal(hold('NumpadEnter', () => {}), 1, 'the numpad\'s too');
+  assert.equal(hold('Enter', () => game.openSidePage('settings')), 0);
+  game.openSidePage(null);
+  assert.equal(hold('Enter', () => game.aimProbe(true)), 0);
+  game.aimProbe(false);
+  assert.equal(hold('Enter', () => game.showImprovements('')), 0);
+  game.showImprovements(null);
+
+  p.down('Enter');
+  p.tick(20);
+  p.blur();
+  p.held.clear(); // let go where the game doesn't see it
+  p.press('NumpadEnter');
+  p.tick(90);
+  assert.equal(c.state.turn, 2, 'another Enter, only tapped');
+
+  p.down('Enter');
+  p.tick(10);
+  p.down('MetaLeft');
+  p.held.delete('Enter'); // (as on a Mac)
+  p.tick(90);
+  p.up('MetaLeft');
+  assert.equal(c.state.turn, 2, 'let go under Cmd');
+
+  p.game.pointAt(mine);
+  p.down('Enter');
+  p.tick(40);
+  p.press('Space');
+  p.tick(60);
+  assert.deepEqual([c.state.ark.col, c.state.turn], [mine.col, 2], 'the ark has gone on to a place with work of its own');
+  p.up('Enter');
+});
+
+test('End turn takes holding for no battle, and can be held soon after coming to the map', async () => {
+  const { p, c } = await campaign();
+  arkAt(p, c, 'planet');
+  p.game.dialogGrace = 0.5;
+  p.tick(40);
+  assert.ok(p.game.holdButton('endTurn'));
+  p.press('Space');
+  p.press('Escape');
+  p.game.quitMatch();
+  p.press('Enter');
+  p.tick(60);
+  assert.ok(p.game.choosing && c.state.battle);
+  assert.equal(p.all('id="map-end"').length, 0);
+  assert.equal(p.game.holdButton('endTurn'), false);
+  c.state.battle = null;
+  c.state.alarm = c.rules.alarm.max;
+  p.game.render();
+  assert.equal(p.all('id="map-end"').length, 0);
+  assert.equal(p.game.holdButton('endTurn'), false, 'nor with the flagship here');
+});
+
+test('a way through a black hole is no work that is left to do', async () => {
+  const { p, c } = await campaign(), hole = c.terrain.find((t) => c.terrainOf(t).leads)!;
+  c.state.ark = { ...hole.hexes[0] };
+  c.state.places = [];
+  p.game.mapCursor = null;
+  p.game.render();
+  assert.match(p.text('map-through'), /^Go back through/);
+  assert.equal(p.text('map-end'), 'End turn (Enter)');
+});
+
 test('Space does what its button says, whoever flies, fires or pauses with it', async () => {
   const [one, two] = (await openGame()).game.config.controls.players;
   const withSpace = (controls: object) => campaign({ tweaks: { 'config/controls.json': controls } });

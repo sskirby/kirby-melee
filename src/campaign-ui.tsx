@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, HEADED, hexInfo, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
 import { cardOf, questsOf, questText, stepOf } from './quests.ts';
@@ -156,6 +156,13 @@ function GalaxyMap({ g, c }: MapProps) {
 const ActionButton = ({ g, a, main, hotkey }: GameProps & { a: MapAction; main: boolean; hotkey?: 'Space' | 'Enter' }) => (
   <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.onMap(a.run)}>{a.label}{hotkey && !g.touchUi && <small> ({hotkey})</small>}</Button>);
 
+const EndTurn = ({ g, c, main }: MapProps & { main: boolean }) => {
+  const work = hasWorkLeft(c), big = main && !work;
+  return (
+    <HoldButton g={g} action="endTurn" hotkey="Enter" atOnce={work ? undefined : () => g.onMap(END_TURN.run)} id="map-end" big={big} className={cx(big && 'px-4! text-md!')}
+                title={work ? 'The ark can still do something here this turn' : undefined}>{END_TURN.label}</HoldButton>);
+};
+
 /** The keys that move over the map: player 1's, or the arrows or player 2's for a direction where that is Space, which has other work here. */
 const mapKeys = ({ steering: [one, ...rest] }: Game): KeyCode[] =>
   (['left', 'right', 'thrust', 'down'] as const).map((k) => [one, ...[...rest].reverse()].map((keys) => keys[k]).find((key) => key && key !== 'Space')).filter((k) => k !== undefined);
@@ -182,7 +189,7 @@ function HexPanel({ g, c }: MapProps) {
       {c.choices.length > 0 && !c.state.battle && <Button id="map-improve" className="self-start border-gold! text-gold" onClick={() => g.showImprovements('')}>Choose an improvement</Button>}
       <div className="flex flex-wrap gap-2 phone:gap-1.5">
         {actions.map((a, i) => <ActionButton key={a.id} g={g} a={a} main={!i} hotkey={i ? undefined : 'Space'} />)}
-        {mayEndTurn(c) && <ActionButton g={g} a={END_TURN} main={!actions.length} hotkey="Enter" />}
+        {mayEndTurn(c) && <EndTurn g={g} c={c} main={!actions.length} />}
         {c.canProbe && <Button id="map-aim" title="A probe flies straight and uncovers every hex it crosses" onClick={() => g.aimProbe(true)}>Send a probe <small>({c.probes.left} left)</small></Button>}
         {!c.state.battle && <Button id="map-build" onClick={() => g.showList('ships')}>Build ships</Button>}
         {!c.state.battle && c.rules.refits.length > 0 && <Button id="map-ark" onClick={() => g.showList('ark')}>Improve the ark</Button>}
