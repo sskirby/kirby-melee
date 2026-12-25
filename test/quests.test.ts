@@ -11,7 +11,7 @@ import type { CampaignQuest } from '../src/types.ts';
 const { ships, campaign: shipped, gauntlet: { upgrades } } = await loadConfig(readJson);
 const places = (...ids: string[]) => shipped.places.filter((p) => ids.includes(p.id)).map((p) => ({ ...p, count: 1 }));
 const start = (list: CampaignQuest[] = shipped.quests.list, seed = 1) =>
-  Campaign.start({ ...shipped, places: places('call', 'barracks', 'mine'), quests: { ...shipped.quests, list } }, ships, seed, upgrades);
+  Campaign.start({ ...shipped, terrain: [], places: places('call', 'barracks', 'mine'), quests: { ...shipped.quests, list } }, ships, seed, upgrades);
 const callOf = (c: Campaign) => c.state.places.find((p) => p.kind === 'call')!;
 
 /** A campaign that has taken on this quest. */

@@ -24,6 +24,11 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
 
   const { x, y } = await spot(page, to);
   await page.mouse.click(x, y);
+  // While the player picks a way for a probe, a double click moves nothing.
+  await page.locator('#map-aim').click();
+  await page.mouse.dblclick(x, y);
+  expect(await ark()).toEqual(start);
+  await page.locator('#map-aim-off').click();
   await page.locator('#map-move').click();
   expect(await ark()).toEqual(to);
   await page.locator('#map-end').click();

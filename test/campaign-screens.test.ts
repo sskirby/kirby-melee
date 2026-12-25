@@ -151,6 +151,39 @@ test('Enter never begins a battle that waits', async () => {
   assert.deepEqual([p.game.state, c.state.turn], ['between', 1]);
 });
 
+test('sending a probe: the panel asks which way, Space sends it, and Esc keeps it', async () => {
+  const { p, c } = await campaign(), { ark } = c.state, { turn } = c.state;
+  assert.ok(p.buttons('map-panel').includes('Send a probe (2 left)'));
+  p.game.aimProbe(true);
+  assert.match(p.text('map-panel'), /^Send a probe ?It flies straight.*2 of 2 left\. A new one takes 4 turns\./);
+  assert.deepEqual(p.buttons('map-panel'), ['Send it this way (Space)', 'Keep it']);
+  assert.match(p.text('announcer'), /^Send a probe\. It flies straight.* It goes to the right\.$/);
+  p.press('Enter');
+  p.press('Escape');
+  assert.deepEqual([p.game.probing, p.game.state, c.state.turn, c.probes.left], [false, 'between', turn, 2]);
+  p.game.aimProbe(true);
+  p.press('KeyS');
+  p.press('Space');
+  assert.deepEqual([p.game.probing, c.probes.left, c.state.ark], [false, 1, ark]);
+  assert.match(p.text('map-news'), /^The probe /);
+  assert.match(p.text('announcer'), /The probe /);
+  p.game.aimProbe(true);
+  p.game.showMenu();
+  p.press('Enter');
+  assert.deepEqual([p.game.state, p.game.probing], ['between', false], 'leaving the map ends it');
+  p.game.campaign!.state.probes = { left: 0, next: 9 };
+  p.game.render();
+  assert.ok(!p.buttons('map-panel').some((b) => b.startsWith('Send a probe')));
+});
+
+test('a battle beside a star is flown around one, and so is its replay', async () => {
+  const { p, c } = await campaign(), planet = arkAt(p, c, 'planet');
+  c.state.terrain = [{ kind: 'star', hexes: [{ row: planet.row, col: planet.col - 1 }] }];
+  p.press('Space');
+  assert.equal(p.game.world!.theme.centralBody.kind, 'star');
+  assert.equal(p.game.setup!.options.theme, p.game.world!.theme);
+});
+
 test('building ships: what each takes, until the docks are full', async () => {
   const { p, c } = await campaign();
   p.game.showBuildList(true);

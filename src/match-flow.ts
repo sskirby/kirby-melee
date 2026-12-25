@@ -12,6 +12,7 @@ import { resultCue, type ResultCue } from './fight-cues.ts';
 import { Campaign, crewLeft as crewLeftIn, type DominionNews, type Outcome } from './campaign.ts';
 import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
+import { battleTheme, type BattleSetting } from './terrain.ts';
 import { CampaignStore } from './saved-campaign.ts';
 import { Daily } from './daily.ts';
 import { firstKept } from './day.ts';
@@ -924,12 +925,13 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean } = {}): void {
+  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting } = {}): void {
     this.practice = !!start.practice;
     this.fightCrowd = null; // (startMelee and OnlineSession.beginMelee set it)
+    const hazardLevel = start.hazards ?? this.hazardLevel, theme = battleTheme(this.config.game, hazardLevel, seed ??= Math.floor(Math.random() * 2 ** 32), start.setting);
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills,
-      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel: start.hazards ?? this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
+      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;

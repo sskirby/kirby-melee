@@ -20,3 +20,19 @@ export const hexesOf = ({ width, height }: { width: number; height: number }): H
 
 /** Where a hex's middle is, for hexes whose corners are 1 from it. y points down. */
 export const hexCentre = ({ row, col }: Hex): { x: number; y: number } => ({ x: Math.sqrt(3) * (col + (row & 1) / 2), y: 1.5 * row });
+
+/** The six ways from a hex to its neighbours, on slanted axes: east first, then on clockwise. */
+const WAYS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] as const;
+export const WAY_COUNT = WAYS.length;
+
+/** The hex `steps` further on one of the six ways. It may be off the map. */
+export function hexToward(from: Hex, way: number, steps = 1): Hex {
+  const [across, down] = WAYS[way], row = from.row + down * steps;
+  return { row, col: slanted(from) + across * steps + (row - (row & 1)) / 2 };
+}
+
+/** Which of the six ways goes closest to another hex, of those that are `open`. */
+export function wayTo(from: Hex, to: Hex, open: (way: number) => boolean = () => true): number {
+  const a = hexCentre(from), b = hexCentre(to), along = WAYS.map((_, way) => { if (!open(way)) return -Infinity; const c = hexCentre(hexToward(from, way)); return (c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y); });
+  return along.indexOf(Math.max(...along));
+}

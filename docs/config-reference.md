@@ -727,6 +727,31 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `raids.from` | It sends raiders with at least this much alarm. |
 | `raids.every` | How many turns there are from one raid to the next. |
 | `raids.by` | Who comes: the `id` of one of the places, one with `moves`. There are more of them the fuller the alarm is. |
+| `probes` | Probes that the ark sends out on one of six straight ways. Each uncovers the hexes it crosses until it runs into a place, or into terrain that nobody just flies through. |
+| `probes.carried` | How many the ark has at most, and at the start. |
+| `probes.every` | How many turns it takes to build the next one, while there are fewer. |
+| `terrain` | What lies between the places. |
+| `terrain[].id` | A name for the game to tell it by: every kind needs its own. |
+| `terrain[].look` | How it looks on the map: "star", "blackHole", "nebula", "belt" (of asteroids) or "storm". |
+| `terrain[].name` | What it is called. |
+| `terrain[].description` | What the player reads about it. |
+| `terrain[].count` | How many of them a map has, or how many pairs, with `leads`. |
+| `terrain[].hexes` | How many hexes each covers. It is always 1 with `blocks`, and one at each end with `leads`. |
+| `terrain[].where` | [nearest, furthest] they can be, as places[].where. |
+| `terrain[].blocks` | Nobody can enter it. |
+| `terrain[].leads` | There are two of it, and whatever enters one comes out of the other. The Dominion's ships keep away. |
+| `terrain[].swing` | The ark can go this many hexes more in a turn in which it stops beside it, once a turn. |
+| `terrain[].stops` | The ark goes no further in the turn in which it comes here. |
+| `terrain[].sight` | How many hexes around it the ark uncovers from here, if that is fewer than ark.sight. |
+| `terrain[].hides` | The Dominion can't see the ark here, and passes it by. Raiders still have to fight it at the place they are headed for. |
+| `terrain[].calms` | If the ark does nothing for a whole turn here, the alarm falls by this much in place of rising, and nothing comes in: neither from the ark itself (ark.eachTurn) nor from places it holds. |
+| `terrain[].keepsOut` | Patrols go around it. Raiders on their way to a place don't. |
+| `terrain[].drifts` | How many hexes it goes every turn, to the left or to the right. Nothing for what blocks or leads elsewhere. Once it is off the map it comes in on the other side. |
+| `terrain[].battle` | What battles are like in it, and beside it if nobody can stay in it (`blocks`, `leads`). As anywhere else, if left out. |
+| `terrain[].battle.body` | What they are fought around: a "star", a "blackHole" or a "planet". |
+| `terrain[].battle.asteroids` | Multiplies how many asteroids there are. |
+| `terrain[].battle.regen` | Multiplies how fast energy comes back, for every ship. |
+| `terrain[].battle.hazards` | How many hazards there are, in place of what the guards say: "low", "normal" or "high". |
 | `blueprints` | How the ark learns to build ships, and builds them better. |
 | `blueprints.scans` | How many ships of a kind have to be beaten before the ark can build it: each gives one scan. |
 | `blueprints.room` | How many improvements a blueprint has room for. |
@@ -787,7 +812,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `flagship.escorts.hazards` | How many hazards the last battle has: "low", "normal" or "high". |
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
-| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call" or "patrol". |
+| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol" or "gate". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
@@ -814,6 +839,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].eachTurn.crew` | People who come aboard the ark. |
 | `places[].alarm` | How much the alarm rises when something is done there. |
 | `places[].moves` | How many hexes it goes each turn, for ships that go about. It stays where it is if left out. |
+| `places[].gate` | It is one end of a gate. The Dominion's ships go in at one end and come out at the other, until you hold one of them: then only the ark does, from the end that you hold. There should be two of these. |
 | `places[].weakens` | What the flagship's stats are multiplied by while you hold the place. Below 1 makes it weaker. |
 | `places[].weakens.*` | Multiplies this stat of the flagship. |
 

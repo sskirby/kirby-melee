@@ -9,14 +9,15 @@
 
 import { improved, improvementsOf, takes, type Improvement } from './improvements.ts';
 import { upgraded } from './gauntlet.ts';
-import { hexDistance, hexesOf, sameHex, type Hex } from './hex.ts';
+import { hexDistance, hexesOf, hexToward, wayTo, sameHex, type Hex } from './hex.ts';
 import { starters } from './sides.ts';
-import { clamp, makeRng, type Rng } from './util.ts';
+import { clamp, makeRng, shuffled, type Rng } from './util.ts';
 import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsOf, type QuestState, stepOf, stillCalled, takeOn } from './quests.ts';
+import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Terrain } from './terrain.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { World } from './sim.ts';
 import type { Skill } from './skill.ts';
-import type { CampaignConfig, CampaignGift, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, FittedShip, GauntletUpgrade, ShipConfig } from './types.ts';
+import type { CampaignConfig, CampaignGift, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, CampaignTerrain, FittedShip, GauntletUpgrade, ShipConfig } from './types.ts';
 
 /** A ship of the ark's fleet, with the crew it has left. */
 export interface FleetShip { id: string; crew: number }
@@ -61,6 +62,18 @@ export interface CampaignState {
   moved: number;
   /** The ark has done something at a place this turn, which ends its moves. */
   acted: boolean;
+  /** How many more hexes it can go this turn, for swinging past a star. */
+  swung?: number;
+  /** Something else happened to it or was done this turn, that leaves it its moves: it was caught, or a quest went on. */
+  busy?: boolean;
+  /** It is among dense rocks, and goes no further this turn. */
+  stuck?: boolean;
+  /** What lies between the places. None in a campaign from before there was any. */
+  terrain?: Terrain[];
+  /** The hexes (as in `seen`) of black holes that the ark has been through: it is known where they lead. */
+  charted?: number[];
+  /** The probes there are to send, and the turn in which the next one is ready. All of them, if it isn't said. */
+  probes?: { left: number; next: number };
   fleet: FleetShip[];
   /** The ships (ids) it can build. */
   blueprints: string[];
@@ -100,6 +113,8 @@ export interface CampaignBattle {
   skills: Skill[];
   hazards: HazardLevel;
   seed: number;
+  /** What is special about the arena, if it is in terrain. */
+  setting?: BattleSetting;
 }
 
 /** A ship (id) that can't be built yet, how many scans of it there are and how many it needs. */
@@ -122,6 +137,14 @@ export interface Outcome {
   weakened?: string;
   /** The battle was won, even if nobody of the ark's is left of it: the end of a quest's. */
   won?: boolean;
+  /** The ark swung past a star: how many more hexes it can go. */
+  swung?: number;
+  /** It had to stop short of something unexplored: its name. */
+  blocked?: string;
+  /** It has come out of a black hole, or of a gate. */
+  through?: 'hole' | 'gate';
+  /** What a probe ran into: the name of a place or of terrain. Null if it flew off the map. */
+  probe?: string | null;
   /** Quests that were taken on, have ended, or whose ship is back. */
   quests?: QuestNews[];
 }
@@ -138,6 +161,8 @@ export interface DominionNews {
   came?: Outcome;
 }
 
+/** How often a map is drawn again if its places are too close to each other. */
+const REDRAWS = 5;
 /** How far apart the seeds of a campaign's battles are. */
 const SEED_STEP = 7919;
 /** Sets the draws of blueprints apart from those of the map and the battles. */
@@ -146,6 +171,8 @@ const BLUEPRINT_SEED = 0xb1e;
 const IMPROVEMENT_SEED = 0x1f3;
 /** The same for where patrols go, and for raiders. */
 const PATROL_SEED = 0x9a7;
+/** The same for where a storm comes in again. */
+const STORM_SEED = 0x51d;
 /** The least number of hexes that a patrol goes before it turns. */
 const PATROL_LEG = 3;
 
@@ -174,12 +201,16 @@ export class Campaign {
     const flagship = { row: Math.floor(rng.range(1, height - 1)), col: width - 2 };
     const mine = rules.start.ships.flatMap((id) => ships.find((s) => s.id === id) ?? []).slice(0, rules.ark.docks);
     const fleet = mine.length ? mine : [cheapest(ships)];
+    const crowded = (all: Place[]) => all.some((p, i) => [ark, flagship, ...all.slice(0, i)].some((o) => hexDistance(p, o) < rules.map.spacing));
+    let places = drawPlaces(rules, ships, ark, flagship, rng);
+    for (let again = 0; again < REDRAWS && crowded(places); again++) places = drawPlaces(rules, ships, ark, flagship, rng);
     const campaign = new Campaign(rules, ships, {
       version: 1, seed: seed >>> 0, width, turn: 1, metal: rules.start.metal, crew: rules.start.crew, alarm: 0,
       ark, from: ark, moved: 0, acted: false,
       fleet: fleet.map(({ id, crew }) => ({ id, crew })), blueprints: [...new Set(fleet.map((s) => s.id))],
-      seen: [], noticed: [], places: drawPlaces(rules, ships, ark, flagship, rng), flagship,
+      seen: [], noticed: [], places, flagship,
       escorts: drawGuards(rules.flagship.escorts, rng(), rules, ships, rng), battle: null, battles: 0, over: null,
+      terrain: drawTerrain(rules, places, ark, flagship, seed),
     }, upgrades);
     campaign.look();
     campaign.aim();
@@ -190,7 +221,7 @@ export class Campaign {
 
   /** The place at this hex, if there is one, known or not. */
   placeAt(at: Hex): Place | undefined { return this.state.places.find((p) => sameHex(p, at)); }
-  isSeen({ row, col }: Hex): boolean { return this.state.seen.includes(row * this.rules.map.width + col); }
+  isSeen({ row, col }: Hex): boolean { return col >= 0 && col < this.rules.map.width && this.state.seen.includes(row * this.rules.map.width + col); }
   /** Is it known that something is at this place, even if not what? */
   isNoticed(place: Place): boolean {
     // (What goes about is only known of while it is near, or where the map is uncovered.)
@@ -202,13 +233,24 @@ export class Campaign {
   /** What the config says of a place. */
   kindOf(place: Place): CampaignPlace { return this.rules.places.find((p) => p.id === place.kind)!; }
 
+  /** The terrain at this hex, known or not. More than one kind where something drifts over another. */
+  terrainAt(at: Hex): CampaignTerrain[] { return this.terrain.filter((t) => t.hexes.some((h) => sameHex(h, at))).map((t) => this.terrainOf(t)); }
+  get terrain(): readonly Terrain[] { return this.state.terrain ?? []; }
+  /** What the config says of it. */
+  terrainOf({ kind }: Terrain): CampaignTerrain { return this.rules.terrain.find((t) => t.id === kind)!; }
+  /** The Dominion can't see the ark where it is. */
+  get hidden(): boolean { return this.terrainAt(this.state.ark).some((t) => t.hides); }
+  /** The ark is lying low: if it does nothing else this turn, the alarm falls by this much, and no goods come in. */
+  get calms(): number { return this.state.moved || this.state.acted || this.state.busy ? 0 : Math.max(0, ...this.terrainAt(this.state.ark).map((t) => t.calms ?? 0)); }
+
   /** Uncover what the ark sees from where it is, and notice what is a little further. Returns what came of a quest that ended with coming here. */
   private look(): Outcome | null {
     const { state, rules: { ark } } = this, here = this.placeAt(state.ark);
     if (here) here.visited = true;
     this.hear();
-    this.hexes.forEach((h, i) => { if (hexDistance(h, state.ark) <= ark.sight && !state.seen.includes(i)) state.seen.push(i); });
-    state.places.forEach((p, i) => { if (hexDistance(p, state.ark) <= Math.max(ark.sight, ark.signals) && !state.noticed.includes(i)) state.noticed.push(i); });
+    const sight = Math.min(ark.sight, ...this.terrainAt(state.ark).map((t) => t.sight ?? ark.sight));
+    this.hexes.forEach((h, i) => { if (hexDistance(h, state.ark) <= sight && !state.seen.includes(i)) state.seen.push(i); });
+    state.places.forEach((p, i) => { if (hexDistance(p, state.ark) <= Math.max(sight, ark.signals) && !state.noticed.includes(i)) state.noticed.push(i); });
     return arrive(this);
   }
 
@@ -220,8 +262,9 @@ export class Campaign {
     here.quest ??= drawQuest(this);
   }
 
+  private indexOf(at: Hex): number { return at.row * this.rules.map.width + at.col; }
   /** Uncover one hex, wherever it is. */
-  uncover(at: Hex): void { if (!this.isSeen(at)) this.state.seen.push(at.row * this.rules.map.width + at.col); }
+  uncover(at: Hex): void { if (!this.isSeen(at)) this.state.seen.push(this.indexOf(at)); }
 
   /** The flagship is on its way: nothing is left but to get ready for it. */
   get hunted(): boolean { return this.state.alarm >= this.rules.alarm.max; }
@@ -230,22 +273,132 @@ export class Campaign {
 
   /** How many hexes the ark can still go this turn. */
   get movesLeft(): number {
-    return !this.free || this.hunted || this.state.acted ? 0 : Math.max(0, this.rules.ark.moves - this.state.moved);
+    return !this.free || this.hunted || this.state.acted || this.state.stuck ? 0 : Math.max(0, this.rules.ark.moves + (this.state.swung ?? 0) - this.state.moved);
   }
 
-  canMove(to: Hex): boolean {
-    const steps = hexDistance(this.state.ark, to);
-    return steps > 0 && steps <= this.movesLeft && this.hexes.some((h) => sameHex(h, to));
-  }
+  /** What the player knows to lie at a hex. */
+  private known(at: Hex): CampaignTerrain[] { return this.isSeen(at) ? this.terrainAt(at) : []; }
 
-  /** Move the ark. Returns whether it could, or what came of it if that ended a quest. */
+  /** The hexes that the ark can go to this turn, by their number on the map, each with the shortest way there around what the player knows to be in the way: of two as short, the one with less unexplored on it. */
+  get reach(): Map<number, Hex[]> {
+    const { ark } = this.state, ways = new Map<number, Hex[]>([[this.indexOf(ark), []]]);
+    for (let n = 1, edge = [ark]; n <= this.movesLeft && edge.length; n++) {
+      // (Rocks stop it, and a black hole takes it elsewhere: no way goes on from there.)
+      const from = n === 1 ? edge : edge.filter((h) => !this.known(h).some((t) => t.stops || t.leads));
+      const next = new Map<Hex, Hex[]>(), dark = (way: Hex[]) => way.filter((h) => !this.isSeen(h)).length;
+      for (const h of from) for (const o of this.near(h)) {
+        const way = [...ways.get(this.indexOf(h))!, o], other = next.get(o);
+        if (!ways.has(this.indexOf(o)) && !this.known(o).some((t) => t.blocks) && (!other || dark(way) < dark(other))) next.set(o, way);
+      }
+      for (const [h, way] of next) ways.set(this.indexOf(h), way);
+      edge = [...next.keys()];
+    }
+    ways.delete(this.indexOf(ark));
+    return ways;
+  }
+  canMove(to: Hex): boolean { return this.reach.has(this.indexOf(to)); }
+
+  /**
+   * Move the ark, as far as nothing unexplored is in its way. Returns whether it could, or what came of it: the end of a
+   * quest, or what the terrain does with it.
+   */
   move(to: Hex): boolean | Outcome {
-    if (!this.canMove(to)) return false;
+    const way = this.reach.get(this.indexOf(to)), { state } = this, from = state.ark;
+    if (!way) return false;
+    const wall = way.findIndex((h) => this.terrainAt(h).some((t) => t.blocks)), end = way.findIndex((h) => this.terrainAt(h).some((t) => t.stops || t.leads));
+    const short = wall >= 0 && (end < 0 || wall < end), steps = short ? wall : end < 0 ? way.length : end + 1, at = way[steps - 1] ?? from, out = steps ? this.otherHole(at) : undefined;
+    let blocked: Outcome | null = null;
+    if (short) {
+      this.uncover(way[wall]);
+      blocked = { ...nothing(), blocked: this.terrainAt(way[wall]).find((t) => t.blocks)!.name };
+    }
+    state.moved += steps;
+    if (!steps) return blocked!;
+    return both(blocked, out ? this.comeOut(out, 'hole', at) : this.come(at, from)) ?? true;
+  }
+
+  /** The ark comes to a hex. Returns what came of that. */
+  private come({ row, col }: Hex, from: Hex): Outcome | null {
+    const { state } = this, around = (h: Hex) => [h, ...this.near(h)].flatMap((o) => this.terrainAt(o));
+    state.from = from;
+    state.ark = { row, col };
+    if (this.terrainAt(state.ark).some((t) => t.stops)) state.stuck = true;
+    const swing = state.swung || state.stuck ? 0 : Math.max(0, ...around(state.ark).map((t) => t.swing ?? 0));
+    if (swing) state.swung = swing;
+    return both(swing ? { ...nothing(), swung: swing } : null, this.look());
+  }
+
+  /** The black hole that the one at this hex leads to. */
+  private otherHole(at: Hex): Hex | undefined {
+    const pair = this.terrain.find((t) => this.terrainOf(t).leads && t.hexes.some((h) => sameHex(h, at)));
+    return pair?.hexes.find((h) => !sameHex(h, at));
+  }
+
+  private comeOut(out: Hex, through: 'hole' | 'gate', entered: Hex): Outcome {
     const { state } = this;
-    state.moved += hexDistance(state.ark, to);
-    state.from = state.ark;
-    state.ark = { row: to.row, col: to.col };
-    return this.look() ?? true;
+    this.uncover(entered);
+    if (through === 'hole') state.charted = [...new Set([...state.charted ?? [], this.indexOf(entered), this.indexOf(out)])];
+    return both({ ...nothing(), through }, this.come(out, state.ark))!;
+  }
+
+  /** Where the black hole or the gate that the ark is on leads: null if nowhere. A gate works for the ark once it holds it. */
+  get exit(): { to: Hex; through: 'hole' | 'gate' } | null {
+    if (!this.movesLeft) return null;
+    const { ark, places } = this.state, hole = this.otherHole(ark), here = this.placeAt(ark);
+    if (hole) return { to: hole, through: 'hole' };
+    const gate = here?.held && this.kindOf(here).gate ? places.find((p) => p !== here && this.kindOf(p).gate) : undefined;
+    return gate ? { to: gate, through: 'gate' } : null;
+  }
+
+  /** Go through to where it leads. That takes one hex of the turn's. */
+  goThrough(): Outcome | null {
+    const { exit, state } = this;
+    if (!exit) return null;
+    state.moved++;
+    return this.comeOut(exit.to, exit.through, state.ark);
+  }
+
+  /** Is it known where the black hole at this hex leads? */
+  isCharted(hole: Hex): boolean { return !!this.state.charted?.includes(this.indexOf(hole)); }
+
+  // -------------------------------------------------------------- probes
+
+  get probes(): { left: number; next: number } { return this.state.probes ?? { left: this.rules.probes.carried, next: this.state.turn }; }
+  get canProbe(): boolean { return this.free && !this.hunted && this.probes.left > 0; }
+
+  /** The hexes that a probe crosses on one of the six ways, as far as the player can know: up to something that is on the map already, or to the edge of the map. */
+  probeWay(way: number): Hex[] { return this.flight(way, (h) => this.isSeen(h) || sameHex(h, this.state.flagship) || this.state.places.some((p) => sameHex(p, h) && this.isNoticed(p))); }
+  /** Which way goes closest to a hex, of those that a probe can take: at the edge of the map not all do. */
+  probeTo(at: Hex): number { return wayTo(this.state.ark, at, (way) => this.probeWay(way).length > 0); }
+
+  /** The hexes on a way up to the first that is known to stop a probe. */
+  private flight(way: number, knows: (h: Hex) => boolean): Hex[] {
+    const line: Hex[] = [];
+    for (let n = 1; ; n++) {
+      const at = this.hexes.find((h) => sameHex(h, hexToward(this.state.ark, way, n)));
+      if (at) line.push(at);
+      if (!at || (this.inTheWay(at) !== null && knows(at))) return line;
+    }
+  }
+
+  /** The name of what a probe runs into at this hex. Null if it flies through. */
+  private inTheWay(at: Hex): string | null {
+    return sameHex(at, this.state.flagship) ? 'the flagship' : this.placeAt(at)?.name ?? this.terrainAt(at).find((t) => isSolid(t) || t.stops)?.name ?? null;
+  }
+
+  /** Send a probe on one of the six ways. It uncovers every hex it crosses, until it runs into something. That takes none of the ark's time. */
+  sendProbe(way: number): Outcome | null {
+    if (!this.canProbe) return null;
+    const { state } = this, { left, next } = this.probes, line = this.flight(way, () => true);
+    if (!line.length) return null;
+    // (The next one is under way already, if one was out before.)
+    state.probes = { left: left - 1, next: left < this.rules.probes.carried ? next : state.turn + this.rules.probes.every };
+    for (const h of line) {
+      this.uncover(h);
+      const place = state.places.findIndex((p) => sameHex(p, h));
+      if (place >= 0 && !state.noticed.includes(place)) state.noticed.push(place);
+    }
+    return { ...nothing(), probe: this.inTheWay(line.at(-1)!) };
   }
 
   // -------------------------------------------------------------- what to do there
@@ -284,6 +437,7 @@ export class Campaign {
   private answer(place: Place): Outcome | null {
     if (!place.quest || handsFull(this)) return null;
     this.remove(place);
+    this.state.busy = true;
     takeOn(this, place.quest, place);
     return both({ ...nothing(), quests: [{ id: place.quest.id, how: 'taken' }] }, { ...nothing(), ...this.alert(this.kindOf(place).alarm) });
   }
@@ -321,6 +475,7 @@ export class Campaign {
   private begin(cause: Cause): void {
     this.state.battle = cause;
     this.state.battles++;
+    this.state.busy = true;
   }
 
   /** What an option brings, once nobody is in the way. `beaten`: the ships that were. */
@@ -430,12 +585,19 @@ export class Campaign {
       const { weak } = at.place;
       theirs = this.shipsOf(at.place.guards[at.option]).map((s) => (weak ? { ...s, aboard: Math.ceil(s.crew * weak) } : s));
     } else theirs = [this.flagship, ...this.shipsOf(escorts)];
-    const teamFleets = [mine, theirs];
+    const { regen = 1, hazards: level = hazards, ...setting } = this.setting;
+    const teamFleets = [mine, theirs].map((ships) => (regen === 1 ? ships : ships.map((s) => upgraded(s, { regen }))));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
     return {
-      ships: starters(teamFleets, sides), sides, teamFleets, hazards, seed: (seed + battles * SEED_STEP) >>> 0,
+      ships: starters(teamFleets, sides), sides, teamFleets, hazards: level, seed: (seed + battles * SEED_STEP) >>> 0, ...(Object.keys(setting).length ? { setting } : {}),
       skills: sides.map((side) => (side ? skill : 'normal')),
     };
+  }
+
+  /** What the terrain around the ark does to a battle there. What it is in counts before what is beside it. */
+  get setting(): NonNullable<CampaignTerrain['battle']> {
+    const { ark } = this.state, beside = this.near(ark).flatMap((h) => this.terrainAt(h)).filter((t) => isSolid(t));
+    return Object.assign({}, ...[...beside, ...this.terrainAt(ark)].map((t) => t.battle ?? {}));
   }
 
   /** The ship that a quest is about, with the crew it has left. */
@@ -627,29 +789,43 @@ export class Campaign {
     const { seed, turn, ark } = this.state;
     return makeRng(seed + turn * SEED_STEP + ark.row * 101 + ark.col + draw);
   }
-  private isTaken(at: Hex): boolean { return sameHex(at, this.state.flagship) || !!this.placeAt(at); }
+  private isTaken(at: Hex): boolean { return sameHex(at, this.state.flagship) || !!this.placeAt(at) || this.terrainAt(at).some(isSolid); }
+
+  /** The hexes beside this one, and those beside the far end of a gate that the Dominion still holds. A gate takes nobody anywhere once the ark's people hold one of a pair. */
+  private stepsFrom(at: Hex): Hex[] {
+    const gates = this.state.places.filter((p) => this.kindOf(p).gate), beside = gates.filter((g) => hexDistance(g, at) === 1);
+    return !beside.length || gates.some((g) => g.held) ? this.near(at) : [...this.near(at), ...gates.filter((g) => !beside.includes(g)).flatMap((g) => this.near(g))];
+  }
 
   /** The ships that go about the map: those that somebody still flies. */
   get patrols(): Place[] { return this.state.places.filter((p) => this.kindOf(p).moves && fightOf(p) >= 0); }
 
-  /** The hexes these ships still have to go to where they are headed, around everything that is in the way. The last is where they are headed. */
+  /** The hexes these ships still have to go to where they are headed, around everything that is in the way, and through gates. The last is where they are headed. */
   wayOf(patrol: Place): Hex[] {
     const { goal } = patrol;
     if (!goal || sameHex(goal, patrol)) return [];
-    // How far each hex is from the goal, from there outwards.
-    const steps = new Map<Hex, number>(), start = this.hexes.find((h) => sameHex(h, goal));
+    // How far each hex is from the goal, from there outwards. (Raiders let no storm stop them. Others go up to one that is over their goal.)
+    const near = this.keepsOut(goal), open = (h: Hex) => patrol.raid || near || !this.keepsOut(h), steps = new Map<Hex, number>(), start = this.hexes.find((h) => sameHex(h, goal));
     let edge = start ? [start] : [];
     for (let n = 0; edge.length; n++) {
       for (const h of edge) steps.set(h, n);
-      if (edge.some((h) => hexDistance(h, patrol) === 1)) break;
-      edge = [...new Set(edge.flatMap((h) => this.near(h)))].filter((h) => !steps.has(h) && !this.isTaken(h));
+      if (edge.some((h) => this.stepsFrom(h).some((o) => sameHex(o, patrol)))) break;
+      edge = [...new Set(edge.flatMap((h) => this.stepsFrom(h)))].filter((h) => !steps.has(h) && !this.isTaken(h) && open(h));
     }
     const way: Hex[] = [];
     for (let at: Hex = patrol; ;) {
-      const next = this.near(at).filter((h) => steps.has(h)).sort((a, b) => steps.get(a)! - steps.get(b)!)[0];
-      if (!next || (way.length && steps.get(next)! >= steps.get(way.at(-1)!)!)) return way;
+      const next = this.stepsFrom(at).filter((h) => steps.has(h)).sort((a, b) => steps.get(a)! - steps.get(b)!)[0];
+      if (!next || (way.length && steps.get(next)! >= steps.get(way.at(-1)!)!) || (near && !patrol.raid && this.keepsOut(next))) return way;
       way.push(at = next);
     }
+  }
+
+  private keepsOut(at: Hex): boolean { return this.terrainAt(at).some((t) => t.keepsOut); }
+
+  /** As much of that way as the map may show: not where it goes through a gate, if one of the two ends is still to be found. */
+  wayShown(patrol: Place): Hex[] {
+    const way = this.wayOf(patrol), jump = way.findIndex((h, i) => hexDistance(h, way[i - 1] ?? patrol) > 1);
+    return jump < 0 || this.state.places.every((p) => !this.kindOf(p).gate || this.isNoticed(p)) ? way : way.slice(0, jump);
   }
 
   /** In how many turns these ships get to where they are headed. 0 if there is no way now. */
@@ -665,7 +841,9 @@ export class Campaign {
     const { state } = this, news: DominionNews = { taken: [], raids: [], caught: false }, known = this.patrols.filter((p) => this.isSeen(p));
     for (const p of this.patrols) {
       for (let left = this.kindOf(p).moves!; left > 0; left--) {
-        const next = this.wayOf(p)[0], meets = !!next && sameHex(next, state.ark), hunts = !p.raid && !next && sameHex(p, state.ark) && sameHex(p.goal ?? p, state.ark);
+        const next = this.wayOf(p)[0], hunts = !p.raid && !this.hidden && !next && sameHex(p, state.ark) && sameHex(p.goal ?? p, state.ark);
+        // (They pass an ark by that they don't see, but not if it is where they are to raid.)
+        const meets = !!next && sameHex(next, state.ark) && (!this.hidden || (!!p.raid && sameHex(next, p.goal!)));
         // (An ark without ships gets out of their way.)
         if ((meets || hunts) && state.fleet.length) {
           if (!state.battle) this.begin({ caughtBy: { row: p.row, col: p.col } });
@@ -678,11 +856,19 @@ export class Campaign {
         Object.assign(p, { row: next.row, col: next.col });
       }
     }
+    if (!state.battle) this.drift(); // (a battle is fought where it began)
     this.sendRaiders();
     this.aim();
     news.caught = !!state.battle;
     for (const p of this.patrols) if (p.raid && this.isSeen(p) && !known.includes(p) && this.turnsOf(p)) news.raids.push({ place: this.placeAt(p.goal!)!.name, turns: this.turnsOf(p) });
     return news;
+  }
+
+  /** Storms go on, after everybody else: the ways that were on the map are the ways that were gone. */
+  private drift(): void {
+    const { state, rules: { map } } = this;
+    if (state.terrain) state.terrain = state.terrain.map((t, i) => drifted(t, this.terrainOf(t), map, makeRng(state.seed + state.turn * SEED_STEP + i + STORM_SEED)));
+    this.look();
   }
 
   /** Raiders take back a place, and stay to guard it. */
@@ -713,22 +899,23 @@ export class Campaign {
   private aim(): void {
     const { state, rules: { patrols: { sight, huntFrom } } } = this, { ark } = state, wanted = questsOf(this).some((q) => cardOf(this, q.id).hunted);
     // (Seen by those who look for it now, or gone from where they looked.)
-    if (wanted || this.patrols.some((p) => hexDistance(p, ark) <= sight)) state.trail = ark;
+    if (!this.hidden && (wanted || this.patrols.some((p) => hexDistance(p, ark) <= sight))) state.trail = ark;
     else if (state.trail && this.patrols.some((p) => hexDistance(p, state.trail!) <= 1)) state.trail = null;
     for (const p of this.patrols) {
       if (p.raid && this.placeAt(p.goal!)?.held) continue;
       if (p.raid) { p.raid = false; p.goal = undefined; }
       if ((wanted || state.alarm >= huntFrom) && state.trail) { p.goal = { ...state.trail }; continue; }
-      if (p.goal && !this.isTaken(p.goal) && this.wayOf(p).length) continue;
+      if (p.goal && !this.isTaken(p.goal) && !this.keepsOut(p.goal) && this.wayOf(p).length) continue;
       const rng = makeRng(state.seed + state.turn * SEED_STEP + p.row * 101 + p.col + PATROL_SEED);
-      p.goal = shuffled(this.hexes.filter((h) => hexDistance(h, p) >= PATROL_LEG && !this.isTaken(h)), rng)[0] ?? { row: p.row, col: p.col };
+      p.goal = shuffled(this.hexes.filter((h) => hexDistance(h, p) >= PATROL_LEG && !this.isTaken(h) && !this.keepsOut(h)), rng)[0] ?? { row: p.row, col: p.col };
     }
   }
 
   // -------------------------------------------------------------- turns
 
-  /** What comes in each turn: from the ark itself, and from the places that are held. */
+  /** What comes in each turn: from the ark itself, and from the places that are held. Nothing while it lies low: no word of it gets out, and nobody finds it. */
   get income(): Required<CampaignGoods> {
+    if (this.calms) return { metal: 0, crew: 0 };
     const { eachTurn } = this.rules.ark, held = this.state.places.filter((p) => p.held).map((p) => this.kindOf(p).eachTurn ?? {});
     return { metal: held.reduce((sum, g) => sum + (g.metal ?? 0), eachTurn.metal), crew: held.reduce((sum, g) => sum + (g.crew ?? 0), eachTurn.crew) };
   }
@@ -736,13 +923,19 @@ export class Campaign {
   /** End the turn: income comes in and the Dominion moves. False if it can't end: in a battle, or once the flagship has come. */
   endTurn(): DominionNews | false {
     if (!this.free || this.hunted) return false;
-    const { state } = this, { metal, crew } = this.income;
+    const { state, calms, rules: { probes } } = this, { metal, crew } = this.income;
     state.metal += metal;
     state.crew += crew;
     state.turn++;
     state.moved = 0;
     state.acted = false;
-    const { quests } = this.alert(this.rules.alarm.eachTurn), came = both(quests ? { ...nothing(), quests } : null, nextTurn(this));
+    delete state.swung;
+    delete state.busy;
+    delete state.stuck;
+    const { left, next } = this.probes;
+    if (state.probes && left < probes.carried && state.turn >= next) state.probes = { left: left + 1, next: state.turn + probes.every };
+    if (calms) state.alarm = Math.max(0, state.alarm - calms);
+    const { quests } = this.alert(calms ? 0 : this.rules.alarm.eachTurn), came = both(quests ? { ...nothing(), quests } : null, nextTurn(this));
     return { ...(this.hunted ? { taken: [], raids: [], caught: false } : this.dominionMoves()), ...(came ? { came } : {}) };
   }
 }
@@ -751,10 +944,6 @@ export class Campaign {
 const fightOf = (place: Place): number => place.guards.findIndex((g) => g.length > 0);
 
 const cheapest = (ships: readonly ShipConfig[]): ShipConfig => ships.reduce((a, b) => (b.score < a.score ? b : a));
-
-function shuffled<T>(list: readonly T[], rng: Rng): T[] {
-  return list.map((item) => ({ item, at: rng() })).sort((a, b) => a.at - b.at).map(({ item }) => item);
-}
 
 /** Draw the ships that guard something this far (0 to 1) along the way to the flagship. */
 function drawGuards({ chance = 1, ships: [few, many], score: [min, max] }: CampaignGuards, near: number, { dominion }: CampaignConfig, ships: readonly ShipConfig[], rng: Rng): string[] {
@@ -841,7 +1030,7 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
     ? s.places.some((p) => p.goal && sameHex(p, cause.caughtBy) && kind(p)?.moves && fightOf(p) >= 0)
     : !!here && !here.held && here.guards[cause.option]?.length > 0);
   return s.version === 1 && s.width === width && [s.seed, s.turn, s.moved, s.battles].every(count) && [s.metal, s.crew, s.alarm].every(amount)
-    && typeof s.acted === 'boolean' && [s.ark, s.from, s.flagship].every(onMap)
+    && typeof s.acted === 'boolean' && [undefined, true].includes(s.busy) && [s.ark, s.from, s.flagship].every(onMap)
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)
     && shipIds(s.blueprints) && shipIds(s.escorts)
     && shipIds(Object.keys(s.scans ?? {})) && Object.values(s.scans ?? {}).every(count)
@@ -853,5 +1042,6 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
       && p.guards.every((g, i) => !g.length || !!kind(p)!.options[i].guards))
     && (!s.trail || onMap(s.trail)) && [null, 'won', 'lost'].includes(s.over)
     && questsFit(quests, rules.quests.list, { count, amount, onMap, shipIds }) && (s.called ?? []).every((id) => typeof id === 'string') /* (the card of one may be gone since) */ && shipIds(s.wrecked ?? [])
+    && terrainFits(s.terrain ?? [], rules.terrain) && (s.charted ?? []).every(count) && (s.swung === undefined || count(s.swung)) && (s.probes === undefined || (count(s.probes.left) && count(s.probes.next)))
     && (s.battle === null || fought(s.battle));
 }

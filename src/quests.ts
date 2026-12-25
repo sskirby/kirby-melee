@@ -181,6 +181,7 @@ export function lend(c: Campaign, q: QuestState, id: string): boolean {
   const { lend: turns } = stepOf(c, q), { state } = c, ship = [...state.fleet].reverse().find((s) => s.id === id);
   if (!c.canDoQuests || !questsHere(c).includes(q) || !turns || !ship || !mayLend(c)) return false;
   state.fleet = state.fleet.filter((s) => s !== ship);
+  state.busy = true;
   q.lent = { ...ship, back: state.turn + turns };
   q.until += turns; // (the steps after it have the time that was left)
   return true;
@@ -189,7 +190,9 @@ export function lend(c: Campaign, q: QuestState, id: string): boolean {
 /** Choose how a quest ends. */
 export function choose(c: Campaign, q: QuestState, ending: number): Outcome | null {
   const { choose: endings } = stepOf(c, q);
-  return c.canDoQuests && questsHere(c).includes(q) && endings?.[ending] ? advance(c, q, endings[ending].gives) : null;
+  if (!c.canDoQuests || !questsHere(c).includes(q) || !endings?.[ending]) return null;
+  c.state.busy = true;
+  return advance(c, q, endings[ending].gives);
 }
 
 /** Is there anybody to beat in the battle of a quest? The guards of a card may be there only at times. */

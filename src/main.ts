@@ -122,6 +122,8 @@ export class Game extends MatchFlow {
   mapCursor: Hex | null = null;
   /** The map's panel lists the ships that can be built. */
   buildList = false;
+  /** The player is picking a way to send a probe. */
+  probing = false;
   /** What a blueprint has just got, for a screen reader. */
   improvedNow = '';
   /** The list of improvements to choose from is open, with this one (id) picked: '' for none yet. Null if it is closed. */
@@ -335,7 +337,7 @@ export class Game extends MatchFlow {
 
   setOverlay(name: Overlay): void {
     $('#tweaks').hidden = name !== 'tweaks' || !this.editor; // the config editor is drawn by editor.ts, not ui.tsx (but for LoadingEditor)
-    if (name === 'campaign') { this.mapCursor = null; this.buildList = false; this.improvedNow = ''; this.improving = this.campaign?.choices.length && !this.campaign.battle ? '' : null; }
+    if (name === 'campaign') { this.mapCursor = null; this.buildList = this.probing = false; this.improvedNow = ''; this.improving = this.campaign?.choices.length && !this.campaign.battle ? '' : null; }
     if (name === 'pause') this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
     super.setOverlay(name);
   }
@@ -682,6 +684,13 @@ export class Game extends MatchFlow {
     this.render();
   }
 
+  /** Have the player pick a way for a probe, or not after all. */
+  aimProbe(on: boolean): void {
+    this.probing = on;
+    if (on && sameHex(this.cursor, this.campaign!.state.ark)) this.mapCursor = this.campaign!.probeWay(0)[0] ?? this.campaign!.probeWay(3)[0]; // (one it can go to)
+    this.render();
+  }
+
   showBuildList(on: boolean): void {
     this.buildList = on;
     this.render();
@@ -705,6 +714,7 @@ export class Game extends MatchFlow {
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
     const at = this.campaign?.state.ark;
     this.improvedNow = '';
+    this.probing = false;
     super.onMap(what, crewFlies);
     if (this.campaign && (this.campaign.state.ark !== at || this.campaign.caughtBy)) this.mapCursor = null; // on to where the ark is now, or who caught it
   }
@@ -728,7 +738,7 @@ export class Game extends MatchFlow {
     }
     const to = { row: clamp(row, 0, height - 1), col: clamp(col, 0, width - 1) };
     if (!sameHex(to, this.cursor)) this.pointAt(to);
-    else if (!listed && act) { const [first] = actionsAt(campaign, this.cursor); if (first) this.onMap(first.run); } else if (!listed && end && mayEndTurn(campaign)) this.onMap(END_TURN.run);
+    else if (!listed && act) { const [first] = actionsAt(campaign, this.cursor, this.probing); if (first) this.onMap(first.run); } else if (!listed && !this.probing && end && mayEndTurn(campaign)) this.onMap(END_TURN.run);
   }
 
   // ---------------------------------------------------------------- replay
@@ -1094,6 +1104,7 @@ export class Game extends MatchFlow {
       else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
       else if (this.state === 'between' && this.campaign && this.buildList) this.showBuildList(false);
+      else if (this.state === 'between' && this.campaign && this.probing) this.aimProbe(false);
       else if (this.state === 'between' && this.campaign && this.improving !== null) this.showImprovements(null);
       else if (this.state === 'between' && this.campaign) this.showMenu(); // (nothing is lost: it is kept)
       else if (this.state === 'between') this.hold = { action: 'leave', by: 'Esc', seconds: 0 };

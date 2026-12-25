@@ -393,6 +393,9 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 
 - **The map** is dark where the ark hasn't been. A **?** is a signal: something is there. Click a hex, or move over the map with your flying keys, to read what
   is known of it: who guards a place you can see from afar, what it gives only once the ark has been there. Space or the big button does what can be done there, and Enter ends the turn. The ark goes a few hexes a turn and works at one place a turn.
+- **Terrain** lies between the places. The ark swings past a star for more hexes, comes out of another black hole than it went in, feels its way through asteroid belts, and hides from the Dominion in
+  nebulas and in the ion storm that drifts across the map. Lie low in a nebula for a whole turn and the alarm falls. Battles there have flares, jets, more rocks or less energy. The Dominion's patrols go in at one gate and
+  come out at the other, until you capture one: then the ark does. A **probe** uncovers a straight line of hexes until it hits something, and the ark builds a new one every few turns.
 - **Metal and crew** pay for ships. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Every ship of the Dominion that you
   destroy gives a **scan** of it, and two scans of a kind are a blueprint to build it from. Derelicts have whole blueprints aboard.
 - **Improvements** come from research stations. Pick one of three, and the blueprint that gets it: every ship of that kind has it from then on, those in your

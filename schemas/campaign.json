@@ -173,6 +173,32 @@
     "^_": {}
    }
   },
+  "probes": {
+   "type": "object",
+   "properties": {
+    "carried": {
+     "$ref": "#/definitions/Count"
+    },
+    "every": {
+     "type": "integer",
+     "minimum": 1
+    }
+   },
+   "required": [
+    "carried",
+    "every"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "terrain": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/CampaignTerrain"
+   }
+  },
   "blueprints": {
    "type": "object",
    "properties": {
@@ -280,6 +306,8 @@
   "alarm",
   "patrols",
   "raids",
+  "probes",
+  "terrain",
   "blueprints",
   "improvements",
   "quests",
@@ -307,6 +335,132 @@
   "NonNegative": {
    "type": "number",
    "minimum": 0
+  },
+  "CampaignTerrain": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "look": {
+     "type": "string",
+     "enum": [
+      "star",
+      "blackHole",
+      "nebula",
+      "belt",
+      "storm"
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "count": {
+     "$ref": "#/definitions/Count"
+    },
+    "hexes": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 30
+    },
+    "where": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "minItems": 2,
+     "maxItems": 2
+    },
+    "blocks": {
+     "type": "boolean"
+    },
+    "leads": {
+     "type": "boolean"
+    },
+    "swing": {
+     "$ref": "#/definitions/Count"
+    },
+    "stops": {
+     "type": "boolean"
+    },
+    "sight": {
+     "$ref": "#/definitions/Count"
+    },
+    "hides": {
+     "type": "boolean"
+    },
+    "calms": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "keepsOut": {
+     "type": "boolean"
+    },
+    "drifts": {
+     "$ref": "#/definitions/Count"
+    },
+    "battle": {
+     "type": "object",
+     "properties": {
+      "body": {
+       "$ref": "#/definitions/CentralBodyKind"
+      },
+      "asteroids": {
+       "$ref": "#/definitions/Positive"
+      },
+      "regen": {
+       "$ref": "#/definitions/Positive"
+      },
+      "hazards": {
+       "$ref": "#/definitions/HazardLevel"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "id",
+    "look",
+    "name",
+    "description",
+    "count",
+    "hexes",
+    "where"
+   ],
+   "additionalProperties": false,
+   "description": "What lies between the places of the campaign's map (src/terrain.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "NonNegativeRange": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/NonNegative"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
+  },
+  "CentralBodyKind": {
+   "type": "string",
+   "enum": [
+    "planet",
+    "star",
+    "blackHole"
+   ],
+   "description": "What sits in the middle of the arena."
+  },
+  "HazardLevel": {
+   "type": "string",
+   "enum": [
+    "low",
+    "normal",
+    "high"
+   ]
   },
   "CampaignImprovement": {
    "type": "object",
@@ -450,15 +604,6 @@
    "patternProperties": {
     "^_": {}
    }
-  },
-  "NonNegativeRange": {
-   "type": "array",
-   "items": {
-    "$ref": "#/definitions/NonNegative"
-   },
-   "minItems": 2,
-   "maxItems": 2,
-   "description": "[min, max]"
   },
   "CampaignStep": {
    "type": "object",
@@ -634,14 +779,6 @@
     "hard"
    ]
   },
-  "HazardLevel": {
-   "type": "string",
-   "enum": [
-    "low",
-    "normal",
-    "high"
-   ]
-  },
   "UpgradeStats": {
    "type": "object",
    "properties": {
@@ -732,6 +869,9 @@
     "moves": {
      "$ref": "#/definitions/Count",
      "description": "Hexes a turn, for ships that go about."
+    },
+    "gate": {
+     "type": "boolean"
     }
    },
    "required": [
@@ -759,7 +899,8 @@
     "wrecks",
     "station",
     "call",
-    "patrol"
+    "patrol",
+    "gate"
    ],
    "description": "How a place looks on the map."
   },

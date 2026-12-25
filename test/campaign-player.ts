@@ -2,8 +2,9 @@
 // and spends all it has on ships. For the tests, and to see how hard a campaign is.
 import { AIPilot } from '../src/ai.ts';
 import { crewLeft, type Campaign, type CampaignBattle } from '../src/campaign.ts';
-import { hexDistance, hexesOf, type Hex } from '../src/hex.ts';
+import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
 import { choose, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
+import { battleTheme } from '../src/terrain.ts';
 import { World } from '../src/sim.ts';
 import type { GameConfig } from '../src/types.ts';
 
@@ -11,8 +12,8 @@ import type { GameConfig } from '../src/types.ts';
 const MAX_SECONDS = 300;
 
 /** The world a battle is flown in. */
-export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards }: CampaignBattle): World =>
-  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards });
+export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting }: CampaignBattle): World =>
+  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, theme: battleTheme(game, hazards, seed, setting) });
 
 /** Fly a battle with computers on both sides, and return the crew that is left. */
 export function flyBattle(game: GameConfig, battle: CampaignBattle): [number[], number[]] {
@@ -22,6 +23,19 @@ export function flyBattle(game: GameConfig, battle: CampaignBattle): [number[], 
 }
 
 type Fly = (battle: CampaignBattle) => [number[], number[]];
+
+/** How far each hex is from a goal, as far as a player can see: around stars and black holes, and better not through rocks. */
+function wayFrom(c: Campaign, goal: Hex): (h: Hex) => number {
+  const hexes = hexesOf(c.rules.map), far = new Map([[hexes.find((h) => sameHex(h, goal)), 0]]), cost = (h: Hex) => Math.max(1, ...(c.isSeen(h) ? c.terrainAt(h) : []).map((t) => (t.blocks || t.leads ? Infinity : t.stops ? 2 : 1)));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const h of hexes) for (const o of hexes) {
+      const by = (far.get(o) ?? Infinity) + cost(o);
+      if (hexDistance(h, o) === 1 && by < (far.get(h) ?? Infinity)) { far.set(h, by); changed = true; }
+    }
+  }
+  return ({ row, col }) => far.get(hexes[row * c.rules.map.width + col]) ?? Infinity;
+}
 
 /** Play one turn. `bold`: how many ships it wants before it goes for the flagship by itself. */
 export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
@@ -43,11 +57,13 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
   refit();
   if (c.canAttackFlagship && (c.hunted || state.fleet.length >= bold)) { c.attackFlagship(); fight(); return; }
   const crew = state.fleet.reduce((sum, s) => sum + s.crew, 0);
-  const goals: Hex[] = state.fleet.length >= bold ? [state.flagship] : state.places.filter((p) => !p.held && c.isNoticed(p) && (crew > 25 || !p.guards[0].length));
+  const goals: Hex[] = state.fleet.length >= bold ? [state.flagship] : state.places.filter((p) => !p.held && !c.kindOf(p).gate /* which bring nothing */ && c.isNoticed(p) && (crew > 25 || !p.guards[0].length));
   goals.push(...questsOf(c).filter((q) => !q.lent && (stepOf(c, q).go || crew > 25)).map((q) => q.at));
   const goal = goals.sort((a, b) => hexDistance(state.ark, a) - hexDistance(state.ark, b))[0] ?? { row: state.ark.row, col: Math.min(c.rules.map.width - 1, state.ark.col + 2) };
-  const step = hexesOf(c.rules.map).filter((h) => c.canMove(h)).sort((a, b) => hexDistance(a, goal) - hexDistance(b, goal))[0];
-  if (step && hexDistance(step, goal) < hexDistance(state.ark, goal)) c.move(step);
+  for (let far = wayFrom(c, goal), i = 0; i < 2; i++) { // (a second time, past a star)
+    const step = hexesOf(c.rules.map).filter((h) => c.canMove(h)).sort((a, b) => far(a) - far(b))[0];
+    if (step && far(step) < far(state.ark)) c.move(step);
+  }
   const [job] = questsHere(c);
   if (job) { choose(c, job, 0); lend(c, job, state.fleet.at(-1)?.id ?? ''); c.fightFor(job); fight(); }
   if (c.options.length) { c.act(c.options.length - 1); fight(); }
