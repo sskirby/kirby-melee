@@ -27,6 +27,14 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#map-move').click();
   expect(await ark()).toEqual(to);
   await page.locator('#map-end').click();
+  // The button that was clicked doesn't take the Space that is meant for the map, and nothing scrolls by it: not the map either,
+  // which Tab goes to where it is larger than its room.
+  await page.evaluate(() => addEventListener('keydown', (e) => { document.title += ` ${e.code} ${e.defaultPrevented}`; }));
+  await page.keyboard.press('Space');
+  await page.locator('#map-room').evaluate((room) => { room.tabIndex = 0; room.focus(); });
+  await page.keyboard.press('Space');
+  await expect(page).toHaveTitle(/ Space true Space true$/);
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.turn)).toBe(2);
   // A ship that turns up under the mouse after a click, as one that caught the ark, shows its card only once the mouse moves.
   const end = (await page.locator('#map-end').boundingBox())!, tip = page.locator('#ship-tip');
   await page.evaluate(({ x, y, width, height }) => {

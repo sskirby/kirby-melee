@@ -1,5 +1,5 @@
 // What the campaign's map says and offers: the words for a hex and what is there, and the buttons for it
-// (src/campaign-ui.tsx draws them, and Enter presses the main one). No page here, so the tests read it as it is.
+// (src/campaign-ui.tsx draws them, Space presses the first of them, and Enter ends the turn). No page here, so the tests read it as it is.
 
 import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, withNames, type QuestState } from './quests.ts';
@@ -129,7 +129,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
 /** A button of the map: `run` is what it does to the campaign (MatchFlow.onMap). */
 export interface MapAction { id: string; label: string; /** Leads to a battle, at once. */ fights?: boolean; run: (c: Campaign) => unknown }
 
-/** What can be done about this hex now. The first is what Enter does. */
+/** What can be done about this hex now. The first is what Space does. */
 export function actionsAt(c: Campaign, at: Hex): MapAction[] {
   const { state } = c, here = sameHex(at, state.ark), attack: MapAction = { id: 'flagship', label: c.hunted ? 'Meet the flagship' : 'Attack the flagship', fights: true, run: (x) => x.attackFlagship() };
   if (state.over) return [];
@@ -153,6 +153,7 @@ function questActions(c: Campaign, q: QuestState): MapAction[] {
 }
 
 export const END_TURN: MapAction = { id: 'end', label: 'End turn', run: (c) => c.endTurn() };
+export const mayEndTurn = (c: Campaign): boolean => !c.hunted && !c.state.battle && !c.state.over;
 
 /** Why there is no button for a hex, where the player may wonder. */
 export function whyNot(c: Campaign, at: Hex): string {
