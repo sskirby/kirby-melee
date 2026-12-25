@@ -133,3 +133,20 @@ test('playing: keys, time, stills, close-ups, placed ships and errors', async ({
     if (!closed) await v.close().catch((err) => console.error(err)); // (a step has failed, and its own error is the one to show)
   }
 });
+
+test('the game is first played as a player does, but not the one from before a change', async ({ baseURL }) => {
+  const out = await mkdtemp(path.join(tmpdir(), 'verify-kit-'));
+  /** What openKit says of a game that isn't there. */
+  const said = () => openKit({ url: `${baseURL}no/game/here/`, out, setUp: async (page) => { await page.context().browser()!.close(); throw new Error('went on'); } }).then(() => 'fine', (e: Error) => e.message);
+  const side = process.env.VERIFY_SIDE;
+  try {
+    delete process.env.VERIFY_SIDE;
+    expect(await said()).toMatch(/^Played as a player does, the game went wrong:\n.*no\/game\/here\/\?quality=low answered 404/s);
+    process.env.VERIFY_SIDE = 'before';
+    expect(await said()).toBe('went on');
+  } finally {
+    delete process.env.VERIFY_SIDE;
+    if (side !== undefined) process.env.VERIFY_SIDE = side;
+    await rm(out, { recursive: true, force: true });
+  }
+});

@@ -98,9 +98,10 @@ export async function openKit({ url = process.env.VERIFY_URL, out = process.env.
   }
   // Software WebGL, so it draws the same with or without a GPU.
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const site = new URL('.', url).href; // (without a query of its own)
   if (asAPlayer) {
     const own = await browser.newContext({ viewport: { width: 640, height: 400 } }); // (small, as it is drawn by the CPU)
-    try { await playAsAPlayer(await own.newPage(), `${url}?quality=low`); } catch (e) {
+    try { await playAsAPlayer(await own.newPage(), `${site}?quality=low`); } catch (e) {
       await browser.close();
       await server?.close();
       throw e;
@@ -113,7 +114,7 @@ export async function openKit({ url = process.env.VERIFY_URL, out = process.env.
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await setUp?.(page);
-  await openGame(page, { tweaks, query });
+  await openGame(page, { tweaks, site, query });
   // The menu's demo fight is rolled afresh on each load: always show the same one, so two stills of the menu compare.
   await page.evaluate(() => { const k = window.kirbyMelee; k.newWorld(k.config.ships.slice(0, 2), [false, false], 1); });
   await step(0);

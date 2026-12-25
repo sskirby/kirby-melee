@@ -47,7 +47,7 @@ export async function runPr(folder: string, answer: (args: string[]) => string, 
   await once(server.listen(0, '127.0.0.1'), 'listening');
   writeFileSync(path.join(folder, 'gh'), gh((server.address() as AddressInfo).port), { mode: 0o755 });
   writeFileSync(path.join(folder, 'sentry'), sentry);
-  writeFileSync(path.join(folder, 'curl'), `#!/bin/bash\ncat '${path.join(folder, 'sentry')}'\n`, { mode: 0o755 });
+  writeFileSync(path.join(folder, 'curl'), `#!/bin/bash\n[[ "$*" == *' https://us.sentry.io/api/0/projects/'*'/issues/?'*'&environment=production' ]] && exec cat '${path.join(folder, 'sentry')}'\nprintf '[]\\n404'\n`, { mode: 0o755 });
   try {
     return await new Promise((resolve) => {
       execFile(process.execPath, [PR, ...args], { cwd, env: { ...env, PATH: `${folder}${path.delimiter}${process.env.PATH}`, PR_POLL_SECONDS: '0.01' }, timeout: 40_000 }, (error, out, err) => resolve({ ok: !error, said: out + err }));
