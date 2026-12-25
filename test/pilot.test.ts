@@ -8,7 +8,7 @@ import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { ABILITY_TYPES } from '../src/abilities/index.ts';
 import { ability } from './helpers.ts';
-import { config, still, byId, duel, ships, withAbility } from './arena.ts';
+import { config, still, byId, duel, ships, withAbility, hold, weightless } from './arena.ts';
 import { degrees, fromDegrees, radians, toRadians, turned } from '../src/angles.ts';
 import { makeRng } from '../src/util.ts';
 import { cos, sin } from '../src/trig.ts';
@@ -120,6 +120,9 @@ const rows: Row[] = [
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'sends out orbiting knives before the enemy is close', press: enemyAt(1000, 180), leave: enemyAt(1200) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova that would catch itself', press: enemyAt(420), leave: enemyAt(300) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy rushing in, which it would meet close by', press: enemyAt(420), leave: both(enemyAt(420), comingAtUs(150)) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'throws a nova that will pass near enough to trip on the enemy, not one that will pass wide', press: enemyAt(420, 18), leave: enemyAt(420, 35) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova that will pass the enemy while its trigger still waits for us to get clear', press: enemyAt(350, 24), leave: both(enemyAt(350, 24), drifting(210)) },
+  { ship: withAbility('nova_ascendant', 'secondary', { explode: { radius: 240, damage: 9, push: 300, hurtsOwner: true } }), slot: 'secondary', type: 'projectile', decision: 'aims a nova with no trigger to touch', press: enemyAt(420, 3), leave: enemyAt(420, 18) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova with a rock in the way close by', press: both(enemyAt(420), rockAt(200, 90)), leave: both(enemyAt(420), rockAt(200)) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova into an enemy shot', press: both(enemyAt(420), shotAt(100)), leave: both(enemyAt(420), shotAhead(300)) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy that faces it and would shoot it down', press: both(enemyAt(420), turnedFromUs(60)), leave: both(enemyAt(420), turnedFromUs(30)) },
@@ -588,7 +591,9 @@ test('with a web as the primary and a burning beam as the secondary, the compute
 
 test('the forecast of where a nova goes off agrees with the simulation, whatever drifts past', () => {
   const none: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
-  const nova = withAbility('nova_ascendant', 'secondary', { inheritFraction: 0.5 }), ab = ability(nova, 'secondary', 'projectile');
+  // (No proximity trigger: a bomb that trips waits until it can't catch us, so it is not forecast.)
+  const { proximity: _, ...explode } = ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!;
+  const nova = withAbility('nova_ascendant', 'secondary', { inheritFraction: 0.5, explode }), ab = ability(nova, 'secondary', 'projectile');
   const reach = ab.explode!.radius + nova.radius + 60; // how near it may go off: OWN_BLAST_ROOM in src/ai.ts
   const seen = { holds: 0, throws: 0 };
   for (let seed = 1; seed <= 900; seed++) {
@@ -1029,12 +1034,62 @@ test('the computer pilot reacts to a shot that will hurt it, not to one that wil
   assert.equal(threat(100, { triggerRadius: 150 }), true, 'a mine with a 150 trigger');
   assert.equal(threat(100, { explode: { radius: 150, damage: 5 } }), true, 'a bomb with a 150 blast');
   assert.equal(threat(100, { explode: { radius: 60, damage: 5 } }), false, 'a bomb whose blast falls short');
+  assert.equal(threat(200, { x: s.x + 900, explode: { radius: 240, damage: 5 } }), false, 'a bomb still too far off to touch us');
+  assert.equal(threat(200, { x: s.x + 550, explode: { radius: 240, damage: 5, proximity: 220 } }), true, 'one whose trigger we reach sooner than its hull');
+  assert.equal(threat(200, { x: s.x + 550, explode: { radius: 240, damage: 5 } }), false, 'the same with no trigger');
+  assert.equal(threat(200, { x: s.x + 550, triggerRadius: 40, explode: { radius: 240, damage: 5, proximity: 220 } }), true, 'one with a mine\'s trigger too: the wider counts');
   assert.equal(threat(100, { zone: { radius: 150 } }), true, 'a shot that leaves a storm');
   assert.equal(threat(100, { well: { radius: 150 } }), true, 'a shot that leaves a gravity well');
   assert.equal(threat(100, { homing: { turnRate: 90 } }), true, 'a homing shot');
   assert.equal(threat(100, { drift: { acceleration: 100 } }), true, 'a drifting shot');
   assert.equal(threat(100, { orbit: { radius: 50 } }), true, 'an orbiting shot');
   assert.equal(threat(100, { returns: { after: 1 } }), true, 'a disc that comes back');
+});
+
+test('the computer pilot knows when a nova that waits for its owner to get clear goes off', () => {
+  /** A nova thrown at an enemy this far ahead: when does it hurt it, and what do both pilots make of that? */
+  const thrown = (distance: number, patch: object = {}) => {
+    const { w, s, t } = duel('nova_ascendant', 'dominion_wedge', { aCfg: withAbility('nova_ascendant', 'secondary', patch), rules: weightless });
+    t.x = s.x + distance;
+    const expected = new AIPilot(w, s).flightTime(ability(s.cfg, 'secondary', 'projectile'), t);
+    w.step([{ secondary: true }]);
+    const bomb = w.projectiles[0], pilot = new AIPilot(w, t);
+    hold(w, 0.3, [{}], s, t);
+    const from = w.time, stops = (shield: number) => { t.shield = shield; const is = pilot.shieldStops(bomb); t.shield = 0; return is; };
+    const [short, long] = [stops(0.3), stops(2)];
+    while (t.crew === t.cfg.crew) hold(w, w.dt, [{}], s, t);
+    return { expected, took: w.time, left: w.time - from, short, long };
+  };
+  for (const distance of [380, 450, 600]) {
+    const { expected, took, left, short, long } = thrown(distance);
+    assert.ok(Math.abs(expected - took) < 0.1, `${distance} away: expected after ${expected}, went off after ${took}`);
+    assert.ok(left > 0.3);
+    assert.deepEqual([short, long], [false, true], `${distance} away: only the shield that is still up then stops it`);
+  }
+  // Without the wait it goes off as soon as the enemy is near enough, and with a timer only at the end.
+  const { hurtsOwner: _, ...harmless } = ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!;
+  const { expected, took } = thrown(450, { explode: harmless });
+  assert.ok(Math.abs(expected - took) < 0.1 && took < 0.9, `expected after ${expected}, went off after ${took}`);
+  const { w, s, t } = duel('nova_ascendant', 'dominion_wedge', { rules: weightless });
+  const nova = ability(s.cfg, 'secondary', 'projectile');
+  t.x = 600;
+  assert.ok(new AIPilot(w, s).flightTime({ ...nova, fuse: true }, t) > new AIPilot(w, s).flightTime(nova, t) + 0.5, 'a timer takes no notice of the trigger');
+});
+
+test('the forecast that a nova will trip on the enemy knows the central body and the time it takes to arm', () => {
+  const { w, s, t } = duel('nova_ascendant', 'dominion_wedge', { rules: weightless }), { r } = w.centralBody;
+  const nova = ability(s.cfg, 'secondary', 'projectile'), trips = (ab = nova) => new AIPilot(w, s).willTrip(ab, t);
+  /** We are to the left of the central body, this high, and the enemy is beyond it, 150 higher. */
+  const across = (y: number) => { Object.assign(s, { x: -r - 150, y }); Object.assign(t, { x: s.x + 450, y: y + 150 }); };
+  across(r + 60);
+  assert.equal(trips(), true, 'over the central body');
+  across(0);
+  assert.equal(trips(), false, 'into it');
+  // One that need not wait for us, and ends before or after it is armed.
+  const { hurtsOwner: _, ...explode } = nova.explode!, quick = { ...nova, lifetime: 0.24, explode };
+  Object.assign(s, { x: 0, y: 1000 }); Object.assign(t, { x: 200, y: 1000 });
+  assert.equal(trips(quick), false, 'gone before it is armed');
+  assert.equal(trips({ ...quick, lifetime: 0.5 }), true);
 });
 
 test('the computer brawler reverses course when rushing into a close enemy, not when drawing away', () => {

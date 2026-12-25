@@ -10,6 +10,7 @@ import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import type { Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
+import { proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
@@ -21,6 +22,7 @@ import { chasesDecoys } from './sim/drones.ts';
 import { isAimedAt } from './sim/platforms.ts';
 import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
+import { sparesOwnerYet } from './sim/projectiles.ts';
 import { inHazardPath } from './sim/hazards.ts';
 import { burnEngine, statMultiplier } from './sim/ships.ts';
 import { cos, hypot, sin } from './trig.ts';
@@ -203,6 +205,8 @@ const WHIRL_REACTION = 0.5;
 const BOMB_FORECAST_STEP = 0.05;
 /** ...and how far ahead that looks, however long the bomb lasts. */
 const BOMB_LOOK_AHEAD_MAX = 6;
+/** Throw a bomb with a proximity trigger if it should pass within this share of the distance that sets it off, so that a small turn doesn't save the enemy. */
+const TRIP_AIM = 0.8;
 /** Shots hit each other, or a light wall, when they pass this close (as in the simulation). */
 const SHOT_TOUCH_ROOM = 2;
 /** Burst a crystal when it is this close to the enemy's hull... */
@@ -820,11 +824,20 @@ export class AIPilot {
     return target === enemy && guardLeft(enemy) > wait + this.flightTime(ab, enemy);
   }
 
-  /** How long a shot fired straight at this enemy takes to get there, if we both keep drifting as we do now. */
+  /** How long a shot fired straight at this enemy takes to get to it, or to where its trigger goes off, if we both keep drifting as we do now. */
   flightTime(ab: ProjectileAbility, enemy: Ship): number {
+    const trips = this.timeToReach(ab, enemy, tripsFrom(ab));
+    if (!proximityOf(ab) || !ab.explode?.hurtsOwner) return trips;
+    // Its trigger waits until we are out of the blast, unless it touches the enemy first.
+    const clear = ab.explode.radius / Math.max(1, ab.speed);
+    return Math.max(trips, Math.min(clear, this.timeToReach(ab, enemy, 0)));
+  }
+
+  /** How long until a shot fired straight at this enemy is this near its hull. */
+  timeToReach(ab: ProjectileAbility, enemy: Ship, near: number): number {
     const { arena } = this.world, s = this.ship;
     const dx = arena.dx(s, enemy), dy = arena.dy(s, enemy), distance = Math.max(1, hypot(dx, dy));
-    const gap = Math.max(0, distance - s.r - enemy.r - (ab.triggerRadius ?? 0));
+    const gap = Math.max(0, distance - s.r - enemy.r - near);
     const fleeing = speedToward(enemy.vx, enemy.vy, dx, dy, distance);
     const launch = ab.speed + (ab.inheritVelocity ? speedToward(s.vx, s.vy, dx, dy, distance) * (ab.inheritFraction ?? 1) : 0);
     const engine = ab.homing ?? ab.drift;
@@ -1004,7 +1017,7 @@ export class AIPilot {
     // A storm needn't hit: it is enough that it opens over the target.
     const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r, off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, size) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
-    return distance < range && within(off, tolerance) && !this.bombsUs(ab, enemy);
+    return distance < range && (within(off, tolerance) || this.willTrip(ab, enemy)) && !this.bombsUs(ab, enemy);
   }
 
   /** Would a rock that our claw whirls round us hit the enemy, let go now? */
@@ -1019,10 +1032,33 @@ export class AIPilot {
     });
   }
 
+  /** Would this bomb, thrown now, pass near enough to the enemy for its proximity trigger, once we are out of its blast? */
+  willTrip(ab: ProjectileAbility, enemy: Ship): boolean {
+    const near = proximityOf(ab);
+    if (!near || ab.homing || ab.drift) return false;
+    const w = this.world, s = this.ship, { arena } = w, step = BOMB_FORECAST_STEP;
+    const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy };
+    for (let t = step; t < Math.min(ab.lifetime || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
+      w.integrate(bomb, ab.gravity, step);
+      w.integrate(us, true, step);
+      w.integrate(them, true, step);
+      if (arena.touching({ ...bomb, r: ab.radius }, w.centralBody)) return false;
+      const clear = !ab.explode!.hurtsOwner || arena.distance(bomb, us) > ab.explode!.radius + s.r;
+      if (clear && t > w.game.combat.projectileArmTime && arena.distance(bomb, them) < (near + enemy.r) * TRIP_AIM) return true;
+    }
+    return false;
+  }
+
+  /** Where a shot fired now would start, and how fast. (Takes it to leave the nose, straight ahead.) */
+  thrownNow(ab: ProjectileAbility): Moving {
+    const s = this.ship, ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
+    return { ...this.world.arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
+  }
+
   /**
    * Would the blast of this bomb, thrown now, catch us too? Either because an enemy can shoot it down on the
    * way, or because it meets something (or runs out of time) while we are near, if everything keeps drifting
-   * as it does now. (Takes it to leave the nose, straight ahead.)
+   * as it does now. (Takes it to leave the nose, straight ahead. Its proximity trigger never catches us: it waits until we are clear.)
    */
   bombsUs(ab: ProjectileAbility, enemy: Ship): boolean {
     if (!ab.explode?.hurtsOwner) return false;
@@ -1032,8 +1068,7 @@ export class AIPilot {
     // A shot that steers comes for us, so it crosses the bomb's path.
     if (shots.some(steers) || (ab.shootable && this.visibleEnemies().some((e) => this.gunsBear(e, e === enemy ? undefined : arena.distance(s, e) - ab.explode!.radius)))) return true;
 
-    const ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
-    const bomb = { ...arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
+    const bomb = this.thrownNow(ab);
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
     const drifting = (b: Moving, r: number, falls: boolean, left = Infinity) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left });
     const inTheWay = [
@@ -1225,7 +1260,7 @@ export class AIPilot {
     if (guard <= 0 || p.tether || p.well) return false;
     const dx = arena.dx(s, p), dy = arena.dy(s, p), distance = hypot(dx, dy);
     const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-    const arrival = p.fuse ? (p.lifetime ? this.untilBlast(p) : Infinity) : Math.max(0, distance - s.r - p.triggerRadius) / Math.max(1, closingSpeed);
+    const arrival = p.fuse ? (p.lifetime ? this.untilBlast(p) : Infinity) : Math.max(0, distance - s.r - (sparesOwnerYet(this.world, p) ? p.triggerRadius : tripsFrom(p))) / Math.max(1, closingSpeed);
     return guard > arrival + (p.zone?.duration ?? 0) + (p.flak?.duration ?? 0); // a storm goes on for a while
   }
 
@@ -1256,7 +1291,7 @@ export class AIPilot {
       }
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : p.triggerRadius)) / closingSpeed < t)) continue;
+      if (!(closingSpeed > 0 && (distance - s.r - (toShoot ? harmReach(p) : tripsFrom(p))) / closingSpeed < t)) continue;
       if (this.shieldStops(p)) continue;
       if (steers(p)) return true;
       // How near will it come, if we both keep going straight?
@@ -1276,6 +1311,11 @@ function guardLeft(s: Ship): number { return Math.max(s.shield, s.invuln); }
 /** Can this shot still turn toward us? Then where it is heading now says little about whether it will hit. */
 function steers(p: Projectile): boolean {
   return !!(p.homing || p.drift || p.orbit || p.returns);
+}
+
+/** From how far off an enemy sets this shot off: the trigger of a mine or of a bomb, 0 if it has to touch. */
+function tripsFrom(shot: ProjectileAbility | Projectile): number {
+  return Math.max(shot.triggerRadius ?? 0, proximityOf(shot));
 }
 
 /**
