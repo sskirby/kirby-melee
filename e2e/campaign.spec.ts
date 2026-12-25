@@ -130,8 +130,42 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
     const g = window.kirbyMelee, c = g.campaign!, { row, col } = c.state.places.find((p) => c.kindOf(p).look === 'planet')!;
     c.state.ark = { row, col };
     c.state.seen.push(row * c.rules.map.width + col);
+    c.state.places = c.state.places.filter((p) => !c.kindOf(p).moves); // (nobody comes by)
+    c.state.noticed = [];
+    g.keys.clearPressed(); // (the Space of before)
     g.pointAt({ row, col });
   });
+  // With the planet still to take, a click on "End turn" is not enough.
+  const turn = () => page.evaluate(() => window.kirbyMelee.campaign!.state.turn), now = await turn();
+  await page.locator('#map-end').click();
+  await tick(page, 70);
+  expect(await turn()).toBe(now);
+  await hold(page, page.locator('#map-end'));
+  expect(await turn()).toBe(now + 1);
+  // So with the keyboard's focus on it, which it keeps when a press is enough and when it isn't any more: no Space gets past it to the map.
+  const end2 = page.locator('#map-end'), workDone = () => page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.acted = true; g.render(); });
+  await end2.focus();
+  await hold(page, end2);
+  expect(await turn()).toBe(now + 2);
+  await workDone();
+  await end2.focus();
+  await page.keyboard.press('Space');
+  expect(await turn()).toBe(now + 3);
+  await expect(end2).toBeFocused();
+  await page.keyboard.press('Space');
+  await tick(page, 60);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('between');
+  // Letting go of it once it has done its work is no click, if by then a click would be enough.
+  for (const [press, letGo] of [[() => page.mouse.down(), () => page.mouse.up()], [() => page.keyboard.down('Space'), () => page.keyboard.up('Space')]]) {
+    const was = await turn();
+    await end2.focus();
+    await press();
+    await tick(page, 70);
+    await workDone();
+    await letGo();
+    expect(await turn()).toBe(was + 1);
+    await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.acted = false; g.render(); });
+  }
   await page.locator('#map-option-0').click();
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
   await expect(page.locator('#countdown')).toHaveText('3');

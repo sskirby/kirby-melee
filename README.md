@@ -392,7 +392,7 @@ Pick **Campaign** at the top of the menu to lead an ark ship through a galaxy th
 campaign has a new map. It is saved in the browser after every step, and goes on from there; there is one at a time.
 
 - **The map** is dark where the ark hasn't been. A **?** is a signal: something is there. Click a hex, or move over the map with your flying keys, to read what
-  is known of it: who guards a place you can see from afar, what it gives only once the ark has been there. Space or the big button does what can be done there, and Enter ends the turn. The ark goes a few hexes a turn and works at one place a turn.
+  is known of it: who guards a place you can see from afar, what it gives only once the ark has been there. Space or the big button does what can be done there, and Enter ends the turn: while the ark could still do something where it is, only holding Enter or the End turn button does. The ark goes a few hexes a turn and works at one place a turn.
 - **Terrain** lies between the places. The ark swings past a star for more hexes, comes out of another black hole than it went in, feels its way through asteroid belts, and hides from the Dominion in
   nebulas and in the ion storm that drifts across the map. Lie low in a nebula for a whole turn and the alarm falls. Battles there have flares, jets, more rocks or less energy. The Dominion's patrols go in at one gate and
   come out at the other, until you capture one: then the ark does. A **probe** uncovers a straight line of hexes until it hits something, and the ark builds a new one every few turns.

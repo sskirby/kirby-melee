@@ -176,6 +176,8 @@ function questActions(c: Campaign, q: QuestState): MapAction[] {
 
 export const END_TURN: MapAction = { id: 'end', label: 'End turn', run: (c) => c.endTurn() };
 export const mayEndTurn = (c: Campaign): boolean => !c.hunted && !c.state.battle && !c.state.over;
+/** Could the ark still do something where it is this turn, other than go on? Then ending the turn takes holding the button, so that nobody skips it by mistake. */
+export const hasWorkLeft = (c: Campaign): boolean => mayEndTurn(c) && actionsAt(c, c.state.ark).some((a) => a.id !== 'through');
 
 /** The six ways of a probe, as `Campaign.probeWay` counts them. */
 const WAY_NAMES = ['to the right', 'down and to the right', 'down and to the left', 'to the left', 'up and to the left', 'up and to the right'];
