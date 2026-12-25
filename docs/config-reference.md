@@ -720,6 +720,13 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
 | `alarm.eachTurn` | How much it rises every turn. |
+| `patrols` | How the Dominion's ships that go about the map (places[].moves) look for the ark. |
+| `patrols.sight` | How many hexes away they see it. |
+| `patrols.huntFrom` | With at least this much alarm they go where the ark was last seen. Before that they go their own ways. |
+| `raids` | How the Dominion takes back what you hold. |
+| `raids.from` | It sends raiders with at least this much alarm. |
+| `raids.every` | How many turns there are from one raid to the next. |
+| `raids.by` | Who comes: the `id` of one of the places, one with `moves`. There are more of them the fuller the alarm is. |
 | `dominion` | The ships the Dominion flies. |
 | `flagship` | The Dominion's flagship. Beating it wins the campaign. |
 | `flagship.ship` | The ship it is a stronger copy of. |
@@ -757,6 +764,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].eachTurn.metal` | Metal. |
 | `places[].eachTurn.crew` | People who come aboard the ark. |
 | `places[].alarm` | How much the alarm rises when something is done there. |
+| `places[].moves` | How many hexes it goes each turn, for ships that go about. It stays where it is if left out. |
 | `places[].weakens` | What the flagship's stats are multiplied by while you hold the place. Below 1 makes it weaker. |
 | `places[].weakens.*` | Multiplies this stat of the flagship. |
 

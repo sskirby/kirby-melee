@@ -271,6 +271,22 @@ export const MIGRATIONS: Migration[] = [
       m.toSetting(game, 'roasts.enabled', 'roasts');
     },
   },
+  {
+    note: 'the campaign\'s patrols go about, and raiders are a kind of place of their own',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => {
+      if (!Array.isArray(places)) return places;
+      const guards = { ships: [1, 3], score: [14, 22], skill: 'normal', hazards: 'normal' };
+      return [
+        ...places.map((p) => (isObj(p) && p.id === 'patrol' ? { moves: 1, ...p } : p)),
+        ...(places.some((p) => isObj(p) && p.id === 'raiders') ? [] : [{
+          id: 'raiders', look: 'patrol', names: ['Raiders'], count: 0, where: [0, 1], alarm: 0, moves: 1,
+          fromAfar: 'Dominion ships on their way to take back a place you hold.',
+          description: 'Dominion ships on their way to take back a place you hold. Beat them for their metal, and the plans of one of their ships.',
+          options: [{ name: 'Attack the raiders', guards, gives: { metal: 20, blueprints: 1 } }],
+        }]),
+      ];
+    }),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

@@ -234,8 +234,8 @@ test('a campaign has only whole amounts of metal and crew, and no more guards th
 });
 
 test('campaign settings that can not go together are pointed out, but can be played with', async () => {
-  const { campaign } = await load({}), [a, b] = campaign.places, [option] = a.options, file = 'config/campaign.json';
-  const odd = [{ ...a, where: [1, 0], options: [{ ...option, guards: { ...option.guards, score: [20, 10] } }] }, { ...b, id: a.id }];
+  const { campaign } = await load({}), [a, b] = campaign.places, raiders = campaign.places.at(-1)!, [option] = a.options, file = 'config/campaign.json';
+  const odd = [{ ...a, where: [1, 0], options: [{ ...option, guards: { ...option.guards, score: [20, 10] } }] }, { ...b, id: a.id }, raiders];
   const said = async (tweak: object, ...lines: string[]) => assert.equal(await harmless({ [file]: tweak }), lines.map((line) => `${file}: ${line}`).join('\n'));
   await said({ places: odd },
     'places[0].where[0] (1) must not be more than places[0].where[1] (0)',
@@ -246,6 +246,7 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'start.ships[0] is "somebody", which is not a ship in the ship list',
     'dominion[0] is "nobody", which is not a ship in the ship list',
     'flagship.ship is "ghost", which is not a ship in the ship list');
+  await said({ raids: { by: 'mine' } }, 'raids.by is "mine", which is not a place with moves and guards, so no raiders come');
   await said({ ark: { ship: 'raft' } }, 'ark.ship is "raft", which is not a ship in the ship list');
 });
 

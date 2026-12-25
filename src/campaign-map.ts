@@ -113,6 +113,8 @@ export class MapPainter {
   private skySeed: number | null = null;
   private frame = 0;
   private last = 0;
+  /** Where the ships that go about are on their way, by what `state` has of them. */
+  private readonly patrols = new Map<Place, { x: number; y: number }>();
   private readonly still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(canvas: HTMLCanvasElement) { this.canvas = canvas; }
@@ -153,6 +155,7 @@ export class MapPainter {
     const { seen, ark } = this.goals();
     this.uncovered = seen;
     Object.assign(this.ark, ark);
+    this.patrols.clear();
   }
 
   private animate(): void {
@@ -160,16 +163,31 @@ export class MapPainter {
     this.last = performance.now();
     const step = (now: number) => {
       if (!this.view) return;
-      const dt = Math.min(0.1, (now - this.last) / 1000), { seen, ark } = this.goals();
+      const dt = frameTime(this.last, now), { seen, ark } = this.goals();
       this.last = now;
       if (this.still.matches) this.settle();
       this.uncovered = seen.map((to, i) => follow(this.uncovered[i] ?? 0, to, dt));
       const { x, y } = this.ark;
       Object.assign(this.ark, { x: follow(x, ark.x, dt), y: follow(y, ark.y, dt) });
+      const going = this.followPatrols(dt);
       this.paint();
-      if (this.ark.x !== ark.x || this.ark.y !== ark.y || seen.some((to, i) => this.uncovered[i] !== to)) this.frame = requestAnimationFrame(step);
+      if (going || this.ark.x !== ark.x || this.ark.y !== ark.y || seen.some((to, i) => this.uncovered[i] !== to)) this.frame = requestAnimationFrame(step);
     };
     this.frame = requestAnimationFrame(step);
+  }
+
+  /** Move the ships that go about closer to their hexes on screen. Returns whether any still has some way to go. */
+  private followPatrols(dt: number): boolean {
+    const { campaign: c } = this.view!, { places } = c.state;
+    let going = false;
+    for (const p of this.patrols.keys()) if (!places.includes(p)) this.patrols.delete(p);
+    for (const p of places) {
+      if (!c.kindOf(p).moves) continue;
+      const to = hexCentre(p), at = this.patrols.get(p) ?? to, next = { x: follow(at.x, to.x, dt), y: follow(at.y, to.y, dt) };
+      this.patrols.set(p, next);
+      going ||= next.x !== to.x || next.y !== to.y;
+    }
+    return going;
   }
 
   /** Have the galaxy painted that goes with this campaign, once. */
@@ -218,8 +236,9 @@ export class MapPainter {
     g.lineWidth = 2.5;
     g.stroke();
 
+    for (const p of c.patrols) if (c.isSeen(p)) this.paintHeading(g, p, sameHex(p, cursor) || (!!p.goal && sameHex(p.goal, cursor)));
     for (const place of [...state.places].sort((a, b) => a.row - b.row)) { // (what is nearer goes over what is behind it)
-      const spot = at(place), { x, y, hex: s } = spot;
+      const spot = spotOf(this.patrols.get(place) ?? hexCentre(place), size), { x, y, hex: s } = spot;
       if (c.isSeen(place)) this.paintPlace(g, place, spot);
       else if (c.isNoticed(place)) write(g, '?', x, y + s * 0.28, s * 0.85, GOODS, true);
     }
@@ -260,6 +279,32 @@ export class MapPainter {
     g.drawImage(cloud, 0, 0, width, height);
   }
 
+  /** The way that ships of the Dominion are headed: dots from hex to hex, and a mark where it ends. `chosen`: the player looks at it. */
+  private paintHeading(g: CanvasRenderingContext2D, patrol: Place, chosen: boolean): void {
+    const { campaign: c } = this.view!, way = c.wayOf(patrol);
+    if (!way.length) return;
+    const spots = [this.patrols.get(patrol) ?? hexCentre(patrol), ...way.map(hexCentre)], end = spotOf(spots.at(-1)!, this.size), { hex: s } = end;
+    g.save();
+    g.globalAlpha = chosen ? 1 : 0.55;
+    g.fillStyle = DANGER;
+    for (let leg = 1; leg < spots.length; leg++) {
+      const [from, to] = [spots[leg - 1], spots[leg]];
+      for (const t of [0.25, 0.5, 0.75, 1]) {
+        const last = leg === spots.length - 1;
+        if ((leg === 1 && t < 0.5) || (last && t > 0.5)) continue; // (clear of the ships and of the mark)
+        const dot = spotOf({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }, this.size);
+        onMap(g, dot, () => { g.beginPath(); g.arc(0, 0, dot.hex * 0.06, 0, FULL_TURN); g.fill(); });
+      }
+    }
+    // Four corners around the hex's middle, as of a sight.
+    onMap(g, end, () => {
+      g.strokeStyle = DANGER;
+      g.lineWidth = 2;
+      for (let k = 0; k < 4; k++) { const a = (FULL_TURN * (k + 0.5)) / 4; g.beginPath(); g.arc(0, 0, s * 0.42, a - 0.45, a + 0.45); g.stroke(); }
+    });
+    g.restore();
+  }
+
   private paintPlace(g: CanvasRenderingContext2D, place: Place, spot: Spot): void {
     const { campaign: c, portraits, game, ships } = this.view!, { x, hex: s } = spot, y = spot.y - s * HOVER, kind = c.kindOf(place), here = sameHex(place, c.state.ark);
     // (The number of a place changes when another is used up, its spot on the map doesn't.)
@@ -279,6 +324,9 @@ export class MapPainter {
     write(g, place.name, x, spot.y + s * 0.82, s * 0.3, place.held ? OURS : INK, false, s * 1.75);
   }
 }
+
+/** Seconds from `last` to a frame. (A frame's own time is that of its start, which can be before `last`: time never runs back.) */
+export const frameTime = (last: number, now: number): number => clamp((now - last) / 1000, 0, 0.1);
 
 /** `from` a bit closer to `to`, and there once it is close. */
 function follow(from: number, to: number, dt: number): number {

@@ -472,6 +472,16 @@ test('migration 12: tweaks to the shots of the Concord Explorer\'s old beam are 
   assert.deepEqual(migrateTweaks({ [file]: { primary: { damage: 5 } } }, 11).files, {});
 });
 
+test('migration 14: tweaked places of the campaign get patrols that move and raiders', async () => {
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign;
+  const old = places.filter((p) => p.id !== 'raiders').map(({ moves, ...p }) => ({ ...p, count: 2 })) as unknown as Json[];
+  const { files } = migrateTweaks({ [file]: { places: old } }, 13), problems: string[] = [];
+  const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
+  assert.deepEqual(campaign.places.filter((p) => p.moves).map((p) => [p.id, p.count]), [['patrol', 2], ['raiders', 0]]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(migrateTweaks(files, 13).files, files, 'and those that have them keep their own');
+});
+
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
   const file = 'config/ships/concord_explorer.json';
   const load = async (primary: Record<string, Json>) => {
