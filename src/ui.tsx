@@ -25,7 +25,7 @@ import { isAgainstComputer } from './modes.ts';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
 import { Fleets, meleeResult, OpenSeats, Pilots, rematchCrowdNote, SeatHead, seatName, ShipsLeft, SidesSwitch, sidesOfHud, TeamMark } from './melee-ui.tsx';
-import { CAMPAIGN_HELP, coopHelp, DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
+import { CAMPAIGN_INTRO, coopHelp, DAILY_HELP, gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, placeTipLeft, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
@@ -391,34 +391,35 @@ function Menu({ g }: GameProps) {
         </div>
         <FullScreenButton g={g} className="absolute top-3 right-3 phone:static" />
       </div>
-      {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only the ship lists give way. */}
+      {/* Fixed heights here and for what is under it, whatever the mode, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only what scrolls in there gives way: the ship lists, and the campaign's box. */}
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
       {g.online && g.editor?.saving
         ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
         : melee
         ? (
-          <div className="flex min-h-14 w-[960px] max-w-[96vw] shrink-0 flex-col items-center gap-1.5 phone:min-h-0">
+          // (The switch is beside the words where there is no room for it above them. Above them it starts at the top, so it stays put however many lines they take.)
+          <div className="flex h-14 w-[960px] max-w-[96vw] shrink-0 items-center justify-center gap-x-5 gap-y-1 narrow:flex-col narrow:justify-start narrow:gap-0 short:lg:h-10 min-[1000px]:not-short:flex-col min-[1000px]:not-short:justify-start phone:h-auto">
             <SidesSwitch g={g} />
-            <p className="intro m-0 text-center text-sm opacity-75 phone:[display:none]">{g.twoTeams
+            <p className="intro m-0 text-center text-sm opacity-75 max-[1000px]:text-xs narrow:leading-[14px] phone:[display:none]">{g.twoTeams
               ? 'One fleet of random ships for each team. Whoever loses a ship flies the next one in the list. The last team with ships left wins.'
               : 'Everyone for themselves, each with random ships that fit their budget. When one is lost, the next comes in through a gate. The last with ships left wins.'}</p>
           </div>)
-        : <p className={cx('intro m-0 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 narrow:text-xs narrow:leading-[14px] phone:[display:none]', campaign ? 'min-h-14 short:lg:min-h-10' /* (its text is the longest) */ : 'h-14 short:lg:h-10', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
+        : <p className={cx('intro m-0 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 narrow:text-xs narrow:leading-[14px] phone:[display:none] h-14 short:lg:h-10', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Keep the ships you like, and New team redraws the rest. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
-        : campaign ? CAMPAIGN_HELP
+        : campaign ? CAMPAIGN_INTRO
         : g.inCoop ? coopHelp(g.config.gauntlet.fights.length)
         : gauntlet ? g.today ? DAILY_HELP : gauntletHelp(g.config.gauntlet.fights.length)
         : g.practising ? 'Try out a ship on a target that never shoots back. A new one comes for each that you destroy.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
-      <div id="players" className={cx('flex max-w-[96vw] gap-7 narrow:gap-3 min-[960px]:max-[1435px]:gap-3 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2', melee && 'max-[1435px]:gap-3 max-[900px]:overflow-x-auto' /* four don\'t fit a small phone or window */)} style={{ minHeight: leastPickerHeight(g), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{melee
+      <div id="players" className={cx('flex max-w-[96vw] gap-7 narrow:gap-3 min-[960px]:max-[1435px]:gap-3 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2', melee && 'max-[1435px]:gap-3 max-[900px]:overflow-x-auto' /* four don\'t fit a small phone or window */)} style={{ height: pickerHeight(g), minHeight: pickerHeight(g, 'min(46vh, 180px)'), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{melee
         ? <>{g.inTeams ? g.fleets.map((_, side) => <SideColumn key={side} g={g} side={side} />) : g.picks.map((_, i) => <SeatColumn key={i} g={g} i={i} />)}<OpenSeats g={g} /></>
         : campaign ? <CampaignPanel g={g} />
         : g.picks.map((_, i) => (gauntlet && i && !g.inCoop ? <GauntletPanel key="gauntlet" g={g} /> : <PlayerColumn key={i} g={g} i={i} />))}</div>
       {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the gear and the sound button to their right. */}
       {/* (In a narrow window there is no room beside those, so they stay above them.) */}
-      <div id="menu-bar" className={cx('flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3', !g.touchUi && !g.online && 'max-[960px]:pb-8 phone:pb-0!' /* (a phone with a keyboard) */)}>
+      <div id="menu-bar" className={cx('flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3', !g.touchUi && !g.online && 'max-[1040px]:pb-8 phone:pb-0!' /* (a phone with a keyboard) */)}>
         <div className="flex items-center gap-3 phone:col-start-2">
-          {!g.spectating && <Button id="btn-fight" big className={cx(BAR_BUTTON, 'aria-disabled:opacity-50')} aria-disabled={(gauntlet && g.today && !g.todaysShips) || (campaign && g.campaignUnfit) || undefined} onClick={() => g.startMatch()}>{offlineOnline(g, campaign ? g.campaignUnfit || (g.keptCampaign && !g.keptCampaign.state.over) ? 'Continue' : 'Set off' : 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
+          {!g.spectating && <Button id="btn-fight" big className={cx(BAR_BUTTON, 'max-[481px]:px-4 aria-disabled:opacity-50')} aria-disabled={(gauntlet && g.today && !g.todaysShips) || (campaign && g.campaignUnfit) || undefined} onClick={() => g.startMatch()}><SteadyLabel g={g} widest={offlineOnline(g, 'Continue', 'Not ready')}>{offlineOnline(g, campaign ? g.campaignUnfit || (g.keptCampaign && !g.keptCampaign.state.over) ? 'Continue' : 'Set off' : 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')}</SteadyLabel></Button>}
           <TakeSeat g={g} className={BAR_BUTTON} />
           {!g.online && <Button id="btn-online" className="phone:py-2" onClick={() => g.lobby.open()}>Play online</Button>}
           {/* Online, the host's tweaks are everyone's: only the host changes them. A phone has no room for the editor. */}
@@ -440,14 +441,20 @@ function Menu({ g }: GameProps) {
               ? <Hint className="to-melee">Someone is watching. In a Melee, up to four can play at once.</Hint>
               : g.online
               ? <Hint>{!g.touchUi ? 'Online: pick with either set of keys' : team ? 'Online: keep the ships you like' : 'Online: tap your ship'}, then press ready. {melee ? 'The match starts when everyone is.' : 'The match starts when you both are.'}</Hint>
-              : g.touchUi && !campaign
-              ? <Hint className="hint main">{team ? 'Tap a ship to see its stats. Keep the ones you like, and New team redraws the rest.' : gauntlet && g.today ? 'Tap a ship to see its stats.' : 'Tap a ship to pick it and see its stats.'}</Hint>
+              : g.touchUi
+              ? <Hint className={cx('hint main', campaign && 'invisible' /* it holds the room */)}>{team ? 'Tap a ship to see its stats. Keep the ones you like, and New team redraws the rest.' : gauntlet && g.today ? 'Tap a ship to see its stats.' : 'Tap a ship to pick it and see its stats.'}</Hint>
               : null}
           </div>
         </div>
       </div>
     </Overlay>);
 }
+
+/** What the big button says, and its key, with the room of the `widest` it can say (but on a phone), so that the buttons beside it stay where they are. */
+const SteadyLabel = ({ g, widest, children }: GameProps & { widest: string; children: ReactNode }) => (
+  <span data-widest={g.touchUi ? widest : `${widest} (Enter)`} className={cx('inline-grid justify-items-center whitespace-nowrap after:invisible after:h-0 after:content-[attr(data-widest)] phone:after:[display:none]', !g.touchUi && 'after:text-lg' /* (between the size of the words and that of the key) */)}>
+    <span>{children} <Shortcut g={g}>Enter</Shortcut></span>
+  </span>);
 
 /** For a spectator, once a player has left: play in their place. */
 const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.spectating && g.online?.waiting
@@ -622,15 +629,16 @@ function ReadyTag({ shown }: { shown: boolean }) {
     </div>);
 }
 
-/** The height of a column's ship list or team. In a short window the lists give way, so that the buttons under the picker stay on screen. On a phone they fill whatever the rest leaves. */
-const LIST_HEIGHT = 'h-[46vh] min-h-0 phone:h-auto phone:flex-1';
-/** The same for two in the gauntlet, who have no rows of switches over it (Human / Computer, and Skill). */
-const COOP_LIST_HEIGHT = 'h-[calc(46vh+71px)] min-h-0 phone:h-auto phone:flex-1';
+/** A column's ship list or team: it fills what the rows over it leave of the picker's height (pickerHeight). */
+const LIST_HEIGHT = 'min-h-0 flex-1';
 
-/** ...down to this much of the picker, which leaves 180 px for a list with the row over it (filter and sort, or budget). In a window shorter still the menu scrolls. */
-function leastPickerHeight(g: Game): string {
+/**
+ * How high the picker is: the same in every mode. `list` is what that leaves in a duel for a ship list, with the row over it (filter and sort).
+ * In a short window it gives way down to a `list` of 180 px, so that the buttons under it stay on screen. In a window shorter still the menu scrolls.
+ */
+function pickerHeight(g: Game, list = '46vh'): string {
   const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */ + (g.touchUi ? 42 /* Skill */ : 56 /* a line about the keys, and Skill */));
-  return `calc(min(46vh, 180px) + ${rest}px)`;
+  return `calc(${list} + ${rest}px)`;
 }
 
 /** Is the window wide enough for the picked ships' cards beside the columns (ShipCards)? (On a phone the columns take the whole width: `phone` in styles.css.) */
@@ -662,7 +670,7 @@ function ShipList({ g, i }: PlayerProps) {
     drawn.current = pick.ship;
   }, [pick.ship, pick.sort, pick.filter]);
   return (
-    <div className={cx('flex flex-col gap-2', g.inCoop && !g.online ? COOP_LIST_HEIGHT : LIST_HEIGHT)}>
+    <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
       {/* (A tablet's keyboard can leave the page as low as a phone's. Then the row must not go while someone uses it, or it takes the box away, or moves the list under a tap: most tablets are wider than 960 px, and the rest keep it for a box in use.) */}
       <div className={cx('find-row flex items-center gap-2', !isFilter(pick.filter) && 'phone:max-[960px]:not-focus-within:[display:none]')}>
         <TextInput type="search" className="find w-0 flex-1 py-[3px] narrow:px-1.5" placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}

@@ -56,6 +56,80 @@ test('the Fight button is on screen in short windows, and nothing moves between 
   }
 });
 
+test('switching between modes moves neither the tabs, nor the players\' boxes, nor the buttons under them', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const places = () => page.evaluate(() => {
+    const at = (sel: string) => { const r = document.querySelector(sel)!.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), bottom: Math.round(r.bottom) }; };
+    const players = at('#players'), menu = document.querySelector('#menu')!;
+    const tabs = at('#mode-tabs');
+    if (innerWidth <= 481) tabs.x = 0; // (as wide as their words there, and those of the mode that is on are bold: half a pixel)
+    return { tabs, players: [players.y, players.bottom] /* (some modes have more of them, side by side) */, fight: at('#btn-fight'), last: at('#menu-bar > div > :last-child'), scrolls: menu.scrollHeight - menu.clientHeight };
+  });
+  /** How far the words themselves, not the room they are given, reach over the boxes. */
+  const spill = () => page.evaluate(() => {
+    const words = document.createRange();
+    words.selectNodeContents(document.querySelector('#menu .intro')!);
+    return words.getBoundingClientRect().bottom - document.querySelector('#players')!.getBoundingClientRect().top;
+  });
+  const modes = [['duel'], ['team'], ['melee', false], ['melee', true], ['gauntlet'], ['campaign']] as const;
+  for (const who of ['alone', 'with a campaign to go on with', 'in a wide font', 'by touch', 'online'] as const) {
+    await page.locator('#menu-bar').evaluate((el, wide) => { el.style.letterSpacing = wide ? '1px' : ''; }, who === 'in a wide font');
+    if (who === 'with a campaign to go on with') await page.evaluate(() => { const g = window.kirbyMelee; g.setMode('campaign'); g.startMatch(); g.showMenu(); });
+    else if (who === 'by touch' || who === 'online') await page.evaluate((touch) => { window.kirbyMelee.touchUi = touch; }, who === 'by touch');
+    if (who === 'online') await goOnline(page);
+    for (const [width, height] of [[1920, 1080], [1440, 790], [1280, 720], [1010, 900], [1000, 700], [800, 600], [640, 720], [440, 800]]) {
+      if (who === 'by touch' && width < 481) continue; // a phone held upright, which only says to turn it
+      await page.setViewportSize({ width, height });
+      let duel: Awaited<ReturnType<typeof places>> | undefined;
+      for (const [mode, twoTeams] of who === 'online' ? modes.slice(0, 5) : modes) {
+        await page.evaluate(([mode, twoTeams]) => { window.kirbyMelee.setMode(mode); if (twoTeams !== undefined) window.kirbyMelee.setTwoTeams(twoTeams); }, [mode, twoTeams] as const);
+        const now = await places(), what = `${mode}${twoTeams ? ' in teams' : ''} ${who} at ${width}x${height}`;
+        expect(now, what).toEqual(duel ??= now);
+        expect(await spill(), `${what}: the words end above the boxes`).toBeLessThanOrEqual(0);
+      }
+    }
+  }
+});
+
+test('the Sides switch of a melee stays under the mouse that presses it, in a wide font too', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setMode('melee'));
+  for (const spacing of ['normal', '0.5px']) {
+    await page.locator('#menu').evaluate((el, spacing) => { el.style.letterSpacing = spacing; }, spacing);
+    for (const [width, height] of [[1920, 1080], [1280, 900], [1280, 720], [800, 600], [640, 720], [400, 800]]) {
+      await page.setViewportSize({ width, height });
+      const tops: number[] = [];
+      for (const twoTeams of [false, true]) {
+        await page.evaluate((on) => window.kirbyMelee.setTwoTeams(on), twoTeams);
+        tops.push((await page.locator('#sides').boundingBox())!.y);
+      }
+      expect(tops[1], `${width}x${height}, letters ${spacing} apart`).toBeCloseTo(tops[0], 0);
+    }
+  }
+});
+
+test('in a small window a campaign with a large fleet scrolls in its box rather than cover the buttons under it', async ({ page }) => {
+  await noPixels(page);
+  await page.setViewportSize({ width: 800, height: 600 });
+  await openGame(page);
+  await page.evaluate(() => {
+    const g = window.kirbyMelee;
+    g.setMode('campaign');
+    g.startMatch();
+    const { fleet } = g.campaign!.state;
+    while (fleet.length < 24) fleet.push({ ...fleet[0] });
+    g.showMenu();
+  });
+  await expect(page.locator('#campaign-panel li')).toHaveCount(24);
+  const bottom = async (sel: string) => { const b = (await page.locator(sel).boundingBox())!; return b.y + b.height; };
+  const fight = (await page.locator('#btn-fight').boundingBox())!;
+  expect(await bottom('#campaign-panel')).toBeLessThanOrEqual(fight.y);
+  await page.locator('#btn-new-campaign').scrollIntoViewIfNeeded();
+  expect(await bottom('#btn-new-campaign'), 'Give it up can be reached').toBeLessThanOrEqual((await page.locator('#btn-fight').boundingBox())!.y);
+});
+
 test('online in a short window, the status bar covers neither the Ready button nor the hint', async ({ page }) => {
   await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } });
   await goOnline(page);
@@ -79,8 +153,9 @@ test('online the menu fits a short window without scrolling', async ({ page }) =
 test('in a small window the gear and the sound button, at its widest, cover none of the menu\'s buttons', async ({ page }) => {
   await openGame(page);
   await expect(page.locator('#sound-toggle')).toContainText('Press any key for sound');
-  for (const [width, height] of [[640, 480], [700, 700], [760, 600], [820, 600], [900, 600], [961, 600], [1000, 600]]) {
+  for (const [width, height, spacing] of [[640, 480], [700, 700], [760, 600], [820, 600], [900, 600], [961, 600], [1000, 600], [961, 600, '0.5px'], [1041, 600, '0.5px']] as const) {
     await page.setViewportSize({ width, height });
+    await page.evaluate((spacing) => { document.body.style.letterSpacing = spacing ?? ''; }, spacing); // (as in a wide font)
     await page.locator('#menu').evaluate((el) => { el.scrollTop = el.scrollHeight; });
     const gear = (await page.locator('#btn-settings').boundingBox())!, tweaks = (await page.locator('#btn-tweaks').boundingBox())!;
     expect(tweaks.x + tweaks.width <= gear.x || tweaks.y + tweaks.height <= gear.y, `${width}x${height}`).toBe(true);
