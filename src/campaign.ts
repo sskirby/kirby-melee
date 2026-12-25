@@ -274,8 +274,10 @@ export class Campaign {
   get refits(): CampaignRefit[] { return this.parts.filter((r) => this.state.refits?.includes(r.id)); }
   /** What the player can see in the list: all but rare ones that nobody has found. */
   get knownRefits(): CampaignRefit[] { return this.parts.filter((r) => !r.rare || this.refits.includes(r) || this.state.plans?.includes(r.id)); }
-  /** Is there a place on the map that has rare parts? */
-  get hasRareParts(): boolean { return this.parts.some((r) => !this.knownRefits.includes(r)) && this.state.places.some((p) => !p.held && this.kindOf(p).options.some(({ gives }) => gives?.refits || gives?.plans)); }
+  /** Is there a place on the map, or a quest, that has rare parts? */
+  get hasRareParts(): boolean { return this.parts.some((r) => !this.knownRefits.includes(r)) && [...this.state.places.filter((p) => !p.held).flatMap((p) => this.kindOf(p).options), ...this.rules.quests.list.flatMap((q) => [q, ...q.steps.flatMap((s) => s.choose ?? [])])]
+      .some(({ gives }) => gives?.refits || gives?.plans);
+  }
   canRefit(id: string): boolean {
     const one = this.knownRefits.find((r) => r.id === id);
     return this.free && !!one && !this.refits.includes(one) && this.state.metal >= one.metal;

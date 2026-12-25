@@ -262,7 +262,7 @@ function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: st
     <Card data-tip-ship={s.id} data-tip-own={c.state.fleet.indexOf(f)} className="flex items-center gap-2 px-2! py-1!">
       <span className="relative flex-none">
         <ShipPicture g={g} s={g.shipById(f.id)!} className="block size-9 phone:size-7" />
-        {!f.name && !!f.wins && <span className="absolute inset-x-0 -bottom-0.5 text-center text-2xs leading-none tracking-tighter whitespace-nowrap text-gold" title={`${f.wins} of ${wins} wins: then it is an ace`}><span className="sr-only">{f.wins} of {wins} wins </span><span aria-hidden="true">{wins > MOST_STARS ? `★ ${f.wins}/${wins}` : <>{'★'.repeat(f.wins)}<span className="opacity-35">{'★'.repeat(Math.max(0, wins - f.wins))}</span></>}</span></span>}
+        {!f.name && !!f.wins && <span className="absolute inset-x-0 -bottom-0.5 text-center text-2xs leading-none tracking-tighter whitespace-nowrap text-gold" title={`${f.wins} of ${wins} wins: then it is an ace`}><span className="sr-only">{f.wins} of {wins} wins </span><span aria-hidden="true">{wins > MOST_STARS ? `${f.wins}/${wins}` : <>{'★'.repeat(f.wins)}<span className="opacity-35">{'★'.repeat(Math.max(0, wins - f.wins))}</span></>}</span></span>}
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate font-semibold">{f.name && <span className="text-gold" title={`An ace. Kind of ship: ${kind}. Battles won: ${f.wins}`}>★ <span className="sr-only">Ace, {kind}: </span></span>}{s.name}</div>
@@ -323,7 +323,7 @@ function ArkList({ g, c }: MapProps) {
             <Icon d={one.icon} className="size-6 flex-none text-gold phone:size-5" />
             <div className="min-w-0 flex-1"><div className="font-semibold">{one.name}{one.rare && <> <Badge>Rare</Badge></>}</div><Detail>{one.description}</Detail></div>
             {/* (Still a button once it is bought, or the keyboard would lose its place.) */}
-            {c.refits.includes(one) ? <Button id={`refit-${one.id}`} aria-disabled="true" className="border-transparent! bg-transparent! px-1 py-1 text-sm text-crew! phone:text-2xs">Aboard</Button>
+            {c.refits.includes(one) ? <Button id={`refit-${one.id}`} aria-disabled="true" aria-label={`${one.name}, aboard`} className="border-transparent! bg-transparent! px-1 py-1 text-sm text-crew! phone:text-2xs">Aboard</Button>
               : <Button id={`refit-${one.id}`} disabled={!c.canRefit(one.id)} className="px-2.5 py-1 whitespace-nowrap disabled:opacity-45" aria-label={`${one.name}, for ${one.metal} metal`} onClick={() => g.buyPart(one.id)}>{one.metal} metal</Button>}
           </Card>))}
       </CardList>

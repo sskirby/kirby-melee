@@ -256,12 +256,12 @@ test('a battle of a quest is a win too, with all that comes home from it', () =>
   const card = shipped.quests.list.find((q) => q.steps[0].fight && !q.steps[0].fight.fly) ?? shipped.quests.list.find((q) => q.steps.some((s) => s.fight && !s.fight.fly))!, step = card.steps.findIndex((s) => s.fight && !s.fight.fly);
   const c = at([spot()]);
   c.state.refits = ['sickbay'];
-  c.state.fleet = [{ id: 'iron_swarm', crew: 8, wins: 2 }, { id: 'iron_swarm', crew: 8, wins: 2, name: 'Old Grudge' }];
+  c.state.fleet = [{ id: 'iron_swarm', crew: 8, wins: 2 }, { id: 'iron_swarm', crew: 8, wins: 2, name: 'Old Grudge' }, { id: 'iron_swarm', crew: 8 }];
   c.state.quests = [{ id: card.id, step, at: { ...c.state.ark }, until: 9, ...(card.ship ? { ship: 'chrome_raider' } : {}), guards: ['iron_swarm'] }];
   Object.assign(c.state, { battle: { quest: card.id }, acted: true });
-  const came = c.settle([[6, 0], c.battle!.teamFleets[1].map(() => 0)], 2);
+  const came = c.settle([[6, 0, 8], c.battle!.teamFleets[1].map(() => 0)], 2);
   assert.deepEqual([came.aces!.length, came.gone, came.saved], [1, ['Old Grudge'], 5]);
-  assert.equal(c.state.fleet[0].wins, 3);
+  assert.deepEqual(c.state.fleet.slice(0, 2).map((s) => s.wins), [3, undefined], 'nothing for the one that never came in');
 });
 
 test('an ace with more bunks keeps its crew after a battle, and people it took aboard go to the ark', () => {

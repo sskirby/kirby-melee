@@ -208,7 +208,7 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.fleet[1].wins = 2; g.render(); });
   expect(await wide()).toBeLessThanOrEqual(0);
   await page.evaluate(() => { const g = window.kirbyMelee; (g.campaign!.rules.aces as { wins: number }).wins = 12; g.campaign!.state.fleet[1].wins = 11; g.render(); });
-  await expect(page.locator('#fleet')).toContainText('★ 11/12');
+  await expect(page.locator('#fleet')).toContainText('11/12');
   expect(await wide()).toBeLessThanOrEqual(0);
   // Buying a part with the keyboard leaves the focus where it is.
   await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.metal = 99; g.showList('ark'); });
@@ -221,6 +221,7 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await page.locator('#perk-gyros').dblclick();
   expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.map((s) => s.perk))).toEqual(['gyros', undefined, undefined]);
   await page.evaluate(() => window.kirbyMelee.showMenu());
+  await expect(page.locator('#campaign-panel li').first()).toHaveAttribute('title', 'iron_swarm, Iron Swarm');
   await page.locator('#campaign-panel li').first().hover();
   await expect(page.locator('#ship-tip')).toContainText('Iron Swarm, Gyros');
 });

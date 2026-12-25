@@ -887,3 +887,18 @@ test('nothing is said of rare parts where none can be found, and the list of shi
   p.game.showList('ships');
   assert.match(p.text('announcer'), /^Build ships\. 3 of 6 docks are free\. You have \d+ metal/);
 });
+
+test('a ship that comes in for one that is lost has won the battle too', async () => {
+  const { p, c } = await campaign();
+  c.state.fleet.push({ id: 'iron_swarm', crew: 8 }, { id: 'iron_swarm', crew: 8 });
+  arkAt(p, c, 'planet');
+  p.game.onMap((x) => x.act(0));
+  p.strike(1);
+  const w = p.game.world!, { sides } = w, ours = () => w.ships.filter((s) => s.side === 0);
+  for (const s of w.ships) s.invuln = 99;
+  p.tickUntil(() => ours().some((s) => s.nth === 3), 1200);
+  for (const s of ours()) s.invuln = 99;
+  p.destroy(...sides.flatMap((side, i) => (side ? [i] : [])));
+  p.tick(300);
+  assert.deepEqual(p.game.campaign!.state.fleet.map((s) => s.wins), [1, 1, 1, undefined]);
+});
