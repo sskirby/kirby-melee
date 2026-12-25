@@ -36,6 +36,18 @@ test('a held beam is drawn where it burns: out of the hull along its aim, and as
   assert.ok(Math.abs(beam.group.position.x - (100 + Math.cos(1.15) * s.r)) < 1e-9);
   beam.geo.computeBoundingBox();
   assert.ok(Math.abs(beam.geo.boundingBox!.max.y - ab.width * BEAM_GLOW.phaser) < 1e-3);
+  // One that bounced goes on from there, up and back.
+  s.channelBounce = { angle: radians(1.15 + 2), length: 90 };
+  beam.update(s, 1, 1 / 60);
+  assert.equal(beam.corner.visible, true);
+  assert.ok(beam.tip.position.distanceTo(new THREE.Vector3(200 + 90 * Math.cos(2), 90 * Math.sin(2), 0)) < 1e-9);
+  assert.equal(beam.mat.uniforms.uLen.value, 290);
+  const at = beam.geo.attributes.position, middle = (i: number) => [(at.getX(2 * i) + at.getX(2 * i + 1)) / 2, (at.getY(2 * i) + at.getY(2 * i + 1)) / 2];
+  assert.ok(Math.hypot(middle(15)[0] - 200, middle(15)[1]) < 1e-3 && Math.hypot(middle(16)[0] - 200, middle(16)[1]) < 1e-3);
+  assert.ok(Math.abs(Math.hypot(at.getX(33) - at.getX(32), at.getY(33) - at.getY(32)) - 2 * ab.width * BEAM_GLOW.phaser) < 1e-3, 'as wide after the corner');
+  s.channelBounce = null;
+  beam.update(s, 1, 1 / 60);
+  assert.equal(beam.corner.visible, false);
   const knobs = (look: string) => { beam.setLook({ ...ab, look }); return beam.mat.uniforms.uCore.value; };
   assert.notEqual(knobs('phaser'), knobs('tractor'));
 });

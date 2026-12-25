@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { Projectile, Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
 import { BEAM_GLOW, BOLT_TAPER, TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
-import { angleOf, turned } from '../angles.ts';
+import { angleOf, normAngle, turned, type Radians } from '../angles.ts';
 import { freeMaterial, markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
 import { flicker, lerp, wave } from '../curves.ts';
@@ -192,6 +192,13 @@ function straight(len: number, segs: number): number[] {
   return p;
 }
 
+/** A straight ribbon of `len`, then another of `len2` that turns off by `turn`, each in `segs` steps. The corner is there twice, so that both keep their width up to it. */
+function bent(len: number, turn: Radians, len2: number, segs: number): number[] {
+  const p = straight(len, segs), dx = Math.cos(turn), dy = Math.sin(turn);
+  for (let i = 0; i <= segs; i++) p.push(len + (dx * len2 * i) / segs, (dy * len2 * i) / segs);
+  return p;
+}
+
 /** A jagged bolt from (x0, y0) to (x1, y1) by midpoint displacement. */
 export function boltPath(x0: number, y0: number, x1: number, y1: number, rng: () => number, rough = 0.32, levels = 5): number[] {
   let pts = [x0, y0, x1, y1];
@@ -345,6 +352,8 @@ export class HeldBeam {
   mat = beamMaterial('#ffffff');
   muzzle: THREE.Sprite;
   tip: THREE.Sprite;
+  /** Where it bounces off something. */
+  corner: THREE.Sprite;
   look: string | null = null;
   sparks = new Emission();
 
@@ -354,7 +363,8 @@ export class HeldBeam {
     m.frustumCulled = false;
     this.muzzle = flare(host, '#ffffff', 10);
     this.tip = flare(host, '#ffffff', 10);
-    this.group.add(m, this.muzzle, this.tip);
+    this.corner = flare(host, '#ffffff', 10);
+    this.group.add(m, this.muzzle, this.tip, this.corner);
     this.group.visible = false;
     host.root.add(this.group);
   }
@@ -395,6 +405,8 @@ export class HeldBeam {
     const color = ch.color;
     let len: number, ang = s.angle, ox = s.x, oy = s.y, near: number, far: number;
     this.tip.visible = true;
+    const bounce = ch.damagePerSecond > 0 ? s.channelBounce : null;
+    this.corner.visible = !!bounce;
     if (ch.damagePerSecond > 0) {
       // Out from the hull to whatever it is burning.
       ang = turned(s.angle, s.channelAim);
@@ -404,7 +416,9 @@ export class HeldBeam {
       u.uOpacity.value = 0.6 + 0.08 * wave(time, 60);
       this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * wave(time, 47)));
       this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * flicker(time, s.id)));
-      this.host.particles(ox + Math.cos(ang) * len, oy + Math.sin(ang) * len, this.sparks.due(BURN_SPARK_RATE, dt), color, 80, 0.3);
+      const end = { x: ox + Math.cos(ang) * len, y: oy + Math.sin(ang) * len };
+      if (bounce) { end.x += Math.cos(bounce.angle) * bounce.length; end.y += Math.sin(bounce.angle) * bounce.length; }
+      this.host.particles(end.x, end.y, this.sparks.due(BURN_SPARK_RATE, dt), color, 80, 0.3);
     } else {
       const t = s.tractorTarget;
       if (t) {
@@ -420,16 +434,20 @@ export class HeldBeam {
     }
     this.group.position.set(ox, oy, ch.damagePerSecond > 0 ? 6 : 2);
     this.group.rotation.z = ang;
-    this.tip.position.x = len;
-    u.uLen.value = len;
-    layRibbon(this.geo, straight(len, 31), (sAlong, total) => lerp(near, far, sAlong / Math.max(1, total)));
-    for (const f of [this.muzzle, this.tip]) f.material.color.set(color).multiplyScalar(ch.damagePerSecond > 0 ? 1.4 : 0.8);
+    // One ribbon all the way, bent where it bounces.
+    const path = bounce ? bent(len, normAngle(bounce.angle - ang), bounce.length, 15) : straight(len, 31);
+    this.tip.position.set(path[path.length - 2], path[path.length - 1], 0);
+    this.corner.position.x = len;
+    this.corner.scale.copy(this.muzzle.scale);
+    u.uLen.value = len + (bounce?.length ?? 0);
+    layRibbon(this.geo, path, (sAlong, total) => lerp(near, far, sAlong / Math.max(1, total)));
+    for (const f of [this.muzzle, this.tip, this.corner]) f.material.color.set(color).multiplyScalar(ch.damagePerSecond > 0 ? 1.4 : 0.8);
   }
 
   dispose(): void {
     this.host.root.remove(this.group);
     this.geo.dispose(); freeMaterial(this.mat);
-    freeMaterial(this.muzzle.material); freeMaterial(this.tip.material);
+    freeMaterial(this.muzzle.material); freeMaterial(this.tip.material); freeMaterial(this.corner.material);
   }
 }
 

@@ -5,7 +5,7 @@ import { byId, duel, hold, run, ships, weightless, withAbility } from './arena.t
 import { ability, readJson } from './helpers.ts';
 import { loadConfig } from '../src/config.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
-import { fromDegrees, normAngle, toDegrees } from '../src/angles.ts';
+import { fromDegrees, normAngle, radians, toDegrees } from '../src/angles.ts';
 import { courseOf } from '../src/motion.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { World, type Drone } from '../src/sim.ts';
@@ -149,14 +149,14 @@ function offTheRock(ship: ShipConfig | string, ids: string[], { cloak = false, b
 }
 
 test('bank shot: shots and beams bounce off a rock and turn on the enemy', () => {
-  for (const ship of ['talon_interceptor', 'ragnarok_ark', 'chrome_raider']) { // a bolt, a beam and a shell that blows up
+  for (const ship of ['talon_interceptor', 'ragnarok_ark', 'concord_explorer', 'chrome_raider']) { // a bolt, a beam, a held one and a shell that blows up
     assert.equal(offTheRock(ship, []), 0, ship);
     assert.ok(offTheRock(ship, ['bank']) > 0, ship);
   }
 });
 
 test('bank shot: nothing turns on an enemy that is cloaked, or behind the rock', () => {
-  for (const ship of ['talon_interceptor', 'ragnarok_ark']) {
+  for (const ship of ['talon_interceptor', 'ragnarok_ark', 'concord_explorer']) {
     assert.equal(offTheRock(ship, ['bank'], { cloak: true }), 0);
     assert.equal(offTheRock(ship, ['bank'], { behind: true }), 0);
   }
@@ -408,7 +408,7 @@ test('bank shot: shots and beams turn on a decoy that looks nearer than the ship
   }
 });
 
-test('bank shot: beams bounce off the central body too, but once, and held ones not at all', () => {
+test('bank shot: beams bounce off the central body too, but once', () => {
   const beams = (ship: ShipConfig | string, place: (w: World) => void) => {
     const { w, s, t } = pair(ship, ['bank']);
     s.x = -400; s.y = 0; t.x = -300; t.y = 300;
@@ -423,10 +423,29 @@ test('bank shot: beams bounce off the central body too, but once, and held ones 
   // A rock on the way from the body to the enemy: that is where it ends.
   const twice = beams('ragnarok_ark', (w) => { const body = w.centralBody.r, r = w.spawnAsteroid(at((-body - 300) / 2, 150, 30)); r.hp = 1e6; });
   assert.deepEqual(twice, { bounced: 1, lost: 0 });
-  const { w, s, t } = pair('zealot_lantern', ['bank']);
-  s.x = -400; s.y = 0; t.x = -300; t.y = 300;
+});
+
+test('bank shot: a held beam bounces for as long as it is held, and burns no more for it', () => {
+  const { w, s, t } = pair('zealot_lantern', ['bank'], 'dominion_wedge');
+  const burn = ability(s.cfg, 'secondary', 'channel'), { crew } = t;
+  s.x = -300; s.y = 0; t.x = -300; t.y = 300;
   hold(w, 1, SPECIAL, s, t);
-  assert.equal(t.crew, t.cfg.crew);
+  assert.ok(crew - t.crew >= burn.damagePerSecond - 1 && crew - t.crew <= burn.damagePerSecond, `lost ${crew - t.crew}`);
+  const nose = -300 + s.r + s.channelLength; // where it meets the central body
+  assert.ok(Math.abs(nose + w.centralBody.r) < 1, String(nose));
+  assert.ok(Math.abs(s.channelBounce!.angle - w.arena.bearing({ x: nose, y: 0 }, t)) < 0.02);
+  assert.ok(Math.abs(s.channelBounce!.length - (w.arena.distance({ x: nose, y: 0 }, t) - t.r)) < 1);
+  // The same one from step to step, so that it is drawn smoothly in between. It goes when the beam meets nothing.
+  const bounce = s.channelBounce;
+  hold(w, 0.05, SPECIAL, s, t);
+  assert.equal(s.channelBounce, bounce);
+  s.angle = radians(Math.PI);
+  hold(w, 0.05, SPECIAL, s, t);
+  assert.equal(s.channelBounce, null);
+  const plain = pair('zealot_lantern', [], 'dominion_wedge');
+  plain.s.x = -300; plain.s.y = 0; plain.t.x = -300; plain.t.y = 300;
+  hold(plain.w, 1, SPECIAL, plain.s, plain.t);
+  assert.deepEqual([plain.s.channelBounce, plain.t.crew], [null, plain.t.cfg.crew]);
 });
 
 test('bank shot: a beam that goes through the enemy and bounces hits it once', () => {

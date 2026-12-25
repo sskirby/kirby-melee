@@ -310,7 +310,14 @@ function burn(world: World, s: Ship, ab: ChannelAbility): void {
   s.channelAcc -= whole;
   const { type: _, ...beam } = ab;
   s.channelAim = trackedTarget(world, s, ab)?.aim ?? radians(0);
-  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? HELD_LOOK, damage: 1 }, turned(s.angle, s.channelAim), { mult: whole, emit: false });
+  let bounced = false;
+  const onBounce = (angle: Radians, length: number) => {
+    bounced = true;
+    // (The same object for as long as it bounces, which is what is drawn between steps.)
+    s.channelBounce = Object.assign(s.channelBounce ?? {}, { angle, length });
+  };
+  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? HELD_LOOK, damage: 1 }, turned(s.angle, s.channelAim), { mult: whole, emit: false, onBounce });
+  if (!bounced) s.channelBounce = null;
 }
 
 /** The enemy an ability of `s` that seeks one out, starting `from` a point, finds: none while it is cloaked. */

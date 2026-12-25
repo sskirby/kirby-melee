@@ -30,7 +30,7 @@ const JUMPED = {
   channelLength: (was: number, is: number) => Math.abs(is - was) > PUSH,
   /** Which way it points, off the nose: it may have locked on to something else. */
   channelAim: (was: number, is: number) => Math.abs(is - was) > SWUNG,
-  /** A klaw's chain. */
+  /** A klaw's chain, and a held beam from where it bounced. */
   length: (was: number, is: number) => Math.abs(is - was) > PUSH,
   /** How much of a rock is there. */
   presence: () => false,
@@ -38,7 +38,7 @@ const JUMPED = {
 type Amount = keyof typeof JUMPED;
 const AMOUNTS = Object.keys(JUMPED) as Amount[];
 
-/** Whatever of a thing is drawn part-way. (A chain has only a length.) */
+/** Whatever of a thing is drawn part-way. (A chain has only a length, and a held beam from where it bounced that and an angle.) */
 interface Pose extends Partial<Record<Amount, number>> { x?: number; y?: number; angle?: Radians }
 interface Thing extends Pose { id?: number; vx?: number; vy?: number }
 interface Move { thing: Thing; before: Pose; now: Pose }
@@ -76,7 +76,10 @@ export class BetweenSteps {
     this.loads = world.loads;
     this.nextId = world.nextId;
     for (const thing of drawables(world)) this.add(thing);
-    for (const s of world.ships) if (s.tether) this.add(s.tether);
+    for (const s of world.ships) {
+      if (s.tether) this.add(s.tether);
+      if (s.channelBounce) this.add(s.channelBounce);
+    }
   }
 
   add(thing: Thing): Move {
