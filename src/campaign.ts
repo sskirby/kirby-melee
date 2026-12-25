@@ -12,7 +12,7 @@ import { upgraded } from './gauntlet.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from './hex.ts';
 import { starters } from './sides.ts';
 import { clamp, makeRng, type Rng } from './util.ts';
-import { advance, arrive, both, callFits, cardOf, drawQuest, fail, handsFull, mayFight, nextTurn, nothing, questsFit, questsOf, stepOf, takeOn, type Call, type QuestNews, type QuestState } from './quests.ts';
+import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsOf, type QuestState, stepOf, stillCalled, takeOn } from './quests.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { World } from './sim.ts';
 import type { Skill } from './skill.ts';
@@ -120,7 +120,9 @@ export interface Outcome {
   joined?: string[];
   /** The name of a place whose guards are weaker now. */
   weakened?: string;
-  /** Quests that have ended. */
+  /** The battle was won, even if nobody of the ark's is left of it: the end of a quest's. */
+  won?: boolean;
+  /** Quests that were taken on, have ended, or whose ship is back. */
   quests?: QuestNews[];
 }
 
@@ -204,10 +206,18 @@ export class Campaign {
   private look(): Outcome | null {
     const { state, rules: { ark } } = this, here = this.placeAt(state.ark);
     if (here) here.visited = true;
-    if (here && this.kindOf(here).options.some((o) => o.quest)) here.quest ??= drawQuest(this);
+    this.hear();
     this.hexes.forEach((h, i) => { if (hexDistance(h, state.ark) <= ark.sight && !state.seen.includes(i)) state.seen.push(i); });
     state.places.forEach((p, i) => { if (hexDistance(p, state.ark) <= Math.max(ark.sight, ark.signals) && !state.noticed.includes(i)) state.noticed.push(i); });
     return arrive(this);
+  }
+
+  /** What somebody calls for where the ark is: a quest that can still be done, or another if the player has done without it. */
+  private hear(): void {
+    const here = this.placeAt(this.state.ark);
+    if (!here || !this.kindOf(here).options.some((o) => o.quest)) return;
+    if (here.quest && !stillCalled(this, here.quest)) delete here.quest;
+    here.quest ??= drawQuest(this);
   }
 
   /** Uncover one hex, wherever it is. */
@@ -275,16 +285,17 @@ export class Campaign {
     if (!place.quest || handsFull(this)) return null;
     this.remove(place);
     takeOn(this, place.quest, place);
-    return { ...nothing(), ...this.alert(this.kindOf(place).alarm) };
+    return both({ ...nothing(), quests: [{ id: place.quest.id, how: 'taken' }] }, { ...nothing(), ...this.alert(this.kindOf(place).alarm) });
   }
 
   /** Can something be done for a quest now, other than fight? */
   get canDoQuests(): boolean { return this.free && !this.hunted; }
 
-  /** Begin the battle of a quest where the ark is. Returns whether there is one. */
-  fightFor(q: QuestState): boolean {
+  /** Begin the battle of a quest where the ark is. If nobody is there to beat, that is done at once. Returns whether it could, or what came of it. */
+  fightFor(q: QuestState): boolean | Outcome {
     if (!mayFight(this, q)) return false;
     this.state.acted = true;
+    if (!hasFoes(this, q)) return advance(this, q) ?? true;
     this.begin({ quest: q.id });
     return true;
   }
@@ -317,7 +328,7 @@ export class Campaign {
     const { state } = this, kind = this.kindOf(place), { gives = {}, holds } = kind.options[option];
     const came = this.give({ ...gives, alarm: kind.alarm }, beaten);
     if (kind.alarm) state.trail = state.ark;
-    if (holds) { place.held = true; delete place.weak; } else this.remove(place);
+    if (holds) place.held = true; else this.remove(place);
     return came;
   }
 
@@ -364,6 +375,7 @@ export class Campaign {
     const learnt = Object.keys(scans).filter((id) => scans[id] >= enough && !state.blueprints.includes(id));
     state.blueprints.push(...learnt);
     for (const id of state.blueprints) delete scans[id];
+    this.hear();
     if (state.offers) state.offers = state.offers.filter((ids) => ids.some((id) => this.anyTakes(this.improvement(id)!)));
     return learnt;
   }
@@ -412,7 +424,7 @@ export class Campaign {
     const flown = (ships: readonly FleetShip[]): FittedShip[] => ships.map(({ id, crew }) => ({ ...this.builtOf(id), aboard: crew }));
     let mine = flown(fleet), theirs: FittedShip[];
     if (fight) {
-      if (fight.fly) mine = fight.fly === 'ship' ? [this.builtOf(quest.ship!)] : mine.slice(0, 1);
+      if (fight.fly) mine = fight.fly === 'ship' ? [this.borrowed(quest)] : mine.slice(0, 1);
       theirs = [...(fight.ship ? [this.builtOf(quest.ship!)] : []), ...this.shipsOf(quest.guards!)];
     } else if (at) {
       const { weak } = at.place;
@@ -424,6 +436,12 @@ export class Campaign {
       ships: starters(teamFleets, sides), sides, teamFleets, hazards, seed: (seed + battles * SEED_STEP) >>> 0,
       skills: sides.map((side) => (side ? skill : 'normal')),
     };
+  }
+
+  /** The ship that a quest is about, with the crew it has left. */
+  borrowed({ ship, crew = Infinity }: QuestState): FittedShip {
+    const built = this.builtOf(ship!);
+    return { ...built, aboard: Math.min(built.crew, crew) };
   }
 
   /** The quest that a battle is for, if it is for one. */
@@ -448,12 +466,13 @@ export class Campaign {
       // (It wins the campaign even if nobody lives to see it, or an escort does.)
       if (!(flagship > 0)) state.over = 'won';
       else if (this.hunted && !state.fleet.length) state.over = 'lost';
-      else { state.escorts = left(state.escorts, escorts); this.fallBack(); }
+      else state.escorts = left(state.escorts, escorts);
       // (Nobody builds anything any more once it is over.)
-      return state.over ? { metal: 0, crew: rescued, blueprints: [], lost } : none();
+      return state.over ? { metal: 0, crew: rescued, blueprints: [], lost } : both(none(), this.fallBack())!;
     }
     const { place, option } = at!, guards = place.guards[option];
     place.guards[option] = left(guards, theirs);
+    delete place.weak; // (the next battle finds them with a full crew again)
     if (!state.fleet.length || place.guards[option].length) {
       const came = 'caughtBy' in cause ? this.getAway(place) : this.fallBack();
       return both(none(), came)!;
@@ -483,7 +502,7 @@ export class Campaign {
     if (borrowed && ours[0] > 0) q.crew = Math.min(this.builtOf(q.ship!).crew, ours[0]);
     const learnt = this.scan(beaten), won = beaten.length === theirs.length && (!borrowed || ours[0] > 0);
     const came = won ? advance(this, q) : both({ ...nothing(), quests: [fail(this, q)] }, this.fallBack());
-    return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...this.scanned(beaten) }, came)!;
+    return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...(won ? { won } : {}), ...this.scanned(beaten) }, came)!;
   }
 
   /** The ark leaves for the free hex beside it that is furthest from these ships. */
@@ -571,7 +590,7 @@ export class Campaign {
     const { state } = this, before = this.builtOf(id).crew;
     ((state.improved ??= {})[id] ??= []).push(improvement);
     const more = this.builtOf(id).crew - before;
-    for (const ship of state.fleet) {
+    for (const ship of [...state.fleet, ...questsOf(this).flatMap((q) => q.lent ?? [])]) {
       if (ship.id !== id) continue;
       const crew = clamp(ship.crew + Math.max(0, more), 1, before + more);
       state.crew += Math.max(0, ship.crew - crew); // (those that have no bunk any more)
@@ -793,7 +812,7 @@ export function parseCampaign(text: string | null, rules: CampaignConfig, ships:
   if (here) here.visited = true;
   const campaign = new Campaign(rules, ships, s, upgrades);
   // (A ship may have room for fewer than it had, after a tweak or in a newer release.)
-  s.fleet = s.fleet.map(({ id, crew }) => ({ id, crew: Math.min(crew, campaign.builtOf(id).crew) }));
+  for (const ship of [...s.fleet, ...questsOf(campaign).flatMap((q) => q.lent ?? [])]) ship.crew = Math.min(ship.crew, campaign.builtOf(ship.id).crew);
   campaign.tidy(); // (as a tweak may ask for fewer scans, or leave less room)
   return campaign;
 }
@@ -807,8 +826,12 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
   const shipIds = (ids: string[]) => ids.every((id) => ships.some((ship) => ship.id === id));
   const kind = (p: Place) => rules.places.find((k) => k.id === p.kind);
   const here = s.places.find((p) => sameHex(p, s.ark)), offered = improvementsOf(rules, upgrades).map((i) => i.id), known = (ids: string[]) => ids.every((id) => offered.includes(id));
-  const { quests = [] } = s, quest = (id: string) => rules.quests.list.some((q) => q.id === id), fleet = s.fleet.length > 0;
-  const fought = (cause: Cause): boolean => cause === 'flagship' ? fleet : 'quest' in cause ? quests.some((q) => q.id === cause.quest && q.guards && (fleet || rules.quests.list.find((one) => one.id === q.id)!.steps[q.step].fight!.fly === 'ship')) : fleet && ('caughtBy' in cause
+  const { quests = [] } = s, fleet = s.fleet.length > 0;
+  const foughtFor = (id: string): boolean => {
+    const q = quests.find((one) => one.id === id), fight = q && rules.quests.list.find((one) => one.id === id)!.steps[q.step].fight;
+    return !!fight && (fleet || fight.fly === 'ship') && (!!fight.ship || !!q.guards?.length);
+  };
+  const fought = (cause: Cause): boolean => cause === 'flagship' ? fleet : 'quest' in cause ? foughtFor(cause.quest) : fleet && ('caughtBy' in cause
     ? s.places.some((p) => p.goal && sameHex(p, cause.caughtBy) && kind(p)?.moves && fightOf(p) >= 0)
     : !!here && !here.held && here.guards[cause.option]?.length > 0);
   return s.version === 1 && s.width === width && [s.seed, s.turn, s.moved, s.battles].every(count) && [s.metal, s.crew, s.alarm].every(amount)
@@ -823,6 +846,6 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
       && (p.quest === undefined || (callFits(p.quest, rules.quests.list, { count, amount, onMap, shipIds }) && kind(p)!.options.some((o) => o.quest))) && (p.weak === undefined || (p.weak > 0 && p.weak <= 1))
       && p.guards.every((g, i) => !g.length || !!kind(p)!.options[i].guards))
     && (!s.trail || onMap(s.trail)) && [null, 'won', 'lost'].includes(s.over)
-    && questsFit(quests, rules.quests.list, { count, amount, onMap, shipIds }) && (s.called ?? []).every(quest) && shipIds(s.wrecked ?? [])
+    && questsFit(quests, rules.quests.list, { count, amount, onMap, shipIds }) && (s.called ?? []).every((id) => typeof id === 'string') /* (the card of one may be gone since) */ && shipIds(s.wrecked ?? [])
     && (s.battle === null || fought(s.battle));
 }

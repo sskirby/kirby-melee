@@ -2,7 +2,7 @@
 // (src/campaign-ui.tsx draws them, and Enter presses the main one). No page here, so the tests read it as it is.
 
 import { hexDistance, sameHex, type Hex } from './hex.ts';
-import { choose, cardOf, handsFull, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, type QuestState } from './quests.ts';
+import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, withNames, type QuestState } from './quests.ts';
 import { listed } from './util.ts';
 import type { Campaign, DominionNews, Outcome, Place, Scanned } from './campaign.ts';
 import type { CampaignGoods, CampaignOption, CampaignQuest, ShipConfig } from './types.ts';
@@ -67,6 +67,8 @@ export interface HexInfo {
   facts: [string, string][];
   /** The ships there that the player knows of. */
   ships: ShipConfig[];
+  /** It is about a quest: a screen reader reads its facts too. */
+  quest?: boolean;
 }
 
 /** What the player knows of a hex. */
@@ -82,16 +84,18 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
     };
   }
   const quest = questsOf(c).find((q) => !q.lent && sameHex(q.at, at));
-  if (quest && !(place && seen)) {
-    const { fight, choose: endings } = stepOf(c, quest);
+  // (Ships that are on its hex come first from afar, and once the ark is there what there is to do.)
+  if (quest && (!(place && seen) || sameHex(at, state.ark))) {
+    const { fight, choose: endings } = stepOf(c, quest), others = place && seen ? guardsOf(c, place) : [];
     return {
-      title: cardOf(c, quest.id).name, text: questText(c, quest, stepOf(c, quest).text), facts: (endings ?? []).map((e): [string, string] => [e.name, questText(c, quest, e.text)]),
-      ships: named([...(fight?.ship ? [quest.ship!] : []), ...quest.guards ?? []]),
+      title: cardOf(c, quest.id).name, text: questText(c, quest, stepOf(c, quest).text), quest: true,
+      facts: [...(endings ?? []).map((e): [string, string] => [questText(c, quest, e.name), questText(c, quest, e.text)]), ...(others.length ? [[place!.name, `${shipsText(others.length)} to beat`] as [string, string]] : [])],
+      ships: named([...(fight?.ship ? [quest.ship!] : []), ...quest.guards ?? [], ...others]),
     };
   }
   if (place?.quest && seen && c.isKnown(place)) {
     const { name, text, turns } = cardOf(c, place.quest.id);
-    return { title: name, text: questText(c, place.quest, text), facts: [['Time', turnsText(turns)]], ships: named(place.quest.ship ? [place.quest.ship] : []) };
+    return { title: name, text: questText(c, place.quest, text), facts: [['Time', turnsText(turns)]], quest: true, ships: named(place.quest.ship ? [place.quest.ship] : []) };
   }
   if (place && seen) {
     const kind = c.kindOf(place), each = goodsText(kind.eachTurn ?? {});
@@ -134,9 +138,9 @@ export function actionsAt(c: Campaign, at: Hex): MapAction[] {
 /** What can be done for a quest where the ark is. */
 function questActions(c: Campaign, q: QuestState): MapAction[] {
   const { fight, lend: turns, choose: endings } = stepOf(c, q), names = (id: string) => c.ships.find((s) => s.id === id)!.name;
-  if (fight) return mayFight(c, q) ? [{ id: `quest-${q.id}`, label: fight.name, fights: true, run: (x) => x.fightFor(q) }] : [];
+  if (fight) return mayFight(c, q) ? [{ id: `quest-${q.id}`, label: questText(c, q, fight.name), fights: hasFoes(c, q), run: (x) => x.fightFor(q) }] : [];
   if (turns) return mayLend(c) ? [...new Set(c.state.fleet.map((s) => s.id))].reverse().map((id) => ({ id: `lend-${id}`, label: `Lend the ${names(id)}`, run: (x) => lend(x, q, id) })) : [];
-  return (endings ?? []).map((e, i) => ({ id: `quest-${q.id}-${i}`, label: e.name, run: (x) => choose(x, q, i) }));
+  return (endings ?? []).map((e, i) => ({ id: `quest-${q.id}-${i}`, label: questText(c, q, e.name), run: (x) => choose(x, q, i) }));
 }
 
 export const END_TURN: MapAction = { id: 'end', label: 'End turn', run: (c) => c.endTurn() };
@@ -167,9 +171,11 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
   const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [] } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
-    ...quests.flatMap(({ id, how, back, ship }) => {
+    ...quests.flatMap(({ id, how, back, ship, place }) => {
       const card = questsAll.find((q) => q.id === id);
-      return card ? [`${card.name}: ${how === 'done' ? 'done.' : how === 'off' ? 'too late, the flagship is coming.' : card.failed.replaceAll('{ship}', shipById(ship ?? '')?.name ?? 'ship')}`, back && `The ${names([back])} is back.`] : [];
+      if (!card) return [];
+      const said = { taken: 'taken on.', next: '', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
+      return [said && `${card.name}: ${said}`, back && `The ${names([back])} is back.`];
     }),
     joined.length > 0 && `The ${names(joined)} is yours.`,
     weakened && `Those who guard ${weakened} are short of crew now.`,

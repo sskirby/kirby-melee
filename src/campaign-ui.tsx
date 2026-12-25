@@ -71,8 +71,8 @@ export function campaignNews(g: Game): string {
   const c = g.campaign;
   if (!c) return '';
   if (g.improving !== null) return [g.improvedNow, news(g), 'Improve a blueprint.', ...c.choices.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
-  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id));
-  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => what === HEADED).map(([, where]) => `${HEADED} ${where}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
+  const { title, text, facts, ships, quest } = hexInfo(c, g.cursor, (id) => g.shipById(id));
+  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => quest || what === HEADED).map(([what, that]) => `${what}${what === HEADED ? '' : ':'} ${that.replace(/\.$/, '')}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
 }
 
 const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id), g.config.campaign.quests.list) : '');
@@ -193,10 +193,10 @@ function QuestList({ g, c }: MapProps) {
       {quests.map((q) => {
         const left = (q.lent ? q.lent.back : q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name;
         return (
-          <button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(q.at)} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
+          <Button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(q.at)} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
             <span className="flex items-baseline justify-between gap-2"><b>{cardOf(c, q.id).name}</b><span className={cx('text-xs whitespace-nowrap phone:text-2xs', !lent && left < 2 ? 'text-error' : 'text-gold')}>{lent ? `Back in ${turnsText(left)}` : left > 0 ? `${turnsText(left)} left` : 'Last turn'}</span></span>
             <Detail>{lent ? `The ${lent} is away.` : questText(c, q, stepOf(c, q).text)}</Detail>
-          </button>);
+          </Button>);
       })}
     </section>);
 }
@@ -206,7 +206,7 @@ function FleetList({ g, c }: MapProps) {
   const { fleet } = c.state, { wing } = c.rules;
   return (
     <section id="fleet" className="flex flex-col gap-1.5">
-      <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your fleet, {fleet.length} of {c.rules.ark.docks} docks</h3>
+      <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">Your fleet, {fleet.length > c.rules.ark.docks ? `${fleet.length} ships with ${c.rules.ark.docks} docks` : `${fleet.length} of ${c.rules.ark.docks} docks`}</h3>
       {fleet.length === 0 && <p className="m-0">No ships. Build some.</p>}
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {fleet.map((f, i) => <FleetCard key={i} g={g} c={c} f={f} role={!i && !g.crewFlies ? 'You' : i < wing ? 'Wing' : 'Reserve'} first={!i} />)}
@@ -287,11 +287,11 @@ function ImproveList({ g, c }: MapProps) {
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
         {choices.map((one) => (
           <li key={one.id}>
-            <button type="button" id={`improve-${one.id}`} aria-pressed={one === picked} onClick={() => g.showImprovements(one.id)}
+            <Button type="button" id={`improve-${one.id}`} aria-pressed={one === picked} onClick={() => g.showImprovements(one.id)}
                     className={cx('flex w-full items-center gap-2.5 rounded-md border bg-field px-2.5 py-2 text-left phone:py-1', one === picked ? 'border-gold' : 'border-line hover:border-card-hover')}>
               <Icon d={one.icon} className="size-6 text-gold phone:size-5" />
               <span className="min-w-0"><b className="block">{one.name}</b><Detail>{one.description}</Detail></span>
-            </button>
+            </Button>
           </li>))}
       </CardList>
       {picked && (
@@ -314,7 +314,8 @@ function ImproveList({ g, c }: MapProps) {
 export function campaignResult(g: Game): Result | null {
   const c = g.campaign;
   if (!c) return null;
-  const [winner] = g.world?.winners() ?? [], went = winner === undefined ? 'drawn' : winner ? 'lost' : 'won', good = (c.state.over ?? went) === 'won';
+  const [winner] = g.world?.winners() ?? [], quest = !!g.campaignNews && 'won' in g.campaignNews;
+  const went = quest || winner === 0 ? 'won' : winner ? 'lost' : 'drawn', good = (c.state.over ?? went) === 'won';
   return { ...battleResult(c, went), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
 }
 

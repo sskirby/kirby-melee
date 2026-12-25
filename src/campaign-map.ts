@@ -244,11 +244,11 @@ export class MapPainter {
       else if (c.isNoticed(place)) write(g, '?', x, y + s * 0.28, s * 0.85, GOODS, true);
     }
     for (const q of questsOf(c)) {
-      const { x, y, hex: s } = at(q.at), lost = c.placeAt(q.at);
-      if (q.lent || lost) continue;
+      const { x, y, hex: s } = at(q.at), place = c.placeAt(q.at);
+      if (q.lent) continue;
       onMap(g, at(q.at), () => { g.beginPath(); g.arc(0, 0, s * 0.6, 0, FULL_TURN); g.strokeStyle = GOODS; g.lineWidth = 2; g.setLineDash([s * 0.2, s * 0.14]); g.stroke(); g.setLineDash([]); });
-      if (sameHex(q.at, state.ark)) continue;
-      write(g, '!', x, y + s * 0.26, s * 0.85, GOODS, true);
+      if (sameHex(q.at, state.ark) || (place && c.isSeen(place))) continue; // (which has a name there itself)
+      if (!place || !c.isNoticed(place)) write(g, '!', x, y + s * 0.26, s * 0.85, GOODS, true); // (or it has a '?')
       write(g, cardOf(c, q.id).name, x, y + s * 0.84, s * 0.3, GOODS, false, s * 1.75);
     }
     const home = at(state.flagship);

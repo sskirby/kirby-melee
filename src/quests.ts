@@ -37,7 +37,17 @@ export interface QuestState extends Call {
 }
 
 /** What became of a quest, for the player to read. */
-export interface QuestNews { id: string; how: 'done' | 'failed' | 'off'; /** The ship (id) that is back from it. */ back?: string; /** The ship (id) that it was about. */ ship?: string }
+export interface QuestNews {
+  id: string;
+  /** `taken` on, on to its `next` step, or over: `done`, `failed`, or `off` as the flagship comes. */
+  how: 'taken' | 'next' | 'done' | 'failed' | 'off';
+  /** The ship (id) that is back from it. */
+  back?: string;
+  /** The ship (id) that it was about. */
+  ship?: string;
+  /** The name of the place that it was about. */
+  place?: string;
+}
 
 /** Sets the draws of quests apart from the campaign's others. */
 const QUEST_SEED = 0x5e7;
@@ -51,18 +61,24 @@ export const handsFull = (c: Campaign): boolean => questsOf(c).length >= c.rules
 /** The quests that something can be done for where the ark is now. */
 export const questsHere = (c: Campaign): QuestState[] => questsOf(c).filter((q) => !q.lent && !stepOf(c, q).go && sameHex(q.at, c.state.ark));
 
-/** The place that a quest can weaken: the nearest that could be held and still has guards. */
+/** Could a quest weaken this place: can it be held, and does it still have guards? */
+const canWeaken = (c: Campaign, p: Place): boolean => !p.held && !p.weak && c.kindOf(p).options.some((o, i) => o.holds && p.guards[i].length > 0);
+
+/** The place that a quest can weaken: the nearest there is. */
 function targetOf(c: Campaign): Place | undefined {
   const { ark, places } = c.state;
-  return places.filter((p) => !p.held && !p.weak && c.kindOf(p).options.some((o, i) => o.holds && p.guards[i].length)).sort((a, b) => hexDistance(a, ark) - hexDistance(b, ark))[0];
+  return places.filter((p) => canWeaken(c, p)).sort((a, b) => hexDistance(a, ark) - hexDistance(b, ark))[0];
 }
 
 const gifts = ({ steps, gives }: CampaignQuest): CampaignGift[] => [gives ?? {}, ...steps.flatMap((s) => s.choose?.map((e) => e.gives) ?? [])];
 
+/** Does a quest need a ship to be about? */
+export const speaksOfShip = (card: CampaignQuest): boolean => gifts(card).some((g) => g.ship || g.blueprint) || card.steps.some((s) => s.fight?.ship || s.fight?.fly === 'ship');
+
 /** Could this quest be taken on now, as far as what it is about goes? */
 function makesSense(c: Campaign, card: CampaignQuest): boolean {
   const { ship, steps } = card;
-  if (ship === undefined && (gifts(card).some((g) => g.ship || g.blueprint) || steps.some((s) => s.fight?.ship || s.fight?.fly === 'ship'))) return false;
+  if (ship === undefined && speaksOfShip(card)) return false;
   if (steps.some((s) => [s.go, s.fight, s.lend, s.choose].filter(Boolean).length !== 1)) return false;
   const about = ship === undefined || (ship === 'lost' ? !!c.state.wrecked?.length : ship === 'new' ? c.newShips(card.score).length > 0 : c.newShips().some((s) => s.id === ship));
   return about && (!gifts(card).some((g) => g.weakens) || !!targetOf(c));
@@ -71,11 +87,17 @@ function makesSense(c: Campaign, card: CampaignQuest): boolean {
 /** The quest that a call the ark has just come to is about: one that nobody has called for yet. Undefined if there is none left. */
 export function drawQuest(c: Campaign): Call | undefined {
   const { state, rules } = c, used = [...(state.called ?? []), ...state.places.map((p) => p.quest?.id)];
-  const card = c.shuffle(rules.quests.list.filter((q) => !used.includes(q.id) && makesSense(c, q)), QUEST_SEED)[0];
+  const card = c.shuffle(rules.quests.list.filter((q) => !used.includes(q.id) && cardOf(c, q.id) === q /* not a second one of that id */ && makesSense(c, q)), QUEST_SEED)[0];
   if (!card) return undefined;
   const ship = card.ship === 'lost' ? state.wrecked!.at(-1) : card.ship === 'new' ? c.shuffle(c.newShips(card.score), QUEST_SEED)[0].id : card.ship;
   const target = gifts(card).some((g) => g.weakens) ? targetOf(c) : undefined;
   return { id: card.id, ...(ship ? { ship } : {}), ...(target ? { target: { row: target.row, col: target.col } } : {}) };
+}
+
+/** Is what somebody calls for still to be had, or has the player done without it meanwhile? */
+export function stillCalled(c: Campaign, { id, ship, target }: Call): boolean {
+  const place = target && c.placeAt(target), { blueprints, wrecked = [] } = c.state;
+  return (!target || (!!place && canWeaken(c, place))) && (ship === undefined || (cardOf(c, id).ship === 'lost' ? wrecked.includes(ship) : !blueprints.includes(ship)));
 }
 
 /** Take on the quest that is called for at a hex. */
@@ -93,7 +115,7 @@ function begin(c: Campaign, q: QuestState): void {
   const { go, fight } = stepOf(c, q);
   if (go) {
     const [least, most] = go.distance, off = (h: Hex) => { const n = hexDistance(h, c.state.ark); return Math.max(0, least - n, n - most); };
-    const free = c.shuffle(c.freeHexes.filter((h) => !questsOf(c).some((other) => sameHex(other.at, h))), QUEST_SEED);
+    const free = c.shuffle(c.freeHexes.filter((h) => !sameHex(h, c.state.ark) && !questsOf(c).some((other) => sameHex(other.at, h))), QUEST_SEED);
     q.at = free.sort((a, b) => off(a) - off(b))[0] ?? q.at;
   }
   if (fight) q.guards = c.drawGuards(fight.guards, QUEST_SEED);
@@ -104,11 +126,12 @@ export function advance(c: Campaign, q: QuestState, gives?: CampaignGift): Outco
   delete q.guards;
   if (!gives && ++q.step < cardOf(c, q.id).steps.length) { begin(c, q); return null; }
   end(c, q);
-  const gift = gives ?? cardOf(c, q.id).gives ?? {}, target = q.target && c.placeAt(q.target), weakens = target && !target.held && gift.weakens;
+  const gift = gives ?? cardOf(c, q.id).gives ?? {}, target = q.target && c.placeAt(q.target), weakens = target && canWeaken(c, target) && gift.weakens;
   if (weakens) target.weak = weakens;
-  if (gift.ship && q.ship) c.state.fleet.push({ id: q.ship, crew: q.crew ?? c.builtOf(q.ship).crew });
+  if (gift.ship && q.ship) c.state.fleet.push({ id: q.ship, crew: c.borrowed(q).aboard! });
+  const came = c.give(gift, gift.blueprint && q.ship ? [q.ship] : [], gift.blueprint ? 1 : 0);
   return {
-    ...c.give(gift, gift.blueprint && q.ship ? [q.ship] : [], gift.blueprint ? 1 : 0), lost: [], quests: [{ id: q.id, how: 'done' }],
+    ...came, quests: [{ id: q.id, how: 'done' }, ...came.quests ?? []],
     ...(gift.ship && q.ship ? { joined: [q.ship] } : {}), ...(weakens ? { weakened: target.name } : {}),
   };
 }
@@ -117,8 +140,9 @@ const end = (c: Campaign, q: QuestState): void => { c.state.quests = questsOf(c)
 
 /** A quest is over without its end. A ship that is lent comes back. */
 export function fail(c: Campaign, q: QuestState, how: 'failed' | 'off' = 'failed'): QuestNews {
+  const place = q.target && c.placeAt(q.target)?.name;
   end(c, q);
-  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...comeBack(c, q) };
+  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q) };
 }
 
 function comeBack(c: Campaign, q: QuestState): { back?: string } {
@@ -138,10 +162,12 @@ export function arrive(c: Campaign): Outcome | null {
 export function nextTurn(c: Campaign): Outcome | null {
   const { turn } = c.state;
   return questsOf(c).map((q): Outcome | null => {
+    if (!questsOf(c).includes(q)) return null; // (called off by what another has brought)
     if (q.lent) {
       if (turn < q.lent.back) return null;
       const back = comeBack(c, q), came = advance(c, q);
-      return came ? { ...came, quests: [{ ...came.quests![0], ...back }] } : { ...nothing(), quests: [] };
+      const [news, ...others] = came?.quests ?? [{ id: q.id, how: 'next' }];
+      return { ...came ?? nothing(), quests: [{ ...news, ...back }, ...others] };
     }
     return turn > q.until ? { ...nothing(), quests: [fail(c, q)] } : null;
   }).reduce(both, null);
@@ -156,6 +182,7 @@ export function lend(c: Campaign, q: QuestState, id: string): boolean {
   if (!c.canDoQuests || !questsHere(c).includes(q) || !turns || !ship || !mayLend(c)) return false;
   state.fleet = state.fleet.filter((s) => s !== ship);
   q.lent = { ...ship, back: state.turn + turns };
+  q.until += turns; // (the steps after it have the time that was left)
   return true;
 }
 
@@ -164,6 +191,9 @@ export function choose(c: Campaign, q: QuestState, ending: number): Outcome | nu
   const { choose: endings } = stepOf(c, q);
   return c.canDoQuests && questsHere(c).includes(q) && endings?.[ending] ? advance(c, q, endings[ending].gives) : null;
 }
+
+/** Is there anybody to beat in the battle of a quest? The guards of a card may be there only at times. */
+export const hasFoes = (c: Campaign, q: QuestState): boolean => !!stepOf(c, q).fight?.ship || !!q.guards?.length;
 
 /** Can the battle of a quest begin now? */
 export function mayFight(c: Campaign, q: QuestState): boolean {
@@ -186,7 +216,7 @@ export function both(a: Outcome | null, b: Outcome | null): Outcome | null {
 /** Is this a call that a campaign with these rules could have? */
 export const callFits = ({ id, ship, target }: Call, list: readonly CampaignQuest[], { onMap, shipIds }: Checks): boolean => {
   const card = list.find((one) => one.id === id);
-  return !!card && !!card.ship === (ship !== undefined) && shipIds(ship === undefined ? [] : [ship]) && (!target || onMap(target));
+  return !!card && !!card.ship === (ship !== undefined) && (ship !== undefined || !speaksOfShip(card)) && shipIds(ship === undefined ? [] : [ship]) && (!target || onMap(target));
 };
 
 /** What `fits` (src/campaign.ts) checks things by. */
@@ -205,5 +235,6 @@ export function questsFit(quests: readonly QuestState[], list: readonly Campaign
 
 /** One of a quest's texts, with the names in it. */
 export function questText(c: Campaign, { ship, target }: Call, text: string): string {
-  return text.replaceAll('{ship}', c.ships.find((s) => s.id === ship)?.name ?? 'ship').replaceAll('{place}', (target && c.placeAt(target)?.name) ?? 'the planet');
+  return withNames(text, c.ships.find((s) => s.id === ship)?.name, target && c.placeAt(target)?.name);
 }
+export const withNames = (text: string, ship = 'ship', place = 'the planet'): string => text.replaceAll('{ship}', ship).replaceAll('{place}', place);

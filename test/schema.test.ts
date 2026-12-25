@@ -255,6 +255,10 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'improvements[2].id is "automation", which another improvement has, and that one is then used for both');
   const [duel, , boat] = campaign.quests.list, [go, , end] = duel.steps, quests = (...list: object[]) => ({ quests: { list } });
   await said(quests(duel, { ...boat, id: duel.id }), 'quests.list[1].id is the same as quests.list[0].id, which is then used for both');
+  const [, wings] = campaign.quests.list, [fly] = wings.steps;
+  await said(quests({ ...wings, score: [28, 18] }), 'quests.list[0].score[0] (28) must not be more than quests.list[0].score[1] (18)');
+  await said(quests({ ...wings, steps: [{ ...go, go: { distance: [5, 2] } }] }), 'quests.list[0].steps[0].go.distance[0] (5) must not be more than quests.list[0].steps[0].go.distance[1] (2)');
+  await said(quests({ ...wings, steps: [{ ...fly, fight: { ...fly.fight!, guards: { ...fly.fight!.guards, score: [9, 8] } } }] }), 'quests.list[0].steps[0].fight.guards.score[0] (9) must not be more than quests.list[0].steps[0].fight.guards.score[1] (8)');
   await said(quests({ ...duel, ship: 'raft' }), 'quests.list[0].ship is "raft", which is not a ship in the ship list, so the quest never comes up');
   await said(quests({ ...boat, gives: { ship: true } }), 'quests.list[0].ship is missing, but the quest speaks of one, so it never comes up');
   await said(quests({ ...duel, steps: [{ ...go, lend: 2 }, end, go] }),

@@ -103,15 +103,21 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await page.evaluate(() => { const g = window.kirbyMelee, { state, rules: { map: { width } } } = g.campaign!; state.places = [{ ...state.places[0], kind: 'station', name: '', row: 8, col: 4, goal: undefined, guards: [[]] }]; state.seen.push(8 * width + 4); g.render(); });
   await expect.poll(async () => { await tick(page, 8); return light({ row: 8, col: 4 }); }, { timeout: 30_000 }).toBeGreaterThan(120);
 
-  // So have a call for help, and the hex that a quest is to be done at, uncovered or not.
+  // So have a call for help, and the hex that a quest is to be done at, whoever is there out of sight.
   await page.evaluate(() => {
     const g = window.kirbyMelee, { state } = g.campaign!;
-    state.places = [{ ...state.places[0], kind: 'call' }];
+    state.places = [{ ...state.places[0], kind: 'call' }, { row: 2, col: 9, kind: 'patrol', name: 'Patrol', guards: [['iron_swarm']], held: false }];
     state.quests = [{ id: 'lifeboat', step: 0, at: { row: 2, col: 9 }, until: 9 }];
     g.render();
   });
   for (const h of [{ row: 8, col: 4 }, { row: 2, col: 9 }]) await expect.poll(async () => { await tick(page, 8); return light(h); }, { timeout: 30_000 }).toBeGreaterThan(120);
-  await page.locator('#quests button').click();
+  // (A tap on it while another finger rests on the screen, which browsers send no click for.)
+  await page.locator('#quests button').evaluate((b) => {
+    const { x, y } = b.getBoundingClientRect(), touch = (identifier: number, target: Element) => new Touch({ identifier, target, clientX: x + 9, clientY: y + 9 });
+    const rests = touch(1, document.body), tap = touch(2, b);
+    b.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [rests, tap], changedTouches: [tap] }));
+    b.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [rests], changedTouches: [tap] }));
+  });
   await expect(page.locator('#hex-info')).toContainText('Reach the liner');
   await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = []; g.render(); });
 

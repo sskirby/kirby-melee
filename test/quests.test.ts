@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Campaign, parseCampaign, type Outcome } from '../src/campaign.ts';
 import { hexDistance, sameHex } from '../src/hex.ts';
 import { loadConfig } from '../src/config.ts';
-import { choose, lend, questsHere, stepOf, type Call } from '../src/quests.ts';
+import { both, choose, lend, nothing, questsHere, stepOf, type Call } from '../src/quests.ts';
 import { readJson, shipById } from './helpers.ts';
 import type { CampaignQuest } from '../src/types.ts';
 
@@ -19,7 +19,7 @@ function on(id: string, about: Omit<Call, 'id'> = {}) {
   const c = start(), call = callOf(c);
   c.state.ark = c.state.from = { row: call.row, col: call.col };
   call.quest = { id, ...about };
-  assert.deepEqual(c.act(0), { metal: 0, crew: 0, blueprints: [], lost: [] });
+  assert.deepEqual(c.act(0), { metal: 0, crew: 0, blueprints: [], lost: [], quests: [{ id, how: 'taken' }] });
   const [q] = c.state.quests!;
   return { c, q };
 }
@@ -278,7 +278,215 @@ test('a kept campaign with nonsense for quests is refused', () => {
   for (const quest of [{ id: 'nothing' }, { ship: 'nobody' }, { ship: undefined }, { step: 3 }, { step: 1 }, { at: { row: 99, col: 0 } }, { until: 'x' }, { guards: ['nobody'] }, { crew: -1 }, { target: { row: -1, col: 0 } }, { lent: { id: 'iron_swarm', crew: 3, back: 4 } }]) {
     assert.equal(parse({ quests: [{ ...q, ...quest }] }), null, JSON.stringify(quest));
   }
-  for (const over of [{ quests: 3 }, { quests: [q, q] }, { called: ['nothing'] }, { wrecked: ['nobody'] }, { battle: { quest: 'last-duel' } }, { battle: { quest: 'nothing' } }]) assert.equal(parse(over), null, JSON.stringify(over));
+  for (const over of [{ quests: 3 }, { quests: [q, q] }, { called: [3] }, { wrecked: ['nobody'] }, { battle: { quest: 'last-duel' } }, { battle: { quest: 'nothing' } }]) assert.equal(parse(over), null, JSON.stringify(over));
   const place = c.state.places[0];
   for (const over of [{ weak: 0 }, { weak: 2 }, { quest: { id: 'lifeboat' } }]) assert.equal(parse({ places: [{ ...place, ...over }] }), null, JSON.stringify(over));
+});
+
+// ---------------------------------------------------------------- cards that a mod may have
+
+/** A campaign with a quest of these steps and gifts, taken on. */
+function onCard(over: Partial<CampaignQuest>, about: Omit<Call, 'id'> = {}, kinds = ['call', 'barracks', 'mine']) {
+  const card: CampaignQuest = { ...shipped.quests.list[0], id: 'own', ship: undefined, ...over }, rules = { ...shipped, places: places(...kinds), quests: { ...shipped.quests, list: [card, ...shipped.quests.list] } };
+  const c = Campaign.start(rules, ships, 1, upgrades), call = callOf(c);
+  c.state.ark = c.state.from = { row: call.row, col: call.col };
+  call.quest = { id: 'own', ...about };
+  assert.ok(c.act(0));
+  return { c, q: c.state.quests![0], parse: (list = rules.quests.list) => parseCampaign(JSON.stringify(c.state), { ...rules, quests: { ...rules.quests, list } }, ships, upgrades), card };
+}
+const step = { text: 'Now this' }, guards = { ships: [1, 1] as [number, number], score: [0, 99] as [number, number], skill: 'easy' as const, hazards: 'low' as const };
+const ended = (c: Campaign) => (c.endTurn() as { came?: Outcome }).came;
+
+test('an ending that brings the flagship tells which other quests are off', () => {
+  const at = on('smugglers-run'), { c, q } = at;
+  c.state.quests!.push({ id: 'trojan-freighter', step: 0, at: c.state.ark, until: 9 });
+  assert.ok(lend(c, c.state.quests![1], 'chrome_raider'));
+  go(at);
+  c.state.alarm = c.rules.alarm.max - 1;
+  assert.deepEqual(choose(c, q, 1)!.quests, [{ id: 'smugglers-run', how: 'done' }, { id: 'trojan-freighter', how: 'off', back: 'chrome_raider' }]);
+  // Also if the time of the other was up in that turn.
+  const { c: d, q: own } = onCard({ steps: [{ ...step, lend: 1 }], gives: { alarm: 99 } });
+  d.state.quests!.push({ id: 'lifeboat', step: 0, at: { row: 0, col: 0 }, until: 1 });
+  assert.ok(lend(d, own, 'chrome_raider'));
+  assert.deepEqual(ended(d)!.quests, [{ id: 'own', how: 'done', back: 'chrome_raider' }, { id: 'lifeboat', how: 'off' }]);
+});
+
+test('guards are short of crew for one battle only', () => {
+  const c = start(), mine = c.state.places.find((p) => p.kind === 'mine')!;
+  mine.weak = 0.5;
+  c.state.ark = { row: mine.row, col: mine.col };
+  c.act(0);
+  c.settle([crews(c), c.battle!.teamFleets[1].map(() => 3)]);
+  assert.equal(mine.weak, undefined);
+});
+
+test('a ship that is lent gets what its blueprint does, and has no more crew than there is room for', () => {
+  for (const [improvement, crew] of [['stripped', 10], ['bunks', 15]] as const) {
+    const { c, q } = on('trojan-freighter');
+    c.state.fleet.find((s) => s.id === 'chrome_raider')!.crew = shipById(ships, 'chrome_raider').crew;
+    c.state.blueprints.push('chrome_raider');
+    lend(c, q, 'chrome_raider');
+    c.state.offers = [[improvement]];
+    assert.ok(c.improve('chrome_raider', improvement));
+    assert.equal(c.builtOf('chrome_raider').crew, crew);
+    assert.equal(q.lent!.crew, crew);
+  }
+  const { c, q } = on('trojan-freighter');
+  lend(c, q, 'chrome_raider');
+  q.lent!.crew = 999;
+  assert.equal(parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades)!.state.quests![0].lent!.crew, shipById(ships, 'chrome_raider').crew);
+});
+
+test('of ships of one kind the last is lent', () => {
+  const { c, q } = on('trojan-freighter');
+  c.state.fleet = [{ id: 'iron_swarm', crew: 5 }, { id: 'iron_swarm', crew: 2 }];
+  lend(c, q, 'iron_swarm');
+  assert.deepEqual([crews(c), q.lent!.crew], [[5], 2]);
+});
+
+test('what somebody calls for is another quest once the player has done without it', () => {
+  const hear = (quest: Call, change: (c: Campaign) => void) => {
+    const c = start(), call = callOf(c);
+    call.quest = quest;
+    c.state.ark = { row: call.row, col: call.col - 1 };
+    change(c);
+    c.move(call);
+    return call.quest;
+  };
+  const mine = start().state.places.find((p) => p.kind === 'mine')!, target = { row: mine.row, col: mine.col }, trojan = { id: 'trojan-freighter', target }, wings = { id: 'borrowed-wings', ship: 'mire_leech' }, friend = { id: 'old-friends', ship: 'mire_leech' };
+  assert.deepEqual(hear(trojan, () => {}), trojan);
+  assert.notDeepEqual(hear(trojan, (c) => { c.placeAt(target)!.held = true; }), trojan);
+  assert.deepEqual(hear(wings, () => {}), wings);
+  assert.notDeepEqual(hear(wings, (c) => { c.state.blueprints.push('mire_leech'); }), wings);
+  assert.deepEqual(hear(friend, (c) => { c.state.wrecked = ['mire_leech']; c.state.blueprints.push('mire_leech'); }), friend);
+});
+
+test('a ship can be lent before the last step, whose time goes on once it is back', () => {
+  const { c, q } = onCard({ turns: 2, steps: [{ ...step, lend: 3 }, { ...step, choose: [{ name: 'Yes', text: '', gives: { metal: 1 } }] }] });
+  lend(c, q, 'chrome_raider');
+  ended(c); ended(c);
+  assert.deepEqual(ended(c), { ...nothing(), quests: [{ id: 'own', how: 'next', back: 'chrome_raider' }] });
+  ended(c);
+  assert.equal(choose(c, q, 0)?.metal, 1);
+});
+
+test('the hex to go to is never the one where the ark is', () => {
+  for (let turn = 1; turn < 60; turn++) {
+    const { c, q } = onCard({ steps: [{ ...step, lend: 1 }, { ...step, go: { distance: [0, 1] } }] });
+    c.state.turn = turn;
+    lend(c, q, 'chrome_raider');
+    c.state.ark = { row: 2, col: 6 };
+    ended(c);
+    assert.ok(!sameHex(q.at, c.state.ark));
+  }
+});
+
+test('only a place that can be held is weakened, whatever is on its hex by the end', () => {
+  const { c, q } = on('trojan-freighter', { target: { row: 0, col: 9 } });
+  const patrol = { row: 0, col: 9, kind: 'barracks', name: 'Stay', guards: c.rules.places.find((p) => p.id === 'barracks')!.options.map(() => []), held: false };
+  c.state.places = [patrol];
+  lend(c, q, 'chrome_raider');
+  ended(c); ended(c);
+  assert.equal(ended(c)!.weakened, undefined);
+});
+
+test('a battle with nobody to beat is won at once, and one that is kept without anybody is refused', () => {
+  const { c, q, parse } = onCard({ ship: 'new', steps: [{ ...step, fight: { name: 'Fly', fly: 'ship', guards: { ...guards, chance: 0 } } }], gives: { ship: true } }, { ship: 'mire_leech' });
+  assert.deepEqual(q.guards, []);
+  const kept = structuredClone(c.state);
+  assert.deepEqual((c.fightFor(q) as Outcome).joined, ['mire_leech']);
+  assert.deepEqual([c.state.battle, c.state.acted], [null, true]);
+  Object.assign(c.state, kept, { battle: { quest: 'own' } });
+  assert.equal(parse(), null);
+  c.state.battle = null;
+  assert.ok(parse());
+});
+
+test('a borrowed ship goes on with the crew it has left', () => {
+  const fight = { ...step, fight: { name: 'Fly', fly: 'ship' as const, guards } }, { c, q } = onCard({ ship: 'new', steps: [fight, fight], gives: { ship: true } }, { ship: 'mire_leech' });
+  c.fightFor(q);
+  assert.equal(c.battle!.teamFleets[0][0].aboard, shipById(ships, 'mire_leech').crew);
+  c.settle([[3], [0]]);
+  c.state.acted = false;
+  c.fightFor(q);
+  assert.equal(c.battle!.teamFleets[0][0].aboard, 3);
+  c.settle([[999], [0]]);
+  assert.equal(crews(c).at(-1), shipById(ships, 'mire_leech').crew, 'and no more than it has room for');
+});
+
+test('every ship has to be beaten, and what comes of the battle itself is kept', () => {
+  for (const left of [0, 2]) {
+    const { c, q } = onCard({ steps: [{ ...step, fight: { name: 'Go', guards: { ...guards, ships: [2, 2] } } }], gives: { crew: 4 } });
+    q.guards = ['mire_leech', 'mire_leech'];
+    c.state.scans = { mire_leech: c.rules.blueprints.scans - 1 };
+    c.fightFor(q);
+    const came = c.settle([crews(c).map((n, i) => (i ? n : shipById(ships, c.state.fleet[0].id).crew + 3)), [0, left]]);
+    assert.deepEqual([came.quests![0].how, came.won, came.crew, came.blueprints], [left ? 'failed' : 'done', left ? undefined : true, left ? 3 : 7, ['mire_leech']]);
+  }
+});
+
+test('a lost battle with the flagship can end a quest where the ark falls back to', () => {
+  const { c, q } = onCard({ steps: [{ ...step, go: { distance: [2, 3] } }], gives: { metal: 5 } });
+  c.state.from = q.at;
+  c.state.ark = { ...c.state.flagship };
+  c.attackFlagship();
+  const came = c.settle([crews(c), [9, 9, 9]]);
+  assert.deepEqual([came.metal, came.quests], [5, [{ id: 'own', how: 'done' }]]);
+});
+
+test('a kept campaign goes on without the card of a quest that is over, but not of one that is under way', () => {
+  const { c, q, parse, card } = onCard({ steps: [{ ...step, fight: { name: 'Go', guards } }] });
+  assert.ok(parse());
+  assert.equal(parse([{ ...card, steps: [{ ...step, fight: { name: 'Go', ship: true, guards } }] }]), null, 'it has no ship to be about');
+  assert.equal(parse(shipped.quests.list), null);
+  c.state.battle = { quest: 'own' };
+  assert.ok(parse());
+  c.state.fleet = [];
+  assert.equal(parse(), null, 'nobody can fight');
+  c.state.battle = null;
+  assert.equal(c.fightFor(q), false);
+  c.state.quests = [];
+  assert.ok(parse(shipped.quests.list));
+});
+
+test('which quest a call is about, and which ship or place that is about', () => {
+  const [duel, second] = shipped.quests.list, wings = { ...second, score: [20, 22] as [number, number] };
+  const friends = shipped.quests.list.find((q) => q.id === 'old-friends')!, trojan = shipped.quests.list.find((q) => q.id === 'trojan-freighter')!;
+  const draw = (list: CampaignQuest[], change: (c: Campaign) => void = () => {}, seed = 1) => {
+    const c = start(list, seed), call = callOf(c);
+    c.state.ark = { row: call.row, col: call.col - 1 };
+    change(c);
+    c.move(call);
+    return { c, quest: call.quest };
+  };
+  for (let seed = 0; seed < 20; seed++) {
+    const { ship } = draw([wings], undefined, seed).quest!, { score } = shipById(ships, ship!);
+    assert.ok(score >= 20 && score <= 22, `${ship}: ${score}`);
+    assert.equal(draw([duel, { ...wings, id: duel.id }], undefined, seed).quest?.ship, duel.ship, 'the first card of an id');
+  }
+  assert.equal(draw([friends], (c) => { c.state.wrecked = ['iron_swarm', 'mire_leech']; }).quest!.ship, 'mire_leech', 'the last');
+  assert.equal(draw([wings], (c) => { c.state.places.push({ row: 0, col: 9, kind: 'call', name: '', guards: [[]], held: false, quest: { id: wings.id, ship: 'mire_leech' } }); }).quest, undefined, 'one waits elsewhere already');
+  const put = (c: Campaign) => { const [a, b] = c.state.places.filter((p) => p.kind !== 'call'), { row, col } = callOf(c); Object.assign(a, { row, col: col + 6 }); Object.assign(b, { row, col: col + 2, held: false }); return [a, b]; };
+  const [[far, near], [other, emptied]] = [draw([trojan], put), draw([trojan], (c) => { for (const g of put(c)[1].guards) g.length = 0; })].map(({ c, quest }) => [quest!.target, c.state.places.filter((p) => p.kind !== 'call')[1]]);
+  assert.ok(sameHex(far as never, near as never), 'the nearest');
+  assert.ok(!sameHex(other as never, emptied as never), 'that has guards');
+});
+
+test('nothing is lent or chosen from afar, and a call can alarm the Dominion', () => {
+  const { c, q } = on('trojan-freighter');
+  c.state.ark = { row: 0, col: 7 };
+  assert.ok(!lend(c, q, 'chrome_raider'));
+  Object.assign(q, { id: 'lifeboat', step: 1, at: { row: 2, col: 2 } });
+  assert.equal(choose(c, q, 0), null);
+  const d = start(), call = callOf(d);
+  Object.assign(d.rules.places.find((p) => p.id === 'call')!, { alarm: 3 });
+  d.state.ark = { row: call.row, col: call.col };
+  call.quest = { id: 'lifeboat' };
+  d.act(0);
+  assert.equal(d.state.alarm, 3);
+});
+
+test('two things that came at once are added up', () => {
+  assert.deepEqual(both({ ...nothing(), metal: 1, crew: 2, blueprints: ['a'], lost: ['x'], offer: true, joined: ['j'] }, { ...nothing(), metal: 3, crew: 4, blueprints: ['b'], joined: ['k'] }),
+    { metal: 4, crew: 6, blueprints: ['a', 'b'], lost: ['x'], offer: true, joined: ['j', 'k'] });
 });

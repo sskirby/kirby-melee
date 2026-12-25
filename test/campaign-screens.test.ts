@@ -274,7 +274,9 @@ test('a quest from the call to its end: the panel says what to do next, where, a
   call.quest = { id: 'smugglers-run' };
   p.game.render();
   assert.match(p.text('hex-info'), /Smuggler's run.*Take this across for me.*Time ?5 turns/);
+  assert.match(p.text('announcer'), /Time: 5 turns/);
   p.press('Enter');
+  assert.match(p.text('announcer'), /Smuggler's run: taken on\./);
   const [q] = c.state.quests!;
   assert.match(p.text('quests'), /Your quests, 1 of 2 ?Smuggler's run ?5 turns left ?Bring the cargo across/);
   assert.equal(p.text('map-end'), 'End turn (Enter)', 'the ark can go on');
@@ -284,6 +286,7 @@ test('a quest from the call to its end: the panel says what to do next, where, a
   p.game.render();
   p.press('Enter');
   assert.match(p.text('hex-info'), /Hand it over ?The buyer pays in metal\. ?Open it/);
+  assert.match(p.text('announcer'), /Hand it over: The buyer pays in metal\. Open it: /);
   c.state.turn = q.until;
   p.game.render();
   assert.match(p.text('quests'), /Last turn/);
@@ -304,11 +307,13 @@ test('lending a ship, and what the panel says of a quest that can\'t go on', asy
   c.state.fleet = [mine];
   p.game.render();
   assert.match(p.text('campaign'), /You can't lend your last ship/);
+  assert.doesNotMatch(p.text('campaign'), /Lend the/);
   c.state.fleet.push({ id: 'chrome_raider', crew: 5 });
   p.game.render();
   assert.equal(p.text('map-lend-iron_swarm'), 'Lend the Iron Swarm');
   p.press('Enter');
   assert.match(p.text('quests'), /Back in 3 turns ?The Chrome Raider is away\./);
+  assert.match(p.text('hex-info'), /^Empty space/, 'nothing to do for it there meanwhile');
   for (let i = 0; i < 3; i++) { c.state.places = c.state.places.filter((x) => !c.kindOf(x).moves); p.game.onMap((x) => x.endTurn()); }
   assert.match(p.text('map-news'), new RegExp(`Trojan freighter: done\\. The Chrome Raider is back\\. Those who guard ${planet.name} are short of crew now\\.`));
   p.game.pointAt(planet);
@@ -339,6 +344,15 @@ test('a quest\'s hex says who is there now, and that a battle takes ships', asyn
   c.state.ark = { row: 0, col: 0 };
   p.game.pointAt(quest.at);
   assert.match(p.text('hex-info'), /^Patrol/);
+  // The same as where nobody is, if the player can't see them: they are a secret.
+  c.state.seen = [];
+  p.game.render();
+  assert.match(p.text('hex-info'), /^Old friends/);
+  // Once the ark is there it is about the quest first.
+  Object.assign(c.state, { ark: quest.at, seen: [quest.at.row * c.rules.map.width + quest.at.col] });
+  p.game.render();
+  assert.match(p.text('hex-info'), /^Old friends.*Patrol ?\d ships? to beat/);
+  c.state.ark = { row: 0, col: 0 };
   c.state.places = c.state.places.filter((x) => x !== patrol);
   c.state.ark = quest.at;
   p.game.render();
@@ -347,6 +361,49 @@ test('a quest\'s hex says who is there now, and that a battle takes ships', asyn
   c.state.fleet = [];
   p.game.render();
   assert.match(p.text('campaign'), /You have no ships to fight with/);
+});
+
+test('what an unvisited call is about stays a secret', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  call.quest = { id: 'lifeboat' };
+  call.visited = false;
+  c.state.ark = { row: call.row, col: call.col - 1 };
+  p.game.pointAt(call);
+  assert.doesNotMatch(p.text('hex-info'), /Lifeboat/);
+});
+
+test('a duel that is won is won, even if both ships are gone; and docks don\'t keep a ship away', async () => {
+  const { p, c } = await campaign(), patrol = arkAt(p, c, 'patrol');
+  c.state.places = c.state.places.filter((x) => x !== patrol);
+  c.state.fleet = Array.from({ length: c.rules.ark.docks + 2 }, () => ({ id: 'iron_swarm', crew: 5 }));
+  c.state.quests = [{ id: 'last-duel', ship: 'kharr_raptor', step: 1, at: { ...c.state.ark }, until: 9, guards: [] }];
+  p.game.render();
+  assert.match(p.text('fleet'), new RegExp(`Your fleet, ${c.rules.ark.docks + 2} ships with ${c.rules.ark.docks} docks`));
+  p.press('Enter');
+  lose(p, 0, 1);
+  assert.deepEqual(p.game.world!.winners(), []);
+  assert.match(p.text('over'), /Battle won/);
+  assert.match(p.html('id="over"'), /--color-crew/);
+  assert.equal(c.state.quests[0].step, 2);
+});
+
+test('names stand in all of a quest\'s texts and buttons, and a called-off quest is told', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call'), planet = c.state.places.find((x) => c.kindOf(x).look === 'planet')!, card = c.rules.quests.list.find((q) => q.id === 'last-duel')!;
+  card.steps[1].fight!.name = 'Win the {ship} at {place}';
+  card.steps[2].choose![0].name = 'Give the {ship} to {place}';
+  card.failed = 'The {ship} has left {place}.';
+  const q = { id: 'last-duel', ship: 'kharr_raptor', target: { row: planet.row, col: planet.col }, step: 1, at: { row: call.row, col: call.col }, until: c.state.turn, guards: [] };
+  c.state.quests = [q];
+  p.game.render();
+  assert.equal(p.text('map-quest-last-duel'), `Win the Kharr Raptor at ${planet.name} (Enter)`);
+  q.step = 2;
+  p.game.render();
+  assert.equal(p.text('map-quest-last-duel-0'), `Give the Kharr Raptor to ${planet.name} (Enter)`);
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('map-news'), new RegExp(`The last duel: The Kharr Raptor has left ${planet.name}\\.`));
+  Object.assign(c.state, { quests: [{ ...q, until: 99 }], alarm: c.rules.alarm.max - 0.1, battle: null });
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('map-news'), /The last duel: too late, the flagship is coming\./);
 });
 
 test('a call says why it can\'t be answered', async () => {
