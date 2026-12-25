@@ -268,6 +268,62 @@ test('a team\'s points are shown without rounding noise when scores have decimal
   assert.match(p.text('players'), /60\.6 pts spent/);
 });
 
+test('a fight of two people at one keyboard counts down first, for each of them, in every mode, and one of a single player does not', async () => {
+  const p = await openGame(), { game } = p, [a, b, c, d] = game.config.ships.map((s) => s.id);
+  /** The numbers on the screen, and whose they are. */
+  const numbers = () => [0, 1, 2, 3].flatMap((i) => p.all(`data-launch="${i}"`).map((html) => `${i}: ${words(html)}`));
+  const seen = (what: string) => {
+    const { world } = game;
+    assert.deepEqual([numbers(), world!.time], [['0: 3', '1: 3'], 0], what);
+    p.tick(175);
+    assert.deepEqual([numbers(), world!.time], [['0: 1', '1: 1'], 0], what);
+    p.tick(10);
+    assert.deepEqual(numbers(), ['0: Go!', '1: Go!'], what);
+    assert.ok(world!.time > 0, what);
+    p.tick(50);
+    assert.deepEqual(numbers(), [], what);
+  };
+  const none = (what: string) => {
+    assert.deepEqual(numbers(), [], what);
+    p.tick(2);
+    assert.ok(game.world!.time > 0, what);
+  };
+  game.startMatch({ ships: [a, b], humans: [true, true], seed: 1 });
+  seen('a duel');
+  p.press('Escape');
+  p.press('Escape');
+  assert.deepEqual(numbers(), [], 'a pause in the fight brings no other');
+  game.config.campaign.countdown = 5;
+  game.startMatch({ ships: [a, b], humans: [true, true], seed: 1 });
+  p.tick(150);
+  assert.deepEqual(numbers(), ['0: 3', '1: 3']);
+  p.press('Escape');
+  assert.deepEqual([game.state, numbers()], ['paused', []]);
+  p.press('Escape');
+  assert.deepEqual([numbers(), game.world!.time], [['0: 5', '1: 5'], 0], 'a pause in the countdown starts it again');
+  game.config.campaign.countdown = 3;
+  for (const humans of [[true, false], [false, true], [false, false]]) {
+    game.startMatch({ ships: [a, b], humans, seed: 1 });
+    none(`a duel of ${humans}`);
+  }
+  game.startMatch({ teams: [[a, b], [c, d]], humans: [true, true], seed: 1 });
+  seen('a team battle');
+  p.destroy(1);
+  assert.deepEqual([game.state, numbers()], ['between', []]);
+  p.press('Enter');
+  seen('its next duel');
+
+  game.showMenu();
+  game.setMode('melee');
+  game.setHuman(1, false);
+  game.startMatch({ seed: 1 });
+  none('a melee against computers');
+  game.showMenu();
+  game.addSeat('player 2');
+  game.startMatch({ seed: 1 });
+  seen('a melee');
+});
+
 /** Start a team battle of two ships a side and play to the standings after its first duel. */
 function toBetween(p: BareGame, humans = [true, true]): void {
   const [a, b, c, d] = p.game.config.ships.map((s) => s.id);

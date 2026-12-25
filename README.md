@@ -39,7 +39,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
   new sky. It all comes from the match seed, so a replay or an online match shows the
   same arena to both players.
 - The camera follows the fight, zooming out as the ships separate.
-- Two humans can share one keyboard; either side can be the computer.
+- Two humans can share one keyboard; either side can be the computer. With two at the keyboard, also side by side or among computers, every fight counts down 3, 2, 1, Go! first, out of both their ships (`countdown` in `config/campaign.json`).
 
 ## Running it
 
