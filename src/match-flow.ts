@@ -342,7 +342,7 @@ export abstract class MatchFlow {
     return this.controllers.flatMap((c, i) => ('human' in c && (!this.online || (!this.spectating && i === this.online.flies)) ? [i] : []));
   }
 
-  /** The players that people fly, here or elsewhere: not the computer's, nor a target to practise on. */
+  /** The players that people fly, here or elsewhere: not the computer's, nor a target to practise on. One who is gone from an online gauntlet counts, though the computer flies on for them (OnlineSession.wingman). */
   people(): number[] {
     // (Online the computers' ships take their keys as people's do, from the host.)
     const pilots = this.online?.start?.pilots;

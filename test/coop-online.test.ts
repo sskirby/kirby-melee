@@ -601,6 +601,24 @@ test('the start rings close in on the two players\' ships, not on the computers\
   }
 });
 
+test('no start ring closes in on the ship that the computer flies for a player who is gone', async () => {
+  for (const seat of ['host', 'guest'] as const) {
+    const { p, r } = await seated(seat), { game } = p, ringed = () => game.world!.ships.map((s) => !!game.renderer.shipView(s.id)!.highlight);
+    game.setRendering(true);
+    fighting(r);
+    (seat === 'host' ? r.hostLink : r.guestLink).drop();
+    game.online!.carryOn();
+    p.tick(2);
+    finish(game, 9, 9);
+    p.tickUntil(() => game.state === 'between', 400);
+    game.chooseCoop(game.online!.me, 0);
+    p.tickUntil(() => game.state === 'playing', 400);
+    p.tick(2);
+    assert.equal(game.coopRun!.won, 1);
+    assert.deepEqual(ringed(), seat === 'host' ? [true, false, false, false] : [false, true, false, false], seat);
+  }
+});
+
 test('the menu online has the gauntlet for two, and no run for one', async () => {
   const { p, r } = await seated('host');
   p.game.setMode('gauntlet');
