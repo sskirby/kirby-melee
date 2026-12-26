@@ -564,6 +564,8 @@ export interface Gear {
 /** A ship as it flies: with what the gauntlet's upgrades built into it, if any. */
 export type FittedShip = ShipConfig & {
   gear?: Gear;
+  /** It is the Dominion's flagship. */
+  flagship?: FlagshipFit;
   /** The crew it still has as it enters the fight, if not all of them. (A campaign's ships are fitted so, as those in reserve have lost some too.) */
   aboard?: number;
 };
@@ -725,6 +727,49 @@ export interface ConvoyConfig {
   every: Positive;
   aside: NonNegative;
   color: Color;
+}
+
+/** What makes a ship the Dominion's flagship: a hull several times as big, in parts, and a fight in three phases (src/sim/flagship.ts). */
+export interface FlagshipFit {
+  size: Positive;
+  radius: Positive;
+  mass: Positive;
+  hp: { nose: Positive; battery: Positive; hangar: Positive; engines: Positive };
+  crewPerPart: NonNegative;
+  nose: {
+    /** @minimum 0 @maximum 360 */
+    arc: Degrees;
+    /** @minimum 0 */
+    turnRate: Degrees;
+    /** @minimum 0 */
+    aimTurnRate: Degrees;
+    aimSeconds: Positive; restSeconds: Positive; range: Positive; damage: NonNegative; width: Positive; energyCost: NonNegative; color: Color;
+  };
+  battery: {
+    every: Positive;
+    /** @asType integer @minimum 1 @maximum 20 */
+    shots: number;
+    /** @minimum 0 @maximum 360 */
+    spread: Degrees;
+    damage: NonNegative; speed: Positive; range: Positive; energyCost: NonNegative; color: Color;
+  };
+  hangar: {
+    every: Positive;
+    /** @asType integer @minimum 1 @maximum 12 */
+    count: number;
+    /** @asType integer @minimum 1 @maximum 24 */
+    maxActive: number;
+    crew: Positive; seconds: Positive; speed: Positive;
+    /** @minimum 0 */
+    turnRate: Degrees;
+    damage: NonNegative; fireCooldown: Positive; color: Color;
+  };
+  crippled: { thrust: NonNegative; turnRate: NonNegative };
+  rage: {
+    /** @minimum 0 @maximum 1 */
+    crewShare: number;
+    shieldSeconds: NonNegative; thrust: Positive; maxSpeed: Positive; ramDamage: NonNegative;
+  };
 }
 
 /** The mines of a minefield (src/sim/mines.ts). */
@@ -1005,7 +1050,9 @@ export interface CampaignConfig {
   quests: { carried: Count; oddities: CampaignOddity[]; list: CampaignQuest[] };
   dominion: ShipId[];
   flagship: {
+    name: string;
     ship: ShipId;
+    fit: FlagshipFit;
     multiply: UpgradeStats;
     escorts: CampaignGuards;
   };

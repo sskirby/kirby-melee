@@ -175,8 +175,18 @@
   },
   "dominion": ["iron_swarm", "chrome_raider", "dominion_wedge", "tomb_scythe", "zealot_lantern", "veiled_crescent", "talon_interceptor", "basilica_dreadnought"],
   "flagship": {
+    "name": "Dominion flagship",
     "ship": "dominion_wedge",
-    "multiply": { "crew": 4, "energy": 2.5, "regen": 2.5, "thrust": 1.3, "turnRate": 1.5 },
+    "fit": {
+      "size": 180, "radius": 76, "mass": 900, "crewPerPart": 8,
+      "hp": { "nose": 8, "battery": 8, "hangar": 8, "engines": 8 },
+      "nose": { "arc": 70, "turnRate": 60, "aimTurnRate": 8, "aimSeconds": 1.2, "restSeconds": 4, "range": 1100, "damage": 5, "width": 18, "energyCost": 8, "color": "#ff6a3c" },
+      "battery": { "every": 2, "shots": 3, "spread": 14, "damage": 1, "speed": 480, "range": 750, "energyCost": 3, "color": "#7fff7f" },
+      "hangar": { "every": 6, "count": 2, "maxActive": 6, "crew": 2, "seconds": 20, "speed": 260, "turnRate": 180, "damage": 1, "fireCooldown": 0.9, "color": "#ff9a5c" },
+      "crippled": { "thrust": 0.4, "turnRate": 0.5 },
+      "rage": { "crewShare": 0.35, "shieldSeconds": 6, "thrust": 2, "maxSpeed": 1.4, "ramDamage": 6 }
+    },
+    "multiply": { "crew": 2.75, "energy": 2.5, "regen": 2.5, "thrust": 1.3, "turnRate": 1.5 },
     "escorts": { "chance": 1, "ships": [2, 2], "score": [14, 20], "skill": "normal", "hazards": "normal" }
   },
   "places": [

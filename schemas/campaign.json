@@ -343,8 +343,14 @@
   "flagship": {
    "type": "object",
    "properties": {
+    "name": {
+     "type": "string"
+    },
     "ship": {
      "$ref": "#/definitions/ShipId"
+    },
+    "fit": {
+     "$ref": "#/definitions/FlagshipFit"
     },
     "multiply": {
      "$ref": "#/definitions/UpgradeStats"
@@ -354,7 +360,9 @@
     }
    },
    "required": [
+    "name",
     "ship",
+    "fit",
     "multiply",
     "escorts"
    ],
@@ -1360,6 +1368,277 @@
     }
    },
    "description": "What a quest brings at its end.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "FlagshipFit": {
+   "type": "object",
+   "properties": {
+    "size": {
+     "$ref": "#/definitions/Positive"
+    },
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "mass": {
+     "$ref": "#/definitions/Positive"
+    },
+    "hp": {
+     "type": "object",
+     "properties": {
+      "nose": {
+       "$ref": "#/definitions/Positive"
+      },
+      "battery": {
+       "$ref": "#/definitions/Positive"
+      },
+      "hangar": {
+       "$ref": "#/definitions/Positive"
+      },
+      "engines": {
+       "$ref": "#/definitions/Positive"
+      }
+     },
+     "required": [
+      "nose",
+      "battery",
+      "hangar",
+      "engines"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "crewPerPart": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "nose": {
+     "type": "object",
+     "properties": {
+      "arc": {
+       "$ref": "#/definitions/Degrees",
+       "minimum": 0,
+       "maximum": 360
+      },
+      "turnRate": {
+       "$ref": "#/definitions/Degrees",
+       "minimum": 0
+      },
+      "aimTurnRate": {
+       "$ref": "#/definitions/Degrees",
+       "minimum": 0
+      },
+      "aimSeconds": {
+       "$ref": "#/definitions/Positive"
+      },
+      "restSeconds": {
+       "$ref": "#/definitions/Positive"
+      },
+      "range": {
+       "$ref": "#/definitions/Positive"
+      },
+      "damage": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "width": {
+       "$ref": "#/definitions/Positive"
+      },
+      "energyCost": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "color": {
+       "$ref": "#/definitions/Color"
+      }
+     },
+     "required": [
+      "arc",
+      "turnRate",
+      "aimTurnRate",
+      "aimSeconds",
+      "restSeconds",
+      "range",
+      "damage",
+      "width",
+      "energyCost",
+      "color"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "battery": {
+     "type": "object",
+     "properties": {
+      "every": {
+       "$ref": "#/definitions/Positive"
+      },
+      "shots": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      },
+      "spread": {
+       "$ref": "#/definitions/Degrees",
+       "minimum": 0,
+       "maximum": 360
+      },
+      "damage": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "speed": {
+       "$ref": "#/definitions/Positive"
+      },
+      "range": {
+       "$ref": "#/definitions/Positive"
+      },
+      "energyCost": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "color": {
+       "$ref": "#/definitions/Color"
+      }
+     },
+     "required": [
+      "every",
+      "shots",
+      "spread",
+      "damage",
+      "speed",
+      "range",
+      "energyCost",
+      "color"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "hangar": {
+     "type": "object",
+     "properties": {
+      "every": {
+       "$ref": "#/definitions/Positive"
+      },
+      "count": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 12
+      },
+      "maxActive": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 24
+      },
+      "crew": {
+       "$ref": "#/definitions/Positive"
+      },
+      "seconds": {
+       "$ref": "#/definitions/Positive"
+      },
+      "speed": {
+       "$ref": "#/definitions/Positive"
+      },
+      "turnRate": {
+       "$ref": "#/definitions/Degrees",
+       "minimum": 0
+      },
+      "damage": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "fireCooldown": {
+       "$ref": "#/definitions/Positive"
+      },
+      "color": {
+       "$ref": "#/definitions/Color"
+      }
+     },
+     "required": [
+      "every",
+      "count",
+      "maxActive",
+      "crew",
+      "seconds",
+      "speed",
+      "turnRate",
+      "damage",
+      "fireCooldown",
+      "color"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "crippled": {
+     "type": "object",
+     "properties": {
+      "thrust": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "turnRate": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "thrust",
+      "turnRate"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "rage": {
+     "type": "object",
+     "properties": {
+      "crewShare": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      },
+      "shieldSeconds": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "thrust": {
+       "$ref": "#/definitions/Positive"
+      },
+      "maxSpeed": {
+       "$ref": "#/definitions/Positive"
+      },
+      "ramDamage": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "crewShare",
+      "shieldSeconds",
+      "thrust",
+      "maxSpeed",
+      "ramDamage"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "size",
+    "radius",
+    "mass",
+    "hp",
+    "crewPerPart",
+    "nose",
+    "battery",
+    "hangar",
+    "crippled",
+    "rage"
+   ],
+   "additionalProperties": false,
+   "description": "What makes a ship the Dominion's flagship: a hull several times as big, in parts, and a fight in three phases (src/sim/flagship.ts).",
    "patternProperties": {
     "^_": {}
    }
