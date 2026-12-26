@@ -40,6 +40,9 @@
 (* protocol, a set with what it asks for: nothing, {"P"} (to pause) or     *)
 (* {"R"} (to resume).                                                      *)
 (*                                                                         *)
+(* The world stands still for Count ticks as the match begins, and each    *)
+(* time it goes on after a pause. Ticks go on meanwhile, as in a pause.    *)
+(*                                                                         *)
 (* The guest schedules its keys some way ahead of the tick it plays, by a  *)
 (* delay that follows the lag, and by its own clock while the host's word  *)
 (* is late. The model lets it schedule the next one at any moment, up to   *)
@@ -77,6 +80,7 @@ CONSTANTS
   MaxPresses,  \* pause / resume key presses, and pages going out of sight, in all
   MaxDrift,    \* times a copy may drift, in all
   Spectating,  \* whether a spectator joins
+  Count,       \* ticks counted down as the match begins, and each time it goes on after a pause (Lockstep.countdown)
   Company,     \* whether other guests play too, who keep the host going
   MaxDrops,    \* times the guest's page is lost and comes back, in all
   Drifters     \* the copies that may drift: a subset of {G, S} (fewer keeps a check quick)
@@ -116,22 +120,23 @@ vars == <<node, chan, specReady, joined, keyVars, hostVars, presses, drifts, lin
 
 Empty == [t \in TickRange |-> None]
 NoInputs == [t \in TickRange |-> {None}]     \* {None}: no input here
-NoSnap == [on |-> FALSE, n |-> 0, p |-> FALSE]
+NoSnap == [on |-> FALSE, n |-> 0, p |-> FALSE, goes |-> 0]
 Ask(k) == IF k = "N" THEN {} ELSE {k}
 
 InitNode(n) ==
   [ tick     |-> 0,
     paused   |-> FALSE,
+    goes     |-> Count,        \* goesAt: the first tick in which the world moves again
     inp      |-> [q \in {0, 1} |-> NoInputs], \* what was played, and at the host, what the guest sent for later
     req      |-> "N",          \* request: what this player asks for with its next input
     bad      |-> FALSE,        \* this copy has drifted from the host's world
     myH      |-> Empty,        \* tick -> "ok" / "bad": own fingerprint, not yet compared
     hostH    |-> {},           \* ticks with a host fingerprint, not yet compared
     awaiting |-> FALSE,
-    pending  |-> NoSnap,       \* [on, n, p]: a snapshot that arrived for a tick still ahead
+    pending  |-> NoSnap,       \* [on, n, p, goes]: a snapshot that arrived for a tick still ahead
     started  |-> n # S,        \* spectator, or a guest who was lost: has a match (startAt)
     fed      |-> 0,
-    played   |-> [t \in TickRange |-> <<>>], \* tick -> <<input 1, input 2, paused after>>, for checking
+    played   |-> [t \in TickRange |-> <<>>], \* tick -> <<input 1, input 2, paused after, whether the world moved>>, for checking
     broken   |-> FALSE ]       \* a step or a resync replay found an input missing
 
 Init ==
@@ -167,19 +172,20 @@ BasicStep(s) ==
       i1  == s.inp[1][t]
       ask == IF s.paused THEN "R" ELSE "P"
       p2  == IF ask \in i0 \cup i1 THEN ~s.paused ELSE s.paused
+      goes2 == IF s.paused /\ ~p2 THEN t + Count ELSE s.goes
       old == t + 1 - History
       inp2 == IF old >= 0 THEN [q \in {0, 1} |-> [s.inp[q] EXCEPT ![old] = {None}]] ELSE s.inp
-  IN [s EXCEPT !.paused = p2, !.tick = t + 1, !.inp = inp2,
-                !.played[t] = <<i0, i1, p2>>,
+  IN [s EXCEPT !.paused = p2, !.goes = goes2, !.tick = t + 1, !.inp = inp2,
+                !.played[t] = <<i0, i1, p2, ~p2 /\ t >= goes2>>,
                 !.broken = @ \/ None \in i0 \cup i1]
 
 RECURSIVE Replay(_, _)
 Replay(s, now) == IF s.tick >= now THEN s ELSE Replay(BasicStep(s), now)
 
 (* applySnapshot: take the host's world at tick n, then replay our own later ticks on top. *)
-Apply(s, n, p) ==
+Apply(s, n, p, goes) ==
   Replay([s EXCEPT !.pending = NoSnap, !.awaiting = FALSE, !.myH = Empty, !.hostH = {},
-                   !.bad = FALSE, !.tick = n, !.paused = p], s.tick)
+                   !.bad = FALSE, !.tick = n, !.paused = p, !.goes = goes], s.tick)
 
 (* compareHashes; returns the new state and the messages to send. *)
 Compare(s, t, n) ==
@@ -197,7 +203,7 @@ FullStep(s, n) ==
   LET t  == s.tick
       s1 == BasicStep(s)
       s2 == IF s1.pending.on /\ s1.pending.n = s1.tick
-              THEN Apply(s1, s1.pending.n, s1.pending.p) ELSE s1
+              THEN Apply(s1, s1.pending.n, s1.pending.p, s1.pending.goes) ELSE s1
       nt == s2.tick
       hashTick == nt % HashEvery = 0
       feed == IF n = H /\ specReady
@@ -367,8 +373,8 @@ RecvSnap(c, n, m) ==
       old == m.n < s.tick - History + 1
       take == wanted /\ ~old /\ (n = S \/ m.n <= s.tick + History)
       s2 == IF ~take THEN s
-            ELSE IF m.n <= s.tick \/ n = S THEN [Apply(s, m.n, m.p) EXCEPT !.fed = IF m.n > @ THEN m.n ELSE @]
-            ELSE [s EXCEPT !.pending = [on |-> TRUE, n |-> m.n, p |-> m.p]]
+            ELSE IF m.n <= s.tick \/ n = S THEN [Apply(s, m.n, m.p, m.goes) EXCEPT !.fed = IF m.n > @ THEN m.n ELSE @]
+            ELSE [s EXCEPT !.pending = [on |-> TRUE, n |-> m.n, p |-> m.p, goes |-> m.goes]]
   IN Deliver(c, m, s2, IF wanted /\ old THEN << <<ToHost(n), [type |-> "resync"]>> >> ELSE <<>>, specReady)
 
 (* 'feed' at the spectator: both players' inputs for a tick. One too far ahead to keep means this
@@ -386,7 +392,7 @@ RecvFeed(m) ==
 (* 'match' at the spectator (OnlineSession.watchMatch, then startAt). *)
 RecvMatch(m) ==
   Deliver("HS", m,
-          [node[S] EXCEPT !.tick = m.n, !.fed = m.n, !.paused = m.p, !.started = TRUE,
+          [node[S] EXCEPT !.tick = m.n, !.fed = m.n, !.paused = m.p, !.goes = m.goes, !.started = TRUE,
                           !.bad = FALSE, !.inp = [q \in {0, 1} |-> NoInputs],
                           !.myH = Empty, !.hostH = {}, !.awaiting = FALSE, !.pending = NoSnap],
           <<>>, specReady)
@@ -434,14 +440,14 @@ Return ==
   IN /\ link = "held" /\ link' = "up"
      /\ node' = [node EXCEPT ![H] = IF Company THEN [s EXCEPT !.inp[1] = Forget(t)] \* (Lockstep.rejoin: the others' keys still count)
                                     ELSE [r.s EXCEPT !.inp = [q \in {0, 1} |-> NoInputs], !.req = "N"]]
-     /\ chan' = [Send(chan, r.out) EXCEPT !["HG"] = <<[type |-> "match", n |-> n, p |-> r.s.paused]>>, !["GH"] = <<>>]
+     /\ chan' = [Send(chan, r.out) EXCEPT !["HG"] = <<[type |-> "match", n |-> n, p |-> r.s.paused, goes |-> r.s.goes]>>, !["GH"] = <<>>]
      /\ theirsTo' = n /\ heard' = n /\ late' = "N" /\ begun' = Company /\ asked' = "N"
      /\ own' = Empty /\ sent' = n
      /\ UNCHANGED <<specReady, joined, presses, drifts, drops>>
 
 (* 'match' at the returning guest (OnlineSession.watchMatch, then Lockstep.startAt). *)
 RecvBack(m) ==
-  Deliver("HG", m, [InitNode(G) EXCEPT !.tick = m.n, !.fed = m.n, !.paused = m.p], <<>>, specReady)
+  Deliver("HG", m, [InitNode(G) EXCEPT !.tick = m.n, !.fed = m.n, !.paused = m.p, !.goes = m.goes], <<>>, specReady)
 
 Receive(c) ==
   /\ chan[c] # <<>>
@@ -450,12 +456,12 @@ Receive(c) ==
        CASE c \in {"HG", "HS"} /\ m.type = "hash" -> RecvHash(c, IF c = "HG" THEN G ELSE S, m)
          [] c \in {"HG", "HS"} /\ m.type = "snap" -> RecvSnap(c, IF c = "HG" THEN G ELSE S, m)
          [] c = "GH" /\ m.type = "resync" ->
-              Deliver(c, m, node[H], << <<"HG", [type |-> "snap", n |-> node[H].tick, p |-> node[H].paused]>> >>, specReady)
+              Deliver(c, m, node[H], << <<"HG", [type |-> "snap", n |-> node[H].tick, p |-> node[H].paused, goes |-> node[H].goes]>> >>, specReady)
          \* OnlineSession.fromSpectator: 'resync' gets the world as it is now; 'watch' gets the running match.
          [] c = "SH" /\ m.type = "resync" ->
-              Deliver(c, m, node[H], << <<"HS", [type |-> "snap", n |-> node[H].tick, p |-> node[H].paused]>> >>, specReady)
+              Deliver(c, m, node[H], << <<"HS", [type |-> "snap", n |-> node[H].tick, p |-> node[H].paused, goes |-> node[H].goes]>> >>, specReady)
          [] c = "SH" /\ m.type = "watch" ->
-              /\ Deliver(c, m, node[H], << <<"HS", [type |-> "match", n |-> node[H].tick, p |-> node[H].paused]>> >>, TRUE)
+              /\ Deliver(c, m, node[H], << <<"HS", [type |-> "match", n |-> node[H].tick, p |-> node[H].paused, goes |-> node[H].goes]>> >>, TRUE)
          [] c = "HS" /\ m.type = "feed"   -> RecvFeed(m)
          [] c = "HS" /\ m.type = "match"  -> RecvMatch(m)
          [] c = "HG" /\ m.type = "match"  -> RecvBack(m)
@@ -484,7 +490,7 @@ Spec == Init /\ [][Next]_vars
 -----------------------------------------------------------------------------
 (* What must always hold *)
 
-(* Every browser plays the same two inputs at every tick, and is paused (or not) after it alike. *)
+(* Every browser plays the same two inputs at every tick, is paused (or not) after it alike, and has its world move in it or not. *)
 InputsAgree ==
   \A a, b \in Nodes, t \in TickRange :
     node[a].played[t] # <<>> /\ node[b].played[t] # <<>> => node[a].played[t] = node[b].played[t]

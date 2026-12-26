@@ -142,7 +142,7 @@ test('a guest ten seconds behind is left behind, told nothing more and not liste
   const back = sides[2] = new Lockstep({ world: fight(3), me: 2, delayTicks: 8, hashEvery: 60, send: sides[2].send });
   mail[2].length = 0;
   loadWorld(back.world, wire(saveWorld(host.world)));
-  back.startAt(host.tick, host.paused, host.pausedBy);
+  back.startAt(host.tick, host.paused, host.pausedBy, host.goesAt);
   host.rejoin(2);
   still.clear();
   const from = host.tick;
@@ -181,7 +181,7 @@ test('a spectator is fed the keys of all four', () => {
   const { host, held, play } = company(4);
   held[3] = keys({ thrust: true });
   const watcher = new Lockstep({ world: fight(4), me: SPECTATOR, delayTicks: 8, hashEvery: 60, send: () => assert.fail('it asked for something') });
-  watcher.startAt(0, false, -1);
+  watcher.startAt(0, false, -1, 0);
   host.onTick = (t, ...b) => watcher.receive({ type: 'feed', t, b });
   play(1);
   watcher.receive({ type: 'feed', t: host.tick, b: [0, 0, 0] }); // not whole ticks

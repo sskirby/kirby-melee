@@ -349,7 +349,7 @@ test('in a battle of a campaign only the ship that the player flies has a start 
 });
 
 test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
-  const p = await openGame(), { game: k } = p;
+  const p = await openGame({ countdown: true }), { game: k } = p;
   k.setMode('campaign');
   k.newCampaign(7);
   k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
@@ -399,8 +399,44 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'nor has a duel after it');
 });
 
+test('after a pause everything stands as in the pause while it counts down, sound too, and the start rings close in again', async () => {
+  const p = await openGame({ countdown: true }), { game: k } = p;
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
+  k.setRendering(true);
+  p.down('KeyW');
+  play(k, 360); // half of it counted down
+  const world = k.world!, { time } = world, ring = () => k.renderer.shipView(world.ships[0].id)!.highlight!.mesh;
+  assert.ok(time > 2 && world.ships[0].thrusting && !ring().visible);
+  let steps = 0, held = false;
+  k.sound.hold = (on) => { held = on; };
+  const rendered = k.renderer.render.bind(k.renderer);
+  k.renderer.render = (w, passed, ...rest) => { steps += passed; rendered(w, passed, ...rest); };
+  k.togglePause();
+  play(k, 30);
+  k.togglePause();
+  play(k, 48);
+  assert.equal(p.text('countdown'), '3');
+  assert.deepEqual([world.time, steps, held, ring().visible], [time, 0, true, true]);
+  near(ring().material.uniforms.uK.value as number, 0.5, 0.02);
+  play(k, 140);
+  assert.ok(world.time > time && steps > 0);
+  assert.deepEqual([held, ring().visible], [false, false]);
+  world.damageShip(world.ships[0], 999);
+  assert.equal(k.launchSpot(0), null, 'no numbers come out of a ship that is lost');
+
+  // Without a countdown the rings don't come again: the fight goes on at once.
+  k.config.campaign.countdown = 0;
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
+  play(k, 200);
+  k.togglePause();
+  play(k, 5);
+  k.togglePause();
+  play(k, 5);
+  assert.deepEqual([k.countdown, k.renderer.shipView(k.world!.ships[0].id)!.highlight!.mesh.visible], ['', false]);
+});
+
 test('the numbers of a countdown for two come out of both ships, while the start rings close in', async () => {
-  const p = await openGame(), { game: k } = p;
+  const p = await openGame({ countdown: true }), { game: k } = p;
   k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 5 });
   k.setRendering(true);
   play(k, 30);

@@ -74,6 +74,8 @@ export class Foresight {
   paused: boolean;
   /** Who paused it, or went on, last (Lockstep.pausedBy). */
   pausedBy: number;
+  /** From which tick on the world moves (Lockstep.goesAt). */
+  goesAt: number;
   /** The fight is over: the host has no more to say of it, and what the guess has is what happens. */
   private done = false;
   /** The truth's `loads` and its ships' fate when the guess was last made from it. */
@@ -89,6 +91,7 @@ export class Foresight {
     this.tick = lock.tick;
     this.paused = lock.paused;
     this.pausedBy = lock.pausedBy;
+    this.goesAt = lock.goesAt;
     this.loads = lock.world.loads;
     this.fates = this.fate();
     loadWorld(world, saveWorld(lock.world));
@@ -202,6 +205,7 @@ export class Foresight {
       } else {
         this.paused = lock.paused;
         this.pausedBy = lock.pausedBy;
+        this.goesAt = lock.goesAt;
         this.tick = Math.max(this.tick, lock.tick);
         for (const [t, keys] of this.keysTo(this.tick)) { this.play(t, keys); each(); }
       }
@@ -235,8 +239,8 @@ export class Foresight {
   private play(t: number, keys: number[]): void {
     this.guessed.set(t, together(keys));
     const flip = pauseFlip(keys, this.paused);
-    if (flip >= 0) { this.paused = !this.paused; this.pausedBy = flip; }
-    if (!this.paused) this.stepOn(keys.map(unpackInput));
+    if (flip >= 0) { this.paused = !this.paused; this.pausedBy = flip; if (!this.paused) this.goesAt = t + this.lock.countdown; }
+    if (!this.paused && t >= this.goesAt) this.stepOn(keys.map(unpackInput));
   }
 
   /** The guess goes on by a step. What happens in it is shown, unless it has been. */
@@ -295,7 +299,7 @@ export class Foresight {
     };
     if (leap) this.moved(goOn, () => GLIDE_LEAP);
     else goOn();
-    this.played = this.paused ? 0 : (this.tick - from) * world.dt;
+    this.played = this.paused ? 0 : Math.max(0, this.tick - Math.max(from, this.goesAt)) * world.dt;
     this.acc = leap ? 0 : Math.min(Math.max(0, this.acc - (this.tick - from) * world.dt), world.dt);
   }
 }
