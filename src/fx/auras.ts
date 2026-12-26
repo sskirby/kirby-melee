@@ -33,6 +33,8 @@ export const buffLook = (ab: BuffAbility): BuffLook | null =>
   ab.ramDamage ? 'ram' : ab.evadeChance ? 'holo' : ab.zeroVelocity ? 'halt' : (ab.thrustMultiplier ?? 1) > 1 || (ab.maxSpeedMultiplier ?? 1) > 1 ? 'burn' : null;
 export const spoolLook = (ab: TeleportAbility): 'fold' | 'jump' => (ab.destination === 'behindEnemy' ? 'fold' : 'jump');
 
+/** How far out a shield on one side of a hull is, where the ship's radius is 1. */
+const SIDE_SHIELD_OUT = 1.35;
 /** How strong a shield's bubble is round a cloaked ship, next to an uncloaked one. */
 const CLOAKED_SHIELD = 0.15;
 /** How strongly the bubble round the flagship flares when it is hit, next to another ship's: it is so big, and hit so often, that it would be a white disc. */
@@ -316,7 +318,9 @@ export class AbilityFx {
         continue;
       }
       if (e.type === 'deflect') {
-        const layer = this.auras.get(e.id)?.layers.get('shield');
+        const layers = this.auras.get(e.id)?.layers, plate = layers?.get('sideShield');
+        if (plate?.obj.visible) plate.mats[0].uniforms.uHit.value = 1;
+        const layer = layers?.get('shield');
         if (layer?.obj.visible) layer.mats[0].uniforms.uHit.value = world.ships.some((s) => s.id === e.id && s.flagship) ? HUGE_SHIELD_FLARE : 1;
       }
     }
@@ -686,6 +690,26 @@ export class AbilityFx {
       mat.uniforms.uAlpha.value = shieldLevel * (dying ? 0.35 : 1) * (e.cloak > 0 && !revealed ? CLOAKED_SHIELD : 1);
       shield.obj.scale.setScalar(0.7 + 0.3 * shieldLevel + 0.05 * mat.uniforms.uHit.value);
       shield.obj.rotation.z = -e.angle;
+    }
+
+    // A shield on one side: that part of the same bubble, fainter as it is used up.
+    const side = e.mode ? e.modeAb?.sideShield : undefined, holds = side && e.sideShield ? e.sideShield / Math.max(1, side.soaks) : 0;
+    const plate = this.lit(aura, 'sideShield', alive && holds > 0, dt, holds > 0 ? 18 : 8, () => {
+      const mat = shieldMaterial(e.modeAb!.color), arc = toRadians(side!.arc);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(SIDE_SHIELD_OUT, 40, 24, 0, arc), mat);
+      m.rotation.x = Math.PI / 2; // (its poles up and down, so that the part cut out goes round the ship)
+      const g = new THREE.Group();
+      g.add(m);
+      g.rotation.z = toRadians(side!.middle) + Math.PI - arc / 2;
+      model.root.add(g);
+      return { obj: g, mats: [mat] };
+    });
+    if (plate) {
+      const { uTime, uHit, uAlpha } = plate.mats[0].uniforms;
+      uTime.value = t;
+      uHit.value = drain(uHit.value, dt * 5);
+      if (holds > 0) uAlpha.value = plate.level * (0.7 + 1.5 * holds);
+      else uAlpha.value *= plate.level;
     }
 
     // Cloaked: only a faint heat-haze of the hull shows, stronger when moving.

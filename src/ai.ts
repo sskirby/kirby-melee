@@ -15,7 +15,7 @@ import { goesAllRound, proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
-import { foldSpot, isPowered } from './sim/abilities.ts';
+import { canRecall, foldSpot, isPowered } from './sim/abilities.ts';
 import { EMPTY_INPUT, isLoose, isOwn } from './sim/common.ts';
 import { arcGap, arcsOnTo, behindBody, lightPasses, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
@@ -24,7 +24,8 @@ import { shipsToCome } from './sim/gates.ts';
 import { hullReach, isBehindEscorts, isInNoseLine } from './sim/flagship.ts';
 import { isAimedAt, structures } from './sim/platforms.ts';
 import { wayOutOf } from './sim/way-out.ts';
-import { wallDist } from './sim/fields.ts';
+import { paceOf, wallDist } from './sim/fields.ts';
+import type { TearConfig } from './abilities/maneuver.ts';
 import { Ray } from './ray.ts';
 import { isGuarded } from './sim/damage.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
@@ -88,6 +89,9 @@ const NEAR_MISS_MARGIN = 12;
 const BURST_ENERGY = 0.25;
 /** ...and never owes more than this much of one, so that it is back before long, even after a shot that takes the whole battery (which then uses more than its share). */
 const MOST_OWED = 0.5;
+/** Fighters are called back when a missile or an enemy drone comes this near their mothership, and sent out again when none is within the second. */
+const GUARD_STARTS = 450;
+const GUARD_ENDS = 700;
 /** What it may use even then, to get away from the central body, its flares and jets, or an asteroid. Not against enemy fire: that it doesn't defend itself is part of being easy. */
 const ESCAPES: ReadonlySet<AbilityType | undefined> = new Set<AbilityType>(['shield', 'blink', 'teleport', 'rewind', 'buff', 'maneuver']);
 /** Fighting distance for a ship whose config doesn't give one. */
@@ -103,6 +107,9 @@ const REVERSE_SPEED = 0.6;
 const REVERSE_TOO_CLOSE = 0.6;
 /** ...or when falling toward the central body inside this share of the safe distance. */
 const REVERSE_FALL_SHARE = 0.8;
+/** A pilot turns back and leaves a tear when it is nearer to the enemy than this many times the tear's radius, and flies at it at this speed at least. */
+const TEAR_REACH = 4;
+const TEAR_CLOSING_SPEED = 60;
 /** Start holding an ability (web, tractor, held beam, light wall) with more energy than this, and then hold on until the battery is dry. */
 const HOLD_START_ENERGY = 4;
 /** Web an enemy only while its nose is turned this far from us: slowing one that faces us only steadies its aim. */
@@ -721,8 +728,9 @@ export class AIPilot {
     const { arena } = this.world, s = this.ship;
     let aimX = arena.dx(s, target), aimY = arena.dy(s, target);
     if (weapon?.type === 'projectile' && weapon.speed > 0) {
-      const rvx = target.vx - (weapon.inheritVelocity ? s.vx : 0);
-      const rvy = target.vy - (weapon.inheritVelocity ? s.vy : 0);
+      const pace = paceOf(this.world, target); // (it may be in a tear of ours)
+      const rvx = target.vx * pace - (weapon.inheritVelocity ? s.vx : 0);
+      const rvy = target.vy * pace - (weapon.inheritVelocity ? s.vy : 0);
       const flightTime = Math.min(hypot(aimX, aimY) / weapon.speed, weapon.lifetime);
       aimX += rvx * flightTime;
       aimY += rvy * flightTime;
@@ -833,11 +841,14 @@ export class AIPilot {
         return affordable && this.wantTeleport(ab, sit, other);
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
+        if (canRecall(this.world, s, ab)) return !!s.recalled !== this.wantGuard();
         if (ab.drone === 'limpet' && !!enemy && !this.roomForLimpet(ab, enemy)) return false;
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
         const want = enemy && !danger && distance < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * DOGFIGHT_RANGES ? 1 : 0;
+        // A side shield that is used up is whole again after a change there and back.
+        if (want && s.mode && ab.sideShield && !s.sideShield) return s.cd[slot] <= 0 && s.energy >= 2 * ab.energyCost + (other ? shotCost(other) : 0);
         return affordable && s.mode !== want;
       }
       case 'improbability':
@@ -853,7 +864,7 @@ export class AIPilot {
       case 'cloak':
         return s.cloak <= 0 && affordable && ((!!enemy && distance > CLOAK_DISTANCE) || (ab.beamsPass && this.beamOnMe()));
       case 'maneuver':
-        if (ab.velocity === 'reverse' && !ab.rotate) return affordable && this.wantReverse(sit);
+        if (ab.velocity === 'reverse' && !ab.rotate) return affordable && (this.wantReverse(sit) || (!!ab.tear && this.wantTear(ab.tear, sit)));
         return affordable && !!enemy && sit.aimedBeyond(FLIP_ANGLE) && distance < FLIP_DISTANCE;
       default:
         ab satisfies never; // every type has its case above, held ones included, or this doesn't type-check
@@ -1063,6 +1074,13 @@ export class AIPilot {
     if (!sit.enemy || sit.danger) return false;
     const fast = s.cfg.maxSpeed * REVERSE_SPEED;
     return sit.distance < sit.preferredRange * REVERSE_TOO_CLOSE && sit.closingSpeed > fast;
+  }
+
+  /** Is this the moment to turn back and leave a tear between us and the enemy, with none of ours round here yet? */
+  wantTear(tear: TearConfig, sit: Situation): boolean {
+    const w = this.world, s = this.ship;
+    if (!sit.enemy || sit.danger || sit.closingSpeed < TEAR_CLOSING_SPEED || sit.distance > tear.radius * TEAR_REACH) return false;
+    return !w.zones.some((z) => z.pace !== undefined && z.owner === s && w.arena.distance(z, s) < 2 * z.radius);
   }
 
   /**
@@ -1320,6 +1338,13 @@ export class AIPilot {
     for (const p of w.projectiles) if (isLoose(p) && p.owner.side !== s.side && w.arena.distance(s, p) < radius && !(unshielded && this.shieldStops(p))) threats++;
     for (const d of w.drones) if (d.owner.side !== s.side && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
     return threats;
+  }
+
+  /** Should our fighters be home to guard us? While missiles or drones are coming for us, and until those are well gone. */
+  wantGuard(): boolean {
+    const w = this.world, s = this.ship, reach = s.recalled ? GUARD_ENDS : GUARD_STARTS;
+    return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && (p.shootable || p.stoppedByShots) && w.arena.distance(s, p) < reach)
+      || w.drones.some((d) => d.alive && d.owner.side !== s.side && !d.returning && d.type !== 'decoy' && w.arena.distance(s, d) < reach);
   }
 
   /** Is a beam of any enemy we can see bearing on us, in range and able to fire? */

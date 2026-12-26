@@ -1,6 +1,6 @@
 // Hurting things: crew loss, shields and evasion, asteroids breaking up (where new ones come from is in asteroids.ts).
 
-import { FULL_TURN, radians } from '../angles.ts';
+import { FULL_TURN, normAngle, radians, times, toRadians, within } from '../angles.ts';
 import { spreadChains } from './projectiles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
@@ -53,11 +53,19 @@ export function damage(world: World, t: Target, amount: number, x?: number, y?: 
 /**
  * `crash`: set when the damage is from flying into something, so a fatal crash can be roasted.
  * `by`: the weapon, so the hit sounds like it.
+ * `aboard`: it is done from inside, past any shield on the hull's side.
  */
-export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null, by?: HitBy): void {
+export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null, by?: HitBy, aboard = false): void {
   if (!s.alive || amount <= 0) return;
   if (world.held && s.side === world.tasked) return; // (it has done what it came for: nothing takes that away in the fight's last moments)
   if (isGuarded(s)) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
+  if (!aboard && sideShieldStops(world, s, x, y)) {
+    const soaked = Math.min(s.sideShield!, Math.round(amount));
+    s.sideShield! -= soaked;
+    amount -= soaked;
+    world.emit({ type: 'deflect', id: s.id, x, y, by });
+    if (Math.round(amount) <= 0) return;
+  }
   s.crew = Math.max(0, s.crew - Math.round(amount));
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });
   if (s.cloak > 0) decloak(world, s);
@@ -70,6 +78,13 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
 
 /** Whether a ship's shield or invulnerability stops whatever hits it. */
 export const isGuarded = (s: Ship): boolean => s.shield > 0 || s.invuln > 0 || s.arriving > 0;
+
+/** Is the shield on this ship's side between it and what hits it at (x, y)? What has no place of its own on the hull, such as a blast or a crash, gets round it. */
+export function sideShieldStops(world: World, s: Ship, x: number, y: number): boolean {
+  const has = s.mode && s.sideShield ? s.modeAb?.sideShield : undefined;
+  if (!has || (x === s.x && y === s.y)) return false;
+  return within(normAngle(world.arena.bearing(s, { x, y }) - s.angle - toRadians(has.middle)), toRadians(times(has.arc, 0.5)));
+}
 
 /** Every ship has done this part of its turn: do what waited for that (afterTurns), and then what waited for that in turn. */
 export function settle(world: World, turns: Turns): void {

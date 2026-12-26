@@ -203,6 +203,10 @@ export interface Ship extends Body {
   /** Transforming ships: 0 = first mode, 1 = the other. */
   mode: number;
   modeAb?: TransformAbility;
+  /** How much more damage its side shield soaks up. Only on a ship that has changed to a mode with one. */
+  sideShield?: number;
+  /** Are its fighters called back to guard it? Only on a ship that has done so. */
+  recalled?: boolean;
   /** A shot being charged while its key is held. */
   holdCharge: { ab: ProjectileAbility; slot: Slot; t: number } | null;
   /** Where the light wall being laid got to. */
@@ -369,7 +373,7 @@ export interface Well extends Moving {
 export interface Zone extends Moving {
   id: number;
   kind: 'zone';
-  look: 'storm' | 'flak' | 'fire';
+  look: 'storm' | 'flak' | 'fire' | 'tear';
   owner: Ship;
   radius: number;
   dps: number;
@@ -381,6 +385,8 @@ export interface Zone extends Moving {
   duration: number;
   /** Damage owed to each target, by id, paid in whole crew. */
   acc: Record<number, number>;
+  /** A tear in spacetime: enemy ships, shots and drones whose middle is in it move at this share of their speed. */
+  pace?: number;
   /** Ids of the things the field has already hit once (with `damage`). */
   hit: Record<number, boolean>;
   color: Color;

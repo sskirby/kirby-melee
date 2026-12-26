@@ -1,13 +1,18 @@
 // Ships that switch between two modes.
 
+import type { Degrees } from '../angles.ts';
 import { defineAbility, MULTIPLIER_FIELDS } from './kind.ts';
-import type { AbilityBase, NonNegative } from '../types.ts';
+import type { AbilityBase, Count, NonNegative } from '../types.ts';
 import type { StatMultipliers } from './buff.ts';
+
+/** A shield on one side of the hull in the second mode: `middle` is where its middle is, counterclockwise from the nose, and `arc` how far it goes round. */
+export interface SideShieldConfig { soaks: Count; middle: Degrees; arc: Degrees }
 
 export interface TransformAbility extends AbilityBase, StatMultipliers {
   type: 'transform';
   modes: [string, string];
   damageMultiplier: NonNegative;
+  sideShield?: SideShieldConfig;
 }
 
 export const transform = defineAbility<TransformAbility>({
@@ -20,5 +25,9 @@ export const transform = defineAbility<TransformAbility>({
     maxSpeedMultiplier: MULTIPLIER_FIELDS.maxSpeedMultiplier,
     damageMultiplier: MULTIPLIER_FIELDS.damageMultiplier,
     modes: { doc: 'The names of the two modes: [first, second].', card: (m) => [['Modes', m.join(' / ')]] },
+    sideShield: {
+      doc: 'A shield on one side of the ship in the second mode: { soaks, middle, arc }. It soaks up that much damage from what hits it there, and is whole again each time the ship changes to that mode. `middle` and `arc` are in degrees: where its middle is, counterclockwise from the nose, and how far round the ship it goes. Blasts, fire and crashes get round it. Leave out for none.',
+      card: (p) => (p ? [['Side shield soaks', p.soaks]] : []),
+    },
   },
 });

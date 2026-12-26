@@ -8,7 +8,12 @@ import { spawnProjectile } from '../src/sim/projectiles.ts';
 import { ability, readJson, shipById } from './helpers.ts';
 import { byId, duel, run, weightless, withAbility } from './arena.ts';
 import { World } from '../src/sim.ts';
-import type { Projectile, Ship } from '../src/entities.ts';
+import { isPowered, useAbility } from '../src/sim/abilities.ts';
+import { fireBeam } from '../src/sim/beams.ts';
+import { damageShip } from '../src/sim/damage.ts';
+import { paceOf } from '../src/sim/fields.ts';
+import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
+import type { Drone, Projectile, Ship } from '../src/entities.ts';
 
 const { campaign: { signatures }, ships } = await loadConfig(readJson);
 /** This ship with its signature. */
@@ -253,6 +258,189 @@ test('the computer does not count on a friend in Deep cloak to stop a beam', () 
     return !new AIPilot(w, w.ships[1]).beamOnMe();
   });
   assert.deepEqual(covered, [true, false]);
+});
+
+/** What a bolt of the enemy's that comes in from this many degrees off the nose takes from a Kestrel changed to Guardian mode, bolt after bolt. */
+const bolts = (aCfg: ReturnType<typeof signed>, from: number, damage: number[], between: (s: Ship) => void = () => {}) => {
+  const { w, s, t } = duel('variable_kestrel', 'dominion_wedge', { aCfg, rules: weightless });
+  t.x = 900; s.angle = 1 as Ship['angle'];
+  useAbility(w, s, 'secondary');
+  return damage.map((amount) => {
+    const crew = s.crew, a = s.angle + (from * Math.PI) / 180;
+    shot(w, t, 'primary', { x: s.x + Math.cos(a) * 45, y: s.y + Math.sin(a) * 45, vx: -Math.cos(a) * 400, vy: -Math.sin(a) * 400, damage: amount });
+    run(w, 0.15);
+    between(s);
+    return crew - s.crew;
+  });
+};
+
+test('Guardian shield: it soaks up 3 damage from the front and the left, lets the rest through, and covers no other side', () => {
+  const [plain, shielded] = both('variable_kestrel', (cfg) => [60, -20, 140, -40, 160].map((from) => bolts(cfg, from, [2, 2, 2])));
+  assert.deepEqual(plain, Array(5).fill([2, 2, 2]));
+  assert.deepEqual(shielded, [[0, 1, 2], [0, 1, 2], [0, 1, 2], [2, 2, 2], [2, 2, 2]]);
+});
+
+test('Guardian shield: it is whole again after a change to Fighter and back, and gone in Fighter mode', () => {
+  const { w, s } = duel('variable_kestrel', 'dominion_wedge', { aCfg: signed('variable_kestrel'), rules: weightless });
+  const hit = () => { const crew = s.crew; damageShip(w, s, 2, s.x, s.y + 10); return crew - s.crew; };
+  const change = () => { s.cd.secondary = 0; s.energy = 20; useAbility(w, s, 'secondary'); };
+  s.angle = 0 as Ship['angle'];
+  const taken = [hit()];
+  change(); taken.push(hit(), hit());
+  change(); taken.push(hit());
+  change(); taken.push(hit(), hit());
+  assert.deepEqual(taken, [2, 0, 1, 2, 0, 1]);
+});
+
+test('Guardian shield: blasts and boarders get past it, and a siphon takes nothing through it', () => {
+  const { w, s, t } = duel('variable_kestrel', 'mire_leech', { aCfg: signed('variable_kestrel'), rules: weightless });
+  s.angle = 0 as Ship['angle'];
+  useAbility(w, s, 'secondary');
+  damageShip(w, s, 2);
+  damageShip(w, s, 1, s.x, s.y + 10, null, undefined, true);
+  assert.deepEqual([s.crew, s.sideShield], [s.cfg.crew - 3, 3]);
+  Object.assign(t, { x: s.x, y: s.y + 60, angle: -Math.PI / 2, crew: 5 });
+  const crew = s.crew;
+  fireBeam(w, t, ability(t.cfg, 'primary', 'beam'), t.angle);
+  assert.deepEqual([s.crew, t.crew, s.sideShield! < 3], [crew, 5, true]);
+});
+
+test('the computer changes there and back for a new side shield, if it has the energy', () => {
+  const flips = (sideShield: number, energy: number) => {
+    const { w, s, t } = duel('variable_kestrel', 'dominion_wedge', { aCfg: signed('variable_kestrel'), rules: weightless });
+    t.x = 200;
+    useAbility(w, s, 'secondary');
+    s.cd.secondary = 0; s.sideShield = sideShield; s.energy = energy;
+    return new AIPilot(w, s).update().secondary;
+  };
+  assert.deepEqual([flips(0, 20), flips(1, 20), flips(0, 8)], [true, false, false]);
+});
+
+/** A Brawler with its signature that has just pivoted where it is, and an enemy far away. */
+const torn = () => {
+  const at = duel('starwing_brawler', 'talon_interceptor', { aCfg: signed('starwing_brawler'), rules: weightless });
+  at.t.y = 1500;
+  useAbility(at.w, at.s, 'secondary');
+  return at;
+};
+
+test('Tears: a pivot leaves a tear in which enemy ships, shots and drones move at 0.35 of their speed, and its own side at full speed', () => {
+  const { w, s, t } = torn(), at = { x: s.x, y: s.y };
+  s.y = -500;
+  assert.equal(w.zones.length, 1);
+  const theirs = shot(w, t, 'primary', { ...at, vx: 200, vy: 0 }), ours = shot(w, s, 'primary', { ...at, x: at.x + 1, vx: 0, vy: 200 });
+  Object.assign(t, { ...at, x: at.x - 30, vx: 0, vy: 100 });
+  run(w, 0.2);
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 2, `${a} is not ${b}`);
+  near(theirs.x - at.x, 200 * 0.2 * 0.35);
+  near(ours.y - at.y, 200 * 0.2);
+  near(t.y - at.y, 100 * 0.2 * 0.35);
+  assert.deepEqual([theirs.vx, t.vy], [200, 100]); // (they are as fast as before once they are out)
+  const drone = { kind: 'drone', owner: t, ...at, vx: 100, vy: 0 };
+  assert.deepEqual([paceOf(w, drone as unknown as Drone), paceOf(w, { ...drone, owner: s } as unknown as Drone), paceOf(w, { ...drone, x: at.x + 111 } as unknown as Drone)], [0.35, 1, 1]);
+});
+
+test('Tears: with three open the oldest closes as another opens, and each lasts 8 seconds', () => {
+  const { w, s } = torn();
+  const ids = () => w.zones.map((z) => z.id), first = ids()[0];
+  for (let i = 0; i < 3; i++) { run(w, 0.5); s.cd.secondary = 0; s.energy = 18; useAbility(w, s, 'secondary'); }
+  run(w, 0.5);
+  assert.deepEqual([ids().length, ids().includes(first)], [3, false]);
+  run(w, 8);
+  assert.deepEqual(ids(), []);
+});
+
+test('Tears: the computer leaves one as it flies at a near enemy, and not another in the same place', () => {
+  const pivots = (closing: number, tear: boolean) => {
+    const { w, s, t } = tear ? torn() : duel('starwing_brawler', 'talon_interceptor', { aCfg: signed('starwing_brawler'), rules: weightless });
+    Object.assign(t, { x: s.x + 380, y: s.y, vx: 0, vy: 0 });
+    s.vx = closing;
+    s.cd.secondary = 0; s.energy = 18;
+    return new AIPilot(w, s).update().secondary;
+  };
+  assert.deepEqual([pivots(100, false), pivots(0, false), pivots(100, true)], [true, false, false]);
+});
+
+/** A Bastion that has all its fighters out. */
+const launched = (aCfg = signed('bastion_carrier'), foe = 'talon_interceptor') => {
+  const at = duel('bastion_carrier', foe, { aCfg, rules: weightless });
+  at.t.y = 1600;
+  for (let i = 0; i < 2; i++) { at.s.cd.secondary = 0; at.s.energy = 36; useAbility(at.w, at.s, 'secondary'); }
+  at.s.cd.secondary = 0;
+  return at;
+};
+
+test('Fighter screen: with all its fighters out the launch key calls them back and sends them out again, for no energy', () => {
+  const told = both('bastion_carrier', (cfg) => {
+    const { w, s } = launched(cfg), energy = s.energy = 5;
+    const press = (pressed: boolean) => { useAbility(w, s, 'secondary', pressed); return !!s.recalled; };
+    return [press(false), press(true), press(false), press(true), w.drones.length === 4 && s.energy === energy, isPowered(w, s, 'secondary')];
+  });
+  assert.deepEqual(told, [[false, false, false, false, true, false], [false, true, true, false, true, true]]);
+});
+
+test('Fighter screen: with some of them lost the key launches more, with too little crew left it calls them back, and new ones go for the enemy', () => {
+  const { w, s } = launched();
+  s.recalled = true;
+  w.drones.splice(0, 2);
+  s.energy = 36;
+  useAbility(w, s, 'secondary');
+  assert.deepEqual([w.drones.length, s.recalled], [4, true]);
+  w.drones.splice(0, 2);
+  s.crew = 4; s.cd.secondary = 0;
+  useAbility(w, s, 'secondary');
+  assert.deepEqual([w.drones.length, s.recalled], [2, false]);
+  s.recalled = true; s.crew = 30; s.energy = 36; w.drones.length = 0;
+  useAbility(w, s, 'secondary');
+  assert.deepEqual([w.drones.length, s.recalled], [2, false]);
+});
+
+test('Fighter screen: fighters called back stay with their ship and shoot down missiles that come for it', () => {
+  const guarded = [false, true].map((recalled) => {
+    const { w, s, t } = launched();
+    s.recalled = recalled;
+    let hits = 0;
+    run(w, 3);
+    const away = Math.max(...w.drones.map((d) => w.arena.distance(s, d)));
+    for (let i = 0; i < 6; i++) {
+      const p = shot(w, t, 'secondary', { x: s.x + 600, y: s.y, vx: -300, vy: 0 });
+      const crew = s.crew;
+      run(w, 2);
+      if (s.crew < crew) hits++;
+      p.alive = false;
+    }
+    return { near: away < 300, hits };
+  });
+  assert.equal(guarded[1].near, true);
+  assert.equal(guarded[0].near, false);
+  assert.ok(guarded[1].hits < guarded[0].hits, JSON.stringify(guarded));
+});
+
+test('Fighter screen: the computer calls them back for a missile, and sends them out once it is gone', () => {
+  const { w, s, t } = launched();
+  const pressed = () => new AIPilot(w, s).update().secondary;
+  assert.equal(pressed(), false);
+  const p = shot(w, t, 'secondary', { x: s.x + 400, y: s.y, vx: -300, vy: 0 });
+  assert.equal(pressed(), true);
+  s.recalled = true;
+  assert.equal(pressed(), false);
+  p.x = s.x + 600;
+  assert.equal(pressed(), false);
+  p.x = s.x + 800;
+  assert.equal(pressed(), true);
+});
+
+test('what these leave on a ship or in the world comes along in a snapshot and counts in its fingerprint', () => {
+  const { w, s } = torn();
+  s.sideShield = 2; s.recalled = true;
+  const other = duel('starwing_brawler', 'talon_interceptor', { aCfg: signed('starwing_brawler'), rules: weightless }).w;
+  loadWorld(other, JSON.parse(JSON.stringify(saveWorld(w))));
+  assert.deepEqual([other.ships[0].sideShield, other.ships[0].recalled, other.zones[0].pace], [2, true, 0.35]);
+  const hash = hashWorld(w);
+  s.sideShield = 1;
+  assert.notEqual(hashWorld(w), hash);
+  s.sideShield = 2; s.recalled = false;
+  assert.notEqual(hashWorld(w), hash);
 });
 
 test('a setting of these that is left out changes nothing', () => {
