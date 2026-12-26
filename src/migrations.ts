@@ -747,7 +747,11 @@ const MIRE_MINES: Json = {
 
 const SLOTS = ['primary', 'secondary'] as const;
 /** What migration 35 makes of a shield on one side: one on each, that together go as far round. */
-const bothSides = (shield: Json): Json => (isObj(shield) && 'middle' in shield ? { soaks: shield.soaks, arc: typeof shield.arc === 'number' && !(shield.middle === 60 && shield.arc === 180) /* (as the game had it) */ ? Math.min(180, Math.max(1, shield.arc / 2)) : 120 } : shield);
+const bothSides = (shield: Json): Json => {
+  if (!isObj(shield) || !('middle' in shield)) return shield;
+  const shipped = typeof shield.arc !== 'number' || (shield.middle === 60 && shield.arc === 180); // (as the game had it)
+  return { soaks: shield.soaks, arc: shipped ? 120 : Math.min(180, Math.max(1, shield.arc / 2)) };
+};
 /** What two signatures were called until migration 35, and what they are now. */
 const RENAMED: Record<string, { from: string; name: string; description: string }> = {
   ravager_hulk: { from: 'Jammed helm', name: 'Kidnappers', description: 'Boarders carry off the crew they take, who join yours when the drones dock. Those on a drone that is shot down are lost' },
