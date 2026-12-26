@@ -258,8 +258,10 @@ const rows: Row[] = [
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when the enemy is close', press: enemyAt(200), leave: enemyAt(500) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a homing shot hunts it', press: both(enemyAt(700), shotAt(300, { homing: { turnRate: degrees(90), acceleration: 0, maxSpeed: 400 } })), leave: both(enemyAt(700), shotAt(300)) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a mine drifts after it', press: both(enemyAt(700), mineAt(400)), leave: enemyAt(700) },
-  ...(['boarder', 'leech'] as const).map((type): Row => (
-    { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: `launches a decoy against a fighter, not a ${type}, which no decoy draws off`, press: both(enemyAt(700), droneAt(300, 'fighter')), leave: both(enemyAt(700), droneAt(300, type)) })),
+  ...(['fighter', 'swarmer', 'boarder'] as const).map((type): Row => (
+    { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: `launches a decoy against a ${type}, not a leech, which isn't worth one`, press: both(enemyAt(700), droneAt(300, type)), leave: both(enemyAt(700), droneAt(300, 'leech')) })),
+  { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy because of the enemy\'s', press: both(enemyAt(700), droneAt(400, 'fighter')), leave: both(enemyAt(700), droneAt(400, 'decoy')) },
+  { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy against a boarder that is on it already', press: both(enemyAt(700), droneAt(300, 'boarder')), leave: both(enemyAt(700), droneAt(300, 'boarder'), ({ w, s }) => { Object.assign(w.drones[0], { attached: s, offX: 0, offY: 0 }); }) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy against a fighter on its way home', press: both(enemyAt(700), droneAt(300, 'fighter')), leave: both(enemyAt(700), droneAt(300, 'fighter', true)) },
   ...['bastion_carrier', 'hive_kraken', 'ravager_hulk', 'shard_lattice'].map((ship): Row => (
     { ship, slot: 'secondary', type: 'summon', decision: 'launches its drones at an enemy they can reach', press: enemyAt(800), leave: enemyAt(1100) })),
@@ -294,6 +296,7 @@ const rows: Row[] = [
   { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: both(falling(90), energy(6)), leave: enemyAt(400) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes to Guardian up close', press: enemyAt(300), leave: enemyAt(900) },
   { ship: withAbility('variable_kestrel', 'secondary', { thrustMultiplier: 1, maxSpeedMultiplier: 1 }), slot: 'secondary', type: 'transform', decision: 'changes for good to a Guardian that is as fast', press: enemyAt(900), leave: both(enemyAt(900), asGuardian) },
+  { ship: withAbility('variable_kestrel', 'secondary', { thrustMultiplier: 1, maxSpeedMultiplier: 1, turnMultiplier: 0.4 }), slot: 'secondary', type: 'transform', decision: 'changes back from one that is as fast but turns badly', press: both(enemyAt(900), asGuardian), leave: both(enemyAt(300), asGuardian) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes shape on just enough energy for it', press: both(enemyAt(300), energy(3)), leave: both(enemyAt(300), energy(2)) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes back to Fighter to cover distance', press: both(enemyAt(900), asGuardian), leave: both(enemyAt(300), asGuardian) },
   { ship: 'kharr_raptor', slot: 'secondary', type: 'cloak', decision: 'cloaks while the enemy is still far off', press: enemyAt(500), leave: enemyAt(300) },

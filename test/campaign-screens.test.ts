@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
 import { frameTime, headingTo, hexAt, mapSize, placeOf } from '../src/campaign-map.ts';
-import { factOf, guardsOf, outcomeText, placesWithFact } from '../src/campaign-words.ts';
+import { factOf, guardsOf, optionText, outcomeText, placesWithFact } from '../src/campaign-words.ts';
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
-import type { Config } from '../src/types.ts';
+import type { CampaignOption, Config } from '../src/types.ts';
 import type { NetLink } from '../src/net.ts';
 import type { Campaign, Place } from '../src/campaign.ts';
 
@@ -706,6 +706,17 @@ test('the battle of a quest is flown from the map, and losing it is told', async
   assert.match(p.text('over'), /Borrowed wings: The Mire Leech is gone\./);
 });
 
+test('a quest whose battle nobody comes home from has failed, and the ark falls back', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call'), ships = c.state.fleet.length;
+  call.quest = { id: 'borrowed-wings', ship: 'mire_leech' };
+  p.press('Space');
+  p.press('Space');
+  p.game.startsIn = 0;
+  p.destroy(...p.game.world!.ships.keys());
+  assert.equal(c.state.fleet.length, ships, 'the fleet was not in it');
+  assert.match(p.text('over'), /^Nobody is left ?The ark falls back\./);
+});
+
 test('a quest\'s hex says who is there now, and that a battle takes ships', async () => {
   const { p, c } = await campaign(), patrol = arkAt(p, c, 'patrol');
   const quest = { id: 'old-friends', ship: 'mire_leech', step: 1, at: { row: patrol.row, col: patrol.col }, until: 9, guards: ['iron_swarm'] };
@@ -1196,4 +1207,90 @@ test('a ship that comes in for one that is lost has won the battle too', async (
   p.destroy(...sides.flatMap((side, i) => (side ? [i] : [])));
   p.tick(300);
   assert.deepEqual(p.game.campaign!.state.fleet.map((s) => s.wins), [1, 1, 1, undefined]);
+});
+
+/** A campaign that has every rare place there is. */
+const withRare = () => campaign({ tweaks: { 'config/campaign.json': { map: { rare: 99 } } } });
+
+test('a refugee fleet: who they are, what each choice brings, and an ark that is slow for a while', async () => {
+  const { p, c } = await withRare(), { crew } = c.state;
+  const fleet = c.state.places.find((x) => c.kindOf(x).look === 'refugees')!;
+  c.uncover(fleet);
+  p.game.pointAt(fleet);
+  assert.match(p.text('map-panel'), /with all their lights on\. Who are they\?/);
+  assert.doesNotMatch(p.text('hex-info'), /40 crew/, 'what they bring is not told from afar');
+  arkAt(p, c, 'refugees');
+  assert.match(p.text('hex-info'), /Take them in ?40 crew, but the ark goes only 1 hex a turn for 3 turns ?Wish them luck ?a look at everything within 3 hexes/);
+  p.press('Space');
+  assert.equal(c.state.crew, crew + 40);
+  assert.equal(p.text('map-news'), 'You got 40 crew. The ark goes only 1 hex a turn for 3 turns.');
+  p.press('Enter');
+  const { row, col } = c.state.ark, far = hexesOf(c.rules.map).find((h) => h.row === row && Math.abs(h.col - col) === 2)!;
+  p.game.pointAt(far);
+  assert.match(p.text('map-panel'), /Too far for this turn: the ark can go 1 more hex\. It is slowed down for this turn and 2 more\./);
+  c.state.slowed!.until = c.state.turn;
+  p.game.render();
+  assert.match(p.text('map-panel'), /It is slowed down for this turn\./);
+});
+
+test('a listening post: a duel for it, all around it on the map, and signals of whoever goes about', async () => {
+  const { p, c } = await withRare();
+  const post = arkAt(p, c, 'listeningPost');
+  assert.match(p.text('hex-info'), /Take the post ?a look at everything within 3 hexes, 1 ship to beat ?A duel ?Only the first ship of your fleet flies\. ?Once it is yours ?it hears every ship of the Dominion on the move/);
+  p.press('Space');
+  assert.deepEqual([c.battle!.teamFleets[0].length, p.game.setup!.help], [1, undefined]);
+  p.game.startsIn = 0;
+  lose(p, 1);
+  assert.match(p.text('battle-news'), /What lies around here is on the map now\./);
+  assert.ok(post.held);
+  assert.equal(c.state.fleet.length, 3);
+  p.press('Enter');
+  p.game.mapCursor = null;
+  p.game.render();
+  assert.match(p.text('hex-info'), /The Big Ear|Whisper Rock/);
+  assert.match(p.text('hex-info'), /Yours\. ?It hears ?every ship of the Dominion on the move: a \? on the map\./);
+  // Raiders took it back: against more than one there is no duel.
+  Object.assign(post, { held: false, guards: [['iron_swarm', 'iron_swarm']] });
+  p.game.render();
+  assert.doesNotMatch(p.text('hex-info'), /A duel/);
+});
+
+test('a duel for a place that neither ship comes home from has still won it, and says so', async () => {
+  const { p, c } = await withRare(), post = arkAt(p, c, 'listeningPost');
+  p.press('Space');
+  p.game.startsIn = 0;
+  p.destroy(0, 1);
+  assert.ok(post.held);
+  assert.match(p.text('over'), /^Neither came home ?2 ships left\./);
+});
+
+test('a beast\'s nest: one beast for two things to fight it for, and its strength is told from afar', async () => {
+  const { p, c } = await withRare(), nest = c.state.places.find((x) => c.kindOf(x).look === 'nest')!;
+  c.uncover(nest);
+  p.game.pointAt(nest);
+  assert.deepEqual([guardsOf(c, nest), factOf(c, nest)!.text], [['hive_kraken'], '1 ship']);
+  assert.match(p.text('hex-info'), /Its crew ?2 times as many as usual/);
+  assert.doesNotMatch(p.text('hex-info'), /metal|blueprint/);
+  arkAt(p, c, 'nest');
+  assert.match(p.text('hex-info'), /Fight it for the wrecks ?50 metal, 1 ship to beat ?Fight it for an egg ?1 blueprint, 1 ship to beat/);
+  p.game.onMap((x) => x.act(1));
+  const beast = p.game.world!.ships.findIndex((s) => s.cfg.id === 'hive_kraken');
+  assert.equal(p.game.world!.ships[beast].crew, 2 * p.game.shipById('hive_kraken')!.crew);
+  p.game.startsIn = 0;
+  lose(p, beast);
+  assert.match(p.text('battle-news'), /You can now build the Hive Kraken\./);
+  assert.ok(!c.state.places.includes(nest));
+});
+
+test('what an option at a place says about slowing the ark, uncovering the map and who might be there', async () => {
+  const { p, c } = await withRare(), place = c.state.places.find((x) => c.kindOf(x).look === 'refugees')!, kind = c.kindOf(place), [, base] = c.kindOf(c.state.places.find((x) => c.kindOf(x).look === 'nest')!).options;
+  const says = (...options: CampaignOption[]) => { kind.options = options; place.guards = options.map((o) => (o.guards ? ['iron_swarm'] : [])); return options.map((o, i) => optionText(c, place, o, i)); };
+  assert.deepEqual(says({ name: '', slows: { moves: 0, turns: 2 } }, { name: '', slows: { moves: 9, turns: 2 } }), ['but the ark goes nowhere for 2 turns', '']);
+  const { same: _, ...guards } = base.guards!, convoy = { transports: 3 };
+  assert.deepEqual(says({ name: '', guards: { ...guards, convoy }, gives: { crew: 5 }, uncovers: 2 }), ['5 crew for each of the 3 transports that you stop and a look at everything within 2 hexes, escorted by 1 ship']);
+  // An ambush is as uncertain for an option with the same guards, and no fact gives it away.
+  assert.deepEqual(says({ name: '', guards: { ...guards, chance: 0.5, duel: true, platforms: 2 } }, { name: '', guards: { ...guards, same: true } }), ['perhaps an ambush', 'perhaps an ambush']);
+  c.uncover(place);
+  p.game.pointAt(place);
+  assert.doesNotMatch(p.text('hex-info'), /duel|Its crew|Defenses/);
 });

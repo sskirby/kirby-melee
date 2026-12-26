@@ -83,9 +83,10 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
   const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams, gauntlet, campaign };
   problems.push(...tooManyShots(index.ships, config.ships));
   refuse();
-  // (One for a ship that isn't in the list is no use, and nothing to point out: a mod may have a few ships only.)
+  // (One for a ship that isn't in the list is no use, and nothing to point out, unless it looks mistyped: a mod may have a few ships only.)
   config.campaign = { ...campaign, signatures: campaign.signatures.filter((s, i) => {
-    const ship = config.ships.find(({ id }) => id === s.ship), wrong = ship ? wrongSignature(campaign, i, ship) : [];
+    const ship = config.ships.find(({ id }) => id === s.ship), meant = ship ? '' : suggest(s.ship, config.ships.map(({ id }) => id));
+    const wrong = ship ? wrongSignature(campaign, i, ship) : meant ? [{ where: `config/campaign.json: signatures[${i}].ship`, message: `is "${s.ship}", which is not a ship in the ship list${meant}`, harmless: true }] : [];
     problems.push(...wrong);
     return !!ship && !wrong.length;
   }) };
@@ -161,7 +162,7 @@ function wrongSignature({ signatures }: Config['campaign'], i: number, ship: Shi
   const say = (where: string, message: string): Problem[] => [{ where: `${file}: ${where}`, message, harmless: true }];
   if (first < i) return say(`${at}.ship`, `is the same as signatures[${first}].ship, and a ship has only one`);
   const other = SLOTS.find((slot) => change[slot] && change[slot].type !== ship[slot]?.type);
-  if (other) return say(at, `is made for a ${change[other]!.type}, and the ship's ${other} is a ${ship[other]?.type ?? 'missing'}, so there is none for it`);
+  if (other) return say(at, `is for an ability of the type "${change[other]!.type}", and the ship ${ship[other] ? `has a ${other} of the type "${ship[other].type}"` : `has no ${other}`}, so there is none for it`);
   const changed = withChange(ship, change), fine = (s: ShipConfig) => new Set([...checkFile('ship', s, id), ...tooManyShots([id], [s])].map(problemText)), before = fine(ship);
   const [wrong] = [...fine(changed)].filter((text) => !before.has(text));
   return wrong ? say(at, `doesn't go with the ship's abilities, so there is none for it: ${wrong}`) : [];
@@ -231,6 +232,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ? [{ where: `config/campaign.json: terrain[${i}].id`, message: `is the same as terrain[${lies.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
   campaign.places.forEach((p, i) => p.options.forEach(({ guards }, k) => {
     if (guards?.convoy && guards.holdOut) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.holdOut`, message: 'does nothing with a convoy, which is what the battle is about', harmless: true });
+    if (guards?.same && !p.options[k - 1]?.guards) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.same`, message: 'does nothing, as there is no option with guards before it', harmless: true });
   }));
   campaign.terrain.forEach((t, i) => {
     if (t.drifts && isSolid(t)) problems.push({ where: `config/campaign.json: terrain[${i}].drifts`, message: 'does nothing with blocks or leads: only what the ark can be in drifts', harmless: true });
@@ -257,7 +259,8 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     });
   });
   const { ark, start, dominion, flagship } = campaign;
-  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship]];
+  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship],
+    ...campaign.places.flatMap(({ options }, i) => options.flatMap(({ guards }, k) => (guards?.from ?? []).map((id, n) => [`places[${i}].options[${k}].guards.from[${n}]`, id])))];
   for (const [where, id] of named) {
     if (!ships.some((s) => s.id === id)) problems.push({ where: `config/campaign.json: ${where}`, message: `is "${id}", which is not a ship in the ship list`, harmless: true });
   }

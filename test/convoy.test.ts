@@ -18,8 +18,8 @@ import { arcsOnTo } from '../src/sim/beams.ts';
 import { damageShip, together } from '../src/sim/damage.ts';
 import { structures } from '../src/sim/platforms.ts';
 import { goOff } from '../src/sim/projectiles.ts';
-import type { CampaignConfig } from '../src/types.ts';
-import { byId, calm, run, weightless } from './arena.ts';
+import type { CampaignConfig, ShipConfig } from '../src/types.ts';
+import { byId, calm, run, weightless, withAbility } from './arena.ts';
 import { openGame } from './bare-game.ts';
 import { flyBattle } from './campaign-player.ts';
 import { ability, readJson } from './helpers.ts';
@@ -170,8 +170,8 @@ test('a saved world counts the convoy, and must have its lists', () => {
 });
 
 /** One of each ability that asks for a ship: this pilot of it, close to a transport, with the escort far off or close by. */
-function besideTransport(id: string, foeNear: boolean): { w: World; me: World['ships'][0]; pilot: AIPilot } {
-  const w = battle(1, { ours: [byId(id), B], spec: { ...spec, speed: 1, hp: 1e6 } });
+function besideTransport(ship: string | ShipConfig, foeNear: boolean): { w: World; me: World['ships'][0]; pilot: AIPilot } {
+  const w = battle(1, { ours: [typeof ship === 'string' ? byId(ship) : ship, B], spec: { ...spec, speed: 1, hp: 1e6 } });
   until(w, () => w.transports.length > 0);
   const [t] = w.transports, [me, mate, foe] = w.ships;
   w.arena.place(me, t.x, t.y - 130);
@@ -185,10 +185,11 @@ test('a computer pilot keeps from a transport what does nothing to it', () => {
   const useless = ships.flatMap((s) => (['primary', 'secondary'] as const).filter((slot) => {
     const ab = s[slot];
     return !!ab && ((ab.type === 'summon' && ['boarder', 'leech', 'decoy'].includes(ab.drone)) || (ab.type === 'area' && !ab.subvert) || (ab.type === 'projectile' && !!ab.tether) || (ab.type === 'channel' && !(ab.damagePerSecond > 0) && !ab.trail));
-  }).map((slot) => [s.id, slot] as const));
-  assert.ok(useless.length >= 5, `${useless}`);
-  for (const [id, slot] of useless) {
-    const { w, me, pilot } = besideTransport(id, false);
+  }).map((slot) => [s, slot] as const));
+  useless.push([withAbility('concord_explorer', 'secondary', { subvert: true }), 'secondary']); // (it pushes, but not a transport)
+  assert.ok(useless.length >= 5, `${useless.map(([s]) => s.id)}`);
+  for (const [ship, slot] of useless) {
+    const { w, me, pilot } = besideTransport(ship, false);
     let used = 0;
     for (let k = 0; k < 120 * 6; k++) {
       const input = pilot.update();
@@ -196,7 +197,7 @@ test('a computer pilot keeps from a transport what does nothing to it', () => {
       if (input[slot]) used++;
       w.step([input, {}, {}]);
     }
-    assert.equal(used, 0, `${id} ${slot}`);
+    assert.equal(used, 0, `${ship.id} ${slot}`);
   }
 });
 
@@ -391,6 +392,8 @@ test('a convoy that got away is gone, with nothing won but scans', () => {
   assert.match(outcomeText(came, ship, campaign.quests.list), /^Every transport got away\./);
   assert.deepEqual(c.state.ark, ark);
   assert.equal(battleResult(c, 'lost', true, true).title, 'The convoy got away');
+  c.state.fleet = [{ id: 'mire_leech', crew: 1 }];
+  assert.deepEqual(battleResult(c, 'drawn', false, true), { title: 'Nobody is left', sub: 'The ark falls back.' });
 });
 
 test('with every ship of the ark\'s lost, those stopped are still won, and the convoy is off', () => {
@@ -518,5 +521,35 @@ test('the transports are counted over the fight, and the result says how it went
     const world = p.game.world!;
     p.tickUntil(() => { for (const s of world.ships) s.invuln = 9999; for (const t of world.transports) t.hp = 9999; if (some && world.transports[0]) stop(world); return p.shows('over'); }, 6000);
     assert.match(p.html('id="over"'), some ? /Convoy stopped[^]*You stopped every transport/ : /The convoy got away[^]*Every transport got away/);
+  }
+});
+
+test('an escort\'s decoy draws seekers from it, but a transport close by still counts, and never for boarders and leeches', () => {
+  const w = battle(1, { theirs: [byId('red_marlin')] }), marlin = w.ships.find((s) => s.side === 1)!, [s] = w.ships;
+  until(w, () => w.transports.length === 1);
+  marlin.energy = 99;
+  assert.ok(w.useAbility(marlin, 'secondary'));
+  const [decoy] = w.drones, [t] = w.transports, at = { x: 0, y: 900 };
+  Object.assign(marlin, { x: 50, y: 900 }); Object.assign(decoy, { x: 1000, y: 900 }); Object.assign(t, { x: -300, y: 900 });
+  assert.equal(w.quarryOf(s, at), t);
+  assert.equal(w.quarryOf(s, at, true), decoy);
+  t.x = -600;
+  assert.equal(w.quarryOf(s, at), decoy);
+  decoy.alive = false; t.x = -20;
+  assert.equal(w.quarryOf(s, at), t);
+  assert.equal(w.quarryOf(s, at, true), marlin);
+});
+
+test('boarders and leeches fly past a transport, at the ship that escorts it', () => {
+  for (const id of ['ravager_hulk', 'shard_lattice']) {
+    const w = battle(1, { ours: [byId(id), B] }), [s] = w.ships, escort = w.ships.find((e) => e.side === 1)!;
+    until(w, () => w.transports.length === 1);
+    s.energy = 99;
+    assert.ok(w.useAbility(s, 'secondary'));
+    const [d] = w.drones, [t] = w.transports;
+    w.arena.place(d, t.x + 300, t.y); w.arena.place(escort, t.x + 800, t.y); Object.assign(d, { vx: 0, vy: 100 });
+    assert.equal(w.lureOf(s, d), t, 'the transport is nearer');
+    run(w, 0.3);
+    assert.ok(d.vx > 0, id);
   }
 });

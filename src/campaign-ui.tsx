@@ -456,9 +456,9 @@ function ImproveList({ g, c }: MapProps) {
 export function campaignResult(g: Game): Result | null {
   const c = g.campaign;
   if (!c) return null;
-  const [winner] = g.world?.winners() ?? [], quest = !!g.campaignNews && 'won' in g.campaignNews;
+  const [winner] = g.world?.winners() ?? [], news = g.campaignNews, quest = !!news && 'won' in news, questLost = !!news && 'quests' in news && !!news.quests?.some((q) => q.how === 'failed');
   const went = quest || winner === 0 ? 'won' : winner ? 'lost' : 'drawn', good = (c.state.over ?? went) === 'won';
-  return { ...battleResult(c, went, !!g.world?.held, !!g.world?.convoys.length), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
+  return { ...battleResult(c, went, !!g.world?.held, !!g.world?.convoys.length, questLost), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
 }
 
 /** What the battle brought and cost. */

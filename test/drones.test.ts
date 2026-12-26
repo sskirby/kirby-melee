@@ -33,12 +33,13 @@ test('a launch with room for only some of its drones sends those, for the usual 
 
 test('decoys launched together fan out, so that each looks like a ship of its own, and a single one flies straight ahead', () => {
   const launch = (count: number) => {
-    const { w, s } = duel('red_marlin', 'iron_swarm', { aCfg: withAbility('red_marlin', 'secondary', { count, maxActive: 4 }) });
+    const { w, s } = duel('red_marlin', 'iron_swarm', { aCfg: withAbility('red_marlin', 'secondary', { count, maxActive: 8 }) });
     s.energy = 99;
     w.useAbility(s, 'secondary');
     return w.drones.map((d) => { assert.ok(within(normAngle(angleOf(d.vx - s.vx, d.vy - s.vy) - d.angle), 1e-9), 'nose first'); return Math.round((normAngle(d.angle - s.angle) / Math.PI) * 180); });
   };
   assert.deepEqual([launch(1), launch(2), launch(3)], [[0], [-30, 30], [-60, 0, 60]]);
+  assert.equal(new Set(launch(8).map((a) => (a + 360) % 360)).size, 8, 'no two the same way, however many');
 });
 
 test('a maxActive of 0 is no limit', () => {

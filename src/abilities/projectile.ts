@@ -124,7 +124,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (w) => [['Gravity well', `${w.radius} wide for ${w.duration}s`]],
     },
     tether: {
-      doc: 'A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out).',
+      doc: 'A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. A power-up it brings to the ship. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out).',
       card: (t) => [['Grapples for', t.duration, 's'], ['Crushes rocks for', t.crushEnergy, 'energy'], ['Destroys shots and drones', true]].filter(([, v]) => v !== undefined) as CardRow[],
     },
     status: STATUS_FIELD,
@@ -154,7 +154,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (z) => [['Leaves a storm', `${z.radius} wide, ${z.damagePerSecond}/s for ${z.duration}s`]],
     },
     orbit: {
-      doc: 'Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is.',
+      doc: 'Circles the ship until an enemy (or its decoy, while it has one out) comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is.',
       card: (o) => [['Circles until', `enemy within ${o.strikeRange}`]],
     },
     returns: {

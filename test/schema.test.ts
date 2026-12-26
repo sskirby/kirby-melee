@@ -261,6 +261,9 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'start.ships[0] is "somebody", which is not a ship in the ship list',
     'dominion[0] is "nobody", which is not a ship in the ship list',
     'flagship.ship is "ghost", which is not a ship in the ship list');
+  await said({ places: [{ ...a, options: [{ ...option, guards: { ...option.guards, from: ['iron_swarm', 'raft'], same: true } }] }, b, raiders] },
+    'places[0].options[0].guards.same does nothing, as there is no option with guards before it',
+    'places[0].options[0].guards.from[1] is "raft", which is not a ship in the ship list');
   await said({ raids: { by: 'mine' } }, 'raids.by is "mine", which is not a place with moves and guards, so no raiders come');
   const [star, hole] = campaign.terrain, [, ...oneGate] = campaign.places;
   await said({ terrain: [{ ...star, where: [1, 0] }, { ...hole, id: star.id }] }, 'terrain[0].where[0] (1) must not be more than terrain[0].where[1] (0)', 'terrain[1].id is the same as terrain[0].id, which is then used for both');
@@ -293,9 +296,11 @@ test('a signature that does not go with its ship is left out and pointed out, an
   assert.equal(all.length, 36);
   // The player gave the Talon a cloak in place of its torpedoes.
   const cloak = { type: 'cloak', name: 'Cloak', energyCost: 6, color: '#88ffcc' }, talon = (await fsRead(TALON)).secondary;
-  assert.equal(await left({ [TALON]: { secondary: { ...Object.fromEntries(Object.keys(talon).map((k) => [k, null])), ...cloak } } }, /signatures\[\d+\] is made for a projectile, and the ship's secondary is a cloak, so there is none for it/), 35);
+  assert.equal(await left({ [TALON]: { secondary: { ...Object.fromEntries(Object.keys(talon).map((k) => [k, null])), ...cloak } } }, /signatures\[\d+\] is for an ability of the type "projectile", and the ship has a secondary of the type "cloak", so there is none for it/), 35);
   assert.equal(await left({ [file]: { signatures: [one, one] } }, /signatures\[1\]\.ship is the same as signatures\[0\]\.ship/), 1);
-  assert.equal((await load({ [file]: { signatures: [{ ...one, ship: 'raft' }] } })).campaign.signatures.length, 0);
+  const other = (ship: string) => ({ [file]: { signatures: [{ ...one, ship }] } });
+  assert.equal(await left(other('talon_intercepter'), /signatures\[0\]\.ship is "talon_intercepter", which is not a ship.*did you mean "talon_interceptor"/), 0);
+  await loadConfig(tweakedReadJson(fsRead, other('raft')), (problems) => assert.fail(describeProblems(problems)));
   assert.equal(await left({ [file]: { signatures: [{ ...one, change: { secondary: { type: 'projectile', count: -1 } } }] } }, /signatures\[0\] doesn't go with.*count/), 0);
   assert.equal(await left({ [file]: { signatures: [{ ...one, change: { secondary: { type: 'projectile', count: 500, salvo: { count: 20, interval: 0.1 } } } }] } }, /signatures\[0\] doesn't go with.*shots/), 0);
 });
