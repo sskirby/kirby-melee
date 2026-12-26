@@ -183,6 +183,17 @@ test('the ark has no ship to send when all of them are in the fight', async () =
   assert.ok(world.projectiles.length >= help.volley.rows * help.volley.shells);
 });
 
+test('by touch the crate has its own name too, and the reserve is only gone if it is', async () => {
+  const { p, world } = await flown();
+  p.game.touchUi = true;
+  Object.assign(p.game.setup!, { help: { ...help, crate: { ...help.crate, name: 'Med kit' } } });
+  p.game.askArk();
+  assert.deepEqual(['btn-help-crate', 'btn-help-reserve'].map((id) => p.text(id)), ['Med kit', 'Reserve']);
+  p.game.retreat();
+  assert.equal(world.leaving, 0);
+  assert.equal(p.text('btn-help-reserve'), 'Reserve stays home');
+});
+
 test('a crew that flies has no button for it, and calls by itself', async () => {
   const { p, world } = await flown({ crewFlies: true });
   assert.ok(!p.shows('btn-ark'));

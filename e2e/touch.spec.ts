@@ -164,11 +164,13 @@ test('in a battle of the campaign the ark\'s buttons are at the top edge, beside
     g.startsIn = 0;
     for (const s of g.world!.ships) s.invuln = 999;
     g.tick(1 / 60);
+    g.toast('A note from the menu that is still up as the battle begins', 60_000);
   }, duel);
   /** The ark's buttons that lie over something or reach past the top row's two lines, and how many there are. */
   const checked = () => page.evaluate(() => {
-    const box = (el: Element) => el.getBoundingClientRect(), buttons = [...document.querySelectorAll('#ark-bar button')], others = [...document.querySelectorAll('#hud [data-keep-clear], #touch-pause')];
+    const box = (el: Element) => el.getBoundingClientRect(), buttons = [...document.querySelectorAll('#ark-bar button')], others = [...document.querySelectorAll('#hud [data-keep-clear], #touch-pause, #toast')];
     const over = (a: DOMRect, b: DOMRect) => b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
+    if (document.querySelector('#ark-bar')!.matches('[data-keep-clear]') || !buttons.every((b) => b.matches('[data-keep-clear]'))) throw new Error('the pointers at the edge keep clear of the buttons, not of the room between them');
     return { count: buttons.length, pause: others.length > 2 && !!document.querySelector('#touch-pause'), lowest: Math.max(...buttons.map((b) => box(b).bottom)), covered: buttons.flatMap((b) => [...others, ...buttons].filter((o) => o !== b && over(box(o), box(b))).map((o) => `${b.id} and ${o.id || o.className.slice(0, 12)}`)) };
   });
   for (const duel of [false, true]) {
@@ -178,18 +180,36 @@ test('in a battle of the campaign the ark\'s buttons are at the top edge, beside
       const at = `${duel ? 'duel' : 'three a side'} at ${width}x${height}`, shut = await checked();
       expect({ ...shut, lowest: 0 }, at).toEqual({ count: 2, pause: true, lowest: 0, covered: [] });
       expect(shut.lowest, `${at}: in the top row`).toBeLessThan(55);
+      const { x, y, width: wide } = (await page.locator('#btn-ark').boundingBox())!;
       await page.getByRole('button', { name: 'Call the ark' }).tap();
+      const under = await page.evaluate(([x, y, wide]) => [0.1, 0.5, 0.9].map((part) => document.elementFromPoint(x + wide * part, y + 16)?.id), [x, y, wide]);
+      expect(under, `${at}: a second tap calls nothing`).toEqual(['btn-ark', 'btn-ark', 'btn-ark']);
       const open = await checked();
       expect({ ...open, lowest: 0 }, `${at}, asked`).toEqual({ count: 4, pause: true, lowest: 0, covered: [] });
       expect(open.lowest, `${at}: one row, or two where it is narrow`).toBeLessThan(width > 800 ? 55 : 95);
       await page.getByRole('button', { name: 'Not now' }).tap();
     }
   }
-  // Short on the screen, whole for a screen reader. The pause button between them can still be tapped.
+  // Short on a phone, whole for a screen reader and on a tablet. The pause button between them can still be tapped.
+  await fight(false);
+  await page.evaluate(() => window.kirbyMelee.retreat());
   await page.getByRole('button', { name: 'Call the ark' }).tap();
-  await expect(page.getByRole('button', { name: 'Repair crate' })).toHaveText('Crate');
+  const reserve = page.getByRole('button', { name: 'Reserve stays home' });
+  expect(await reserve.innerText()).toBe('Reserve stays');
+  expect((await checked()).covered).toEqual([]);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  expect(await reserve.innerText()).toBe('Reserve stays home');
+  await page.setViewportSize({ width: 568, height: 320 });
+  const cut = () => page.evaluate(() => { const el = document.querySelector('#hud .p0 .truncate')!; return el.scrollWidth > el.clientWidth; });
+  expect(await cut(), 'a long name makes room for the buttons').toBe(true);
   await page.locator('#touch-pause').tap();
   await expect(page.locator('#pause')).toBeVisible();
+  await page.evaluate(() => { const g = window.kirbyMelee; g.togglePause(); g.startsIn = 0; });
+  // (Ours are lost, which the flagship's shield can't put off.)
+  await page.evaluate(() => { const w = window.kirbyMelee.world!; for (const s of w.ships) if (!s.side) { s.invuln = 0; w.damageShip(s, 9999); } });
+  await tick(page, 600);
+  expect(await page.evaluate(() => window.kirbyMelee.overlay)).toBe('over');
+  expect(await cut(), 'but not once they are gone').toBe(false);
 });
 
 test('an ability button stays held until the last finger on it lifts', async ({ page }) => {

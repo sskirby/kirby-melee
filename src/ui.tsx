@@ -137,6 +137,7 @@ export function App({ g }: GameProps) {
         {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
         {g.toastText && (
           <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
+                                                               ov === null && g.touchUi && (g.mayAskArk || g.mayRetreat) && 'phone:top-22' /* under the ark's buttons */,
                                                                // While a room code is typed its box is at the top: the toast keeps out of the way, as long as the box is up.
                                                                '[body:has(#join-code[data-typing])_&]:top-auto [body:has(#join-code[data-typing])_&]:bottom-3')}>
             <span className="whitespace-pre-line">{g.toastText}</span>
@@ -1321,8 +1322,8 @@ function Hud({ g, hidden, low }: GameProps & { hidden: boolean; low: boolean }) 
     </div>);
 }
 
-/** In a battle of the campaign the boxes leave room on a phone for the ark's buttons beside the pause button (ArkBar): for all of the battle, so that they don't change as those go. */
-const besideArk = (g: Game) => g.touchUi && !!(g.setup?.help || g.world?.wayOut) && 'phone:[--least:130px] phone:[--widest:max(130px,min(50vw-10rem,12rem))]';
+/** In a battle of the campaign the boxes leave room on a phone for the ark's buttons beside the pause button (ArkBar): for as long as it is fought, so that they don't change as those go. */
+const besideArk = (g: Game) => g.touchUi && (g.overlay === null || g.overlay === 'pause') && !!(g.setup?.help || g.world?.wayOut) && 'phone:[--least:130px] phone:[--widest:max(130px,min(50vw-10rem,11rem))]';
 
 /** The boxes of a melee: those of whoever flies from this screen as in a duel, the others small under one another on the right. A spectator has two small ones on each side. */
 function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; low: boolean; labelled: number[] }) {
