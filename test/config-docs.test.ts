@@ -172,3 +172,11 @@ test('a card says how near an enemy sets off a bomb, as it does in a fight', () 
   assert.equal(trigger({ explode: { ...explode, radius: 100 } }), '100 of an enemy', 'no further than its blast');
   assert.equal(trigger({ fuse: true }), undefined, 'not with a timer');
 });
+
+test('the stat card says which way guns at both ends fire, and that they swivel', () => {
+  const rows = (id: string) => cardRows(ships.find((s) => s.id === id)!.primary!);
+  const said = (id: string, label: string) => rows(id).find(([l]) => l === label)?.[1];
+  assert.equal(said('torch_corvette', 'Fires'), 'ahead, backwards');
+  assert.equal(said('torch_corvette', 'Swivels'), '20° a round');
+  assert.equal(said('variable_kestrel', 'Swivels'), undefined, 'a burst straight ahead');
+});
