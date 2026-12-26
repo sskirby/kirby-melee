@@ -14,16 +14,18 @@ concurrency:
 jobs:
   # Jobs side by side, so the wait is the slowest of them rather than all.
   unit:
-    # Everything on x64, on two machines that should finish together: the files that fight the most, and the others. On
-    # ARM only what tells whether fights come out the same on both: the saved fights and the maths they use (src/trig.ts).
+    # Everything on x64, on three machines that should finish together: the files that fight the most, and the others by their
+    # first letter. On ARM only what tells whether fights come out the same on both: the saved fights and the maths they use
+    # (src/trig.ts), beside the check of this list.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        include: # (test/ci.test.ts checks that no file is left out)
-          - { os: ubuntu-latest, files: 'test/!(replays|simulate|fights-property|gauntlet-replay|leaderboard|lockstep-property|sides|skill).test.ts' }
-          - { os: ubuntu-latest, files: 'test/@(replays|simulate|fights-property|gauntlet-replay|leaderboard|lockstep-property|sides|skill).test.ts' }
+        include: # (test/ci.test.ts checks that no file is left out, and runs on every machine, or losing its own would go unseen)
+          - { os: ubuntu-latest, files: 'test/@(replays|simulate|fights-property|gauntlet-replay|lockstep-property|sides).test.ts' }
+          - { os: ubuntu-latest, files: 'test/!([o-z]*|fights-property|gauntlet-replay|lockstep-property).test.ts' }
+          - { os: ubuntu-latest, files: 'test/!([a-n]*|replays|simulate|sides).test.ts' }
           - { os: ubuntu-24.04-arm, files: 'test/@(replays|trig).test.ts' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -33,7 +35,7 @@ jobs:
       - name: Type check
         run: npx tsc -p .
       - name: Unit tests
-        run: npm test -- '${{ matrix.files }}'
+        run: npm test -- test/ci.test.ts '${{ matrix.files }}'
 
   # Whether a pull request (or a push to main) changes anything the TLA+ models are checked with, and whether it brings in
   # library versions that are too new.
@@ -83,7 +85,7 @@ jobs:
       - name: Model-check the online protocol
         run: mise run tla ${{ matrix.models }}
 
-  # Eight machines, each running its share of the tests one at a time: software GL uses every core,
+  # Six machines, each running its share of the tests one at a time: software GL uses every core,
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
     runs-on: ubuntu-latest # (on ARM the same tests took a third longer)
@@ -91,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4: Node version from mise.toml
