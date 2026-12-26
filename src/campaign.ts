@@ -452,7 +452,7 @@ export class Campaign {
   }
 
   /** Who the battle that is on is with, if they aren't the Dominion's: the name. True if they are. */
-  private get foeName(): string | true {
+  get foeName(): string | true {
     const { battle } = this.state, place = battle && this.foughtAt(battle)?.place;
     return place?.after ? place.name : true;
   }
@@ -579,8 +579,9 @@ export class Campaign {
     this.remove(place);
     this.state.busy = true;
     takeOn(this, place.quest, place);
-    const chasers = sendChasers(this, place.quest.id);
-    return both({ ...nothing(), quests: [{ id: place.quest.id, how: 'taken' }], ...(chasers.length ? { chasers } : {}) }, { ...nothing(), ...this.alert(this.kindOf(place).alarm) });
+    // (The alarm first: it may call the quest off, and then nobody is after the ark for it.)
+    const alarmed = this.alert(this.kindOf(place).alarm), chasers = sendChasers(this, place.quest.id);
+    return both({ ...nothing(), quests: [{ id: place.quest.id, how: 'taken' }], ...(chasers.length ? { chasers } : {}) }, { ...nothing(), ...alarmed });
   }
 
   /** Can something be done for a quest now, other than fight? */
@@ -648,6 +649,7 @@ export class Campaign {
 
   private remove(place: Place): void {
     const { state } = this, gone = state.places.indexOf(place);
+    if (gone < 0) return; // (gone already, with the quest they were after the ark for)
     state.places.splice(gone, 1);
     state.noticed = state.noticed.filter((i) => i !== gone).map((i) => (i > gone ? i - 1 : i));
   }
@@ -1054,7 +1056,8 @@ export class Campaign {
     }
   }
 
-  private keepsOut(at: Hex): boolean { return this.terrainAt(at).some((t) => t.keepsOut); }
+  /** Do patrols stay out of this hex? */
+  keepsOut(at: Hex): boolean { return this.terrainAt(at).some((t) => t.keepsOut); }
 
   /** As much of that way as the map may show: not where it goes through a gate, if one of the two ends is still to be found. */
   wayShown(patrol: Place): Hex[] {
@@ -1073,6 +1076,7 @@ export class Campaign {
   /** The Dominion's part of a turn: its ships go where they were headed, raiders set out, and all of them get their next goal. */
   private dominionMoves(): DominionNews {
     const { state } = this, news: DominionNews = { taken: [], raids: [], caught: false }, known = this.patrols.filter((p) => this.isSeen(p));
+    let came: Outcome | null = null;
     for (const p of this.patrols) {
       if (!state.places.includes(p)) continue; // (called off by what another did)
       const hidden = this.hidden && !p.after;
@@ -1086,7 +1090,7 @@ export class Campaign {
           if (!state.battle) this.begin({ caughtBy: { row: p.row, col: p.col } });
           break;
         }
-        if ((meets || hunts) && p.after) { news.came = this.loseTo(p) ?? undefined; break; } // (nobody is there to stop them)
+        if ((meets || hunts) && p.after) { came = both(came, this.loseTo(p)); break; } // (nobody is there to stop them)
         if (!next) break;
         const there = this.placeAt(next);
         if (p.raid && there?.held && sameHex(next, p.goal!)) { this.retake(there, p); news.taken.push(there.name); break; }
@@ -1095,10 +1099,11 @@ export class Campaign {
         if (p.after) this.uncover(p);
       }
     }
-    if (!state.battle) this.drift(); // (a battle is fought where it began)
+    if (!state.battle) came = both(came, this.drift()); // (a battle is fought where it began)
     this.sendRaiders();
     const chasers = state.battle ? [] : sendChasers(this);
     if (chasers.length) news.chasers = chasers;
+    if (came) news.came = came;
     this.aim();
     news.caught = !!state.battle && this.foeName;
     for (const p of this.patrols) if (p.raid && this.isSeen(p) && !known.includes(p) && this.turnsOf(p)) news.raids.push({ place: this.placeAt(p.goal!)!.name, turns: this.turnsOf(p) });
@@ -1106,10 +1111,10 @@ export class Campaign {
   }
 
   /** Storms go on, after everybody else: the ways that were on the map are the ways that were gone. */
-  private drift(): void {
+  private drift(): Outcome | null {
     const { state, rules: { map } } = this;
     if (state.terrain) state.terrain = state.terrain.map((t, i) => drifted(t, this.terrainOf(t), map, makeRng(state.seed + state.turn * SEED_STEP + i + STORM_SEED)));
-    this.look();
+    return this.look();
   }
 
   /** Raiders take back a place, and stay to guard it. */

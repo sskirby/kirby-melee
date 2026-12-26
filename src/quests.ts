@@ -78,11 +78,12 @@ export const speaksOfShip = (card: CampaignQuest): boolean => gifts(card).some((
 /** The hexes with terrain of this kind, the nearest to the ark first. */
 const hexesWith = (c: Campaign, terrain: string): Hex[] => c.terrain.filter((t) => t.kind === terrain).flatMap((t) => t.hexes).sort((a, b) => hexDistance(a, c.state.ark) - hexDistance(b, c.state.ark));
 
-/** Is there terrain for each step that needs some? For the first one, as near as it says. */
-const hasTerrain = (c: Campaign, { steps }: CampaignQuest): boolean => steps.every(({ go }, i) => !go?.terrain || hexesWith(c, go.terrain).some((h) => {
-  const n = hexDistance(h, c.state.ark);
-  return i > 0 || (n >= go.distance[0] && n <= go.distance[1]);
-}));
+/** Is there terrain for each step that needs some? For the first one, the nearest has to be as far as it says: any of it ends the step. */
+const hasTerrain = (c: Campaign, { steps }: CampaignQuest): boolean => steps.every(({ go }, i) => {
+  if (!go?.terrain) return true;
+  const [nearest] = hexesWith(c, go.terrain), n = nearest && hexDistance(nearest, c.state.ark);
+  return !!nearest && (i > 0 || (n >= go.distance[0] && n <= go.distance[1]));
+});
 
 /** Could this quest be taken on now, as far as what it is about goes? */
 function makesSense(c: Campaign, card: CampaignQuest): boolean {
@@ -195,14 +196,20 @@ export function nextTurn(c: Campaign): Outcome | null {
 /** How far from the ark those who are after a quest's cargo come up: it has a turn to see them coming. */
 const CHASED_FROM = 3;
 
+/** How many turns ago a quest was taken on. (A ship that is lent puts off its last turn.) */
+function turnsOn(c: Campaign, q: QuestState): number {
+  const { turns, steps } = cardOf(c, q.id), lent = steps.slice(0, q.step + (q.lent ? 1 : 0)).reduce((n, s) => n + (s.lend ?? 0), 0);
+  return c.state.turn - (q.until - turns - lent);
+}
+
 /** Send others after the ark, for the quests that have somebody after them. They come up on the way to where the quest goes on. Returns their names. `only`: for this quest (id). */
 export function sendChasers(c: Campaign, only?: string): string[] {
   const { state, rules } = c;
   return questsOf(c).flatMap((q) => {
     const { chased } = cardOf(c, q.id), kind = rules.places.find((p) => p.id === chased?.by);
-    if (!chased || !kind?.moves || (only && q.id !== only) || (state.turn - q.until + cardOf(c, q.id).turns) % chased.every) return [];
+    if (!chased || !kind?.moves || (only && q.id !== only) || turnsOn(c, q) % chased.every) return [];
     const guards = kind.options.map((o) => (o.guards ? c.drawGuards(o.guards, QUEST_SEED) : [])), off = (h: Hex) => Math.abs(hexDistance(h, state.ark) - CHASED_FROM);
-    const at = c.shuffle(c.freeHexes.filter((h) => !sameHex(h, state.ark)), QUEST_SEED).sort((a, b) => off(a) - off(b) || hexDistance(a, q.at) - hexDistance(b, q.at))[0];
+    const at = c.shuffle(c.freeHexes.filter((h) => !sameHex(h, state.ark) && !c.keepsOut(h)), QUEST_SEED).sort((a, b) => off(a) - off(b) || hexDistance(a, q.at) - hexDistance(b, q.at))[0];
     if (!at || !guards.some((g) => g.length)) return [];
     const others = state.places.filter((p) => p.kind === kind.id).map((p) => p.name), names = c.shuffle(kind.names, QUEST_SEED), name = names.find((n) => !others.includes(n)) ?? names[0];
     state.places.push({ row: at.row, col: at.col, kind: kind.id, name, guards, held: false, after: q.id, goal: { ...state.ark } });

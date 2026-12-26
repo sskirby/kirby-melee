@@ -673,6 +673,16 @@ test('the news names a Kraken that comes for the egg, and the panel says where i
   Object.assign(c.state, away);
   p.game.onMap((x) => x.endTurn());
   assert.equal(p.text('map-news'), `The ${kraken.name} has caught the ark!`);
+  // The battle calls it that too.
+  const [name] = [kraken.name];
+  p.press('Space');
+  const world = p.game.world!;
+  assert.deepEqual(world.ships.map((_, i) => p.game.playerName(i)), ['You', 'Wing 2', 'Wing 3', name]);
+  lose(p, 3);
+  assert.match(p.text('over'), new RegExp(`Your fleet.*The ${name}`));
+  assert.doesNotMatch(p.text('over'), /Dominion/);
+  p.tick(60);
+  p.press('Enter');
   // Later ones are told as the turn begins.
   Object.assign(c.state, structuredClone(away), { places: [], turn: away.turn + 1 });
   p.game.onMap((x) => x.endTurn());

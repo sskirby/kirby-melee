@@ -233,6 +233,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     if (ship !== undefined && ship !== 'new' && ship !== 'lost' && !ships.some((s) => s.id === ship)) say('ship', `is "${ship}", which is not a ship in the ship list, so the quest never comes up`);
     if (ship === undefined && speaksOfShip(card)) say('ship', 'is missing, but the quest speaks of one, so it never comes up');
     const chasers = campaign.places.find((p) => p.id === chased?.by);
+    if (chasers?.peaceful) say('chased.by', `is "${chased!.by}", which is peaceful, so it never attacks the ark`);
     if (chased && (!chasers?.moves || !chasers.options.some((o) => o.guards))) say('chased.by', `is "${chased.by}", which is not a place with moves and guards, so nobody comes`);
     steps.forEach((step, n) => {
       const { terrain } = step.go ?? {}, lies = campaign.terrain.find((t) => t.id === terrain);
@@ -244,7 +245,9 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     });
   });
   const { ark, start, dominion, flagship } = campaign;
-  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship]];
+  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship],
+    ...campaign.places.flatMap(({ options }, i) => options.flatMap(({ guards }, k) => guards?.from?.map((id, n) => [`places[${i}].options[${k}].guards.from[${n}]`, id]) ?? [])),
+    ...list.flatMap(({ steps }, i) => steps.flatMap(({ fight }, k) => fight?.guards.from?.map((id, n) => [`quests.list[${i}].steps[${k}].fight.guards.from[${n}]`, id]) ?? []))];
   for (const [where, id] of named) {
     if (!ships.some((s) => s.id === id)) problems.push({ where: `config/campaign.json: ${where}`, message: `is "${id}", which is not a ship in the ship list`, harmless: true });
   }
