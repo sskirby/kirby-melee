@@ -9,10 +9,12 @@ import { byId, duel, ships } from './arena.ts';
 import { loadConfig } from '../src/config.ts';
 import { Synth } from '../src/audio.ts';
 import { degrees, toRadians } from '../src/angles.ts';
+import { summon } from '../src/sim/abilities.ts';
+import { updateDrone } from '../src/sim/drones.ts';
 import { spawnProjectile, updateProjectile } from '../src/sim/projectiles.ts';
 import type { SimEvent } from '../src/sim.ts';
 import type { Hazard } from '../src/entities.ts';
-import type { BeamAbility, ProjectileAbility, TeleportAbility } from '../src/types.ts';
+import type { BeamAbility, ProjectileAbility, SummonAbility, TeleportAbility } from '../src/types.ts';
 
 const { sound: shipped } = await loadConfig(readJson);
 
@@ -128,6 +130,26 @@ test('a shot whose time runs out is silent, unless something comes of it', () =>
   assert.deepEqual(end('talon_interceptor', 'secondary'), [['fizzle'], []], 'a missile');
   assert.deepEqual(end('shard_lattice', 'primary'), [['impact'], ['impactKinetic']], 'a crystal that bursts');
   assert.deepEqual(end('ragnarok_ark', 'secondary'), [['explosion'], ['explosion']], 'a bomb');
+});
+
+test('a drone that is flung at a hull is silent as its time runs out too, unless it got there', () => {
+  const { w, s, t, sound, names } = listening();
+  const end = (id: string, attached: typeof t | null = null) => {
+    s.cfg = byId(id);
+    w.drones.length = 0;
+    summon(w, s, s.cfg.secondary as SummonAbility);
+    const d = w.drones[0];
+    Object.assign(d, { x: 0, y: 1000, life: w.dt / 2, attached, offX: 0, offY: 0 });
+    w.events.length = 0;
+    updateDrone(w, d);
+    assert.equal(d.alive, false);
+    for (const e of w.events) sound.onEvent(e, w);
+    assert.deepEqual(w.events.map((e) => e.type), ['fizzle']); // still seen
+    return names.splice(0);
+  };
+  for (const id of ['hive_kraken', 'mire_leech', 'shard_lattice']) assert.deepEqual(end(id), [], id);
+  assert.deepEqual(end('shard_lattice', t), ['fizzle'], 'a leech that lets go of its ship');
+  assert.deepEqual(end('red_marlin'), ['fizzle'], 'a decoy that has gone');
 });
 
 test('each kind of weapon and ability plays its sound', () => {
