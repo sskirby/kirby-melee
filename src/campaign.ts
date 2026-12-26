@@ -1474,7 +1474,11 @@ function guardsFor({ options }: CampaignPlace, near: number, rules: CampaignConf
 /** Put the config's places on the map. */
 function drawPlaces(rules: CampaignConfig, ships: readonly ShipConfig[], ark: Hex, flagship: Hex, rng: Rng): Place[] {
   const { spacing } = rules.map, places: Place[] = [];
-  const along = (h: Hex) => hexDistance(h, ark) / (hexDistance(h, ark) + hexDistance(h, flagship));
+  /** Every hex, with how far along the way it is and how far from the nearest thing on the map: kept up to date, as working it out anew for each place is slow. */
+  const hexes = hexesOf(rules.map).map((h) => {
+    const start = hexDistance(h, ark), end = hexDistance(h, flagship);
+    return { ...h, along: start / (start + end), room: Math.min(start, end) };
+  });
   // (Of those that weaken the flagship too, which ones there are differs.)
   const worlds = shuffled(rules.places.filter((k) => weakensFlagship(k) && !k.rare), rng).slice(0, rules.map.worlds);
   const common = rules.places.filter((k) => !k.rare && (!weakensFlagship(k) || worlds.includes(k))), some = () => shuffled(rules.places.filter((k) => k.rare), rng).slice(0, rules.map.rare);
@@ -1482,17 +1486,16 @@ function drawPlaces(rules: CampaignConfig, ships: readonly ShipConfig[], ark: He
   for (const kinds of [() => common, some]) for (const kind of kinds()) {
     const names = shuffled(kind.names, rng);
     for (let i = 0; i < kind.count; i++) {
-      const taken = [ark, flagship, ...places];
-      const room = (h: Hex) => Math.min(...taken.map((t) => hexDistance(h, t)));
-      const open = shuffled(hexesOf(rules.map).filter((h) => room(h) > 0), rng);
-      const inRange = open.filter((h) => along(h) >= kind.where[0] && along(h) <= kind.where[1]);
+      const open = shuffled(hexes.filter((h) => h.room > 0), rng);
+      const inRange = open.filter((h) => h.along >= kind.where[0] && h.along <= kind.where[1]);
       // With no room as far apart as they should be, or at the right distance, anywhere will do. A full map gets no more.
-      const at = inRange.find((h) => room(h) >= spacing) ?? inRange[0] ?? open[0];
+      const at = inRange.find((h) => h.room >= spacing) ?? inRange[0] ?? open[0];
       if (!at) return places;
       places.push({
-        ...at, kind: kind.id, name: names[i % names.length], held: false,
-        guards: guardsFor(kind, along(at), rules, ships, rng),
+        row: at.row, col: at.col, kind: kind.id, name: names[i % names.length], held: false,
+        guards: guardsFor(kind, at.along, rules, ships, rng),
       });
+      for (const h of hexes) h.room = Math.min(h.room, hexDistance(h, at));
     }
   }
   return places;
