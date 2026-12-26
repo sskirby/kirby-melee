@@ -142,6 +142,9 @@ export function orbitProjectile(world: World, p: Projectile): void {
   world.emit({ type: 'launch', id: o.id, x: p.x, y: p.y, color: p.color });
 }
 
+/** Can this shot fly all the way round the arena? Then it would come back at the ship that fired it, from behind. */
+const goesRound = ({ arena }: World, { speed = 0, lifetime = 0 }: ShotLaunch['ab']): boolean => speed * lifetime >= Math.min(arena.width, arena.height);
+
 export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Projectile {
   const ab = o.ab;
   const p: Projectile = {
@@ -160,7 +163,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     pierces: !!ab.pierces, hits: ab.pierces || ab.tether ? new Set() : null,
     orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? radians(0),
     returns: ab.returns ?? null, returning: false, bounces: ab.bounces ?? 0,
-    noFriendly: !!(o.noFriendly || ab.orbit || ab.returns),
+    noFriendly: !!(o.noFriendly || ab.orbit || ab.returns) || goesRound(world, ab),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
   const { bankShot } = owner.cfg.gear ?? {};

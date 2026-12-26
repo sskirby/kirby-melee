@@ -288,6 +288,20 @@ test('the keel railgun reaches an enemy nearly half the arena away', () => {
   assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'secondary', 'projectile').damage);
 });
 
+test('a railgun slug that flies all the way round the arena spares the ship that fired it', () => {
+  for (const angle of [Math.PI / 2, -Math.PI / 2]) {
+    const { w, s, t } = duel('torch_corvette', 'iron_swarm', { rules: weightless });
+    s.x = 1200; s.y = -300; s.angle = radians(angle);
+    t.x = -1200;
+    w.step([{ secondary: true }]);
+    const slug = w.projectiles[0];
+    let past = false; // has it been where the ship is, from behind?
+    for (let i = 0; i < 3 / w.dt; i++) { w.step([{}]); past ||= slug.age > 2 && w.arena.distance(slug, s) < s.r; }
+    assert.ok(past, 'it came round');
+    assert.equal(s.crew, s.cfg.crew);
+  }
+});
+
 test('the wave cannon pours in the whole battery and hits harder and wider for it', () => {
   const hit = (energy: number) => {
     const { w, s, t } = duel('dawnstar_battleship', 'dominion_wedge');

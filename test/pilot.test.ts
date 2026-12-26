@@ -605,6 +605,13 @@ test('every type of ability, and every ship\'s special one, has a row above', ()
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
 });
 
+test('the computer holds its railgun until an enemy is near enough to be worth the energy, however far the slug flies', () => {
+  const fires = (distance: number) => { const at = scene(byId('torch_corvette')); enemyAt(distance)(at); return think(at).secondary; };
+  assert.equal(fires(1000), true);
+  assert.equal(fires(1300), false);
+  assert.equal(fires(2000), false);
+});
+
 test('with a web as the primary and a burning beam as the secondary, the computer lets go of the web to burn', () => {
   const web = byId('stasis_warden').secondary, burn = byId('zealot_lantern').secondary;
   const keys = (setup: Setup, primary = web, secondary = burn) => { const at = scene({ ...byId('zealot_lantern'), primary, secondary }); setup(at); const { primary: p, secondary: q } = think(at); return [p, q]; };
