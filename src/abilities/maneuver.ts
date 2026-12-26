@@ -8,6 +8,7 @@ import type { AbilityBase, Color, Count, Positive } from '../types.ts';
 export interface TearConfig {
   radius: Positive;
   duration: Positive;
+  /** @minimum 1 */
   most: Count;
   /**
    * @exclusiveMinimum 0

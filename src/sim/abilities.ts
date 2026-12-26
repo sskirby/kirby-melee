@@ -321,9 +321,12 @@ export function countActive(world: World, s: Ship, ab: Ability): number {
 /** Would launching these take the ship's last hands? */
 const shortOfHands = (world: World, s: Ship, ab: SummonAbility): boolean => ab.crewFromShip && s.crew <= ab.droneCrew * launchSize(world, s, ab);
 
+/** Are there any of these out that aren't on their way home to dock? */
+const fightersOut = (world: World, s: Ship, ab: SummonAbility): boolean => world.drones.some((d) => d.alive && !d.returning && isOwn(d, s, ab));
+
 /** Does the key call the fighters back, or send them out again, as there are some out and no more can go? */
 export function canRecall(world: World, s: Ship, ab: SummonAbility): boolean {
-  return ab.recall && ab.drone === 'fighter' && countActive(world, s, ab) > 0 && (allOut(world, s, ab) || shortOfHands(world, s, ab));
+  return ab.recall && ab.drone === 'fighter' && fightersOut(world, s, ab) && (allOut(world, s, ab) || shortOfHands(world, s, ab));
 }
 
 /** Call the ship's fighters back to guard it, or send them at the enemy again. */
@@ -604,7 +607,7 @@ function launchSize(world: World, s: Ship, ab: SummonAbility): number {
 }
 
 export function summon(world: World, s: Ship, ab: SummonAbility): void {
-  if (s.recalled && !countActive(world, s, ab)) s.recalled = false; // (new ones go for the enemy)
+  if (s.recalled && !fightersOut(world, s, ab)) s.recalled = false; // (new ones go for the enemy)
   const size = launchSize(world, s, ab);
   // Each goes to the side with fewer out, so that fighters circle both ways. (Those on their way home circle no more.)
   let balance = world.drones.reduce((sum, d) => (d.alive && !d.returning && isOwn(d, s, ab) ? sum + d.orbitWay : sum), 0);

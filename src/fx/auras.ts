@@ -705,11 +705,11 @@ export class AbilityFx {
       return { obj: g, mats: [mat] };
     });
     if (plate) {
-      const { uTime, uHit, uAlpha } = plate.mats[0].uniforms;
+      const { uTime, uHit, uAlpha, uK } = plate.mats[0].uniforms;
       uTime.value = t;
       uHit.value = drain(uHit.value, dt * 5);
-      if (holds > 0) uAlpha.value = plate.level * (0.7 + 1.5 * holds);
-      else uAlpha.value *= plate.level;
+      if (holds > 0) uK.value = 0.7 + 1.5 * holds; // (as strong as it was, while it fades away)
+      uAlpha.value = plate.level * uK.value;
     }
 
     // Cloaked: only a faint heat-haze of the hull shows, stronger when moving.

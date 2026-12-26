@@ -29,7 +29,7 @@ export function evades(world: World, t: Ship, x: number, y: number): boolean {
 }
 
 /** Damage a ship, drone, platform, transport, mine or part of a flagship. */
-export function damage(world: World, t: Target, amount: number, x?: number, y?: number, _source?: Ship, by?: HitBy): void {
+export function damage(world: World, t: Target, amount: number, x?: number, y?: number, _source?: Ship, by?: HitBy, past = false): void {
   if (t.kind === 'drone') {
     if (!t.alive) return;
     t.crew -= amount;
@@ -46,20 +46,20 @@ export function damage(world: World, t: Target, amount: number, x?: number, y?: 
     if (t.alive) world.emit({ type: 'impact', x: x ?? t.x, y: y ?? t.y, color: '#ffffff', by });
     if (t.kind === 'platform') damagePlatform(world, t, amount); else damageTransport(world, t, amount);
   } else {
-    damageShip(world, t, amount, x, y, null, by);
+    damageShip(world, t, amount, x, y, null, by, past);
   }
 }
 
 /**
  * `crash`: set when the damage is from flying into something, so a fatal crash can be roasted.
  * `by`: the weapon, so the hit sounds like it.
- * `aboard`: it is done from inside, past any shield on the hull's side.
+ * `past`: it gets round any shield on one side of the hull, as a blast does, or is done by boarders who are inside.
  */
-export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null, by?: HitBy, aboard = false): void {
+export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null, by?: HitBy, past = false): void {
   if (!s.alive || amount <= 0) return;
   if (world.held && s.side === world.tasked) return; // (it has done what it came for: nothing takes that away in the fight's last moments)
   if (isGuarded(s)) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
-  if (!aboard && sideShieldStops(world, s, x, y)) {
+  if (!past && sideShieldStops(world, s, x, y)) {
     const soaked = Math.min(s.sideShield!, Math.round(amount));
     s.sideShield! -= soaked;
     amount -= soaked;
@@ -84,6 +84,12 @@ export function sideShieldStops(world: World, s: Ship, x: number, y: number): bo
   const has = s.mode && s.sideShield ? s.modeAb?.sideShield : undefined;
   if (!has || (x === s.x && y === s.y)) return false;
   return within(normAngle(world.arena.bearing(s, { x, y }) - s.angle - toRadians(has.middle)), toRadians(times(has.arc, 0.5)));
+}
+
+/** Does a shield, all round or on that side, soak up the whole of a hit of this much damage there? Then the hit does nothing else to the ship either. */
+export function isSoaked(world: World, s: Ship, amount: number, x: number, y: number): boolean {
+  const whole = Math.round(amount);
+  return isGuarded(s) || (whole > 0 && whole <= (s.sideShield ?? 0) && sideShieldStops(world, s, x, y));
 }
 
 /** Every ship has done this part of its turn: do what waited for that (afterTurns), and then what waited for that in turn. */

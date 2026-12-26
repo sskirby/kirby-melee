@@ -7,7 +7,7 @@ import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnSh
 import { clampOn, killDrone, latchTo } from './drones.ts';
 import { glowsBurn } from './beams.ts';
 import { collideWalls, paceOf } from './fields.ts';
-import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together, BLAST } from './damage.ts';
+import { evades, damage, isSoaked, damageShip, damageAsteroid, destroyAsteroid, shotBy, together, BLAST } from './damage.ts';
 import { banks, builtInRam } from './gear.ts';
 import { flagshipRam, hullId, isInHull, partsOffBody, pushOut, spendFlagshipRam, touchesHull } from './flagship.ts';
 import { solidStructures, structures } from './platforms.ts';
@@ -114,7 +114,7 @@ function spendRam(s: Ship): void {
 function lastBlow(world: World, s: Ship, other: Ship): void {
   const amount = s.alive ? 0 : Math.max(0, ...abilitiesOfType(s.cfg, 'buff').map((ab) => ab.kamikaze));
   if (!amount || !other.alive) return;
-  damageShip(world, other, amount, s.x, s.y, null, BLAST);
+  damageShip(world, other, amount, s.x, s.y, null, BLAST, true);
   world.emit({ type: 'ram', id: s.id, x: other.x, y: other.y });
 }
 
@@ -278,8 +278,9 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       if (s.side !== p.owner.side && evades(world, s, p.x, p.y)) { p.missed = s.id; continue; }
       if (p.explode || p.flak) { goOff(world, p); break; }
       push(s, p);
+      const soaked = isSoaked(world, s, p.damage, p.x, p.y);
       damageShip(world, s, p.damage, p.x, p.y, null, shotBy(p));
-      if (s !== p.owner) afflict(world, s, p);
+      if (s !== p.owner && !soaked) afflict(world, s, p);
       if (p.pierces) { p.hits!.add(s.id); continue; }
       if (p.returns) { p.returning = true; p.hitId = s.id; if (s.flagship) (p.hits ??= new Set()).add(s.id); /* (nor does it hit its parts on the way back) */ break; }
       endShot(world, p);

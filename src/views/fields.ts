@@ -101,12 +101,12 @@ export class TearView implements EntityView<Zone> {
   field: FieldView;
 
   constructor(host: ViewHost, e: Zone) {
-    this.field = tearView(e.color, e.radius, e.id);
+    this.field = tearView(e.color, e.radius, e.id, e.duration);
     this.obj = this.field.obj;
     host.root.add(this.obj);
   }
 
-  update(e: Zone): void { this.field.update(e.duration - e.t, lifeLeft(e)); }
+  update(e: Zone, world: World): void { this.field.update(world.time, lifeLeft(e)); }
 
   dispose(): void { this.field.dispose(); }
 }

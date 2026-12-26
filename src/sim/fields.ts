@@ -69,8 +69,8 @@ export function scorch(world: World, z: Zone): void {
   }
 }
 
-/** Seconds a tear takes to close when a newer one takes its place. */
-const TEAR_CLOSES = 0.3;
+/** Seconds a tear takes to close, also when a newer one takes its place. */
+export const TEAR_CLOSES = 0.35;
 
 /** Tear spacetime open where the ship is. The oldest of its tears closes if there would be too many. */
 export function tearOpen(world: World, s: Ship, tear: TearConfig): void {
@@ -109,7 +109,8 @@ export function collideWalls(world: World): void {
       w.alive = false;
       if (s.wallHitCooldown > 0) break;
       s.wallHitCooldown = WALL_HIT_EVERY;
-      damageShip(world, s, w.damage, w.x, w.y);
+      const at = world.arena.nearestOnSegment(s, w, w.dx, w.dy);
+      damageShip(world, s, w.damage, at.x, at.y);
       world.emit({ type: 'impact', x: s.x, y: s.y, color: w.color });
       break;
     }

@@ -815,6 +815,8 @@ export class AIPilot {
     // or changes how we fly and hit from then on.
     const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) && ab.type !== 'transform' ? shotCost(other) * RESERVE_SHOTS : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
+    // (Calling fighters back or sending them out again costs nothing, and takes a new press.)
+    if (ab.type === 'summon' && canRecall(this.world, s, ab)) return !s.prev[slot] && !!s.recalled !== this.wantGuard();
     if (affordable && this.burnsAtOnce(ab)) return false;
     if (this.wastedOnShield(slot, ab, sit)) return false;
     if (enemy && this.isTransport(enemy)) {
@@ -841,13 +843,13 @@ export class AIPilot {
         return affordable && this.wantTeleport(ab, sit, other);
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
-        if (canRecall(this.world, s, ab)) return !!s.recalled !== this.wantGuard();
         if (ab.drone === 'limpet' && !!enemy && !this.roomForLimpet(ab, enemy)) return false;
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
         const want = enemy && !danger && distance < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * DOGFIGHT_RANGES ? 1 : 0;
-        // A side shield that is used up is whole again after a change there and back.
+        // A side shield that is used up is whole again after a change there and back, each of which takes a new press.
+        if (ab.sideShield && s.prev[slot]) return false;
         if (want && s.mode && ab.sideShield && !s.sideShield) return s.cd[slot] <= 0 && s.energy >= 2 * ab.energyCost + (other ? shotCost(other) : 0);
         return affordable && s.mode !== want;
       }
@@ -1079,7 +1081,7 @@ export class AIPilot {
   /** Is this the moment to turn back and leave a tear between us and the enemy, with none of ours round here yet? */
   wantTear(tear: TearConfig, sit: Situation): boolean {
     const w = this.world, s = this.ship;
-    if (!sit.enemy || sit.danger || sit.closingSpeed < TEAR_CLOSING_SPEED || sit.distance > tear.radius * TEAR_REACH) return false;
+    if (!sit.enemy || this.isTransport(sit.enemy) /* (tears don't slow them) */ || sit.danger || sit.closingSpeed < TEAR_CLOSING_SPEED || sit.distance > tear.radius * TEAR_REACH) return false;
     return !w.zones.some((z) => z.pace !== undefined && z.owner === s && w.arena.distance(z, s) < 2 * z.radius);
   }
 
@@ -1343,7 +1345,7 @@ export class AIPilot {
   /** Should our fighters be home to guard us? While missiles or drones are coming for us, and until those are well gone. */
   wantGuard(): boolean {
     const w = this.world, s = this.ship, reach = s.recalled ? GUARD_ENDS : GUARD_STARTS;
-    return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && (p.shootable || p.stoppedByShots) && w.arena.distance(s, p) < reach)
+    return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && (p.shootable || p.stoppedByShots) && !(p.orbit && !p.launched) && w.arena.distance(s, p) < reach)
       || w.drones.some((d) => d.alive && d.owner.side !== s.side && !d.returning && d.type !== 'decoy' && w.arena.distance(s, d) < reach);
   }
 

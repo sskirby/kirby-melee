@@ -19,6 +19,7 @@ import { callWayOut, wayOutOf } from '../src/sim/way-out.ts';
 import { framed } from '../src/framing.ts';
 import type { GateView } from '../src/views/gate.ts';
 import { damageTransport } from '../src/sim/convoy.ts';
+import { TEAR_CLOSES } from '../src/sim/fields.ts';
 import { FireView, TearView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
@@ -1101,6 +1102,9 @@ test('a tear in spacetime is drawn where a pivot left it, rips open and closes',
   const { open } = (view.obj as Mesh<never, ShaderMaterial>).material.uniforms, first = open.value;
   play(k, 30);
   assert.ok(first < 0.2 && open.value > 0.99, `${first}, ${open.value}`);
+  z.t = TEAR_CLOSES; // as when another takes its place
+  k.tick(1 / 60);
+  assert.ok(open.value > 0.9, 'it starts to close from wide open');
   z.t = 0.1;
   k.tick(1 / 60);
   assert.ok(open.value < 0.4);
@@ -1131,6 +1135,10 @@ test('a shield on one side is drawn on that side of the hull, flares when it is 
   k.tick(1 / 60);
   assert.ok(uniforms.uHit.value > 0.5 && uniforms.uAlpha.value < whole);
   w.damageShip(s, 1, s.x + 5, s.y + 10);
+  k.tick(1 / 60);
+  // It fades as fast at any frame rate: it is as strong as it last was, times how much of it is left.
+  const [now, { level }] = [uniforms.uAlpha.value, layer()!];
+  assert.ok(level < 1 && now > 0 && Math.abs(now / level - uniforms.uK.value) < 1e-9);
   play(k, 60);
   assert.deepEqual([s.crew, obj.visible], [s.cfg.crew, false]);
 });

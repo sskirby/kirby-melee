@@ -190,9 +190,9 @@ function circling(d: Drone, round: Target, tx: number, ty: number): [number, num
 /** Fire a fighter's bolt at a target in range, if its gun is ready. `lead`: ahead of the target, to where it will be. */
 function shootAt(world: World, d: Drone, target: Target | Projectile, lead = false): void {
   const ax = world.arena.dx(d, target), ay = world.arena.dy(d, target);
-  const pace = lead ? paceOf(world, target) : 0;
-  const angle = aimAgainstDrift(ax, ay, d.vx - target.vx * pace, d.vy - target.vy * pace, FIGHTER_BOLT_SPEED);
-  if (d.fireCd > 0 || !boltReaches(d, target, ax, ay, angle)) return;
+  const pace = paceOf(world, target), vx = target.vx * pace, vy = target.vy * pace;
+  const angle = lead ? aimAgainstDrift(ax, ay, d.vx - vx, d.vy - vy, FIGHTER_BOLT_SPEED) : aimAgainstDrift(ax, ay, d.vx, d.vy, FIGHTER_BOLT_SPEED);
+  if (d.fireCd > 0 || !boltReaches(d, { r: target.r, vx, vy }, ax, ay, angle)) return;
   d.fireCd = d.ab.fireCooldown;
   spawnProjectile(world, d.owner, {
     x: d.x, y: d.y, angle, speed: FIGHTER_BOLT_SPEED, vx: d.vx, vy: d.vy,
@@ -206,7 +206,7 @@ function guard(world: World, d: Drone): void {
   const { arena } = world, home = d.owner;
   d.fireCd -= world.dt;
   const [tx, ty] = circling(d, home, arena.dx(d, home), arena.dy(d, home));
-  const heading = turnToward(courseOf(d), angleOf(tx, ty), turnIn(d.ab.turnRate, world.dt));
+  const heading = turnToward(courseOf(d), roundCentralBody(world, d, tx, ty), turnIn(d.ab.turnRate, world.dt));
   const threat = nearestThreat(world, d) ?? quarryOf(world, home, d);
   if (threat && !isCloaked(threat)) shootAt(world, d, threat, true);
   // (Fast enough to keep up with its mothership.)
@@ -228,7 +228,7 @@ function nearestThreat(world: World, d: Drone): Target | Projectile | null {
 }
 
 /** Is the target, (ax, ay) away, in range of a bolt fired at `angle`, and not drawing away too fast for it to get there in its lifetime? */
-function boltReaches(d: Drone, target: Target | Projectile, ax: number, ay: number, angle: Radians): boolean {
+function boltReaches(d: Drone, target: Pick<Target, 'r' | 'vx' | 'vy'>, ax: number, ay: number, angle: Radians): boolean {
   const distance = hypot(ax, ay);
   if (distance >= FIGHTER_RANGE) return false;
   const vx = d.vx + cos(angle) * FIGHTER_BOLT_SPEED - target.vx, vy = d.vy + sin(angle) * FIGHTER_BOLT_SPEED - target.vy;

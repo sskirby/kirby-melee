@@ -26,6 +26,7 @@ import { freeMaterial, freeTree } from '../dispose.ts';
 import type { PulseLook } from '../types.ts';
 import { FULL_TURN } from '../angles.ts';
 import { rampUp, rampDown, drain, flicker } from '../curves.ts';
+import { TEAR_CLOSES } from '../sim/fields.ts';
 import { Emission } from '../emission.ts';
 
 /** Value noise and fbm, shared by the shaders below. */
@@ -334,7 +335,7 @@ export function fireView(color: THREE.ColorRepresentation, radius: number, seed:
 
 // ------------------------------------------------------------------ tear
 
-/** Seconds a tear takes to rip open, and to close. */
+/** Seconds a tear takes to rip open. */
 const TEAR_OPENS = 0.35;
 
 const TEAR = /* glsl */ `
@@ -363,18 +364,17 @@ const TEAR = /* glsl */ `
     gl_FragColor = vec4(c * open, 1.0);
   }`;
 
-/** `update` takes the tear's own age as `time`, not the match clock. */
-export function tearView(color: THREE.ColorRepresentation, radius: number, seed: number): FieldView {
+/** `duration`: how long the whole of its life is, as it opens and closes in the same time however long that is. */
+export function tearView(color: THREE.ColorRepresentation, radius: number, seed: number, duration: number): FieldView {
   const u = { color: { value: new THREE.Color(color) }, time: { value: 0 }, open: { value: 0 }, seed: { value: (seed % 97) * 1.37 } };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * radius, 2 * radius), shader(TEAR, u));
   mesh.rotation.z = (seed % 13) * 0.48;
   mesh.position.z = 1;
   return {
     obj: mesh,
-    update(age, life) {
-      u.time.value = age;
-      const left = life > 0 ? (age / life) * (1 - life) : TEAR_OPENS;
-      u.open.value = Math.min(rampUp(age, TEAR_OPENS), rampUp(left, TEAR_OPENS));
+    update(time, life) {
+      u.time.value = time;
+      u.open.value = Math.min(rampUp(life * duration, TEAR_OPENS), rampUp((1 - life) * duration, TEAR_CLOSES));
     },
     dispose: () => freeTree(mesh),
   };

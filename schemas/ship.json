@@ -1481,7 +1481,8 @@
      "$ref": "#/definitions/Positive"
     },
     "most": {
-     "$ref": "#/definitions/Count"
+     "$ref": "#/definitions/Count",
+     "minimum": 1
     },
     "pace": {
      "type": "number",
@@ -1569,7 +1570,8 @@
    "type": "object",
    "properties": {
     "soaks": {
-     "$ref": "#/definitions/Count"
+     "$ref": "#/definitions/Count",
+     "minimum": 1
     },
     "middle": {
      "$ref": "#/definitions/Degrees"

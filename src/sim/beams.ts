@@ -7,7 +7,7 @@ import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { hullId, isShieldedHull } from './flagship.ts';
 import { killDrone } from './drones.ts';
-import { evades, damage, damageAsteroid, isGuarded, sideShieldStops, together, BEAM } from './damage.ts';
+import { evades, damage, damageAsteroid, isGuarded, isSoaked, together, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
 import { structures } from './platforms.ts';
 import { angleOf, angularRadius, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
@@ -121,9 +121,9 @@ function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, Cen
   if (t.kind === 'drone') { if (t.alive) killDrone(world, t, true); return; }
   if (t.kind === 'asteroid') { damageAsteroid(world, t, dmg); return; }
   const of = t.kind === 'part' ? t.owner : t; // (its parts are the flagship's too)
-  const stopped = of.kind === 'ship' && (isGuarded(of) || sideShieldStops(world, of, x, y));
+  const stopped = of.kind === 'ship' && isSoaked(world, of, dmg, x, y);
   damage(world, t, dmg, x, y, s, { ...BEAM, beam: line });
-  applyStatus(world, t, ab.status, ab.color);
+  if (!stopped) applyStatus(world, t, ab.status, ab.color);
   if (of.kind !== 'ship' || stopped || isGuarded(of)) return;
   if (ab.energyDrain) {
     of.energy = Math.max(0, of.energy - ab.energyDrain * mult);
