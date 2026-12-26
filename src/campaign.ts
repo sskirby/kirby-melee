@@ -770,9 +770,11 @@ export class Campaign {
 
   /** The rebels who would join in against the flagship now (ids): one for each phase, but for those that were lost. */
   get rebels(): string[] {
-    const { rebels } = this.changes.find((c) => c.rebels) ?? {}, free = this.ships.filter((s) => !this.rules.dominion.includes(s.id)).map((s) => s.id);
+    const { rebels } = this.changes.find((c) => c.rebels) ?? {}, free = this.ships.filter((s) => !this.rules.dominion.includes(s.id));
     if (!rebels) return [];
-    return this.state.rebels ?? drawGuards({ ...rebels, ships: [PHASES, PHASES], hazards: 'normal', ...(free.length ? { from: free } : {}) }, 0, this.rules, this.ships, makeRng(this.state.seed + REBEL_SEED));
+    // (Three different ones: of those that fit, or else the nearest to that.)
+    const [min, max] = rebels.score, off = (s: ShipConfig) => Math.max(0, min - s.score, s.score - max);
+    return this.state.rebels ?? shuffled(free.length ? free : this.ships, makeRng(this.state.seed + REBEL_SEED)).sort((a, b) => off(a) - off(b)).slice(0, PHASES).map((s) => s.id);
   }
 
   /** The flagship as it is now, weaker for every place held that keeps it strong. */

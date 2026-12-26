@@ -220,7 +220,7 @@
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "This world never gave in. Free it, and three rebel ships fight on your side against the flagship.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
-      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "rebels": { "score": [14, 20], "skill": "normal", "crew": 0.5 } }
+      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "rebels": { "score": [14, 22], "skill": "normal", "crew": 0.5 } }
     },
     {
       "id": "colony", "look": "planet", "names": ["Verdance", "New Halcyon", "Rime", "Thalassa"], "count": 2, "where": [0.2, 0.7],

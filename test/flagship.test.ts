@@ -523,7 +523,8 @@ test('while the shield world is held its shield doesn\'t come back in the last p
 
 test('while the rebel world is held three rebel ships are on the player\'s side, with half their crew, and those that are lost stay lost', () => {
   const c = lastBattle(['rebel-world']), rebels = c.rebels;
-  assert.equal(rebels.length, 3);
+  assert.equal(new Set(rebels).size, 3, 'three different ones');
+  assert.ok(rebels.every((id) => byId(id).score >= 14 && byId(id).score <= 22));
   assert.ok(!rebels.some((id) => campaign.dominion.includes(id)));
   assert.deepEqual(told(c).facts!.find(([name]) => name === 'On your side'), ['On your side', '3 rebel ships']);
   c.state.turn++;
