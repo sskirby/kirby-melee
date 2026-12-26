@@ -101,6 +101,8 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `recoil` |  | 1 = the shots' momentum pushes the ship back (needs mass). |
 | `muzzles` |  | Where shots leave the ship, as [{ x, y }] in ship units (x forward, y left). Default: the nose. |
 | `alternateMuzzles` |  | Fire from one muzzle at a time, in turn. |
+| `flakAtHome` |  | With spawnAt "enemy" and no enemy in range: a new press sets the shot off beside the ship instead, which destroys the enemy shots and drones within this distance of its hull. Left out, it does nothing then. |
+| `aimsItself` |  | The shots leave the ship toward the nearest enemy (or its decoy), whichever way the nose points. Straight ahead if there is none to see. |
 | `spawnOffset` |  | With spawnAt "enemy": how far outside the enemy's hull the shot appears. |
 | `range` |  | With spawnAt "enemy": how close the enemy must be. |
 | `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. (Beams hit every shot, with or without this.) |
@@ -200,6 +202,7 @@ Spools up a jump drive, then jumps.
 | `spoolTime` | `0.5` | Seconds between the key press and the jump. The ship can't use abilities meanwhile. |
 | `destination` | `"random"` | "random" (somewhere at least minDistanceFromEnemy from the enemy) or "behindEnemy". Either way the ship keeps its own velocity and facing. "behindEnemy" lands as "random" does if the spot is too near the central body. While the enemy is cloaked, both land anywhere. |
 | `minDistanceFromEnemy` | `500` | How far from the enemy a random landing is at least, unless the enemy is cloaked. |
+| `wayBack` | `0` | For this long after a jump, pressing the key again spools the drive up once more and jumps back to where the ship came from, for no energy. 0: it can't. |
 | `behindDistance` | `220` | With destination "behindEnemy": how far behind the enemy it lands. |
 
 ### `rewind`
@@ -233,7 +236,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `droneLifetime` | `15` | Seconds a drone lasts. |
 | `crewFromShip` | `false` | The drones' crew comes off the ship, and comes back if a drone docks again. The ship won't launch its last hands. |
 | `crewPerSecond` | `1` | Boarders: crew killed per second while latched on. |
-| `helmMultiplier` | `1` | Boarders: multiplies the thrust and turn rate of the ship they are latched on to. More of them don't make it worse. |
+| `captives` | `false` | Boarders: they carry off the crew they would kill, who join their ship's crew when the drone docks, as far as it has room. Shoot the drone down on its way home, and they are lost. |
 | `limpet` |  | Limpets: what each one on a hull does to the ship, for the rest of its fight: { turnMultiplier, thrustMultiplier, maxSpeedMultiplier, most }. They multiply, up to `most` on one ship; any more fall off. A shield keeps them off. |
 | `recall` | `false` | Fighters: with no more to launch, the key calls those that are out back to circle the ship, where they shoot down missiles and drones that come near, and sends them at the enemy again. That costs no energy. |
 | `droneRadius` | `7` | Size of each drone. |
@@ -279,6 +282,7 @@ A pulse around the ship that pushes things away. It can also wipe out enemy ener
 | `push` | `300` | How hard it shoves ships, drones, rocks and shots away. |
 | `destroysEnergyProjectiles` | `false` | Wipes out enemy energy shots in range (not mass shots). |
 | `subvert` | `false` | Turns enemy shots and drones in range to this ship's side. |
+| `throwsKnives` | `false` | Every shot that circles the ship (`orbit`) breaks off at the enemy at once, however far away that is. |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "scramble" their two abilities too, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `look` |  | How it is drawn: deflector, emp, glyphs or plain. Unset follows what it does. |
 
@@ -326,7 +330,7 @@ Flips between two modes on each press. The second mode multiplies thrust, top sp
 | `damageMultiplier` | `1` | Multiplies the damage of the ship's abilities. |
 | `lifetimeMultiplier` | `1` | Multiplies the `lifetime` of the shots the ship fires in the second mode, and so how far they fly. |
 | `modes` | `["Fighter","Guardian"]` | The names of the two modes: [first, second]. |
-| `sideShield` |  | A shield on one side of the ship in the second mode: { soaks, middle, arc }. It soaks up that much damage from what hits it there, with whatever else a hit it soaks up whole would do, and is whole again each time the ship changes to that mode. `middle` and `arc` are in degrees: where its middle is, counterclockwise from the nose, and how far round the ship it goes. Blasts, lightning that leaps on to the ship, fire and crashes get round it. Leave out for none. |
+| `sideShield` |  | A shield on the left and right sides of the ship in the second mode: { soaks, arc }. The two together soak up that much damage from what hits them, with whatever else a hit it soaks up whole would do, and are whole again each time the ship changes to that mode. `arc` is how far round the ship each goes, in degrees: 120 leaves 60 open at the nose and 60 at the tail. Blasts, lightning that leaps on to the ship, fire and crashes get round them. Leave out for none. |
 
 ### `improbability`
 
@@ -800,8 +804,8 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `signatures[].ship` | The id of the ship. |
 | `signatures[].name` | What it is called. |
 | `signatures[].description` | What the player reads about it. |
-| `signatures[].change` | What is different about the ship's abilities. |
-| `signatures[].change.*` | The settings of its first ability (`primary`) or its special (`secondary`) that change, as in the ship's own file. The others stay as they are. `type` says which kind of ability they are for. If the ship's ability is of another type, or a setting doesn't go with it, the ship has no signature. |
+| `signatures[].change` | What is different about the ship: its abilities, or something new built into it. |
+| `signatures[].change.*` | The settings of its first ability (`primary`) or its special (`secondary`) that change, as in the ship's own file. The others stay as they are. `type` says which kind of ability they are for. If the ship's ability is of another type, or a setting doesn't go with it, the ship has no signature. Or something built into the ship (`gear`): { maw: { crew, arc } } is a maw that eats an asteroid whole if it touches the front of the ship, within so many degrees (half to each side of the nose). That doesn't hurt or stop the ship, which gets back so many crew for each health the asteroid had left. |
 | `refits` | What makes the ark itself better. The player buys them with metal, each once. Rare ones have to be found. |
 | `refits[].id` | A name for the game to tell it by: every one needs its own. |
 | `refits[].name` | What it is called. |

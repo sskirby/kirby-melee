@@ -80,6 +80,7 @@ test('every ability, status, hazard, power-up and gate is drawn without an error
     const [pilot] = k.world!.ships;
     pilot.cfg = { ...pilot.cfg, secondary: { ...pilot.cfg.secondary, rotate: 90, tear: { radius: 100, duration: 5, most: 1, pace: 0.5, color: '#a98bff' } } as typeof pilot.cfg.secondary };
     k.world!.useAbility(pilot, 'secondary');
+    k.world!.zones.push({ ...k.world!.zones[0], id: k.world!.nextId++, look: 'fold' }); // the way back that another leaves
     draw();
     for (let seed = 100; bodies.size < 3 && seed < 600; seed++) match(0, seed);
     const w = k.world!, [a, b] = w.ships;

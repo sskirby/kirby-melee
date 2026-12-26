@@ -564,9 +564,18 @@ export interface Gear {
   };
 }
 
-/** A ship as it flies: with what the gauntlet's upgrades built into it, if any. */
+/** What a signature of the campaign builds into a ship (src/sim/gear.ts). */
+export interface SignatureGear {
+  maw?: {
+    crew: Positive;
+    /** @minimum 1 @maximum 360 */
+    arc: Degrees;
+  };
+}
+
+/** A ship as it flies: with what the gauntlet's upgrades and its signature built into it, if any. */
 export type FittedShip = ShipConfig & {
-  gear?: Gear;
+  gear?: Gear & SignatureGear;
   /** It is the Dominion's flagship. */
   flagship?: FlagshipFit;
   /** The crew it still has as it enters the fight, if not all of them. (A campaign's ships are fitted so, as those in reserve have lost some too.) */
@@ -1053,7 +1062,7 @@ export interface CampaignSignature {
   ship: string;
   name: string;
   description: string;
-  change: { primary?: SignatureChange; secondary?: SignatureChange };
+  change: { primary?: SignatureChange; secondary?: SignatureChange; gear?: SignatureGear };
 }
 
 /** Something that makes the ark better, for good. */
