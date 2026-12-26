@@ -2,6 +2,7 @@
 // that smuggles HTML in from outside (imported tweaks, an online host's tweaks).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
@@ -31,6 +32,14 @@ async function harmless(files: TweakFiles): Promise<string> {
   await loadConfig(tweakedReadJson(fsRead, files), (problems) => { found = problems; });
   return describeProblems(found);
 }
+
+test('a battle of the campaign to hold out in is said not to go with a convoy', async () => {
+  const { places } = JSON.parse(readFileSync('config/campaign.json', 'utf8')) as { places: { id: string; options: { guards?: object }[] }[] }, at = places.findIndex((p) => p.id === 'convoy');
+  const holdOut = places.flatMap((p) => p.options).map((o) => (o.guards as { holdOut?: object } | undefined)?.holdOut).find(Boolean);
+  assert.ok(holdOut);
+  Object.assign(places[at].options[0].guards!, { holdOut });
+  assert.match(await harmless({ 'config/campaign.json': { places } }), /guards\.holdOut does nothing with a convoy/);
+});
 
 test('the shipped config passes its own checks', async () => {
   assert.equal(await harmless({}), '');
@@ -252,6 +261,9 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'start.ships[0] is "somebody", which is not a ship in the ship list',
     'dominion[0] is "nobody", which is not a ship in the ship list',
     'flagship.ship is "ghost", which is not a ship in the ship list');
+  await said({ places: [{ ...a, options: [{ ...option, guards: { ...option.guards, from: ['iron_swarm', 'raft'], same: true } }] }, b, raiders] },
+    'places[0].options[0].guards.same does nothing, as there is no option with guards before it',
+    'places[0].options[0].guards.from[1] is "raft", which is not a ship in the ship list');
   await said({ raids: { by: 'mine' } }, 'raids.by is "mine", which is not a place with moves and guards, so no raiders come');
   const [star, hole] = campaign.terrain, [, ...oneGate] = campaign.places;
   await said({ terrain: [{ ...star, where: [1, 0] }, { ...hole, id: star.id }] }, 'terrain[0].where[0] (1) must not be more than terrain[0].where[1] (0)', 'terrain[1].id is the same as terrain[0].id, which is then used for both');

@@ -15,11 +15,11 @@ import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
-import { isLoose, isOwn } from './sim/common.ts';
-import { arcGap, arcsOnTo, behindBody, burnsUp, stopsOnBody, trackedTarget } from './sim/beams.ts';
+import { EMPTY_INPUT, isLoose, isOwn } from './sim/common.ts';
+import { arcGap, arcsOnTo, behindBody, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
-import { isAimedAt } from './sim/platforms.ts';
+import { isAimedAt, structures } from './sim/platforms.ts';
 import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
@@ -153,6 +153,13 @@ const TELEPORT_LOW_CREW = 0.35;
 const TELEPORT_ENEMY_DISTANCE = 320;
 /** Rewind out of a fall inside this share of the safe distance. */
 const REWIND_FALL_SHARE = 0.8;
+/** All that a ship can be up to, and a transport never is. */
+const AT_REST = {
+  alive: true, shield: 0, invuln: 0, arriving: 0, cloak: 0, buff: null, boost: null, charging: null, sweep: null, spool: null, channel: null, tether: null, holdCharge: null,
+  status: { invert: 0, freeze: 0, shutdown: 0 }, prev: EMPTY_INPUT,
+} satisfies Partial<Ship>;
+/** Leave a convoy alone for an escort that is nearer than this, and nearer than the convoy. */
+const ESCORT_NEAR = 450;
 /** Room it leaves beside the line that a platform is about to fire along. */
 const PLATFORM_BEAM_MARGIN = 30;
 /** Launch drones at an enemy within this distance: further off, they'd spend their lives getting there. */
@@ -161,7 +168,7 @@ const DRONE_LAUNCH_DISTANCE = 1000;
 const DECOY_ENEMY_DISTANCE = 280;
 /** ...or when a homing or orbiting shot, or a mine that chases, is within this distance... */
 const DECOY_SHOT_DISTANCE = 500;
-/** ...or a drone that a decoy can draw off within this one. */
+/** ...or a drone worth drawing off (see `beingSought`) within this one. */
 const DECOY_DRONE_DISTANCE = 450;
 /** Change to the dogfighting form within this many times the distance we like to fight at. */
 const DOGFIGHT_RANGES = 1.5;
@@ -337,6 +344,11 @@ class Situation {
 /** What a pilot carries from one step to the next. A field added to that belongs here, or replays drift after a jump. */
 export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying' | 'gunFirst'>;
 
+/** Does this do nothing to a transport of a convoy, which has no crew to board, can't be held or switched off, and shoots at nobody? */
+const onlyForShips = (ab: Ability): boolean => (ab.type === 'summon' && (ab.drone === 'boarder' || ab.drone === 'leech'))
+  || (ab.type === 'channel' && !(ab.damagePerSecond > 0) && !ab.trail) || (ab.type === 'area' && !!ab.status)
+  || (ab.type === 'teleport' && ab.destination === 'behindEnemy') || (ab.type === 'projectile' && (!!ab.tether || ab.spawnAt === 'enemy'));
+
 export class AIPilot {
   world: World;
   /** The ship it flies: its player's next one, once that comes (takeNext). */
@@ -442,7 +454,7 @@ export class AIPilot {
     const out: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
     if (!s.alive) return out;
 
-    const enemy = this.visibleEnemy();
+    const enemy = this.transportToStop() ?? this.visibleEnemy();
     const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + s.r + this.cfg.centralBodySafetyMargin * w.theme.centralBody.densityMultiplier);
     const steer: Steering = { heading: null, thrust: false };
 
@@ -488,6 +500,23 @@ export class AIPilot {
     const enemy = this.world.enemyOf(this.ship);
     return enemy && this.sees(enemy) ? enemy : null;
   }
+
+  /**
+   * The nearest transport of an enemy's convoy, unless an escort is nearer still, or as near as we like to fight. It is flown
+   * at and fired at as a ship would be, one without weapons.
+   */
+  transportToStop(): Ship | null {
+    const w = this.world, s = this.ship, far = (t: Point) => w.arena.distance(s, t);
+    const [t] = w.transports.filter((one) => one.alive && one.side !== s.side).sort((a, b) => far(a) - far(b)), escort = this.visibleEnemy();
+    if (!t || (escort && far(escort) < Math.min(far(t), ESCORT_NEAR))) return null;
+    const { id, x, y, vx, vy, r, angle, side, hp, maxHp, spec: { speed } } = t, someone = w.ships.find((one) => one.side === side)!;
+    return {
+      ...someone, ...AT_REST, id, x, y, vx, vy, r, angle, side, crew: hp, crewMax: maxHp, cfg: { ...someone.cfg, primary: undefined, secondary: undefined, maxSpeed: speed, turnRate: degrees(0), radius: r },
+    };
+  }
+
+  /** Is what we fight only the stand-in for a transport? */
+  isTransport(enemy: Ship): boolean { return this.world.transports.some((t) => t.id === enemy.id); }
 
   sees(enemy: Ship): boolean { return enemy.cloak <= 0 || this.world.arena.distance(this.ship, enemy) <= CLOAK_SPOTTING_RANGE + enemy.r; }
 
@@ -570,7 +599,7 @@ export class AIPilot {
    */
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
     const w = this.world, s = this.ship;
-    for (const a of [...w.solidAsteroids(), ...w.platforms]) {
+    for (const a of [...w.solidAsteroids(), ...structures(w)]) {
       if (a.kind === 'asteroid' && a.held) continue; // on a claw: it bumps into nothing
       const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
       const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
@@ -581,7 +610,7 @@ export class AIPilot {
       const toAsteroid = angleOf(dx, dy);
       steer.heading = turned(toAsteroid, QUARTER_TURN);
       steer.thrust = true;
-      return !(a.kind === 'platform' && a.side === s.side) && within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE) && isWeapon(s.cfg.primary);
+      return !(a.kind !== 'asteroid' && a.side === s.side) && within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE) && isWeapon(s.cfg.primary);
     }
     return false;
   }
@@ -678,7 +707,7 @@ export class AIPilot {
 
   private whereToFetch(p: PowerUp): Point | null {
     const w = this.world, s = this.ship;
-    if (!this.wantsPowerUp(p.what)) return null;
+    if (p.held || !this.wantsPowerUp(p.what)) return null;
     const speed = Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
     let meet: Point = p, time = 0;
     // It moves while we fly: work out where it will be when we get there, then how long that takes.
@@ -740,6 +769,12 @@ export class AIPilot {
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
     if (affordable && this.burnsAtOnce(ab)) return false;
     if (this.wastedOnShield(slot, ab, sit)) return false;
+    if (enemy && this.isTransport(enemy)) {
+      if (onlyForShips(ab)) return false;
+      // These are only for what its escort sends at us.
+      if (ab.type === 'area' && !ab.subvert) return affordable && this.threatsWithin(ab.radius, true) >= AREA_THREATS;
+      if (ab.type === 'summon' && ab.drone === 'decoy') return affordable && this.beingSought();
+    }
 
     switch (ab.type) {
       case 'projectile':
@@ -814,7 +849,7 @@ export class AIPilot {
         return ab.damagePerSecond > 0 && !ab.trail && aimed && !trackedTarget(w, s, ab); // (see wantChannel for one that tracks somebody)
       case 'summon':
         if (ab.drone === 'decoy' || ab.drone === 'leech') return false;
-        return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (only boarders pass over a decoy)
+        return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (boarders are no use against a decoy)
       case 'buff':
         return !!ab.ramDamage && s.buff?.ab !== ab && guard > gap / Math.max(1, s.cfg.maxSpeed * ab.maxSpeedMultiplier);
       case 'area':
@@ -1048,11 +1083,11 @@ export class AIPilot {
     const near = proximityOf(ab);
     if (!near || ab.homing || ab.drift) return false;
     const w = this.world, s = this.ship, { arena } = w, step = BOMB_FORECAST_STEP;
-    const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy };
+    const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy }, falls = !this.isTransport(enemy);
     for (let t = step; t < Math.min(ab.lifetime || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
       w.integrate(bomb, ab.gravity, step);
       flyOn(w, us, true, step);
-      flyOn(w, them, true, step);
+      flyOn(w, them, falls, step);
       if (arena.touching({ ...bomb, r: ab.radius }, w.centralBody)) return false;
       const clear = !ab.explode!.hurtsOwner || arena.distance(bomb, us) > ab.explode!.radius + s.r;
       if (clear && t > w.game.combat.projectileArmTime && arena.distance(bomb, them) < (near + enemy.r) * TRIP_AIM) return true;
@@ -1179,7 +1214,7 @@ export class AIPilot {
     if (ab.damagePerSecond > 0 && ab.trackArc > 0) {
       // It aims itself at what is in its arc. That may be a drone, which isn't worth the energy.
       const tracked = trackedTarget(w, s, ab);
-      if (tracked) return (tracked.target.kind === 'ship' ? guardLeft(tracked.target) <= 0 : tracked.target.kind === 'drone' && tracked.target.type === 'decoy') && !stopsOnBody(w, s, ab.range, turned(s.angle, tracked.aim), tracked.target);
+      if (tracked) return (tracked.target.kind === 'ship' ? guardLeft(tracked.target) <= 0 : tracked.target.kind === 'transport' || (tracked.target.kind === 'drone' && tracked.target.type === 'decoy')) && !stopsOnBody(w, s, ab.range, turned(s.angle, tracked.aim), tracked.target);
       // With nothing to track (it can't see a cloaked ship, as we may close by) it goes straight ahead.
     }
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r)) && !stopsOnBody(w, s, ab.range, s.angle, target);
@@ -1206,11 +1241,11 @@ export class AIPilot {
     return [...w.drones, ...w.projectiles.filter(isLoose)].some((e) => e.owner.side !== s.side && arcGap(w, enemy, e) < range);
   }
 
-  /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
+  /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone that isn't on us yet) close enough for a decoy to help? Not a leech: a decoy costs more than it saves us from one. */
   beingSought(): boolean {
     const w = this.world, s = this.ship;
     return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
-      || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
+      || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && d.type !== 'leech' && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
   /** How much is coming at us within `radius`: one for each enemy shot (without those that our own shield will stop, if `unshielded`), DRONE_THREAT for each drone. */
@@ -1278,7 +1313,7 @@ export class AIPilot {
     const hull = angularRadius(touch, Math.sqrt(Math.max(0, distance * distance - touch * touch))); // to the line that just touches us
     const instant = isBeam(beam) && beam.chargeTime <= 0 ? beam : null;
     if (instant?.autoAim && !instant.sweepArc) {
-      return this.world.autoTargets(enemy, instant).some((target) => target === s || ((burnsUp(target) || arena.distance(enemy, target) > distance) && within(normAngle(arena.bearing(enemy, target) - toUs), hull)));
+      return this.world.autoTargets(enemy, instant).some((target) => target === s || (arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull)));
     }
     const tracked = beam.type === 'channel' ? trackedTarget(this.world, enemy, beam) : null;
     if (tracked) return tracked.target === s || within(normAngle(toUs - enemy.angle - tracked.aim), hull);

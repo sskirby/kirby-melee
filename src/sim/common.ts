@@ -3,7 +3,7 @@
 import type { Radians } from '../angles.ts';
 import type { Ability, BeamAbility, DroneType, Input, ProjectileAbility, TeleportAbility } from '../types.ts';
 import type { World } from '../sim.ts';
-import type { Asteroid, Drone, CentralBody, Platform, Projectile, Ship, ShotSpec } from '../entities.ts';
+import type { Asteroid, Drone, CentralBody, Platform, Projectile, Ship, ShotSpec, Transport } from '../entities.ts';
 
 export const EMPTY_INPUT: Readonly<Input> = Object.freeze({ thrust: false, left: false, right: false, primary: false, secondary: false });
 export const TRAIL_STEP = 0.05; // seconds between the position samples a rewind jumps back to
@@ -37,7 +37,7 @@ export type JumpSpec = Pick<TeleportAbility, 'destination' | 'color'> & Partial<
  * Anything a beam can stop on or hurt: enemy ships and platforms (both hurt by
  * `damage`), asteroids, shots and drones, which it destroys, and the central body, which only blocks it.
  */
-export type BeamTarget = CentralBody | Ship | Drone | Asteroid | Projectile | Platform;
+export type BeamTarget = CentralBody | Ship | Drone | Asteroid | Projectile | Platform | Transport;
 
 /**
  * Whether a shot or drone is one the ship launched itself with this ability. Its owner and ability

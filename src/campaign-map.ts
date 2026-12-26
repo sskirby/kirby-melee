@@ -420,6 +420,10 @@ export class MapPainter {
     else if (kind.look === 'station') station(g, x, y, s * 0.62);
     else if (kind.look === 'shipyard') shipyard(g, x, y, s * 0.72);
     else if (kind.look === 'gate') gate(g, x, y, s * 0.72);
+    else if (kind.look === 'convoy') convoy(g, x, y, s * 0.8);
+    else if (kind.look === 'listeningPost') listeningPost(g, x, y, s * 0.68);
+    else if (kind.look === 'refugees') refugees(g, x, y, s * 0.74);
+    else if (kind.look === 'nest') { eggs(g, x, y, s * 0.8); guardsOf(c, place).slice(0, 1).forEach((id) => picture(g, ship(id), x, y - s * 0.12, s * 1.15, -QUARTER_TURN * 0.6)); }
     else if (kind.look === 'call') beacon(g, x, y, s * 0.6);
     else if (kind.look === 'derelict') { g.globalAlpha *= 0.6; picture(g, ship(wreck), x, y, s * 1.2, own); }
     else if (kind.look === 'wrecks') for (const [k, dx, dy] of [[0, -0.32, -0.12], [1, 0.3, 0.2], [2, 0.12, -0.36]] as const) { g.globalAlpha = here ? 0.35 : 0.6; picture(g, ship(c.rules.dominion[(own + k) % Math.max(1, c.rules.dominion.length)]), x + dx * s, y + dy * s, s * 0.62, own + k * 2); }
@@ -467,6 +471,100 @@ function gate(g: CanvasRenderingContext2D, x: number, y: number, r: number): voi
   ring(0.95, '#d3dbe7', 0.04, FULL_TURN * 0.5, FULL_TURN * 0.85);
   g.fillStyle = '#ff9a80';
   for (let k = 0; k < 6; k++) { const a = (FULL_TURN * (k + 0.5)) / 6; g.beginPath(); g.arc(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.86, r * 0.07, 0, FULL_TURN); g.fill(); }
+  g.restore();
+}
+
+/** A convoy: three freighters in a row, loaded with containers. `r`: half its width. */
+function convoy(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const block = (dx: number, dy: number, w: number, h: number, color: string) => { g.fillStyle = color; g.fillRect(dx * r, dy * r, w * r, h * r); };
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.18);
+  for (const [dx, dy] of [[-0.62, -0.34], [0.12, -0.06], [-0.5, 0.34]]) {
+    g.save();
+    g.translate(dx * r, dy * r);
+    const flame = g.createLinearGradient(-r * 0.62, 0, -r * 0.4, 0);
+    flame.addColorStop(0, 'rgba(255,190,110,0)');
+    flame.addColorStop(1, 'rgba(255,215,150,0.95)');
+    g.fillStyle = flame;
+    g.fillRect(-r * 0.62, -r * 0.07, r * 0.22, r * 0.14);
+    block(-0.42, -0.1, 0.12, 0.2, '#5d6675');
+    block(-0.32, -0.04, 0.7, 0.08, '#75839b');
+    for (const [k, at] of [-0.28, -0.08, 0.12].entries()) for (const side of [-1, 1]) {
+      block(at, side < 0 ? -0.17 : 0.02, 0.18, 0.15, (k + (side > 0 ? 1 : 0)) % 2 ? '#8a93a3' : '#c98a3a');
+      block(at, side < 0 ? -0.17 : 0.02, 0.18, 0.03, 'rgba(255,255,255,0.28)');
+    }
+    block(0.35, -0.12, 0.17, 0.24, '#aeb9ca');
+    block(0.45, -0.07, 0.05, 0.14, '#bfe6ff');
+    g.restore();
+  }
+  g.restore();
+}
+
+/** A listening post: a dish on a mast that looks up, on a rock. `r`: half its width. */
+function listeningPost(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const line = (x0: number, y0: number, x1: number, y1: number, color: string, width: number) => { g.beginPath(); g.moveTo(x0 * r, y0 * r); g.lineTo(x1 * r, y1 * r); g.strokeStyle = color; g.lineWidth = width * r; g.stroke(); };
+  g.save();
+  g.translate(x, y);
+  // The rock with its lit upper side, a hut with lamps, and the mast.
+  g.beginPath(); g.moveTo(-r * 0.85, r * 0.5); g.lineTo(-r * 0.55, r * 0.26); g.lineTo(r * 0.1, r * 0.2); g.lineTo(r * 0.7, r * 0.32); g.lineTo(r * 0.88, r * 0.56); g.lineTo(r * 0.35, r * 0.88); g.lineTo(-r * 0.4, r * 0.86); g.closePath();
+  g.fillStyle = '#4d4842'; g.fill();
+  g.beginPath(); g.moveTo(-r * 0.85, r * 0.5); g.lineTo(-r * 0.55, r * 0.26); g.lineTo(r * 0.1, r * 0.2); g.lineTo(r * 0.7, r * 0.32); g.lineTo(r * 0.88, r * 0.56); g.lineTo(r * 0.2, r * 0.5); g.closePath();
+  g.fillStyle = '#8b7f73'; g.fill();
+  g.fillStyle = '#75839b'; g.fillRect(r * 0.3, r * 0.08, r * 0.34, r * 0.28);
+  g.fillStyle = '#ffd98a';
+  for (const dx of [0.36, 0.5]) g.fillRect(r * dx, r * 0.16, r * 0.08, r * 0.08);
+  line(-0.32, 0.36, -0.1, -0.16, '#75839b', 0.07);
+  line(0.1, 0.36, -0.1, -0.16, '#aeb9ca', 0.07);
+  // The dish: its hollow side is turned to us, with the horn in front of it.
+  g.translate(-r * 0.1, -r * 0.28);
+  g.rotate(0.6);
+  g.beginPath(); g.ellipse(0, 0, r * 0.66, r * 0.4, 0, 0, FULL_TURN);
+  const hollow = g.createLinearGradient(0, -r * 0.4, 0, r * 0.4);
+  hollow.addColorStop(0, '#59677d');
+  hollow.addColorStop(1, '#dfe6f0');
+  g.fillStyle = hollow; g.fill();
+  g.strokeStyle = '#eef3fa'; g.lineWidth = r * 0.05; g.stroke();
+  for (const dx of [-0.42, 0.42]) line(dx, 0.02, 0, -0.52, '#aeb9ca', 0.04);
+  g.beginPath(); g.arc(0, -r * 0.54, r * 0.08, 0, FULL_TURN); g.fillStyle = '#ff7a6b'; g.fill();
+  g.restore();
+}
+
+/** Refugees: ships of all kinds that fly close together, with every light on. `r`: half the width of them all. */
+function refugees(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.12);
+  for (const [dx, dy, long, wide, color] of [[-0.05, -0.52, 0.66, 0.24, '#7d8ba0'], [0.62, -0.26, 0.42, 0.2, '#b08a55'], [-0.6, -0.14, 0.48, 0.21, '#9a7486'], [0.16, 0.05, 0.9, 0.36, '#a9b4c4'], [-0.42, 0.44, 0.56, 0.24, '#86a070'], [0.5, 0.5, 0.48, 0.22, '#7d8ba0']] as const) {
+    g.save();
+    g.translate(dx * r, dy * r);
+    const flame = g.createLinearGradient(-r * (long * 0.5 + 0.2), 0, -r * long * 0.5, 0);
+    flame.addColorStop(0, 'rgba(130,190,255,0)');
+    flame.addColorStop(1, 'rgba(190,225,255,0.9)');
+    g.fillStyle = flame;
+    g.fillRect(-r * (long * 0.5 + 0.2), -r * wide * 0.2, r * 0.2, r * wide * 0.4);
+    // The hull, its lit upper side, and a row of windows.
+    g.beginPath(); g.ellipse(0, 0, r * long * 0.5, r * wide * 0.5, 0, 0, FULL_TURN); g.fillStyle = color; g.fill();
+    g.beginPath(); g.ellipse(0, -r * wide * 0.12, r * long * 0.4, r * wide * 0.2, 0, 0, FULL_TURN); g.fillStyle = 'rgba(255,255,255,0.28)'; g.fill();
+    g.fillStyle = '#ffe7b0';
+    for (let at = -long * 0.32; at < long * 0.36; at += 0.085) g.fillRect(at * r, r * wide * 0.1, r * 0.045, r * 0.05);
+    g.restore();
+  }
+  g.restore();
+}
+
+/** The eggs of a beast: they glow, in a ring that it lies in. `r`: how far out they lie. */
+function eggs(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  g.save();
+  g.translate(x, y + r * 0.1);
+  for (const a of [0.5, 1.25, 2, 2.75, 3.6, 5.1, 5.9]) { // (radians)
+    g.save();
+    g.translate(Math.cos(a) * r * 0.78, Math.sin(a) * r * 0.52);
+    glow(g, r * 0.32, 'rgba(184,255,74,0.4)');
+    g.beginPath(); g.ellipse(0, 0, r * 0.12, r * 0.16, Math.cos(a) * 0.5, 0, FULL_TURN); g.fillStyle = '#7fae4a'; g.fill();
+    g.beginPath(); g.ellipse(-r * 0.03, -r * 0.05, r * 0.05, r * 0.07, 0, 0, FULL_TURN); g.fillStyle = '#e6ffc0'; g.fill();
+    g.restore();
+  }
   g.restore();
 }
 

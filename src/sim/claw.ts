@@ -3,6 +3,7 @@
 // reels the two together (updateTether, ships.ts) until the hold ends, and then the claw goes home. Rocks hang on to it as cargo.
 // Back at the ship the claw whirls them round it (`tether.spin`). Those that last all the turns are crushed at the hull
 // for energy, unless the pilot presses the key again first: then they fly off the way they were going.
+// A power-up it brings along too, which is the ship's as soon as the claw is back.
 // Enemy shots and drones in its way it destroys, and flies on.
 
 import { FULL_TURN, degrees, toRadians, turnIn, turned } from '../angles.ts';
@@ -13,10 +14,15 @@ import { attachTether } from './ships.ts';
 import { afflict, push } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { damage, damageShip, destroyAsteroid, evades, shotBy } from './damage.ts';
+import { orbitVelocity, take } from './power-ups.ts';
 import { afterTurns, isLoose, isOwn } from './common.ts';
+import { structures } from './platforms.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
-import type { Asteroid, Point, Projectile, Ship } from '../entities.ts';
+import type { Asteroid, Point, PowerUp, Projectile, Ship } from '../entities.ts';
+
+/** What a claw can carry home. */
+type Cargo = Asteroid | PowerUp;
 
 /** How fast a claw that has caught a ship from behind slides round its hull to the side the chain pulls from. */
 const SLIDE = degrees(360);
@@ -25,7 +31,8 @@ const SETTLE = 200;
 /** How fast the claw, with what it holds, turns into line with its chain when the ship has moved aside. */
 const SWING = degrees(720);
 
-const cargoOf = (world: World, p: Projectile): Asteroid[] => world.asteroids.filter((a) => a.alive && a.held?.by === p.id);
+const everyCargo = (world: World): Cargo[] => [...world.asteroids, ...world.powerUps];
+const cargoOf = (world: World, p: Projectile): Cargo[] => everyCargo(world).filter((c) => c.alive && c.held?.by === p.id);
 
 /** One step of a claw that is on its way home, or holds on to a ship. (On its way out it flies like any other shot.) */
 export function updateClaw(world: World, p: Projectile): void {
@@ -40,7 +47,9 @@ export function updateClaw(world: World, p: Projectile): void {
   const speed = tether.returnSpeed || p.speed;
   if (tether.spin && !p.spun && d <= Math.max(tether.spin.radius, o.r + p.r + speed * world.dt)) {
     p.spun = true;
-    if (cargoOf(world, p).length) { p.whirl = { turned: 0, at: arena.bearing(o, p), radius: d }; return; }
+    const cargo = cargoOf(world, p);
+    for (const c of cargo) if (c.kind === 'powerUp') bringIn(world, p, c);
+    if (cargo.some((c) => c.kind === 'asteroid')) { p.whirl = { turned: 0, at: arena.bearing(o, p), radius: d }; return; }
   }
   if (d <= o.r + p.r + speed * world.dt) {
     p.alive = false;
@@ -77,7 +86,7 @@ export function moveClaws(world: World): void {
     if (p.returning) p.angle = turnToward(p.angle, arena.bearing(p.owner, p), turnIn(degrees(SWING + (p.whirl ? p.tether.spin!.degPerSecond : 0)), dt)); // the chain pulls on its back
     claws.set(p.id, p);
   }
-  const cargo = world.asteroids.filter((a) => a.alive && a.held);
+  const cargo = everyCargo(world).filter((c) => c.alive && c.held);
   const rows = new Map<number, [number, number]>(); // how far the cargo of each claw reaches to either side of it
   for (const { held, r } of cargo) if (held!.firm) {
     const [left, right] = rows.get(held!.by) ?? [0, 0];
@@ -85,7 +94,11 @@ export function moveClaws(world: World): void {
   }
   for (const c of cargo) {
     const p = claws.get(c.held!.by);
-    if (!p) { delete c.held; continue; } // the claw is gone: it flies on as it was going
+    if (!p) { // the claw is gone: a rock flies on as it was going, and a power-up circles again
+      delete c.held;
+      if (c.kind === 'powerUp') Object.assign(c, orbitVelocity(world, c));
+      continue;
+    }
     // What it met on the way home swings out behind the claw, clear of the ship, one thing beside the other.
     if (!c.held!.firm && !p.grip) {
       const step = SETTLE * dt, row = rows.get(p.id);
@@ -112,7 +125,7 @@ function whirling(world: World, p: Projectile, at: Point): { vx: number; vy: num
   return { vx: o.vx - world.arena.dy(o, at) * w, vy: o.vy + world.arena.dx(o, at) * w };
 }
 
-/** Everything the claws touch, before any shot hits anything: shots and drones they destroy, ships they hold, and all the rocks in their way (the nearest claw's, if two touch it). */
+/** Everything the claws touch, before any shot hits anything: shots and drones they destroy, ships they hold, and all the rocks and power-ups in their way (the nearest claw's, if two touch it). */
 export function clawsCatch(world: World, ships: Ship[]): void {
   const { arena } = world;
   for (const p of world.projectiles) if (p.tether && isLoose(p)) smash(world, p);
@@ -124,17 +137,18 @@ export function clawsCatch(world: World, ships: Ship[]): void {
     world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   }
   for (const p of claws) {
-    const at = p.returning ? undefined : world.platforms.find((d) => d.alive && d.side !== p.owner.side && arena.touching(p, d));
+    const at = p.returning ? undefined : structures(world).find((d) => d.alive && d.side !== p.owner.side && arena.touching(p, d));
     if (!at) continue;
     p.returning = true; // (it has no hold on something so heavy)
     damage(world, at, p.damage, p.x, p.y, p.owner, shotBy(p));
   }
-  for (const a of world.solidAsteroids()) {
+  for (const c of everyCargo(world)) {
+    if (!c.alive || c.held || c.presence !== undefined) continue; // (it is still arriving, or leaving)
     let by: Projectile | null = null;
     for (const p of claws) {
-      if (a.alive && !a.held && arena.touching(p, a) && (!by || arena.distance(p, a) < arena.distance(by, a))) by = p;
+      if (arena.touching(p, c) && (!by || arena.distance(p, c) < arena.distance(by, c))) by = p;
     }
-    if (by) hangOn(world, by, a);
+    if (by) hangOn(world, by, c);
   }
   for (const p of claws) catchShip(world, p, ships);
   for (const p of claws) if (!p.returning && cargoOf(world, p).length) p.returning = true;
@@ -170,16 +184,21 @@ function smash(world: World, p: Projectile): void {
   for (const d of world.drones) if (d.alive && !d.attached && d.owner.side !== side && arena.touching(p, d)) killDrone(world, d, true);
 }
 
-function hangOn(world: World, p: Projectile, c: Asteroid): void {
-  world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
+function hangOn(world: World, p: Projectile, c: Cargo): void {
+  if (c.kind === 'asteroid') world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   const dx = world.arena.dx(p, c), dy = world.arena.dy(p, c), ahead = cos(p.angle), aside = sin(p.angle);
   c.held = { by: p.id, side: p.owner.side, x: dx * ahead + dy * aside, y: dy * ahead - dx * aside, ...(!p.returning && { firm: true }) };
   c.vx = p.vx; c.vy = p.vy;
 }
 
-/** A rock is at the ship, which crushes it for energy. */
-function bringIn(world: World, p: Projectile, c: Asteroid): void {
+/** Its cargo is at the ship: that crushes a rock for energy, and a power-up is the ship's. */
+function bringIn(world: World, p: Projectile, c: Cargo): void {
   const s = p.owner;
+  if (c.kind === 'powerUp') {
+    // After whatever else hits the ship in this step, so that nothing hangs on which comes first. A ship that is lost by then gets nothing.
+    afterTurns(world, () => { if (c.alive && s.alive && s.crew > 0) { delete c.held; take(world, c, s); } }, 2);
+    return;
+  }
   delete c.held;
   c.vx = s.vx; c.vy = s.vy; // it has stopped at the hull, so its splinters don't fly on through
   s.energy = Math.min(s.cfg.energy.max, s.energy + (p.tether!.crushEnergy ?? 0));

@@ -25,5 +25,5 @@ export class ClawView extends PropView {
 }
 
 function holdsCargo(world: World, claw: Projectile): boolean {
-  return world.asteroids.some((a) => a.held?.by === claw.id);
+  return [world.asteroids, world.powerUps].some((list) => list.some((c) => c.held?.by === claw.id));
 }

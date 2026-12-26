@@ -377,7 +377,7 @@ export interface GameConfig {
     endDelay: NonNegative;
     replaySeconds: Positive;
     /** How a player's next ship comes into a fight that goes on. */
-    gate: { waitSeconds: NonNegative; openSeconds: NonNegative; speed: NonNegative; guardSeconds: NonNegative };
+    gate: { waitSeconds: NonNegative; openSeconds: NonNegative; topSpeedFraction: NonNegative; guardSeconds: NonNegative };
   };
   ai: {
     aimErrorDegrees: Degrees;
@@ -649,11 +649,45 @@ export interface CampaignGuards {
   setting?: { shower?: boolean; asteroids?: Positive };
 }
 
+/** What something at a place brings. */
+export type PlaceGift = CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
+/** What stopping a whole convoy brings: ace pilots too. */
+export type ConvoyGift = PlaceGift & { aces?: Count };
+
+/** Transports that the guards escort: what the option gives is for each one that is stopped, and there is more for all of them. */
+export interface ConvoyGuard {
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 12
+   */
+  transports: number;
+  all?: ConvoyGift;
+}
+
+/** Who guards a place of the campaign's map. */
+export type PlaceGuards = CampaignGuards & {
+  /** The ships they are drawn from, if not the Dominion's. */
+  from?: ShipId[];
+  multiply?: UpgradeStats;
+  convoy?: ConvoyGuard;
+  duel?: boolean;
+  /** They are those of the option before. */
+  same?: boolean;
+};
+
 /** Something to do at a place of the campaign. */
 export interface CampaignOption {
   name: string;
-  guards?: CampaignGuards;
-  gives?: CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
+  guards?: PlaceGuards;
+  gives?: PlaceGift;
+  /** Hexes around the place. */
+  uncovers?: Count;
+  slows?: {
+    moves: Count;
+    /** @asType integer @minimum 1 */
+    turns: number;
+  };
   holds?: boolean;
   quest?: boolean;
 }
@@ -676,6 +710,17 @@ export interface PlatformConfig {
   color: Color;
 }
 
+/** The transports of a convoy, and the way they go (src/sim/convoy.ts). */
+export interface ConvoyConfig {
+  radius: Positive;
+  hp: Positive;
+  speed: Positive;
+  first: NonNegative;
+  every: Positive;
+  aside: NonNegative;
+  color: Color;
+}
+
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
 export interface CampaignHelp {
   crate: { name: string; crewShare: NonNegative; seconds: Positive; color: Color };
@@ -695,7 +740,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'gate' | 'shipyard';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -709,6 +754,8 @@ export interface CampaignPlace {
   fromAfar?: string;
   description: string;
   count: Count;
+  /** Only some maps have it (map.rare). */
+  rare?: boolean;
   /**
    * How far from the ark's start to the flagship: 0 is the start, 1 the flagship.
    * @minItems 2
@@ -725,7 +772,10 @@ export interface CampaignPlace {
   weakens?: UpgradeStats;
   /** Hexes a turn, for ships that go about. */
   moves?: Count;
+  /** They look for nobody, and let the ark come to them. */
+  peaceful?: boolean;
   gate?: boolean;
+  hears?: boolean;
 }
 
 /** What lies between the places of the campaign's map (src/terrain.ts). */
@@ -762,7 +812,7 @@ export interface CampaignTerrain {
 
 
 /** What a quest brings at its end. */
-export type CampaignGift = NonNullable<CampaignOption['gives']> & {
+export type CampaignGift = PlaceGift & {
   ship?: boolean;
   blueprint?: boolean;
   /** @maximum 1 */
@@ -848,6 +898,7 @@ export interface CampaignConfig {
     /** @asType integer @minimum 5 @maximum 21 */
     height: number;
     spacing: Count;
+    rare: Count;
   };
   ark: {
     ship: ShipId;
@@ -891,6 +942,7 @@ export interface CampaignConfig {
   improvements: CampaignImprovement[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
+  convoys: ConvoyConfig;
   help: CampaignHelp;
   aces: {
     /** @asType integer @minimum 1 */

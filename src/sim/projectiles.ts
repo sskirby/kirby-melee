@@ -5,12 +5,13 @@ import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRa
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { afterTurns, isCloaked, isLoose, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
-import { lureOf } from './drones.ts';
+import { quarryOf } from './drones.ts';
 import { bankOff, banks, canBank, swing } from './gear.ts';
 import { countActive } from './abilities.ts';
 import { updateClaw } from './claw.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, together, BLAST } from './damage.ts';
+import { structures } from './platforms.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import { proximityOf, volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
@@ -48,7 +49,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     setCourse(p, heading, Math.max(p.speed, speedOf(o) * 1.3));
   }
   if (p.homing) {
-    const target = lureOf(world, p.owner, p);
+    const target = quarryOf(world, p.owner, p);
     let heading = courseOf(p);
     if (target && !isCloaked(target)) heading = turnToward(heading, world.arena.bearing(p, target), turnIn(p.homing.turnRate, dt));
     setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
@@ -57,7 +58,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     // Pulled toward flying straight at the enemy. A launch faster than maxSpeed keeps its speed if it is
     // already heading there, and loses it in the turn if not. (A pull at the enemy itself would leave its
     // sideways speed alone, and the shot could circle it for ever.)
-    const target = lureOf(world, p.owner, p);
+    const target = quarryOf(world, p.owner, p);
     if (target && !isCloaked(target)) {
       const d = Math.max(1e-6, world.arena.distance(p, target));
       const before = speedOf(p), top = Math.max(before, p.drift.maxSpeed);
@@ -115,7 +116,7 @@ export function runOut(world: World, p: Projectile): void {
 
 /**
  * A knife missile circling its ship (orbit {radius, degPerSecond, strikeRange, strikeTime}).
- * When an enemy comes within strikeRange it breaks off and homes in, for strikeTime seconds or
+ * When an enemy (or its decoy, while it has one out) comes within strikeRange it breaks off and homes in, for strikeTime seconds or
  * what is left of its lifetime since it was thrown, whichever is less.
  */
 export function orbitProjectile(world: World, p: Projectile): void {
@@ -127,7 +128,7 @@ export function orbitProjectile(world: World, p: Projectile): void {
   p.vx = o.vx - sin(p.theta) * ob.radius * w;
   p.vy = o.vy + cos(p.theta) * ob.radius * w;
   p.angle = angleOf(p.vx - o.vx, p.vy - o.vy);
-  const t = lureOf(world, o, p);
+  const t = quarryOf(world, o, p);
   if (!t || isCloaked(t) || world.arena.distance(p, t) > ob.strikeRange) return;
   p.launched = true;
   // It has this long to find its mark, or what is left of its life if that is less.
@@ -318,7 +319,7 @@ function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void 
   for (const d of world.drones) {
     if (d.alive && !hurt.has(d.id) && d.owner.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
-  for (const d of world.platforms) {
+  for (const d of structures(world)) {
     if (d.alive && !hurt.has(d.id) && d.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
   for (const q of world.projectiles) {

@@ -501,9 +501,107 @@ test('a decoy draws an enemy torpedo away from the ship', () => {
   assert.equal(s.crew, s.cfg.crew);
 });
 
-test('a torpedo goes for whatever is nearest to it, not nearest to the ship that fired it', () => {
-  // The Marlin sits at the origin end, the Talon 600 away; the decoy and the
-  // torpedo are then parked where the two ways of measuring disagree.
+/** The enemy's decoy far off on one side of a seeker at (0, 900), and the enemy itself near it on the other. */
+function decoyFarOff(attacker: string) {
+  const { w, s, t } = duel('red_marlin', attacker);
+  assert.ok(w.useAbility(s, 'secondary'));
+  const decoy = w.drones[0];
+  Object.assign(s, { x: 150, y: 900 }); Object.assign(decoy, { x: -900, y: 900, vx: 0, vy: 0 });
+  Object.assign(t, { x: 0, y: -900, energy: 99 });
+  return { w, s, t, decoy };
+}
+
+for (const [what, ship, slot] of [['a homing shot', 'talon_interceptor', 'secondary'], ['a mine that chases', 'mire_leech', 'secondary'],
+  ['a fighter', 'bastion_carrier', 'secondary'], ['a swarmer', 'hive_kraken', 'secondary'],
+  ['a boarder', 'ravager_hulk', 'secondary'], ['a leech', 'shard_lattice', 'secondary']] as const) {
+  test(`${what} goes for a decoy far off, not the ship right beside it, until the decoy is gone`, () => {
+    const { w, s, t, decoy } = decoyFarOff(ship);
+    assert.ok(w.useAbility(t, slot));
+    const seeker = [...w.projectiles, ...w.drones].find((e) => e.owner === t)!;
+    const heads = () => {
+      Object.assign(seeker, { x: 0, y: 900, vx: 0, vy: 150 });
+      hold(w, 0.25, [{}], s, t);
+      return Math.sign(seeker.vx);
+    };
+    assert.equal(heads(), -1, 'to the decoy');
+    decoy.alive = false;
+    assert.equal(heads(), 1, 'to the ship');
+  });
+}
+
+test('of two decoys a seeker takes the nearer, and none that is destroyed', () => {
+  const { w, s, t, decoy } = decoyFarOff('talon_interceptor');
+  s.energy = 99; s.cd.secondary = 0;
+  assert.ok(w.useAbility(s, 'secondary'));
+  const near = w.drones[1], at = { x: 0, y: 900 };
+  Object.assign(near, { x: -700, y: 900 });
+  assert.equal(w.quarryOf(t, at), near);
+  near.x = -1100;
+  assert.equal(w.quarryOf(t, at), decoy, 'whichever was launched first');
+  decoy.alive = false;
+  assert.equal(w.quarryOf(t, at), near);
+  decoy.alive = true; near.x = -700;
+  near.alive = decoy.alive = false;
+  assert.equal(w.quarryOf(t, at), s);
+});
+
+test('a decoy far off draws seekers from its own ship only, not from another enemy', () => {
+  const w = new World(weightless, [byId('red_marlin'), byId('talon_interceptor'), byId('iron_swarm')], { seed: 2 });
+  const [s, t, other] = w.ships, at = { x: 0, y: 900 };
+  assert.ok(w.useAbility(s, 'secondary'));
+  Object.assign(s, { x: 150, y: 900 }); Object.assign(w.drones[0], { x: -900, y: 900 });
+  Object.assign(t, { x: 0, y: -900 }); Object.assign(other, { x: 0, y: 800 });
+  assert.equal(w.quarryOf(t, at), other, 'the nearest enemy, which has no decoy');
+  other.y = 200; // nearer to the ship that fired than the Marlin, but not to the seeker
+  assert.equal(w.quarryOf(t, at), w.drones[0]);
+});
+
+test('a ship\'s own seekers ignore its decoy, and an enemy that is cloaked beside them draws them less than another\'s decoy', () => {
+  const w = new World(weightless, [byId('red_marlin'), byId('talon_interceptor'), byId('kharr_raptor')], { seed: 2 });
+  const [s, t, cloaked] = w.ships;
+  assert.ok(w.useAbility(s, 'secondary'));
+  const [decoy] = w.drones;
+  Object.assign(decoy, { x: -900, y: 900 }); Object.assign(t, { x: 0, y: -900 }); Object.assign(cloaked, { x: 0, y: 800, cloak: 5 });
+  assert.equal(w.quarryOf(s, decoy), t);
+  assert.equal(w.quarryOf(t, { x: 0, y: 850 }), decoy);
+});
+
+test('between two ships with decoys on each other\'s side, a seeker keeps to one decoy', () => {
+  const w = new World(weightless, [byId('bastion_carrier'), byId('red_marlin'), byId('red_marlin')], { seed: 2, sides: [0, 1, 1] });
+  const [s, a, b] = w.ships;
+  for (const marlin of [a, b]) assert.ok(w.useAbility(marlin, 'secondary'));
+  const [far, farther] = w.drones;
+  Object.assign(a, { x: -200, y: 900 }); Object.assign(far, { x: 700, y: 900 });
+  Object.assign(b, { x: 200, y: 900 }); Object.assign(farther, { x: -750, y: 900 });
+  for (const x of [-20, 20, 100, 300, 600]) assert.equal(w.quarryOf(s, { x, y: 900 }), far, `${x}`);
+});
+
+test('a knife strikes an enemy in reach though a nearer one has a decoy out', () => {
+  const w = new World(weightless, [byId('polite_disagreement'), byId('red_marlin'), byId('iron_swarm')], { seed: 2, sides: [0, 1, 1] });
+  const [s, marlin, other] = w.ships;
+  assert.ok(w.useAbility(marlin, 'secondary'));
+  Object.assign(s, { x: 0, y: 900 }); Object.assign(marlin, { x: 120, y: 900 }); Object.assign(other, { x: -300, y: 900 });
+  Object.assign(w.drones[0], { x: 0, y: -900 });
+  assert.ok(w.useAbility(s, 'primary'));
+  const knife = w.projectiles[0];
+  hold(w, 0.5, [{}], s, marlin, other, w.drones[0]);
+  assert.equal(knife.launched, true);
+});
+
+test('a knife holds its circle while the enemy in reach has a decoy out of it', () => {
+  const { w, s, t, decoy } = decoyFarOff('polite_disagreement');
+  Object.assign(t, { x: 0, y: 900 });
+  assert.ok(w.useAbility(t, 'primary'));
+  const knife = w.projectiles[0];
+  hold(w, 0.1, [{}], s, t);
+  assert.equal(knife.launched, false);
+  decoy.alive = false;
+  hold(w, 0.1, [{}], s, t);
+  assert.equal(knife.launched, true);
+});
+
+test('a torpedo goes for a decoy, whichever of it and the ship is nearer, and whatever the pilot who fired it aims at', () => {
+  // The Talon sits 600 from the Marlin.
   const chases = (decoyX: number, torpX: number, pilotAimsAt: 'decoy' | 'ship') => {
     const { w, s, t } = duel('red_marlin', 'talon_interceptor');
     t.x = s.x + 600; t.y = s.y; t.angle = radians(Math.PI);
@@ -511,7 +609,7 @@ test('a torpedo goes for whatever is nearest to it, not nearest to the ship that
     const decoy = w.drones[0], torp = w.projectiles[0];
     decoy.x = t.x + decoyX; decoy.y = t.y;
     torp.x = t.x + torpX; torp.y = t.y + 50;
-    const lure = w.lureOf(t, torp);
+    const lure = w.quarryOf(t, torp);
     assert.equal(w.lureOf(t), pilotAimsAt === 'decoy' ? decoy : s, 'the pilot still judges from its own ship');
     // And the torpedo really turns that way (the planet's pull on it sideways is about a hundredth of the turn).
     torp.vx = 0; torp.vy = 300;
@@ -523,7 +621,7 @@ test('a torpedo goes for whatever is nearest to it, not nearest to the ship that
   // Decoy 1300 beyond the Talon (too far to fool its pilot), torpedo right beside the decoy.
   assert.equal(chases(1300, 1260, 'ship'), 'decoy');
   // Decoy 250 from the Talon on the Marlin's side (its pilot is fooled), torpedo right beside the Marlin.
-  assert.equal(chases(-250, -560, 'decoy'), 'ship');
+  assert.equal(chases(-250, -560, 'decoy'), 'decoy');
 });
 
 test('a needle passes through everything in its path', () => {
@@ -1191,7 +1289,7 @@ test('fast shots that fly at each other never skip past one another between two 
   }
 });
 
-test("the Teardrop's needles and ordinary shots take each other out, and a beam destroys needles and goes on", () => {
+test("the Teardrop's needles and ordinary shots take each other out, and a beam destroys the first needle in its way", () => {
   /** Player 1's shot where player 2's needle is: which are left. */
   const meet = (id: string, slot: Slot = 'primary', { first = true, aCfg = byId(id) } = {}) => {
     const { w, s, t } = duel(id, 'teardrop_probe', { aCfg, rules: weightless });
@@ -1216,7 +1314,7 @@ test("the Teardrop's needles and ordinary shots take each other out, and a beam 
   w.step([{}, {}]); // (a beam passes shots fired in the same step)
   w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
   assert.equal(needle.alive, false);
-  assert.ok(t.crew < t.cfg.crew, 'the beam hits the ship behind the needle');
+  assert.equal(t.crew, t.cfg.crew, 'the needle stops it');
 });
 
 test('a shot that carries something leaves it where it shoots a missile down', () => {

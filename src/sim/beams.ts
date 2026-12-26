@@ -7,6 +7,7 @@ import { shootDown } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { evades, damage, damageAsteroid, isGuarded, together, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
+import { structures } from './platforms.ts';
 import { angleOf, angularRadius, normAngle, radians, times, toRadians, turned, type Radians } from '../angles.ts';
 import { clamp } from '../util.ts';
 import { Ray } from '../ray.ts';
@@ -18,8 +19,8 @@ import type { Asteroid, BeamLine, CentralBody, Drone, Point, Projectile, Ship, T
 type OnBounce = (angle: Radians, length: number, on: number | null) => void;
 type OnStop = (on: number | null) => void;
 
-/** What every beam destroys at a touch, whatever is left of it, and burns on through: enemy shots and drones. */
-export const burnsUp = (t: BeamTarget): t is Projectile | Drone => t.kind === 'projectile' || t.kind === 'drone';
+/** What every beam destroys at a touch, whatever is left of it: enemy shots and drones. */
+const burnsUp = (t: BeamTarget): t is Projectile | Drone => t.kind === 'projectile' || t.kind === 'drone';
 
 /** The enemy shots a beam can hit. */
 const hostileShots = (world: World, s: Ship): Projectile[] => world.projectiles.filter((p) => !isNew(world, p) && isLoose(p) && p.owner.side !== s.side);
@@ -52,8 +53,7 @@ function shine(
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let on: Exclude<BeamTarget, CentralBody> | null = null; // what it ended on
-  let from: ArcSource | null = null; // where a chain beam arcs on from: the first ship, rock or central body it hit, or else the first thing it burned up
-  let burned: ArcSource | null = null;
+  let first: ArcSource | null = null; // the first thing the beam hit, where a chain beam arcs on from
   const passes = new Set(dodged);
   const met = hitSet ?? new Set<number>(); // what it has hit or been dodged by, which it doesn't hit again once it has bounced
   const dmg = ab.damage * mult;
@@ -62,13 +62,13 @@ function shine(
     if (h.t === off) continue;
     if (h.t.kind === 'centralBody') {
       stopT = h.at; stopped = h.t;
-      if (!met.has(CENTRAL_BODY)) from ??= { ...ray.pointAt(h.at), r: 0 };
+      if (!met.has(CENTRAL_BODY)) first ??= { ...ray.pointAt(h.at), r: 0 };
       met.add(CENTRAL_BODY); // a sweep arcs on from it only once
       break;
     }
-    const t = h.t, goesOn = ab.pierces || burnsUp(t);
+    const t = h.t;
     if (met.has(t.id)) {
-      if (goesOn || passes.has(t.id)) continue;
+      if (ab.pierces || passes.has(t.id) || burnsUp(t)) continue; // (a shot or drone that it met is gone)
       stopT = h.at; on = t;
       if (t.kind === 'asteroid') stopped = t;
       break;
@@ -76,13 +76,13 @@ function shine(
     const { x: hx, y: hy } = ray.pointAt(h.at);
     // A ship behind a holo-field may not be where the beam thinks it is.
     if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { met.add(h.t.id); dodged.add(h.t.id); continue; }
-    if (!goesOn) { stopT = h.at; on = t; if (t.kind === 'asteroid') stopped = t; }
+    if (!ab.pierces) { stopT = h.at; on = t; if (t.kind === 'asteroid') stopped = t; }
     met.add(h.t.id);
     // (A held beam does no damage between its ticks, but still destroys what it burns up.)
     const line = { x: ray.x, y: ray.y, angle, length: h.at, on: placeOf(t) };
     if (burnsUp(t) || dmg > 0) afterTurns(world, () => beamHit(world, s, ab, t, dmg, mult, hx, hy, line));
-    if (burnsUp(t)) burned ??= t; else from ??= t;
-    if (!goesOn) break;
+    first ??= t;
+    if (!ab.pierces) break;
   }
   // Which way a bank shot goes on. (It bounces only once.)
   const at = ray.pointAt(stopT), way = !off && stopped && (emit || onBounce) && s.cfg.gear?.bankShot ? bankCourse(world, s, at, stopped) : null;
@@ -90,8 +90,7 @@ function shine(
   if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look, ...(on && way === null ? { on: placeOf(on) } : {}), ...(off ? { arc: true } : {}), ...(off === 'platform' ? { flash: true } : {}) });
   onStop?.(on?.id ?? null);
   if (off) return stopT;
-  from ??= burned;
-  if (ab.chain && from && dmg > 0) chainArc(world, s, ab, from, dmg, met, dodged);
+  if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, met, dodged);
   if (stopped && way !== null) {
     const missed = new Set(passes);
     let end: number | null = null;
@@ -170,7 +169,7 @@ function bodyBetween(world: World, from: Point, to: Point): boolean {
 export const arcGap = (world: World, from: Point & { r: number }, to: Point & { r: number }): number => world.arena.distance(from, to) - from.r - to.r;
 
 /**
- * A chain beam (chain {jumps, range, rangeFactor}) arcs on from the first ship or rock it hit (or, without one, the first shot or drone) to the
+ * A chain beam (chain {jumps, range, rangeFactor}) arcs on from the first thing it hit to the
  * nearest other enemy ship, drone, shot or asteroid, `jumps` times,
  * passing over what the beam itself `met` and the ships that `dodged` it.
  */
@@ -214,23 +213,17 @@ function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, 
   }
 }
 
-/** Would a chain beam, fired now this way and `width` wide, arc on to `target` from what it hits? It passes over what beams it goes with have `hit`. */
-export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship, hit: ReadonlySet<number> = new Set()): boolean {
+/** Would a chain beam, fired now this way and `width` wide, arc on to `target` from whatever it hits first? It passes the shots that the beams it goes with have `hit`. */
+export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Point & { id: number }, hit: ReadonlySet<number> = new Set()): boolean {
   if (!ab.chain) return false;
-  const ray = fromNose(world, s, angle);
-  let from: ArcSource | null = null, burned: ArcSource | null = null;
-  // What the beams hit themselves, no arc goes to.
-  const met = new Set(hit);
-  for (const { t, at } of beamHits(world, s, ab, ray, width)) {
-    if (t.kind === 'centralBody') { from ??= { ...ray.pointAt(at), r: 0 }; break; }
-    const burns = burnsUp(t);
-    if (!hit.has(t.id)) { if (burns) burned ??= t; else from ??= t; }
-    met.add(t.id);
-    if (!ab.pierces && !burns) break;
-  }
-  from ??= burned;
-  if (!from) return false;
-  for (const next of arcs(world, s, ab.chain, from, met)) if (next === target) return true;
+  const ray = fromNose(world, s, angle), hits = beamHits(world, s, ab, ray, width).filter(({ t }) => t.kind === 'centralBody' || !hit.has(t.id)), first = hits[0];
+  const isTarget = (t: object) => 'id' in t && t.id === target.id; // (the pilot has a stand-in for a transport)
+  if (!first || isTarget(first.t)) return false;
+  const from = first.t.kind === 'centralBody' ? { ...ray.pointAt(first.at), r: 0 } : first.t;
+  // What the beam goes through itself, or another has hit, no arc goes to.
+  const pierced = new Set(hit);
+  if (ab.pierces) for (const { t } of hits) { if (t.kind === 'centralBody') break; pierced.add(t.id); }
+  for (const next of arcs(world, s, ab.chain, from, pierced)) if (isTarget(next)) return true;
   return false;
 }
 
@@ -270,7 +263,7 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   };
   const shots = inReach(world.projectiles.filter(isLoose));
   if (ab.everyShot && shots.length) return shots;
-  for (const list of [shots, inReach(world.drones), inReach(world.ships), inReach(world.platforms)]) if (list.length) return list.slice(0, 1);
+  for (const list of [shots, inReach(world.drones), inReach(world.ships), inReach(structures(world))]) if (list.length) return list.slice(0, 1);
   return [];
 }
 
