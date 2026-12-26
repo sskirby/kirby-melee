@@ -246,6 +246,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   });
   const { ark, start, dominion, flagship } = campaign;
   const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship],
+    ...flagship.escorts.from?.map((id, n) => [`flagship.escorts.from[${n}]`, id]) ?? [],
     ...campaign.places.flatMap(({ options }, i) => options.flatMap(({ guards }, k) => guards?.from?.map((id, n) => [`places[${i}].options[${k}].guards.from[${n}]`, id]) ?? [])),
     ...list.flatMap(({ steps }, i) => steps.flatMap(({ fight }, k) => fight?.guards.from?.map((id, n) => [`quests.list[${i}].steps[${k}].fight.guards.from[${n}]`, id]) ?? []))];
   for (const [where, id] of named) {
