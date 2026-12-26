@@ -26,6 +26,7 @@
   "primary": {
     "name": "PDC Spiral",
     "type": "projectile",
+    "sound": "gunpod",
     "energyCost": 2,
     "color": "#ffd070",
     "speed": 500,
