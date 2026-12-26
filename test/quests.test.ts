@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import { Campaign, parseCampaign, type Outcome } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex } from '../src/hex.ts';
 import { loadConfig } from '../src/config.ts';
-import { both, choose, giveFor, hasSpot, lend, lookAt, nothing, oddityOf, questsHere, stepOf, walkAway, type Call, type QuestState } from '../src/quests.ts';
+import { arrive, both, canHear, choose, couldBe, giveFor, hasSpot, lend, lookAt, nothing, oddityOf, questsHere, stepOf, takeReading, walkAway, type Call, type QuestState } from '../src/quests.ts';
 import { readJson, shipById } from './helpers.ts';
 import type { CampaignQuest } from '../src/types.ts';
 
 const { ships, campaign: shipped, gauntlet: { upgrades } } = await loadConfig(readJson);
 const places = (...ids: string[]) => shipped.places.filter((p) => ids.includes(p.id)).map((p) => ({ ...p, count: 1 }));
-const start = (list: CampaignQuest[] = shipped.quests.list, seed = 1) =>
-  Campaign.start({ ...shipped, terrain: shipped.terrain.map((one) => ({ ...one, count: 0 })), places: places('call', 'barracks', 'mine'), quests: { ...shipped.quests, list } }, ships, seed, upgrades);
+const start = (list: CampaignQuest[] = shipped.quests.list, seed = 1, kinds = ['call', 'barracks', 'mine']) =>
+  Campaign.start({ ...shipped, terrain: shipped.terrain.map((one) => ({ ...one, count: 0 })), places: places(...kinds), quests: { ...shipped.quests, list } }, ships, seed, upgrades);
 const callOf = (c: Campaign) => c.state.places.find((p) => p.kind === 'call')!;
 
 /** A campaign that has taken on this quest. */
@@ -561,6 +561,14 @@ test('a duel that is lost, or that neither ship survives, is the end of the tour
   }
 });
 
+test('leaving a duel through the gate ends the tournament, but the ship is saved', () => {
+  const at = entered(), { c } = at, n = c.state.fleet.length;
+  round(at, 5);
+  const came = round(at, 4, 3);
+  assert.deepEqual([came.quests, came.lost, c.state.quests, c.state.fleet.length], [[{ id: 'tournament', how: 'failed' }], [], [], n]);
+  assert.equal(c.state.fleet.find((s) => s.id === 'iron_swarm')!.crew, 4);
+});
+
 test('the last ship can enter, and is back when the time is up or the flagship comes', () => {
   for (const how of ['failed', 'off'] as const) {
     const at = entered(), { c, q, parse } = at;
@@ -636,6 +644,93 @@ test('each round has a skill of its own and draws anew, a step can follow the la
     return call.quest?.id;
   };
   assert.deepEqual([comes('first'), comes(undefined)], ['own', undefined]);
+});
+
+/** A campaign that is after the ghost signal, on a map with nothing else on it. */
+function tracking(seed = 1) {
+  const c = start(undefined, seed, ['call', 'mine', 'patrol']), call = callOf(c);
+  c.state.ark = c.state.from = { row: call.row, col: call.col };
+  call.quest = { id: 'ghost-signal' };
+  c.act(0);
+  Object.assign(c.state, { places: [], noticed: [] });
+  const [q] = c.state.quests!;
+  /** Put the ark somewhere, at the start of a turn. */
+  const at = (h: { row: number; col: number }) => { c.state.ark = c.state.from = { row: h.row, col: h.col }; Object.assign(c.state, { moved: 0, acted: false }); };
+  return { c, q, at, parse: () => parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades) };
+}
+const has = (list: readonly { row: number; col: number }[], h: { row: number; col: number }) => list.some((one) => sameHex(one, h));
+
+test('ghost signal: the first reading comes with it, and leaves the hexes that are as far away', () => {
+  for (let seed = 1; seed < 9; seed++) {
+    const { c, q, parse } = tracking(seed), { ark } = c.state, away = hexDistance(ark, q.signal!), [least, most] = stepOf(c, q).track!.distance;
+    assert.ok(away >= least && away <= most);
+    assert.deepEqual([q.readings, q.tried], [[{ ...ark, away }], []]);
+    assert.deepEqual(couldBe(c, q), hexesOf(c.rules.map).filter((h) => hexDistance(h, ark) === away && !sameHex(h, c.state.flagship)));
+    assert.ok(has(couldBe(c, q), q.signal!));
+    assert.deepEqual([canHear(c), takeReading(c, q)], [[], null], 'nothing new to hear from the same hex');
+    assert.deepEqual(parse()!.state, c.state);
+  }
+});
+
+test('a reading takes the ark\'s work, and only one that can tell more is offered', () => {
+  const { c, q, at } = tracking(), before = couldBe(c, q), ark = { ...c.state.ark };
+  const other = hexesOf(c.rules.map).find((h) => hexDistance(h, ark) === 2 && !has(before, h))!;
+  at(other);
+  c.state.acted = true;
+  assert.equal(takeReading(c, q), null, 'not after other work');
+  c.state.acted = false;
+  const came = takeReading(c, q)!, after = couldBe(c, q);
+  assert.deepEqual(came.quests, [{ id: q.id, how: 'next', heard: { away: hexDistance(other, q.signal!), left: after.length } }]);
+  assert.ok(c.state.acted && after.length < before.length && has(after, q.signal!));
+  assert.ok(after.every((h) => has(before, h) && hexDistance(h, other) === hexDistance(other, q.signal!)), 'where both agree');
+  q.readings = hexesOf(c.rules.map).filter((h) => !sameHex(h, q.signal!)).map((h) => ({ ...h, away: hexDistance(h, q.signal!) }));
+  at(ark);
+  assert.deepEqual([couldBe(c, q), canHear(c)], [[q.signal], []], 'nothing more to tell');
+});
+
+test('what the ark has seen where a signal could come from leaves that hex out, but not ships that move there', () => {
+  const { c, q, at } = tracking(), [one, two, three, four] = couldBe(c, q).filter((h) => !sameHex(h, q.signal!)), index = (h: typeof one) => h.row * c.rules.map.width + h.col;
+  const kind = (id: string) => ({ kind: id, name: 'X', held: false, guards: c.rules.places.find((p) => p.id === id)!.options.map(() => []) });
+  c.state.places = [{ ...one, ...kind('mine') }, { ...two, ...kind('mine') }];
+  c.state.noticed = [0];
+  c.state.terrain = [{ kind: c.rules.terrain.find((t) => t.blocks && !t.drifts)!.id, hexes: [three, four] }];
+  c.state.seen = c.state.seen.filter((i) => ![one, two, three, four].map(index).includes(i));
+  c.state.seen.push(index(three));
+  assert.deepEqual([one, two, three, four].map((h) => has(couldBe(c, q), h)), [false, true, false, true], 'the player can\'t know of the others');
+  c.state.places = [{ ...one, kind: 'patrol', name: 'X', held: false, guards: [[]] }];
+  assert.ok(has(couldBe(c, q), one));
+  c.state.places = [];
+  at(one);
+  arrive(c);
+  assert.ok(!has(couldBe(c, q), one), 'nor where the ark has been');
+  arrive(c);
+  assert.equal(q.tried!.length, 1);
+});
+
+test('the ghost signal is found by going there, whether the player knew or not, and gives a rare improvement', () => {
+  const { c, q, at } = tracking(), to = q.signal!, side = hexesOf(c.rules.map).find((h) => hexDistance(h, to) === 1)!;
+  assert.deepEqual([hasSpot(q), questsHere(c), sameHex(q.at, to)], [false, [], false], 'no mark on the map');
+  assert.ok(has(couldBe(c, q), lookAt(c, q)));
+  at(side);
+  const came = c.move(to) as Outcome;
+  assert.deepEqual([came.quests, came.offer, c.state.quests], [[{ id: 'ghost-signal', how: 'done' }], true, []]);
+  assert.ok(c.choices.some((one) => c.rules.blueprints.rare.includes(one.id)));
+});
+
+test('a signal can be a step before others, and a kept one that could not be is refused', () => {
+  const { c, q, parse } = onCard({ steps: [{ ...step, track: { distance: [2, 3] } }, { ...step, hold: 2 }], gives: { metal: 1 } }), good = structuredClone(q);
+  assert.ok(parse());
+  for (const bad of [{ signal: undefined }, { readings: [] }, { readings: undefined }, { tried: undefined }, { tried: [{ row: -1, col: 0 }] }, { signal: { row: 99, col: 0 } }, { readings: [{ ...good.readings![0], away: 9 }] }]) {
+    Object.assign(q, structuredClone(good), bad);
+    assert.equal(parse(), null, JSON.stringify(bad));
+  }
+  Object.assign(q, good);
+  c.state.ark = { ...q.signal! };
+  arrive(c);
+  assert.deepEqual([q.step, q.signal, q.readings, q.tried, q.held !== undefined], [1, undefined, undefined, undefined, true]);
+  assert.ok(parse());
+  q.signal = { row: 1, col: 1 };
+  assert.equal(parse(), null);
 });
 
 test('a round with nobody to beat is won at once, and the ship is home after the last', () => {

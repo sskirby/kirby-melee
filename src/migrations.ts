@@ -414,6 +414,10 @@ export const MIGRATIONS: Migration[] = [
     note: 'the campaign has a tournament',
     run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'tournament') ? list : [...list, TOURNAMENT])),
   },
+  {
+    note: 'the campaign has a ghost signal',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'ghost-signal') ? list : [...list, GHOST_SIGNAL])),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -668,6 +672,15 @@ const TOURNAMENT: Json = {
   ],
   gives: { refits: 1 },
   failed: 'You are out. The crowd is already looking at the next ship.',
+};
+
+/** The quest of migration 31. */
+const GHOST_SIGNAL: Json = {
+  id: 'ghost-signal', name: 'Ghost signal', turns: 8,
+  text: '"There it is again. One voice, very old, counting down and never getting there. It comes from nowhere on our charts. Can you find it?"',
+  steps: [{ text: 'Find the hex that the signal comes from, and go there. A reading tells how many hexes away it is, and takes the ark\'s work for a turn. It comes from where all your readings agree.', track: { distance: [5, 8] } }],
+  gives: { rareImprovements: 1 },
+  failed: 'The voice has got to zero.',
 };
 
 /** The keys both players had until they could pick them. */

@@ -6,9 +6,9 @@ import { openGame, type BareGame } from './bare-game.ts';
 import { frameTime, headingTo, hexAt, mapSize, placeOf } from '../src/campaign-map.ts';
 import { battleResult, factOf, guardsOf, optionText, outcomeText, placesWithFact } from '../src/campaign-words.ts';
 import { asPicture } from '../src/portraits.ts';
-import { hexesOf } from '../src/hex.ts';
+import { hexDistance, hexesOf, sameHex } from '../src/hex.ts';
 import type { CampaignOption, Config } from '../src/types.ts';
-import { nothing, oddityOf, stepOf, walkAway } from '../src/quests.ts';
+import { couldBe, lookAt, nothing, oddityOf, stepOf, walkAway } from '../src/quests.ts';
 import type { NetLink } from '../src/net.ts';
 import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
@@ -790,6 +790,37 @@ test('the tournament on the panel: what it costs, who is next, how the ship is, 
   delete q.entered!.name;
   p.game.onMap((x) => walkAway(x, x.state.quests![0]));
   assert.match(p.text('map-news'), /The tournament: you walked away\. The Iron Swarm is back\./);
+});
+
+test('the ghost signal on the panel: the hexes it could come from, the readings, and a button for another', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  call.quest = { id: 'ghost-signal' };
+  p.game.render();
+  p.press('Space');
+  const [q] = c.state.quests!, n = couldBe(c, q).length, { away } = q.readings![0];
+  assert.match(p.text('quests'), new RegExp(`1 reading so far\\. It could come from ${n} hexes\\. All of them are as far from here`));
+  assert.match(p.text('hex-info'), new RegExp(`Signal ?${away} hexes away from here`));
+  assert.ok(!p.buttons('map-panel').some((b) => /Take a reading/.test(b)), 'nothing more to hear from here');
+  p.game.pointAt(lookAt(c, q));
+  p.game.render();
+  assert.match(p.text('hex-info'), new RegExp(`Signal ?it could come from here, or from ${n - 1} other hexes`));
+  assert.match(p.text('announcer'), /Signal: it could come from here/);
+  c.state.places = [];
+  c.state.noticed = [];
+  const tells = (h: { row: number; col: number }) => new Set(couldBe(c, q).map((one) => hexDistance(one, h))).size > 1;
+  const to = c.hexes.find((h) => c.canMove(h) && tells(h) && !couldBe(c, q).some((one) => sameHex(one, h)))!;
+  p.game.onMap((x) => x.move(to));
+  p.game.render(); // (the panel follows the ark)
+  assert.equal(p.text('map-read-ghost-signal').replace(/ ?\(Space\)/, ''), 'Take a reading');
+  assert.doesNotMatch(p.text('quests'), /as far from here/);
+  p.press('Space');
+  assert.equal(q.readings!.length, 2);
+  assert.match(p.text('map-news'), /Ghost signal: it is \d hexes? away, and could come from (only one hex|\d+ hexes)\./);
+  q.readings = c.hexes.filter((h) => !sameHex(h, q.signal!)).map((h) => ({ ...h, away: hexDistance(h, q.signal!) }));
+  p.game.pointAt(q.signal!);
+  p.game.render();
+  assert.match(p.text('hex-info'), /Signal ?it has to come from here/);
+  assert.match(p.text('quests'), /It can only come from one hex now\./);
 });
 
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {

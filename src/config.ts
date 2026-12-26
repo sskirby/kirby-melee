@@ -204,7 +204,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ...campaign.terrain.map(({ where }, i): (typeof pairs)[number] => ['config/campaign.json', `terrain[${i}].where[0]`, `terrain[${i}].where[1]`, where]),
     ...list.flatMap(({ score, steps }, i): (typeof pairs) => ([
       ['score', score],
-      ...steps.flatMap(({ go, fight }, n) => [[`steps[${n}].go.distance`, go?.distance], [`steps[${n}].fight.guards.score`, fight?.guards.score], ...(fight?.rounds ?? []).map(({ score }, k) => [`steps[${n}].fight.rounds[${k}].score`, score] as const)] as const),
+      ...steps.flatMap(({ go, track, fight }, n) => [[`steps[${n}].go.distance`, go?.distance], [`steps[${n}].track.distance`, track?.distance], [`steps[${n}].fight.guards.score`, fight?.guards.score], ...(fight?.rounds ?? []).map(({ score }, k) => [`steps[${n}].fight.rounds[${k}].score`, score] as const)] as const),
     ] as const).map(([field, range]) => ['config/campaign.json', `quests.list[${i}].${field}[0]`, `quests.list[${i}].${field}[1]`, range])),
     ...([
       ['asteroids.count', asteroids.count],
@@ -285,7 +285,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
       if (terrain !== undefined && !lies) say(`steps[${n}].go.terrain`, `is "${terrain}", which is not in terrain, so the quest never comes up`);
       if (lies?.blocks) say(`steps[${n}].go.terrain`, `is "${terrain}", which the ark can't enter`);
       if (lies?.drifts) say(`steps[${n}].go.terrain`, `is "${terrain}", which drifts away from where the map marks it`);
-      if ([step.go, step.give, step.fight, step.lend, step.hold, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, give, fight, lend, hold and choose, so the quest never comes up');
+      if ([step.go, step.track, step.give, step.fight, step.lend, step.hold, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, track, give, fight, lend, hold and choose, so the quest never comes up');
       if (step.fight?.rounds && step.fight.fly !== 'first') say(`steps[${n}].fight.rounds`, 'needs fly to be "first", so the quest never comes up');
       if (step.choose && n < steps.length - 1) say(`steps[${n}].choose`, 'ends the quest, so the steps after it are never played');
     });

@@ -8,7 +8,7 @@ import { approach } from './curves.ts';
 import { FULL_TURN, QUARTER_TURN, angleOf, turned, type Radians } from './angles.ts';
 import { hexCentre, hexDistance, hexesOf, sameHex, WAY_COUNT, type Hex } from './hex.ts';
 import { factOf, guardsOf } from './campaign-words.ts';
-import { cardOf, hasSpot, questsOf } from './quests.ts';
+import { cardOf, couldBe, hasSpot, questsOf } from './quests.ts';
 import { EMPTY_SPACE, NEBULA_KINDS, SKY_H, SKY_W, type SkySpec } from './skygen.ts';
 import { runBands } from './texture-jobs.ts';
 import { skyPalettes } from './views/sky.ts';
@@ -47,6 +47,7 @@ const SKY_ROWS = 540;
 const DIMMED = 'rgba(4,7,15,0.25)', CLOUD = 'rgba(3,5,12,0.9)';
 const OURS = '#5fd68a', DANGER = '#ff9a80', GOODS = '#ffd27a', REACH = '#7fbeff', INK = '#dfe6f3';
 /** The clouds of terrain. */
+const SIGNAL_LINE = '#8fe9ff';
 const CLOUDS = { nebula: ['rgba(255,95,170,0.5)', 'rgba(70,190,220,0.42)', 'rgba(170,90,230,0.48)'], storm: ['rgba(90,60,200,0.42)', 'rgba(60,80,170,0.4)', 'rgba(150,120,255,0.25)'] } as const;
 const TONES = { ours: OURS, danger: DANGER, goods: GOODS } as const;
 
@@ -241,6 +242,7 @@ export class MapPainter {
     });
 
     this.paintTerrain(g);
+    this.paintSignals(g);
     if (view.probing && !sameHex(cursor, state.ark)) this.paintWays(g);
     outline(g, cursor, size, 0.9);
     g.strokeStyle = GOODS;
@@ -271,6 +273,22 @@ export class MapPainter {
     shadow(g, ark, 0.55);
     if (look) picture(g, view.portraits.ship(look), ark.x, ark.y - s * HOVER, s * 1.5, this.ark.turn);
     if (!c.placeAt(state.ark)) write(g, 'Ark', ark.x, ark.y + s * 0.88, s * 0.34, '#bfe0ff', true);
+    for (const { row, col, away } of questsOf(c).flatMap((q) => q.readings ?? [])) { const { x, y, hex } = at({ row, col }); write(g, String(away), x + hex * 0.62, y - hex * 0.36, hex * 0.42, SIGNAL_LINE, true); }
+  }
+
+  /** Where a signal could come from. */
+  private paintSignals(g: CanvasRenderingContext2D): void {
+    const { campaign: c } = this.view!;
+    for (const q of questsOf(c).filter((one) => one.signal)) {
+      for (const h of couldBe(c, q)) {
+        outline(g, h, this.size, 0.9);
+        g.fillStyle = 'rgba(110,225,255,0.24)';
+        g.fill();
+        g.strokeStyle = SIGNAL_LINE;
+        g.lineWidth = 2;
+        g.stroke();
+      }
+    }
   }
 
   /** Where terrain lies that the player can see, hex by hex, with a number of its own for each hex. */

@@ -890,11 +890,13 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].chased` | Others come up near the ark as the quest is taken on and while it lasts, and go after it wherever it hides. If they beat it, or find it without a ship, the quest is over. |
 | `quests.list[].chased.by` | Who comes: the `id` of one of the places, one with `moves` and guards. |
 | `quests.list[].chased.every` | After how many turns another one comes. |
-| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `give`, `fight`, `lend`, `hold` and `choose`. |
+| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `track`, `give`, `fight`, `lend`, `hold` and `choose`. |
 | `quests.list[].steps[].text` | What the player reads while this step is next. |
 | `quests.list[].steps[].go` | Go to a hex, which is marked on the map. |
 | `quests.list[].steps[].go.distance` | [nearest, furthest] it is, in hexes from the ark. |
 | `quests.list[].steps[].go.terrain` | Go to terrain of this kind (the `id` of one of `terrain`), the nearest there is. If the first step needs some, the quest comes up only where there is some at that `distance`. Any free hex, if left out. |
+| `quests.list[].steps[].track` | Find a hex that isn't marked. Taking on the step, and each reading that the ark takes after that, tells how many hexes away it is, and the map shows where it could be. |
+| `quests.list[].steps[].track.distance` | [nearest, furthest] it is, in hexes from the ark. |
 | `quests.list[].steps[].give` | Give something, where the quest is. |
 | `quests.list[].steps[].give.name` | What the player reads on its button, in front of what it takes. |
 | `quests.list[].steps[].give.metal` | How much metal. |

@@ -7,7 +7,7 @@ import { secondsToHold } from './sim/hold-out.ts';
 import { stillHere, wayOutOf } from './sim/way-out.ts';
 import type { World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
-import { choose, cardOf, giveFor, handsFull, hasFoes, hasSpot, lacksShip, lend, mayFight, mayGive, mayLend, oddityOf, questsHere, questsOf, questText, roundsOf, stepOf, toLend, walkAway, withNames, type QuestState } from './quests.ts';
+import { canHear, choose, cardOf, couldBe, giveFor, handsFull, hasFoes, hasSpot, lacksShip, lend, mayFight, mayGive, mayLend, oddityOf, questsHere, questsOf, questText, roundsOf, stepOf, takeReading, toLend, walkAway, withNames, type QuestState } from './quests.ts';
 import { isOfUse, marketOf, onTheTable, type Lot } from './market.ts';
 import { captainOf, duelOf, placesToTell, type RivalNews, shipTrade } from './rival.ts';
 import { trialOf } from './vault.ts';
@@ -160,6 +160,21 @@ function terrainInfo(c: Campaign, at: Hex): HexInfo {
 const workFacts = (c: Campaign, place: Place): [string, string][] =>
   [...headedFacts(c, place), ...captainFacts(c, place), ...c.kindOf(place).options.flatMap((o, i): [string, string][] => (o.quest || o.market ? [] : [[o.name, optionText(c, place, o, i)]]))];
 
+/** Name of the fact that says what readings tell of a hex. */
+export const SIGNAL = 'Signal';
+function signalFacts(c: Campaign, at: Hex): [string, string][] {
+  return questsOf(c).filter((q) => q.signal).flatMap((q): [string, string][] => {
+    const heard = q.readings!.find((r) => sameHex(r, at)), hexes = couldBe(c, q);
+    if (heard) return [[SIGNAL, `${hexesText(heard.away)} away from here`]];
+    return hexes.some((h) => sameHex(h, at)) ? [[SIGNAL, hexes.length > 1 ? `it could come from here, or from ${hexesText(hexes.length - 1).replace(/ /, ' other ')}` : 'it has to come from here']] : [];
+  });
+}
+/** What the readings for a quest tell so far. */
+export function signalText(c: Campaign, q: QuestState): string {
+  const n = couldBe(c, q).length;
+  return `${q.readings!.length} reading${q.readings!.length === 1 ? '' : 's'} so far. ${n === 1 ? 'It can only come from one hex now.' : `It could come from ${n} hexes.`}${n > 1 && !c.state.acted && !canHear(c).includes(q) ? ' All of them are as far from here, so another reading has to be somewhere else.' : ''}`;
+}
+
 /** What the odd rule of a battle stands under. */
 export const ODD = 'Odd rule';
 /** The odd rule of the battle that is on. */
@@ -171,7 +186,7 @@ function oddFacts(c: Campaign): [string, string][] {
 /** What the player knows of a hex. If a battle is on there, its odd rule comes first. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
   const info = knownOf(c, at, shipById);
-  return c.state.battle && sameHex(at, c.state.ark) ? { ...info, facts: [...oddFacts(c), ...info.facts] } : info;
+  return { ...info, facts: [...(c.state.battle && sameHex(at, c.state.ark) ? oddFacts(c) : []), ...signalFacts(c, at), ...info.facts] };
 }
 
 function knownOf(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
@@ -238,6 +253,7 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
     ...(c.canAttackFlagship && state.fleet.length ? [attack] : []),
     ...c.options.flatMap((o, i): MapAction[] => (o.trades ? (shipTrade(c) ? [{ id: 'trade-ships', label: o.name, opens: 'rival', run: () => null }] : []) : c.needsShips(i) || nothingToTell(c, o) || o.market || (o.quest && (!c.here!.quest || handsFull(c))) ? [] : [{ id: `option-${i}`, label: o.name, fights: surelyGuarded(c.options, i) && c.here!.guards[i].length > 0, run: (x) => x.act(i) }])),
     ...(marketOf(c) ? [{ id: 'trade', label: c.kindOf(c.here!).options.find((o) => o.market)!.name, opens: 'market' as const, run: () => null }] : []),
+    ...canHear(c).map((q): MapAction => ({ id: `read-${q.id}`, label: 'Take a reading', run: (x) => takeReading(x, q) })),
     ...(c.exit ? [{ id: 'through', label: c.exit.through === 'gate' ? 'Go through the gate' : 'Go back through', run: (x: Campaign) => x.goThrough() }] : []),
   ];
 }
@@ -339,10 +355,10 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     swung && `The ark swings round the star: ${swung} more hex${swung === 1 ? '' : 'es'} this turn.`,
     probe && `The probe hit something: ${probe}.`,
     probe === null && 'The probe flew off the map, with nothing in its way.',
-    ...quests.flatMap(({ id, how, back, ship, place, rounds }) => {
+    ...quests.flatMap(({ id, how, back, ship, place, rounds, heard }) => {
       const card = questsAll.find((q) => q.id === id);
       if (!card) return [];
-      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : '', left: 'you walked away.', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
+      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : heard ? `it is ${hexesText(heard.away)} away, and could come from ${heard.left === 1 ? 'only one hex' : hexesText(heard.left)}.` : '', left: 'you walked away.', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
       return [said && `${card.name}: ${said}`, back && `The ${names([back])} is back.`];
     }),
     ...afterArk(chasers),

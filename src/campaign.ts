@@ -276,7 +276,7 @@ export class Campaign {
   readonly rules: CampaignConfig;
   readonly ships: readonly ShipConfig[];
   readonly state: CampaignState;
-  private readonly hexes: readonly Hex[];
+  readonly hexes: readonly Hex[];
   /** All that a blueprint can get. */
   readonly improvements: readonly Improvement[];
   /** All that a ship of its own can get, as an ace. */
