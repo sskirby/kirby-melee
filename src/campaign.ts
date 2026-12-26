@@ -17,7 +17,7 @@ import type { AmbushPlan } from './sim/ambush.ts';
 import type { ConvoyPlan } from './sim/convoy.ts';
 import type { HoldOut } from './sim/hold-out.ts';
 import { clamp, makeRng, shuffled, type Rng } from './util.ts';
-import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsHere, questsOf, type QuestState, sendChasers, stepOf, stillCalled, takeOn } from './quests.ts';
+import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, hasOdd, mayFight, nextTurn, nothing, oddityOf, type QuestNews, questsFit, questsHere, questsOf, type QuestState, sendChasers, stepOf, stillCalled, takeOn } from './quests.ts';
 import { openStalls, stallsFit, type Stalls } from './market.ts';
 import { captainsShip, duelOf, placesToTell, type RivalNews, settleDuel } from './rival.ts';
 import type { Minefield } from './sim/mines.ts';
@@ -127,6 +127,8 @@ export interface CampaignState {
   /** The rebels (ids) that are left to join in the battle against it. All that there were at first, if left out. */
   rebels?: string[];
   battle: Cause | null;
+  /** The battle that is on has an odd rule, though the quest that made it so ended as the turn began. */
+  odd?: boolean;
   /** Where the Dominion last saw the ark, until its ships have looked there. */
   trail?: Hex | null;
   /** How many battles there have been. */
@@ -843,15 +845,16 @@ export class Campaign {
       const captain = this.captainFought(at);
       theirs = (captain ? [captain] : this.shipsOf(at.place.guards[at.option])).map((s): FittedShip => (multiply ? upgraded(s, multiply) : s)).map((s) => (weak ? { ...s, aboard: Math.ceil(s.crew * weak) } : s));
     } else theirs = [this.flagship, ...this.shipsOf(this.escorts)];
+    const odd = oddityOf(this) ?? { multiply: undefined, setting: undefined };
     // (The battle for a planet is round a planet, not whatever is in the middle elsewhere, unless there is a star beside it.)
-    const { regen = 1, hazards: level = hazards, ambush: inWait = false, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...arena, ...this.setting };
-    const teamFleets = [mine, theirs].map((ships) => (regen === 1 ? ships : ships.map((s) => upgraded(s, { regen }))));
+    const { regen = 1, hazards: level = hazards, ambush: inWait = false, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...arena, ...this.setting, ...odd.setting };
+    const changes = [...(regen === 1 ? [] : [{ regen }]), ...(odd.multiply ? [odd.multiply] : [])], changed = (s: FittedShip) => changes.reduce(upgraded, s), teamFleets = [mine, theirs].map((ships) => ships.map(changed));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
     // (One twist at a time: what the place itself has comes before the ambush that the terrain makes of a battle.)
     const waits = ambush ?? (inWait && !!at && !duel && !platforms && !mines), { ambushes } = this.rules;
     const spareSeat = mine.length > this.rules.wing;
     if (spareSeat) sides.push(0);
-    const ships = starters(teamFleets, sides), rebels = battle === 'flagship' ? this.shipsOf(this.rebels).map((s) => (regen === 1 ? s : upgraded(s, { regen }))) : [];
+    const ships = starters(teamFleets, sides), rebels = battle === 'flagship' ? this.shipsOf(this.rebels).map(changed) : [];
     const { crew: share = 1 } = this.changes.find((c) => c.rebels)?.rebels ?? {};
     const joins = [...sides.map(() => undefined), ...rebels.map((_, i) => PHASES - rebels.length + i + 1)]; // (with fewer left, they come later)
     ships.push(...rebels.map((s) => ({ ...s, aboard: Math.ceil(s.crew * share) })));
@@ -890,6 +893,7 @@ export class Campaign {
     const { state } = this, cause = state.battle;
     if (!cause) throw new Error('There is no battle to settle.');
     const quest = this.questOf(cause);
+    delete state.odd;
     if (quest) return this.settleQuest(quest, ours, theirs, flew, held);
     state.battle = null;
     const at = this.foughtAt(cause), convoy = at && this.kindOf(at.place).options[at.option].guards!.convoy, { lost, rescued, ...home } = this.comeHome(ours, flew, convoy ? held && stopped > 0 : held || theirs.every((n) => !(n > 0)));
@@ -1312,9 +1316,11 @@ export class Campaign {
     const { left, next, extra = 0 } = this.probes;
     if (state.probes && left - extra < this.ark.probes && state.turn >= next) state.probes = { ...state.probes, left: left + 1, next: state.turn + probes.every };
     if (calms) state.alarm = Math.max(0, state.alarm - calms);
+    const odd = hasOdd(this);
     const { quests } = this.alert(calms ? 0 : this.refits.reduce((n, r) => n * (r.alarm ?? 1), this.rules.alarm.eachTurn)), came = both(quests ? { ...nothing(), quests } : null, nextTurn(this));
     openStalls(this);
     const news: DominionNews = this.hunted ? { taken: [], raids: [], caught: false } : this.dominionMoves(), all = both(came, news.came ?? null);
+    if (state.battle && odd) state.odd = true; // (as the player was told)
     return { ...news, ...(all ? { came: all } : {}) };
   }
 }
@@ -1440,7 +1446,7 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
     ? s.places.some((p) => p.goal && sameHex(p, cause.caughtBy) && kind(p)?.moves && fightOf(p) >= 0)
     : !!here && !here.held && here.guards[cause.option]?.length > 0);
   return s.version === 1 && s.width === width && [s.seed, s.turn, s.moved, s.battles].every(count) && [s.metal, s.crew, s.alarm].every(amount)
-    && typeof s.acted === 'boolean' && [undefined, true].includes(s.busy) && [s.ark, s.from, s.flagship].every(onMap)
+    && typeof s.acted === 'boolean' && [undefined, true].includes(s.busy) && [undefined, true].includes(s.odd) && [s.ark, s.from, s.flagship].every(onMap)
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)
     && [...s.fleet, ...quests.flatMap((q) => q.lent ?? [])].every(aceFits) && partIds([...s.refits ?? [], ...s.plans ?? []])
     && shipIds(s.blueprints) && shipIds(s.escorts) && shipIds(s.rebels ?? [])

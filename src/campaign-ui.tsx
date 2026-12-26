@@ -7,13 +7,13 @@ import type { ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, ODD, oddText, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
 import { buy, canBuy, canPay, isOfUse, marketOf, onTheTable, swapGoods, swapPlans, type Lot } from './market.ts';
 import { shipTrade } from './rival.ts';
 import { listed } from './util.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
-import { cardOf, questsOf, questText, stepOf } from './quests.ts';
+import { cardOf, lookAt, questsOf, questText, stepOf } from './quests.ts';
 import type { Improvement } from './improvements.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, ListHeading, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
@@ -82,7 +82,7 @@ export function campaignNews(g: Game): string {
   if (g.improving !== null) return [g.improvedNow, news(g), 'Improve a blueprint.', ...c.choices.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
   if (g.probing) return ['Send a probe.', PROBE_TEXT, probeWayText(c, g.cursor)].filter(Boolean).join(' ');
   const { title, text, facts, ships, quest } = hexInfo(c, g.cursor, (id) => g.shipById(id));
-  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => quest || what === HEADED).map(([what, that]) => `${what}${what === HEADED ? '' : ':'} ${that.replace(/\.$/, '')}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
+  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => quest || what === HEADED || what === ODD).map(([what, that]) => `${what}${what === HEADED ? '' : ':'} ${that.replace(/\.$/, '')}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
 }
 
 const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id), g.config.campaign.quests.list) : '');
@@ -238,11 +238,12 @@ function QuestList({ g, c }: MapProps) {
     <section id="quests" className="flex flex-col gap-1.5">
       <ListHeading>Your quests, {quests.length} of {c.rules.quests.carried}</ListHeading>
       {quests.map((q) => {
-        const left = (q.lent ? q.lent.back : q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name;
+        const left = (q.lent?.back ?? q.held ?? q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name;
         return (
-          <Button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(q.at)} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
-            <span className="flex items-baseline justify-between gap-2"><b>{cardOf(c, q.id).name}</b><span className={cx('text-xs whitespace-nowrap phone:text-2xs', !lent && left < 2 ? 'text-error' : 'text-gold')}>{lent ? `Back in ${turnsText(left)}` : left > 0 ? `${turnsText(left)} left` : 'Last turn'}</span></span>
+          <Button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(lookAt(c, q))} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
+            <span className="flex items-baseline justify-between gap-2"><b>{cardOf(c, q.id).name}</b><span className={cx('text-xs whitespace-nowrap phone:text-2xs', !lent && q.held === undefined && left < 2 ? 'text-error' : 'text-gold')}>{lent ? `Back in ${turnsText(left)}` : left > 0 ? `${turnsText(left)} left` : 'Last turn'}</span></span>
             <Detail>{lent ? `The ${lent} is away.` : questText(c, q, stepOf(c, q).text)}</Detail>
+            {cardOf(c, q.id).odd && <Detail>{oddText(c)}</Detail>}
           </Button>);
       })}
     </section>);

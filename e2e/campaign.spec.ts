@@ -395,6 +395,11 @@ test('the map shows its ships and places, and fits beside its panel on a compute
     b.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [rests], changedTouches: [tap] }));
   });
   await expect(page.locator('#hex-info')).toContainText('Reach the liner');
+  // One that is only a matter of time has no mark, and pressing it shows the ark.
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = [{ id: 'improbable-cargo', ship: 'golden_improbability', step: 0, at: { row: 2, col: 9 }, until: 9, held: 9 }]; g.render(); });
+  await expect.poll(async () => { await tick(page, 8); return light({ row: 2, col: 9 }); }, { timeout: 30_000 }).toBeLessThan(90);
+  await page.locator('#quests button').click();
+  expect(await page.evaluate(() => { const g = window.kirbyMelee; return [g.mapCursor, g.campaign!.state.ark].map((h) => `${h!.row},${h!.col}`); })).toEqual(Array(2).fill(`${ark.row},${ark.col}`));
   await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = []; g.render(); });
 
   for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {

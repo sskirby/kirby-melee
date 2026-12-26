@@ -254,6 +254,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     if (first < i) say('id', `is the same as quests.list[${first}].id, which is then used for both`);
     if (ship !== undefined && ship !== 'new' && ship !== 'lost' && !ships.some((s) => s.id === ship)) say('ship', `is "${ship}", which is not a ship in the ship list, so the quest never comes up`);
     if (ship === undefined && speaksOfShip(card)) say('ship', 'is missing, but the quest speaks of one, so it never comes up');
+    if (card.odd && !campaign.quests.oddities.length) say('odd', 'does nothing without quests.oddities');
     const chasers = campaign.places.find((p) => p.id === chased?.by);
     if (chasers?.peaceful) say('chased.by', `is "${chased!.by}", which is peaceful, so it never attacks the ark`);
     if (chased && (!chasers?.moves || !chasers.options.some((o) => o.guards))) say('chased.by', `is "${chased.by}", which is not a place with moves and guards, so nobody comes`);
@@ -262,7 +263,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
       if (terrain !== undefined && !lies) say(`steps[${n}].go.terrain`, `is "${terrain}", which is not in terrain, so the quest never comes up`);
       if (lies?.blocks) say(`steps[${n}].go.terrain`, `is "${terrain}", which the ark can't enter`);
       if (lies?.drifts) say(`steps[${n}].go.terrain`, `is "${terrain}", which drifts away from where the map marks it`);
-      if ([step.go, step.fight, step.lend, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, fight, lend and choose, so the quest never comes up');
+      if ([step.go, step.fight, step.lend, step.hold, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, fight, lend, hold and choose, so the quest never comes up');
       if (step.choose && n < steps.length - 1) say(`steps[${n}].choose`, 'ends the quest, so the steps after it are never played');
     });
   });

@@ -8,6 +8,7 @@ import { factOf, guardsOf, optionText, outcomeText, placesWithFact } from '../sr
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { CampaignOption, Config } from '../src/types.ts';
+import { oddityOf } from '../src/quests.ts';
 import type { NetLink } from '../src/net.ts';
 import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
@@ -687,6 +688,38 @@ test('the news names a Kraken that comes for the egg, and the panel says where i
   Object.assign(c.state, structuredClone(away), { places: [], turn: away.turn + 1 });
   p.game.onMap((x) => x.endTurn());
   assert.match(p.text('map-news'), /^The \w+ Kraken is after the ark!$/);
+});
+
+test('the odd rule of the next battle stands with the quest that brings it', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  call.quest = { id: 'improbable-cargo', ship: 'golden_improbability' };
+  p.game.render();
+  p.press('Space');
+  assert.match(p.text('quests'), new RegExp(`3 turns left ?Keep the cargo aboard.*Next battle: ${oddityOf(c)!.name}\\.`));
+  assert.match(p.text('hex-info'), /^Empty space/, 'there is nothing to do for it anywhere');
+  // Other quests say nothing of the rule.
+  const [cargo] = c.state.quests!, patrol = c.state.places.find((x) => c.kindOf(x).id === 'patrol')!;
+  c.state.quests!.push({ id: 'smugglers-run', step: 0, at: { row: 0, col: 0 }, until: 9 });
+  p.game.render();
+  assert.equal(p.text('quests').match(/Next battle/g)!.length, 1);
+  // The last turn is no reason to hurry.
+  cargo.held = c.state.turn + 1;
+  c.state.quests = [cargo];
+  p.game.render();
+  assert.match(p.text('quests'), /1 turn left/);
+  assert.ok(!p.html('id="quests"').includes('text-error'));
+  // Whoever is caught reads the rule before the fight.
+  const { row, col } = c.state.ark, rule = oddityOf(c)!;
+  c.state.places = [{ ...patrol, row, col: col + 1, goal: { row, col } }];
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('hex-info'), new RegExp(`^Caught!.*Odd rule ?${rule.name}\\. ${rule.text}`));
+  assert.ok(p.text('announcer').includes(`Odd rule: ${rule.name}.`), 'for screen readers too');
+  // The same for who runs into somebody unseen.
+  c.settle([c.state.fleet.map((s) => s.crew), [1]]);
+  Object.assign(c.state, { quests: [{ ...cargo, step: 0, held: c.state.turn + 2 }], seen: [], noticed: [], moved: 0, acted: false, ark: { row, col }, places: [{ ...patrol, row, col: col + 1 }] });
+  p.game.onMap((x) => x.move({ row, col: col + 1 }));
+  assert.ok(c.state.battle && !c.caughtBy);
+  assert.match(p.text('hex-info'), new RegExp(`^Patrol.*Odd rule ?${oddityOf(c)!.name}`));
 });
 
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {
