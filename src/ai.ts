@@ -1129,9 +1129,9 @@ export class AIPilot {
   }
 
   /** Where a shot fired now would start, and how fast. (Takes it to leave the nose, straight ahead.) */
-  thrownNow(ab: ProjectileAbility): Moving {
+  thrownNow(ab: ProjectileAbility): Moving & { speed: number } {
     const s = this.ship, ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
-    return { ...this.world.arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
+    return { ...this.world.arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed, speed: ab.speed };
   }
 
   /**

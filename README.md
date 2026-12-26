@@ -405,7 +405,7 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 - **Metal and crew** pay for ships. Hold a ship's Build button for a second to build it. Where the ark has too few people for a full crew, it flies with those there are, and you can send it more later. Wrecks, derelicts and mines hold some, and a planet or mine that you take from its guards brings more every turn. Every ship of the Dominion that you
   destroy gives a **scan** of it, and two scans of a kind are a blueprint to build it from. Derelicts have whole blueprints aboard.
 - **Improvements** come from research stations. Pick one of three, and the blueprint that gets it: every ship of that kind has it from then on, those in your
-  fleet too. They are the gauntlet's upgrades, and two that make a ship cheaper to build. A blueprint has room for three.
+  fleet too. They are the gauntlet's upgrades, two that make a ship cheaper to build, and **signatures**: each teaches one kind of ship something new, and no other can have it. A blueprint has room for three.
 - **The ark helps** once in each battle that you fly. E, or the button, shows what it can do while the fight goes on: a repair crate beside your ship, a volley that flies past you at the nearest enemy,
   or the next ship of your reserve early, as a fourth beside the three. A crew that flies by itself calls for a crate when your lead ship has lost half its people. In a duel that a quest asks for, you are on your own.
 - **The ark** gets better too, for metal, at any time: longer sensors, a faster drive, bigger docks, another probe, a sick bay. Rare parts are at old shipyards. Copy the plans and be gone,

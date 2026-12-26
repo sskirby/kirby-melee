@@ -66,7 +66,7 @@ export const CAMPAIGN_DOCS: FileDocs = {
     'blueprints.scans': 'How many ships of a kind have to be beaten before the ark can build it: each gives one scan.',
     'blueprints.room': 'How many improvements a blueprint has room for.',
     'blueprints.choices': 'How many improvements there are to choose from each time.',
-    'blueprints.signatures': 'How many of those are a signature (`signatures`) of a ship that the ark can build, if there are any left to get. The others never are.',
+    'blueprints.signatures': 'How many of those are a signature (`signatures`) of a ship that the ark can build, if there are any left to get. The others never are, except where the improvement is a rare one (`gives.rareImprovements`).',
     'blueprints.upgrades': 'The gauntlet\'s upgrades that a blueprint can get: the `id` of each (gauntlet.json upgrades[]). One that isn\'t there is never offered.',
     'blueprints.rare': 'What a rare improvement is one of when there are too few signatures (`signatures`) to choose from: the `id` of each, as in `upgrades`. One that isn\'t in there either is never offered.',
     improvements: 'More improvements, which only the campaign has.',
