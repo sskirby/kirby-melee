@@ -86,7 +86,7 @@ export interface AsteroidLayouts {
 
 // ---------------------------------------------------------------- abilities
 
-export type StatusKind = 'invert' | 'freeze' | 'shutdown';
+export type StatusKind = 'invert' | 'scramble' | 'freeze' | 'shutdown';
 export interface StatusConfig { kind: StatusKind; duration: NonNegative }
 
 /** Fields every ability has. */

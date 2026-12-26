@@ -42,9 +42,12 @@ export function takeTurns(world: World, inputs: readonly (Keys | undefined)[]): 
 }
 
 /** What the ship obeys of its pilot's keys: status effects scramble or cut them. */
-function obeyed(s: Ship, keys: Keys): Keys {
-  if (s.status.shutdown > 0) return EMPTY_INPUT;
-  return s.status.invert > 0 ? { ...keys, left: keys.right, right: keys.left } : keys;
+const obeyed = (s: Ship, keys: Keys): Keys => (s.status.shutdown > 0 ? EMPTY_INPUT : swapped(s, keys));
+
+/** The keys as a status effect has them mixed up. */
+function swapped({ status }: Ship, keys: Keys): Keys {
+  if (status.scramble > 0) return { ...keys, left: keys.right, right: keys.left, primary: keys.secondary, secondary: keys.primary };
+  return status.invert > 0 ? { ...keys, left: keys.right, right: keys.left } : keys;
 }
 
 /** The first part of a ship's turn: its timers, damage over time, steering, thrust and flight. */
@@ -77,6 +80,7 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
   for (const k of Object.keys(s.status) as (keyof Ship['status'])[]) s.status[k] = Math.max(0, s.status[k] - dt);
   updateDots(world, s);
   if (s.status.shutdown > 0) s.holdCharge = null; // a charge being built up drains away
+  s.helm = helmOf(world, s);
   const input = obeyed(s, keys);
   const mult = (k: keyof StatMultipliers) => statMultiplier(s, k);
 
@@ -128,7 +132,7 @@ export const justPressed = (s: Ship, slot: Slot) => !s.prev[slot] && !s.heldOver
 
 /** The last part: everything that does something to others. */
 function attack(world: World, s: Ship, keys: Keys): void {
-  const c = s.cfg, input = obeyed(s, keys);
+  const c = s.cfg, input = obeyed(s, keys), pressing = swapped(s, keys);
   let after: { slot: Slot; pressed: boolean } | null = null;
   updateOngoing(world, s, input);
   for (const slot of SLOTS) {
@@ -151,7 +155,7 @@ function attack(world: World, s: Ship, keys: Keys): void {
       if (useAbility(world, s, slot, pressed) && ab.type === 'projectile' && ab.burstOnRelease) s.heldShot[slot] = true;
     }
     // (A shutdown lets go of the shot in flight, but a key still down after it doesn't fire another.)
-    const down = ab.type === 'projectile' && endsOnRelease(ab) ? !!keys[slot] : held;
+    const down = ab.type === 'projectile' && endsOnRelease(ab) ? !!pressing[slot] : held;
     if (!down) s.heldShot[slot] = false;
     if (!held && was) release(world, s, slot);
   }
@@ -161,7 +165,7 @@ function attack(world: World, s: Ship, keys: Keys): void {
     afterTurns(world, () => { if (s.alive && s.status.shutdown <= 0) useAbility(world, s, slot, pressed); }, 4);
   }
   // A shutdown lets go of every key for the pilot. One that was down before it and still is hasn't been pressed anew.
-  const heldOver = (slot: Slot) => !!keys[slot] && (!!s.prev[slot] || !!s.heldOver?.[slot]);
+  const heldOver = (slot: Slot) => !!pressing[slot] && (!!s.prev[slot] || !!s.heldOver?.[slot]);
   s.heldOver = s.status.shutdown > 0 ? { primary: heldOver('primary'), secondary: heldOver('secondary') } : null;
   s.prev = { ...input };
 }
@@ -206,14 +210,18 @@ export function flyOn(world: World, body: Moving, gravity: boolean, dt = world.d
   world.integrate(body, gravity, dt);
 }
 
-/** Buffs, a transformed mode, power-ups and the state of a flagship multiply a ship's thrust, top speed, turning and damage. */
+/** Buffs, a transformed mode, power-ups, boarders and the state of a flagship multiply a ship's thrust, top speed, turning and damage. */
 export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
   let m = s.buff?.ab[key] ?? 1;
   if (s.mode) m *= s.modeAb?.[key] ?? 1;
   if (s.boost) m *= s.boost.what[key] ?? 1;
   if (s.flagship) m *= flagshipMultiplier(s, key);
+  if (key === 'thrustMultiplier' || key === 'turnMultiplier') m *= s.helm;
   return m;
 }
+
+/** What the boarders on a ship leave of its thrust and turn rate. */
+const helmOf = (world: World, s: Ship): number => world.drones.reduce((left, d) => (d.alive && d.attached === s && d.type === 'boarder' ? Math.min(left, d.ab.helmMultiplier) : left), 1);
 
 /** Damage over time (corrosion) ticking away on a ship. */
 export function updateDots(world: World, s: Ship): void {

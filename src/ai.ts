@@ -17,7 +17,7 @@ import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { EMPTY_INPUT, isLoose, isOwn } from './sim/common.ts';
-import { arcGap, arcsOnTo, behindBody, stopsOnBody, trackedTarget } from './sim/beams.ts';
+import { arcGap, arcsOnTo, behindBody, lightPasses, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { hullReach, isBehindEscorts, isInNoseLine } from './sim/flagship.ts';
@@ -166,13 +166,15 @@ const TELEPORT_ENEMY_DISTANCE = 320;
 const REWIND_FALL_SHARE = 0.8;
 /** All that a ship can be up to, and a transport never is. */
 const AT_REST = {
-  alive: true, shield: 0, invuln: 0, arriving: 0, cloak: 0, buff: null, boost: null, charging: null, sweep: null, spool: null, channel: null, tether: null, holdCharge: null,
-  status: { invert: 0, freeze: 0, shutdown: 0 }, prev: EMPTY_INPUT,
+  alive: true, shield: 0, invuln: 0, arriving: 0, cloak: 0, buff: null, boost: null, charging: null, sweep: null, spool: null, channel: null, tether: null, holdCharge: null, helm: 1,
+  status: { invert: 0, scramble: 0, freeze: 0, shutdown: 0 }, prev: EMPTY_INPUT,
 } satisfies Partial<Ship>;
 /** Leave a convoy alone for an escort that is nearer than this, and nearer than the convoy. */
 const ESCORT_NEAR = 450;
 /** Room it leaves beside the line that a platform is about to fire along. */
 const PLATFORM_BEAM_MARGIN = 30;
+/** Too few of us left to live through a hard knock, so a last charge that hurts them as we go is the best we can do. */
+const KAMIKAZE_CREW = 3;
 /** Launch drones at an enemy within this distance: further off, they'd spend their lives getting there. */
 const DRONE_LAUNCH_DISTANCE = 1000;
 /** Drop a decoy when the enemy is this close, whether or not anything hunts us... */
@@ -846,7 +848,7 @@ export class AIPilot {
       case 'area':
         return affordable && this.wantArea(ab, sit);
       case 'cloak':
-        return s.cloak <= 0 && affordable && !!enemy && distance > CLOAK_DISTANCE;
+        return s.cloak <= 0 && affordable && ((!!enemy && distance > CLOAK_DISTANCE) || (ab.beamsPass && this.beamOnMe()));
       case 'maneuver':
         if (ab.velocity === 'reverse' && !ab.rotate) return affordable && this.wantReverse(sit);
         return affordable && !!enemy && sit.aimedBeyond(FLIP_ANGLE) && distance < FLIP_DISTANCE;
@@ -865,6 +867,7 @@ export class AIPilot {
     const w = this.world, s = this.ship, { enemy, target } = sit;
     if (!enemy || !target) return false;
     const guard = guardLeft(enemy), aimed = target === enemy;
+    if (aimed && lightPasses(enemy) && ((ab.type === 'beam' && !ab.chain) || (ab.type === 'channel' && ab.damagePerSecond > 0))) return true;
     if (guard <= 0) return false;
     const gap = Math.max(0, w.arena.distance(s, enemy) - s.r - enemy.r);
     switch (ab.type) {
@@ -998,6 +1001,11 @@ export class AIPilot {
     const { enemy, distance, danger } = sit;
     // Already charging: keep the prow on the enemy, whether or not another charge is ready.
     if (ab.ramDamage && s.buff?.ab === ab) { sit.thrustOverride = sit.ramming = true; return false; }
+    // Too few of us left to live through a hard knock: a last charge that hurts them as we go, with or without the energy for the boost.
+    if (ab.kamikaze && s.crew <= KAMIKAZE_CREW && enemy && !danger && distance <= RAM_DISTANCE && !this.isTransport(enemy) && guardLeft(enemy) <= 0) {
+      sit.thrustOverride = sit.ramming = true;
+      return affordable && sit.noseWithin(RAM_AIM);
+    }
     if (!affordable) return false;
     if (ab.ramDamage) {
       // Line up the prow first (only when there's energy to spare), then charge.

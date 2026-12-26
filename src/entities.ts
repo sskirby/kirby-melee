@@ -181,6 +181,8 @@ export interface Ship extends Body {
   tether: Tether | null;
   /** Status effects put on this ship by enemy weapons, in seconds left. */
   status: Record<StatusKind, number>;
+  /** What boarders leave of its thrust and turn rate: 1 is all. */
+  helm: number;
   dots: Dot[];
   /** Transforming ships: 0 = first mode, 1 = the other. */
   mode: number;
@@ -276,6 +278,9 @@ export interface Projectile extends Body {
   corrode: ProjectileAbility['corrode'] | null;
   status: ProjectileAbility['status'] | null;
   pierces: boolean;
+  piercesRocks: boolean;
+  /** How many more hits it takes to shoot it down. */
+  hitPoints: number;
   hits: Set<number> | null;
   orbit: ProjectileAbility['orbit'] | null;
   launched: boolean;

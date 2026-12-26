@@ -484,6 +484,12 @@
     "pierces": {
      "type": "boolean"
     },
+    "piercesRocks": {
+     "type": "boolean"
+    },
+    "hitPoints": {
+     "$ref": "#/definitions/Count"
+    },
     "orbit": {
      "type": "object",
      "properties": {
@@ -715,6 +721,7 @@
    "type": "string",
    "enum": [
     "invert",
+    "scramble",
     "freeze",
     "shutdown"
    ]
@@ -1169,6 +1176,10 @@
     "boardTime": {
      "$ref": "#/definitions/NonNegative"
     },
+    "helmMultiplier": {
+     "$ref": "#/definitions/NonNegative",
+     "maximum": 1
+    },
     "crewFromShip": {
      "type": "boolean"
     }
@@ -1245,6 +1256,9 @@
     },
     "evadeChance": {
      "type": "number"
+    },
+    "kamikaze": {
+     "$ref": "#/definitions/NonNegative"
     }
    },
    "required": [
@@ -1353,6 +1367,9 @@
     },
     "firstShotMultiplier": {
      "$ref": "#/definitions/NonNegative"
+    },
+    "beamsPass": {
+     "type": "boolean"
     }
    },
    "required": [
