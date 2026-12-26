@@ -202,6 +202,13 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
     }, what), `the ark's buttons and the clock lie over nothing at ${width}x${height}`).toEqual([]);
   } };
   await clear([[500, 700, false], [640, 480, false], [744, 560, true]]);
+  // (A rebel who has joined in has a box only where there is room for up to seven of them, which end at about 430 px, and the clock below those.)
+  for (const [width, height, shown] of [[640, 590, false], [1280, 720, true]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { joins: [undefined, 1] }); g.render(); });
+    expect(await page.locator('#hud .p1').isVisible(), `${width}x${height}`).toBe(shown);
+  }
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { joins: undefined }); g.render(); });
   // (Or after a convoy, with the longest that it says, and the way to a transport that is out of view.)
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!, spec = window.kirbyMelee.config.campaign.convoys;
@@ -214,7 +221,12 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await clear([[568, 320, true]], '#hold-clock');
   await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); const { ships } = g.world!, were = ships.map(({ x, y }) => ({ x, y })); for (const s of ships) Object.assign(s, { x: 2300, y: 100 }); g.renderer.updateCamera(g.world!, 1, true); g.updateEdgePointers(); ships.forEach((s, i) => Object.assign(s, were[i])); });
   await expect(page.locator('#transport-pointer')).toContainText('Transport');
-  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { convoys: [], transports: [] }); g.render(); });
+  // (Or as ours are leaving it, with an arrow to the gate too.)
+  await page.evaluate(() => { const w = window.kirbyMelee.world!; Object.assign(w, { leaving: 0, gates: [{ id: 9003, kind: 'gate', exit: true, player: 0, x: 0, y: 1300, r: 70, t: 0 }] }); window.kirbyMelee.render(); });
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.renderer.view, { x: 2000, y: 0, h: 900 }); g.updateEdgePointers(); });
+  await expect(page.locator('#hold-clock')).toHaveText(/^Into the gate: \d to go\s1 to stop, 1 stopped, 1 got away$/);
+  await expect(page.locator('#gate-pointer')).toContainText('Gate');
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { convoys: [], transports: [], leaving: null, gates: [] }); g.render(); });
   await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); });
   await page.setViewportSize(size);
   await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { holdOut: undefined }); g.render(); });
@@ -232,6 +244,66 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.reload();
   await waitForGame(page);
   await expect(page.locator('#campaign-panel')).toContainText('1 place held');
+});
+
+test('the smugglers\' market by mouse: a deal, a swap, a blueprint for another, and the shop', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => {
+    const g = window.kirbyMelee;
+    g.setMode('campaign');
+    g.newCampaign(7);
+    const c = g.campaign!, kind = c.rules.places.find((p) => p.id === 'market')!, place = c.state.places.find((p) => !c.kindOf(p).moves)!;
+    // (Any place will do, as not every map has a market.)
+    Object.assign(place, { kind: kind.id, name: kind.names[0], guards: [[]] });
+    const { row, col } = place;
+    // (Eight blueprints: enough for the shop to come up under the last ones as the list of them closes.)
+    c.state.blueprints = ['iron_swarm', 'chrome_raider', 'starwing_brawler', 'kharr_raptor', 'tomb_scythe', 'dominion_wedge', 'bastion_carrier', 'talon_interceptor'];
+    Object.assign(c.state, { ark: c.freeHexes.find((h) => h.row === row && Math.abs(h.col - col) === 1)!, from: { row, col }, terrain: [] });
+    g.onMap((x) => x.move({ row, col }));
+    Object.assign(place.market!, { deal: { takes: { metal: 5 }, gives: { crew: 7 } }, shop: [{ takes: { metal: 6 }, gives: { crew: 3 } }, { takes: { metal: 1 }, gives: { crew: 1 } }, { takes: { metal: 1 }, gives: { crew: 1 } }] });
+    Object.assign(c.state, { metal: 40, crew: 60 });
+    g.render();
+  });
+  const has = () => page.evaluate(() => { const { metal, crew } = window.kirbyMelee.campaign!.state; return [metal, crew]; }), said = page.locator('#market-said');
+  // (A click counts again once the list has stood still for a moment.)
+  const still = () => page.waitForTimeout(450);
+  await page.locator('#map-trade').click();
+  await still();
+  await page.locator('#market-deal').dblclick();
+  expect(await has()).toEqual([35, 67]);
+  await expect(said, 'the second click takes nothing back').toHaveText('You got 7 crew.');
+  await expect(page.locator('#market-deal')).toHaveText('Sold');
+  await page.locator('#market-swap-1').click();
+  expect(await has()).toEqual([45, 52]);
+  // A blueprint by keyboard, which keeps its place.
+  const first = page.locator('[id^="market-plans-"]').first();
+  await first.press('Enter');
+  await still();
+  await page.locator('[id^="market-give-"]').first().press('Enter');
+  await expect(first).toHaveText('Swapped');
+  await expect(first).toBeFocused();
+  await still();
+  // One by mouse. The list moves as the picked card opens and closes: a second click right after gives and buys nothing, whatever has come up under it.
+  const plans = page.locator('[id^="market-plans-"]').last(), blueprints = () => page.evaluate(() => window.kirbyMelee.campaign!.state.blueprints.join()), had = await blueprints();
+  const twice = (first: string, second: string) => page.evaluate(async ([first, second]) => {
+    const last = (what: string) => [...document.querySelectorAll<HTMLElement>(what)].at(-1);
+    last(first)!.click();
+    while (!last(second)) await new Promise(requestAnimationFrame);
+    last(second)!.click();
+  }, [first, second]);
+  await twice('[id^="market-plans-"]', '[id^="market-give-"]');
+  await still();
+  expect(await blueprints()).toBe(had);
+  await twice('[id^="market-give-"]', '#market-buy-0');
+  await expect(plans).toHaveText('Swapped');
+  await still();
+  expect(await blueprints()).not.toBe(had);
+  expect(await has()).toEqual([45, 52]);
+  await page.locator('#market-buy-0').click();
+  expect(await has()).toEqual([39, 55]);
+  await page.locator('#map-market-done').click();
+  await expect(page.locator('#map-trade')).toBeVisible();
 });
 
 test('the map shows its ships and places, and fits beside its panel on a computer and a phone', async ({ page }) => {

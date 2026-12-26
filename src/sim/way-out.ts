@@ -4,6 +4,7 @@
 
 import { FULL_TURN, radians, type Radians } from '../angles.ts';
 import { cos, sin } from '../trig.ts';
+import { endAll } from './damage.ts';
 import { structures } from './platforms.ts';
 import type { World } from '../sim.ts';
 import type { Gate, Point, Ship } from '../entities.ts';
@@ -41,7 +42,8 @@ function placeFor(world: World, from: Ship, { away, radius }: WayOutConfig): Poi
     const at = arena.pointFrom(from, way, away), passes = arena.distanceToSegment(body, from, cos(way) * away, sin(way) * away) > body.r + PAST_BODY;
     const clear = arena.distance(at, body) > least && [...world.asteroids, ...structures(world)].every((a) => arena.distance(at, a) > a.r + radius + FROM_THINGS);
     const alone = Math.min(arena.width, ...foes.map((s) => arena.distance(s, at)));
-    return { at, worth: alone + (clear ? 2 * arena.width : 0) + (passes ? arena.width : 0) };
+    // (`away` can go round the back of a small arena, and come out near the ship again.)
+    return { at, worth: alone + 2 * arena.distance(from, at) + (clear ? 2 * arena.width : 0) + (passes ? arena.width : 0) };
   };
   return Array.from({ length: WAYS }, (_, i) => rate(radians((i / WAYS) * FULL_TURN))).reduce((best, one) => (one.worth > best.worth ? one : best)).at;
 }
@@ -61,6 +63,7 @@ function leave(world: World, s: Ship): void {
     d.alive = false;
   }
   s.alive = false;
+  endAll(s);
   s.left = true;
   world.emit({ type: 'gate', player: s.player, x: s.x, y: s.y });
 }

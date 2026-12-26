@@ -43,11 +43,14 @@ test('the distance between hexes is the number of steps between neighbours', () 
   }
 });
 
+/** Does this kind of shipped place weaken the flagship? */
+const weakens = (id: string) => { const { weakens, lastBattle } = shipped.places.find((k) => k.id === id)!; return !!weakens || !!lastBattle; };
 test('every map has all the places, each on a hex of its own, apart and as far along as they should be', () => {
   for (let seed = 0; seed < 100; seed++) {
     const { state } = Campaign.start(shipped, ships, seed), spots = [state.ark, state.flagship, ...state.places];
     assert.equal(new Set(state.places.map((p) => p.kind).filter((id) => shipped.places.find((k) => k.id === id)!.rare)).size, shipped.map.rare);
-    for (const kind of shipped.places.filter((k) => !k.rare || state.places.some((p) => p.kind === k.id))) {
+    assert.equal(new Set(state.places.filter((p) => weakens(p.kind)).map((p) => p.kind)).size, shipped.map.worlds);
+    for (const kind of shipped.places.filter((k) => !(k.rare || weakens(k.id)) || state.places.some((p) => p.kind === k.id))) {
       const mine = state.places.filter((p) => p.kind === kind.id);
       assert.equal(mine.length, kind.count, `${kind.id}, seed ${seed}`);
       assert.equal(new Set(mine.map((p) => p.name)).size, Math.min(kind.count, kind.names.length), 'names are used once');
@@ -68,7 +71,7 @@ test('the same seed gives the same map, another seed another', () => {
 });
 
 test('a map with too many places for the room it has takes as many as fit', () => {
-  const { state } = Campaign.start(rules({ map: { width: 7, height: 5, spacing: 4, rare: 0 }, places: [place({ count: 100 })] }), ships, 1);
+  const { state } = Campaign.start(rules({ map: { width: 7, height: 5, spacing: 4, rare: 0, worlds: 0 }, places: [place({ count: 100 })] }), ships, 1);
   assert.equal(state.places.length, 7 * 5 - 2);
 });
 
@@ -150,6 +153,14 @@ test('of the rare kinds of places each map has a few, not always the same', () =
   for (const [first, ...rare] of drawn) assert.deepEqual([first, new Set(rare).size], ['spot', 2]);
   assert.equal(new Set(drawn.flat()).size, 4);
   assert.equal(some(9, 5).length, 4, 'no more than there are');
+});
+
+test('of the worlds that weaken the flagship each map has a few, not always the same, and no kind twice', () => {
+  const some = (worlds: number, seed: number) => Campaign.start(rules({ map: { ...shipped.map, worlds }, places: [place(), ...['a', 'b', 'c'].map((id) => place({ id, weakens: { crew: 0.9 } })), place({ id: 'd', lastBattle: { noShield: true } })] }), ships, seed).state.places.map((p) => p.kind);
+  const drawn = Array.from({ length: 30 }, (_, seed) => some(2, seed));
+  for (const kinds of drawn) assert.deepEqual([kinds[0], new Set(kinds.slice(1)).size, kinds.length], ['spot', 2, 3]);
+  assert.equal(new Set(drawn.flat()).size, 5);
+  assert.equal(some(9, 5).length, 5);
 });
 
 test('a place can uncover all that lies around it, and what is there is noticed too', () => {
@@ -244,7 +255,7 @@ test('a convoy that got away uncovers nothing and slows nobody', () => {
 
 test('a crowded map is drawn again often, but a large one less, or it would keep the player waiting', () => {
   const { map: { width, height } } = shipped, count = Campaign.start(shipped, ships, 1).state.places.length;
-  assert.deepEqual([redrawsOf(width * height, count), redrawsOf(31 * 21, 140), redrawsOf(35, 0)], [39, 5, 40]);
+  assert.deepEqual([redrawsOf(width * height, count), redrawsOf(31 * 21, 140), redrawsOf(35, 0)], [76, 5, 80]);
 });
 
 test('guards can be of other ships than the Dominion\'s, and stronger than they are', () => {

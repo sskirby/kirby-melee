@@ -20,13 +20,17 @@
     },
     "rare": {
      "$ref": "#/definitions/Count"
+    },
+    "worlds": {
+     "$ref": "#/definitions/Count"
     }
    },
    "required": [
     "width",
     "height",
     "spacing",
-    "rare"
+    "rare",
+    "worlds"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -1679,6 +1683,46 @@
     "weakens": {
      "$ref": "#/definitions/UpgradeStats"
     },
+    "lastBattle": {
+     "type": "object",
+     "properties": {
+      "fewerEscorts": {
+       "$ref": "#/definitions/Count"
+      },
+      "noShield": {
+       "type": "boolean"
+      },
+      "rebels": {
+       "type": "object",
+       "properties": {
+        "score": {
+         "$ref": "#/definitions/NonNegativeRange"
+        },
+        "skill": {
+         "$ref": "#/definitions/Skill"
+        },
+        "crew": {
+         "type": "number",
+         "minimum": 0.01,
+         "maximum": 1
+        }
+       },
+       "required": [
+        "score",
+        "skill",
+        "crew"
+       ],
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "moves": {
      "$ref": "#/definitions/Count",
      "description": "Hexes a turn, for ships that go about."
@@ -1725,7 +1769,8 @@
     "shipyard",
     "listeningPost",
     "refugees",
-    "nest"
+    "nest",
+    "market"
    ],
    "description": "How a place looks on the map."
   },
@@ -1770,6 +1815,9 @@
     },
     "quest": {
      "type": "boolean"
+    },
+    "market": {
+     "$ref": "#/definitions/CampaignMarket"
     }
    },
    "required": [
@@ -1972,6 +2020,80 @@
     "^_": {}
    }
   },
+  "CampaignMarket": {
+   "type": "object",
+   "properties": {
+    "swaps": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "takes": {
+        "$ref": "#/definitions/CampaignGoods"
+       },
+       "gives": {
+        "$ref": "#/definitions/CampaignGoods"
+       }
+      },
+      "required": [
+       "takes",
+       "gives"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+       "^_": {}
+      }
+     }
+    },
+    "table": {
+     "$ref": "#/definitions/Count"
+    },
+    "shop": {
+     "type": "object",
+     "properties": {
+      "stock": {
+       "$ref": "#/definitions/Count"
+      },
+      "every": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "goods": {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/MarketLot"
+       }
+      }
+     },
+     "required": [
+      "stock",
+      "every",
+      "goods"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "deals": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/MarketLot"
+     }
+    }
+   },
+   "required": [
+    "swaps",
+    "table",
+    "shop",
+    "deals"
+   ],
+   "additionalProperties": false,
+   "description": "The smugglers' market (src/market.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "CampaignGoods": {
    "type": "object",
    "properties": {
@@ -1984,6 +2106,47 @@
    },
    "additionalProperties": false,
    "description": "What a place of the campaign gives.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "MarketLot": {
+   "type": "object",
+   "properties": {
+    "takes": {
+     "$ref": "#/definitions/CampaignGoods"
+    },
+    "gives": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "probes": {
+       "$ref": "#/definitions/Count"
+      },
+      "blueprint": {
+       "type": "boolean"
+      },
+      "refit": {
+       "type": "boolean"
+      },
+      "metal": {
+       "$ref": "#/definitions/Count"
+      },
+      "crew": {
+       "$ref": "#/definitions/Count"
+      }
+     },
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "takes",
+    "gives"
+   ],
+   "additionalProperties": false,
+   "description": "What there is for sale at a market, and what it costs.",
    "patternProperties": {
     "^_": {}
    }

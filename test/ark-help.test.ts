@@ -140,6 +140,7 @@ async function flown({ fleet = 4, crewFlies = false, safe = true }: { fleet?: nu
   const c = p.game.campaign!, [first] = c.state.fleet;
   while (c.state.fleet.length < fleet) c.state.fleet.push({ ...first });
   c.state.alarm = c.rules.alarm.max; // the flagship is there
+  c.state.escorts.length = 2; // (all in the fight from the start)
   p.game.onMap((x) => x.attackFlagship(), crewFlies);
   p.game.startsIn = 0;
   const world = p.game.world!;
@@ -290,6 +291,15 @@ test('a crate doesn\'t keep the arena\'s own power-ups away, and pilots find it 
   sendHelp(w, 'crate', help);
   delete w.powerUps[1].presence;
   assert.ok(new AIPilot(w, s).powerUpToFetch());
+});
+
+test('a rebel who was just lost does not hold up the ship that the ark sends', async () => {
+  const { world } = await flown(), seat = world.ships.findIndex((s) => s.onCall === 'free'), { waitSeconds, openSeconds } = world.game.match.gate;
+  const rebel = world.ships.find((s) => s.side === 0 && s.player === 2)!;
+  world.fleets[rebel.player] = [rebel.cfg];
+  Object.assign(rebel, { alive: false, nth: 0, lostFor: 0 });
+  assert.ok(sendHelp(world, 'reserve', help));
+  assert.equal(world.ships[seat].lostFor, waitSeconds - openSeconds);
 });
 
 test('the empty seat is on no screen until its ship is there: not in the boxes, the pause menu or the result', async () => {

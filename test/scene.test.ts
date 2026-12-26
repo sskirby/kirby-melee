@@ -350,6 +350,7 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   k.setMode('campaign');
   k.newCampaign(7);
   k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+  k.campaign!.state.escorts.length = 2; // (all in the fight from the start)
   k.onMap((c) => c.attackFlagship(), false);
   k.setRendering(true);
   const ring = () => { const { mesh } = k.renderer.shipView(k.world!.ships[0].id)!.highlight!; return { shown: mesh.visible, through: mesh.material.uniforms.uK.value as number }; };
@@ -1295,7 +1296,7 @@ test('the way out of a fight is in view, stands open, and is pointed to when it 
   const gate = wayOutOf(w, 0)!, portal = () => (k.renderer.views.get(gate.id) as GateView).portal.mesh.material.uniforms;
   assert.ok(framed(w).some((f) => f.id === gate.id));
   play(k, 60 * campaign.retreat.openSeconds + 30);
-  assert.deepEqual([gate.t, portal().uOpen.value], [0, 1]);
+  assert.deepEqual([gate.t, portal().uOpen.value, portal().uFlare.value < 0.5], [0, 1, true]);
   assert.ok(framed(w).some((f) => f.id === gate.id), 'also once it is open');
   // (The camera of a player in a crowd, which stays with their ship while others are far from it, may lose it.)
   const look = (x: number, y: number) => Object.assign(k.renderer.view, { x, y, h: 900 });

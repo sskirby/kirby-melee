@@ -59,10 +59,15 @@ export interface WorldOptions {
    * Whoever loses a ship flies the next that nobody of theirs has flown. Replaces `reserves`.
    */
   teamFleets?: readonly (readonly ShipConfig[])[];
-  /** The last player has no ship yet: theirs comes in when it is called (src/ark-help.ts). For a team that shares its ships. */
+  /** The last player (but for `joins`) has no ship yet: theirs comes in when it is called (src/ark-help.ts). For a team that shares its ships. */
   spareSeat?: boolean;
   /** When each player's first ship comes in, through a gate, in seconds from the start (default: they all start at once). For teams that share their ships. */
   arrivals?: readonly number[];
+  /**
+   * Players who bring a ship of their own to a team that shares its ships, and only that one. It comes through a gate beside
+   * their side's first ship when the enemy's flagship gets to this phase (src/sim/flagship.ts). Undefined for all others.
+   */
+  joins?: readonly (number | undefined)[];
   /** A side wins once it has lasted for so long (default: only by beating the others). */
   holdOut?: HoldOut;
   /** Armed platforms that circle the central body for one side (default: none). */
@@ -125,6 +130,8 @@ export class World {
   /** Which seats were empty at the start (WorldOptions.spareSeat and arrivals). */
   readonly late: readonly boolean[];
   readonly arrivals?: readonly number[];
+  /** Who joins in with which phase (WorldOptions.joins). */
+  readonly joins?: readonly (number | undefined)[];
   readonly holdOut?: HoldOut;
   readonly ambush?: AmbushPlan;
   /** The side that had something else to do than beat the others (`tasked`) has done so. */
@@ -220,14 +227,15 @@ export class World {
     this.endless = opts.endless ?? false;
     const { teamFleets } = opts, sides = opts.sides ?? ships.map((_, i) => i);
     this.teamed = !!teamFleets;
-    this.late = ships.map((_, i) => (!!opts.spareSeat && i === ships.length - 1) || (opts.arrivals?.[i] ?? 0) > 0);
+    this.late = ships.map((_, i) => (!!opts.spareSeat && i === ships.findLastIndex((_, j) => !opts.joins?.[j])) || (opts.arrivals?.[i] ?? 0) > 0 || !!opts.joins?.[i]);
     this.arrivals = opts.arrivals;
+    this.joins = opts.joins;
     this.holdOut = opts.holdOut;
     this.ambush = opts.ambush;
     this.wayOut = opts.wayOut;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
-    this.fleets = ships.map((cfg, i) => teamFleets?.[sides[i]] ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
+    this.fleets = ships.map((cfg, i) => (opts.joins?.[i] ? undefined : teamFleets?.[sides[i]]) ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
     // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
     const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
     ships.forEach((cfg, i) => {
@@ -243,7 +251,7 @@ export class World {
     this.ships.forEach((s, i) => {
       if (!this.late[i]) return;
       const at = opts.arrivals?.[i] ?? 0;
-      Object.assign(s, { alive: false, nth: 0, ...(at > 0 ? { onCall: 'called', lostFor: waitSeconds - at } : { onCall: 'free' }) });
+      Object.assign(s, { alive: false, nth: 0, ...(at > 0 ? { onCall: 'called', lostFor: waitSeconds - at } : { onCall: opts.joins?.[i] ? 'waits' : 'free' }) });
     });
     this.camera = game.render.camera;
     this.sight = newSight(this.arena, this.ships, this.camera);

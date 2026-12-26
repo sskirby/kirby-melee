@@ -390,6 +390,14 @@ export const MIGRATIONS: Migration[] = [
       m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'egg') ? list : [...list, EGG]));
     },
   },
+  {
+    note: 'some maps of the campaign have a smugglers\' market',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'market') ? places : [...places, MARKET])),
+  },
+  {
+    note: 'the campaign has shipyard, shield and rebel worlds, which change the battle against the flagship',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...FLAGSHIP_WORLDS.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -528,6 +536,38 @@ const SHOWER_SEASON: Json = {
   failed: 'Nobody answers from the shower any more.',
 };
 
+/** The smugglers' market, as it first came. */
+const MARKET: Json = {
+  id: 'market', look: 'market', names: ['The Back Room', 'No Questions'], count: 1, where: [0.15, 0.7], fromAfar: 'Old freighters tied together, under lamps of every color. Somebody waves you in.', description: 'Smugglers, and they are always open. Trading takes none of the ark\'s time, and nobody asks where you got it.', alarm: 0, rare: true,
+  options: [{
+    name: 'Trade',
+    market: {
+      swaps: [{ takes: { metal: 15 }, gives: { crew: 10 } }, { takes: { crew: 15 }, gives: { metal: 10 } }],
+      table: 2,
+      shop: {
+        stock: 4, every: 5,
+        goods: [
+          { takes: { metal: 35 }, gives: { blueprint: true } },
+          { takes: { metal: 35 }, gives: { blueprint: true } },
+          { takes: { metal: 60 }, gives: { refit: true } },
+          { takes: { metal: 25 }, gives: { crew: 20 } },
+          { takes: { metal: 10 }, gives: { probes: 1 } },
+        ],
+      },
+      deals: [
+        { takes: { metal: 20, crew: 15 }, gives: { blueprint: true } },
+        { takes: { crew: 45 }, gives: { blueprint: true } },
+        { takes: { metal: 40, crew: 10 }, gives: { refit: true } },
+        { takes: { metal: 10 }, gives: { crew: 15 } },
+        { takes: { metal: 30 }, gives: { crew: 15 } },
+        { takes: { crew: 20 }, gives: { metal: 25 } },
+        { takes: { crew: 30 }, gives: { metal: 15 } },
+        { takes: { metal: 5 }, gives: { probes: 1 } },
+      ],
+    },
+  }],
+};
+
 /** The campaign's first rare places, as they first came. */
 const RARE_PLACES: Json[] = [
   {
@@ -550,6 +590,13 @@ const RARE_PLACES: Json[] = [
       { name: 'Fight it for an egg', guards: { ships: [1, 1], score: [0, 100], from: ['hive_kraken'], multiply: { crew: 2 }, skill: 'normal', hazards: 'low', same: true }, gives: { blueprints: 1 } },
     ],
   },
+];
+
+/** The other worlds that weaken the campaign's flagship, as they first came. */
+const FLAGSHIP_WORLDS: Json[] = [
+  { id: 'shipyard-world', look: 'planet', planet: 'terran', names: ['Forge', 'Drydock', 'Anvil'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'A shipyard world of the Dominion. Free it, and two of the flagship\'s escorts never leave their docks.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { fewerEscorts: 2 } },
+  { id: 'shield-world', look: 'planet', planet: 'ice', names: ['Aegis', 'Glasswall', 'Palisade'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'The flagship\'s shield is made here. Free this world, and once the shield is down it stays down.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { noShield: true } },
+  { id: 'rebel-world', look: 'planet', planet: 'water', names: ['Ember', 'Defiance', 'Last Stand'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'This world never gave in. Free it, and three rebel ships fight on your side against the flagship.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { rebels: { score: [14, 22], skill: 'normal', crew: 0.5 } } },
 ];
 
 /** The quest with the egg as it first came, and those who are after it. */

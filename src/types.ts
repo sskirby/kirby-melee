@@ -415,6 +415,8 @@ export interface GameConfig {
       /** @minItems 3 */
       orange: Color[];
     };
+    /** @minItems 1 */
+    rebelColors: Color[];
     showPlayerRings: boolean;
     /** Seconds the player ring takes to close in onto each ship that a person flies at the start of a duel; 0 turns it off. */
     startHighlightSeconds: number;
@@ -685,6 +687,25 @@ export type PlaceGuards = CampaignGuards & {
   same?: boolean;
 };
 
+/** What there is for sale at a market, and what it costs. */
+export interface MarketLot {
+  takes: CampaignGoods;
+  gives: CampaignGoods & { probes?: Count; blueprint?: boolean; refit?: boolean };
+}
+
+/** The smugglers' market (src/market.ts). */
+export interface CampaignMarket {
+  swaps: { takes: CampaignGoods; gives: CampaignGoods }[];
+  table: Count;
+  shop: {
+    stock: Count;
+    /** @asType integer @minimum 1 */
+    every: number;
+    goods: MarketLot[];
+  };
+  deals: MarketLot[];
+}
+
 /** Something to do at a place of the campaign. */
 export interface CampaignOption {
   name: string;
@@ -699,6 +720,7 @@ export interface CampaignOption {
   };
   holds?: boolean;
   quest?: boolean;
+  market?: CampaignMarket;
 }
 
 /** An orbital defense platform (src/sim/platforms.ts). */
@@ -820,7 +842,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -850,6 +872,16 @@ export interface CampaignPlace {
   eachTurn?: CampaignGoods;
   alarm: NonNegative;
   weakens?: UpgradeStats;
+  lastBattle?: {
+    fewerEscorts?: Count;
+    noShield?: boolean;
+    rebels?: {
+      score: NonNegativeRange;
+      skill: Skill;
+      /** @minimum 0.01 @maximum 1 */
+      crew: number;
+    };
+  };
   /** Hexes a turn, for ships that go about. */
   moves?: Count;
   /** They look for nobody, and let the ark come to them. */
@@ -986,6 +1018,7 @@ export interface CampaignConfig {
     height: number;
     spacing: Count;
     rare: Count;
+    worlds: Count;
   };
   ark: {
     ship: ShipId;

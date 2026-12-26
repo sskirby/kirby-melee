@@ -116,10 +116,10 @@ export async function fromTweaks(problems: Problem[], readJson: ReadJson): Promi
 }
 
 /** Keys that do nothing, as no key has that name, or that are given two things to do. */
-function uselessKeys({ players, pause, mute, mode, replay, ark, retreat, settings }: Config['controls']): Problem[] {
+function uselessKeys({ players, pause, mute, mode, replay, ark, settings, retreat }: Config['controls']): Problem[] {
   const keys = [
     ...players.flatMap((keys, i) => boundKeys(keys).map(([use, key]) => [`players[${i}].${use}`, key] as const)),
-    ...Object.entries({ pause, mute, mode, replay, ark, retreat, settings }),
+    ...Object.entries({ pause, mute, mode, replay, ark, settings, retreat }),
   ];
   const usedBy = new Map<string, string>();
   return keys.flatMap(([use, key]) => {
@@ -174,8 +174,9 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ['config/net.json', 'minInputDelayMs', 'maxInputDelayMs', [net.minInputDelayMs, net.maxInputDelayMs]],
     ...gauntlet.fights.map(({ score }, i): (typeof pairs)[number] => ['config/gauntlet.json', `fights[${i}].score[0]`, `fights[${i}].score[1]`, score]),
     ['config/campaign.json', 'flagship.escorts.score[0]', 'flagship.escorts.score[1]', campaign.flagship.escorts.score],
-    ...campaign.places.flatMap(({ where, options }, i): (typeof pairs) => [
+    ...campaign.places.flatMap(({ where, options, lastBattle }, i): (typeof pairs) => [
       ['config/campaign.json', `places[${i}].where[0]`, `places[${i}].where[1]`, where],
+      ['config/campaign.json', `places[${i}].lastBattle.rebels.score[0]`, `places[${i}].lastBattle.rebels.score[1]`, lastBattle?.rebels?.score],
       ...options.map(({ guards }, k): (typeof pairs)[number] => ['config/campaign.json', `places[${i}].options[${k}].guards.score[0]`, `places[${i}].options[${k}].guards.score[1]`, guards?.score]),
     ]),
     ...campaign.terrain.map(({ where }, i): (typeof pairs)[number] => ['config/campaign.json', `terrain[${i}].where[0]`, `terrain[${i}].where[1]`, where]),
@@ -211,6 +212,12 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   const lies = campaign.terrain.map((t) => t.id), gates = campaign.places.filter((p) => p.gate).reduce((sum, p) => sum + p.count, 0);
   problems.push(...lies.flatMap((id, i): Problem[] => (lies.indexOf(id) < i
     ? [{ where: `config/campaign.json: terrain[${i}].id`, message: `is the same as terrain[${lies.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
+  campaign.places.forEach((p, i) => p.options.forEach((option, k) => {
+    if (!option.market) return;
+    const say = (field: string, message: string) => problems.push({ where: `config/campaign.json: places[${i}].options[${k}].${field}`, message, harmless: true });
+    for (const field of ['guards', 'gives', 'uncovers', 'slows', 'holds', 'quest'] as const) if (option[field]) say(field, 'does nothing beside a market, which is always open');
+    if (p.options.findIndex((o) => o.market) < k) say('market', 'does nothing, as the place has a market already');
+  }));
   campaign.places.forEach((p, i) => p.options.forEach(({ guards }, k) => {
     if (guards?.convoy && guards.holdOut) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.holdOut`, message: 'does nothing with a convoy, which is what the battle is about', harmless: true });
     if (guards?.ambush && (guards.convoy || guards.holdOut)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.ambush`, message: `does nothing with ${guards.convoy ? 'a convoy' : 'holdOut'}: a battle has one twist at a time`, harmless: true });

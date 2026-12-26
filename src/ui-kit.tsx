@@ -268,6 +268,9 @@ export const Section = ({ title, className, children }: Children & { title: stri
     {children}
   </section>);
 
+/** The heading of a list in a side panel. */
+export const ListHeading = ({ className, ...props }: ComponentProps<'h3'>) => <h3 className={cx('m-0 text-sm font-normal opacity-75 phone:text-2xs', className)} {...props} />;
+
 /** A ship's card in a list. Selected cards get the player's colour (--pc, set by the Panel around them). */
 export function Card({ selected, className, ...props }: ComponentProps<'li'> & { selected?: boolean }) {
   const look = selected ? 'sel border-(--pc) bg-white/6 shadow-[inset_3px_0_0_var(--pc)]' : 'border-line hover:border-card-hover';

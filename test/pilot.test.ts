@@ -141,6 +141,7 @@ const rows: Row[] = [
   { ship: withAbility('nova_ascendant', 'secondary', { fuse: true }), slot: 'secondary', type: 'projectile', decision: 'lets a nova on a timer fly on through a rock, not into a shot', press: both(enemyAt(420), rockAt(200)), leave: both(enemyAt(420), shotAhead(300)) },
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'holds a nova that cannot be shot down only for a shot that destroys others', press: both(enemyAt(420), shotAhead(300)), leave: both(enemyAt(420), shotAhead(300), shredding) },
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'holds a nova that cannot be shot down for a needle, which sets it off', press: both(enemyAt(420), shotAhead(300)), leave: both(enemyAt(420), shotAhead(300), shotDown) },
+  { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'holds a nova that cannot be shot down for a beam, which destroys any shot', press: both(enemyAt(420), foe('ragnarok_ark'), turnedFromUs(90)), leave: both(enemyAt(420), foe('ragnarok_ark'), turnedFromUs(0)) },
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false, stoppedByShots: true }), slot: 'secondary', type: 'projectile', decision: 'holds a nova that only shots can destroy for a shot', press: enemyAt(420), leave: both(enemyAt(420), shotAhead(300)) },
   { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'throws a nova that cannot be shot down at an enemy that faces it, but not at one too close', press: both(enemyAt(420), turnedFromUs(0)), leave: both(enemyAt(300), turnedFromUs(0)) },
   { ship: 'shard_lattice', slot: 'primary', type: 'projectile', decision: 'holds its crystal in flight, and bursts it beside the enemy', press: both(enemyAt(600), crystalShortOfEnemyBy(300)), leave: both(enemyAt(600), crystalShortOfEnemyBy(80)) },
@@ -281,8 +282,8 @@ const rows: Row[] = [
     shotAt(100)({ w, s, t: s });
     w.arena.placeFrom(w.projectiles[0], t, t.angle, 100);
   }) },
-  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for every shot, one of which will strike an asteroid beside it', press: lightningForShots(0, 120), leave: lightningForShots(0, -90) },
-  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for a shot behind an asteroid that passes a nearer shot, which other lightning takes', press: lightningForShots(120, 120), leave: lightningForShots(120, -90) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for every shot, one of which it will arc on to us from', press: lightningForShots(0, 150), leave: lightningForShots(0, 90) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning for a shot behind another, which other lightning takes', press: lightningForShots(150, 150), leave: lightningForShots(90, 90) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam that the central body stops', press: acrossTheBody(-10), leave: acrossTheBody(-40) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that is charging behind the central body, which may come round it first', press: both(acrossTheBody(-40), ({ t }) => { t.charging = { ab: ability(t.cfg, 'primary', 'beam'), slot: 'primary', t: 0.2 }; }), leave: acrossTheBody(-40) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
@@ -354,7 +355,7 @@ const rows: Row[] = [
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'does not fire its lightning at an asteroid when it would only arc on to a shield', press: both(enemyAt(330, 40), rockAt(250)), leave: both(enemyAt(330, 40), rockAt(250), enemyShield(3)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'does not count a drone that its lightning would reach only straight from a shielded enemy, not by way of an asteroid', press: both(enemyAt(330, 40), rockAt(250), besideEnemy(110)), leave: both(enemyAt(330, 40), rockAt(250), besideEnemy(110), enemyShield(3)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'does not fire its lightning by way of an asteroid at a shield while it is after a decoy', press: both(enemyAt(330, 40), rockAt(250), decoyAside), leave: both(enemyAt(330, 40), rockAt(250), decoyAside, enemyShield(3)) },
-  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a missile that it would arc on to the enemy from', press: both(enemyAt(330, 40), missileAhead(true)), leave: both(enemyAt(330, 40), missileAhead(false)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a shot that it would arc on to the enemy from', press: both(enemyAt(330, 40), shotAhead(250, 0)), leave: enemyAt(330, 40) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at the central body when it would arc on to the enemy from there', press: byTheBody(130), leave: byTheBody(-130) },
   { ship: 'ragnarok_ark', slot: 'primary', type: 'beam', decision: 'fires its beam at a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns a decoy though the enemy is shielded', press: both(enemyAt(600), droneAt(250, 'decoy'), enemyShield(5)), leave: both(enemyAt(300), enemyShield(5)) },
@@ -371,7 +372,7 @@ const rows: Row[] = [
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a gravity well, which pulls a shielded ship too', press: both(shotAt(50, { well: { strength: 4e6, radius: 420, duration: 3.5 } }), shield(1)), leave: both(shotAt(50), shield(1)) },
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'judges a bomb on a timer by when it goes off, behind its shield', press: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.81 }), shield(0.15)), leave: both(shotAt(50, { fuse: true, lifetime: 2, age: 1.81 }), shield(1)) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'clears away shots that will outlast its shield', press: both(shotAt(80), shotAt(120), shield(0.05)), leave: both(shotAt(80), shotAt(120), shield(0.5)) },
-  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'counts only shots that lightning can arc on to', press: both(enemyAt(150), shotAt(100, { shootable: true }), enemyShield(3)), leave: both(enemyAt(150), shotAt(100), enemyShield(3)) },
+  { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a shielded enemy with a shot near it that it would arc on to', press: both(enemyAt(150), shotAt(100), enemyShield(3)), leave: both(enemyAt(150), enemyShield(3)) },
   { ship: withAbility('zealot_lantern', 'primary', { homing: { turnRate: 120, acceleration: 0, maxSpeed: 400 } }), slot: 'primary', type: 'projectile', decision: 'counts a homing shot without an engine as keeping its speed', press: both(enemyAt(700), enemyShield(2)), leave: both(enemyAt(700), enemyShield(2.6)) },
   { ship: withAbility('starwing_brawler', 'primary', { fuse: true, lifetime: 2 }), slot: 'primary', type: 'projectile', decision: 'fires a bomb on a timer at a decoy though the enemy is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
   { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'counts how fast it is going when it lays a mine', press: both(enemyAt(440), drifting(300), enemyShield(1)), leave: both(enemyAt(440), drifting(300), enemyShield(1.6)) },
@@ -494,12 +495,12 @@ function lightningAt(distance: number, more = 0): Setup {
     for (let i = 1; i <= more; i++) w.arena.placeFrom(rock(), s, turned(w.arena.bearing(s, first), fromDegrees(12 * i)), w.arena.distance(s, first));
   });
 }
-/** The same enemy and asteroid, but its lightning goes for every shot of ours: one close to it and one further off, in these directions (the asteroid is at 120, between the two distances). Each arcs once, and not to our shots. */
+/** The same enemy and asteroid, but its lightning goes for every shot of ours: one close to it and one further off, in these directions (the asteroid is at 120, between the two distances). Each arcs once, to whatever is nearest. */
 function lightningForShots(near: number, far: number): Setup {
   return both(lightningAt(180), ({ w, s, t }) => {
     t.cfg = withAbility('psion_arbiter', 'primary', { autoAim: true, everyShot: true, chain: { jumps: 1, range: 300 } });
     for (const [angle, distance] of [[near, 100], [far, 240]]) {
-      shotAt(0, { vx: 0, vy: 0, shootable: false })({ w, s, t: s });
+      shotAt(0, { vx: 0, vy: 0 })({ w, s, t: s });
       w.arena.placeFrom(w.projectiles.at(-1)!, t, fromDegrees(angle), distance);
     }
   });
@@ -533,8 +534,6 @@ function mineAt(distance: number): Setup {
 }
 /** One of the enemy's decoys, well off our nose and nearer than the enemy. */
 function decoyAside(at: Scene): void { droneAt(0, 'decoy')(at); at.w.arena.placeFrom(at.w.drones[0], at.s, fromDegrees(-60), 240); }
-/** An enemy shot hanging 250 ahead of us, which can be shot down or not. */
-function missileAhead(shootable: boolean): Setup { return (at) => { shotAhead(250, 0)(at); at.w.projectiles[0].shootable = shootable; }; }
 /** We are 200 off the central body's surface and face it; the enemy is this far round it from where our beam strikes, near to us (or on its far side, if negative). */
 function byTheBody(aside: number): Setup {
   return ({ w, s, t }) => {

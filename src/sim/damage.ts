@@ -95,11 +95,16 @@ export function together(world: World, act: () => void): void {
   world.turns = null;
 }
 
+/** Whatever a ship is in the middle of is over, as it is lost or leaves. */
+export function endAll(s: Ship): void {
+  s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; endBursts(s); s.spool = null;
+}
+
 function destroyShip(world: World, s: Ship, crash: Ship['crashedInto']): void {
   s.alive = false;
   s.lostFor = 0;
   s.crashedInto = crash;
-  s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; endBursts(s); s.spool = null;
+  endAll(s);
   world.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
 }
 

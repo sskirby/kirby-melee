@@ -206,8 +206,11 @@ export interface Ship extends Body {
   crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
   /** Seconds since it was lost. */
   lostFor: number;
-  /** A seat that nobody has flown from yet, kept for a ship that is called in early (src/ark-help.ts), until that is there. */
-  onCall?: 'free' | 'called';
+  /**
+   * A seat that nobody has flown from yet: 'free' for a ship that is called in early (src/ark-help.ts), 'waits' for one that
+   * joins in later by itself (WorldOptions.joins), and 'called' from then until that is there.
+   */
+  onCall?: 'free' | 'called' | 'waits';
   /** It is gone, but was not destroyed: it flew off (src/sim/hold-out.ts). */
   left?: boolean;
   thrusting: boolean;
