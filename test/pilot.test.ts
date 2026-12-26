@@ -198,6 +198,8 @@ const rows: Row[] = [
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'does not start its beam on the last of its battery', press: both(enemyAt(300), energy(5)), leave: both(enemyAt(300), energy(4)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'holds its beam until the battery is dry', press: both(enemyAt(300), burning, energy(1)), leave: both(enemyAt(300), energy(1)) },
   { ship: { ...byId('dominion_wedge'), ai: { preferredRange: 50 } }, slot: 'secondary', type: 'channel', decision: 'does not try to pull in a cloaked ship it can see, which the beam cannot grip', press: enemyAt(200), leave: both(enemyAt(200), cloaked) },
+  { ship: withAbility('stasis_warden', 'secondary', { pullForce: 9000 }), slot: 'secondary', type: 'channel', decision: 'webs an enemy in range with a web that pulls too', press: enemyAt(400), leave: both(enemyAt(400), facingUs) },
+  { ship: withAbility('dominion_wedge', 'secondary', { drag: 1 }), slot: 'secondary', type: 'channel', decision: 'reels in with a tractor that slows too', press: enemyAt(600), leave: enemyAt(300) },
   { ship: 'dominion_wedge', slot: 'secondary', type: 'channel', decision: 'reels in an enemy only from beyond the range it likes', press: enemyAt(600), leave: enemyAt(300) },
 
   // Getting out of the way
@@ -241,6 +243,7 @@ const rows: Row[] = [
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold in on a course into the central body', press: both(enemyBeside(700, 90), facing(90), drifting(200)), leave: both(enemyBeside(700, 90), facing(90), drifting(-200)) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold to a spot too near the central body, which would end somewhere random', press: both(enemyBeside(300, 180), facing(180)), leave: enemyBeside(300, 0) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in only if it can turn the way the enemy faces before it lands, as the jump doesn\'t turn it', press: both(enemyAt(800), enemyFacing(80)), leave: both(enemyAt(800), enemyFacing(100)) },
+  { ship: withAbility('fold_navigator', 'secondary', { spoolTime: 0.25 }), slot: 'secondary', type: 'teleport', decision: 'folds in with a quick drive too if it can bring its nose round soon after', press: both(enemyAt(800), enemyFacing(80)), leave: both(enemyAt(800), enemyFacing(100)) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'counts how far the enemy gets while the drive spools up', press: both(enemyBeside(400, 0), drifting(100), enemyDrifting(200)), leave: both(enemyBeside(400, 0), drifting(100), enemyDrifting(-20)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps away from a close enemy when badly hurt', press: both(enemyAt(250), crewLeft(0.3)), leave: both(enemyAt(250), crewLeft(0.6)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps on just enough energy for it', press: both(enemyAt(250), crewLeft(0.3), energy(12)), leave: both(enemyAt(250), crewLeft(0.3), energy(11)) },
@@ -264,6 +267,9 @@ const rows: Row[] = [
   // Boosts and changes
   { ship: 'iron_swarm', slot: 'secondary', type: 'buff', decision: 'boosts toward a distant enemy ahead', press: enemyAt(800), leave: enemyAt(500) },
   { ship: 'iron_swarm', slot: 'secondary', type: 'buff', decision: 'boosts out of a fall', press: falling(0), leave: enemyAt(500) },
+  { ship: withAbility('iron_swarm', 'secondary', { evadeChance: 0.5 }), slot: 'secondary', type: 'buff', decision: 'chases with a boost that makes shots miss too', press: enemyAt(800), leave: enemyAt(500) },
+  { ship: withAbility('iron_swarm', 'secondary', { evadeChance: 0.5 }), slot: 'secondary', type: 'buff', decision: 'gets out of a fall with it', press: falling(0), leave: enemyAt(500) },
+  { ship: withAbility('iron_swarm', 'secondary', { evadeChance: 0.5 }), slot: 'secondary', type: 'buff', decision: 'and starts it against a shot about to hit', press: shotAt(100), leave: shotAt(500) },
   { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'rams once its prow is on the enemy', press: enemyAt(400), leave: enemyAt(400, 30) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a shot about to hit', press: shotAt(100), leave: shotAt(500) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning that would arc to it from an asteroid', press: lightningAt(180), leave: lightningAt(500) },
@@ -287,6 +293,7 @@ const rows: Row[] = [
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a beam that aims itself, wherever the enemy\'s nose points', press: beamBears(0, 'nova_ascendant'), leave: beamBears(0) },
   { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: both(falling(90), energy(6)), leave: enemyAt(400) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes to Guardian up close', press: enemyAt(300), leave: enemyAt(900) },
+  { ship: withAbility('variable_kestrel', 'secondary', { thrustMultiplier: 1, maxSpeedMultiplier: 1 }), slot: 'secondary', type: 'transform', decision: 'changes for good to a Guardian that is as fast', press: enemyAt(900), leave: both(enemyAt(900), asGuardian) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes shape on just enough energy for it', press: both(enemyAt(300), energy(3)), leave: both(enemyAt(300), energy(2)) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes back to Fighter to cover distance', press: both(enemyAt(900), asGuardian), leave: both(enemyAt(300), asGuardian) },
   { ship: 'kharr_raptor', slot: 'secondary', type: 'cloak', decision: 'cloaks while the enemy is still far off', press: enemyAt(500), leave: enemyAt(300) },
@@ -298,6 +305,8 @@ const rows: Row[] = [
   { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns shots around once there are two worth it', press: both(energy(10), shotAt(80), shotAt(120)), leave: both(energy(10), shotAt(80)) },
   { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns a single shot around with energy to spare', press: shotAt(80), leave: both(shotAt(80), energy(15)) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away a close enemy', press: enemyAt(120), leave: enemyAt(300) },
+  { ship: withAbility('concord_explorer', 'secondary', { subvert: true }), slot: 'secondary', type: 'area', decision: 'pushes away a close enemy with a pulse that turns shots around too', press: enemyAt(120), leave: enemyAt(300) },
+  { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'does not try to push with one that only turns shots', press: shotAt(80), leave: enemyAt(120) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away two shots', press: both(shotAt(80), shotAt(120)), leave: shotAt(80) },
 
   // Shields: nothing gets through but a pull, a leech, or what waits for the end

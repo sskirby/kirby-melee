@@ -850,12 +850,15 @@ export interface CampaignImprovement {
   room: number;
 }
 
+/** What a signature changes about an ability: any of its settings, for an ability of this type only. */
+export interface SignatureChange { type: AbilityType; [setting: string]: Json }
+
 /** The improvement that only the blueprint of one ship can get: something new that the ship can do. */
 export interface CampaignSignature {
   ship: string;
   name: string;
   description: string;
-  change: { primary?: Record<string, Json>; secondary?: Record<string, Json> };
+  change: { primary?: SignatureChange; secondary?: SignatureChange };
 }
 
 /** Something that makes the ark better, for good. */

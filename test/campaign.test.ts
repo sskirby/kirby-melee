@@ -946,6 +946,8 @@ test('one of the improvements to choose from is a signature, always of a ship th
   assert.equal(learn({ signatures: 3, choices: 1 }, 1).c.choices.length, 1);
   const { own, c } = learn({}, 1, { improved: { iron_swarm: ['signature:iron_swarm'], chrome_raider: ['signature:chrome_raider'] } });
   assert.deepEqual([own.length, c.choices.length], [0, 3], 'none that a blueprint has already');
+  const [first] = learn({}, 1).own, other = first === 'iron_swarm' ? 'chrome_raider' : 'iron_swarm';
+  assert.deepEqual(learn({}, 1, { offers: [[`signature:${first}`, 'engine']] }).c.state.offers!.map((ids) => ids.filter((id) => id.startsWith('signature:'))), [[`signature:${first}`], [`signature:${other}`]], 'nor one that another list has');
 });
 
 test('a signature is for its own ship only, once, and what else the blueprint has makes it better, whichever came first', () => {
@@ -961,4 +963,23 @@ test('a signature is for its own ship only, once, and what else the blueprint ha
   const kept = parseCampaign(JSON.stringify(c.state), rules(), ships, upgrades)!;
   assert.equal(kept.builtOf(golden.id).secondary!.energyCost, 5 * 0.85, 'after a reload too');
   assert.equal(golden.secondary!.energyCost, 10, 'the ship of others is as it was');
+});
+
+test('a signature that its ship has no room for any more drops out of the lists that wait, and an ordinary improvement stays', () => {
+  const c = offered('engine');
+  c.state.improved = { iron_swarm: ['armor', 'gyros'], chrome_raider: ['engine', 'gyros', 'armor'] };
+  c.state.offers!.push(['signature:iron_swarm', 'armor', 'bunks'], ['signature:iron_swarm']);
+  c.state.blueprints.push(LEECH);
+  assert.ok(c.improve('iron_swarm', 'engine'));
+  assert.deepEqual(c.state.offers, [['armor', 'bunks']]);
+});
+
+test('a campaign goes on without the signature of a ship that a tweak has left without one, and has it again afterwards', () => {
+  const c = offered('signature:iron_swarm', 'engine'), without = rules({ signatures: shipped.signatures.filter((s) => s.ship !== 'chrome_raider' && s.ship !== 'iron_swarm') });
+  c.state.improved = { chrome_raider: ['signature:chrome_raider'] };
+  const saved = JSON.stringify(c.state), tweaked = parseCampaign(saved, without, ships, upgrades)!;
+  assert.deepEqual([tweaked.choices.map((i) => i.id), tweaked.builtOf('chrome_raider')], [['engine'], improved(raider, [])]);
+  assert.ok(tweaked.improve('chrome_raider', 'engine'));
+  assert.deepEqual(parseCampaign(JSON.stringify(tweaked.state), rules(), ships, upgrades)!.improvementsOf('chrome_raider').map((i) => i.id), ['signature:chrome_raider', 'engine']);
+  assert.equal(parseCampaign(saved.replaceAll('signature:iron_swarm', 'signature:raft'), rules(), ships, upgrades), null, 'nonsense is still refused');
 });

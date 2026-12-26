@@ -606,22 +606,10 @@
      "type": "object",
      "properties": {
       "primary": {
-       "type": "object",
-       "additionalProperties": {
-        "$ref": "#/definitions/Json"
-       },
-       "patternProperties": {
-        "^_": {}
-       }
+       "$ref": "#/definitions/SignatureChange"
       },
       "secondary": {
-       "type": "object",
-       "additionalProperties": {
-        "$ref": "#/definitions/Json"
-       },
-       "patternProperties": {
-        "^_": {}
-       }
+       "$ref": "#/definitions/SignatureChange"
       }
      },
      "additionalProperties": false,
@@ -641,6 +629,43 @@
    "patternProperties": {
     "^_": {}
    }
+  },
+  "SignatureChange": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "$ref": "#/definitions/AbilityType"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": {
+    "$ref": "#/definitions/Json"
+   },
+   "description": "What a signature changes about an ability: any of its settings, for an ability of this type only.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "AbilityType": {
+   "type": "string",
+   "enum": [
+    "projectile",
+    "beam",
+    "channel",
+    "shield",
+    "blink",
+    "teleport",
+    "rewind",
+    "summon",
+    "buff",
+    "area",
+    "cloak",
+    "maneuver",
+    "transform",
+    "improbability"
+   ]
   },
   "Json": {
    "description": "Any parsed JSON value. Code that edits config generically (tweaks, migrations) works on these."

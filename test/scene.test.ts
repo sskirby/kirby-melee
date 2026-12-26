@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Box3, Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
 import type { BufferGeometry, Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
-import { duel } from './arena.ts';
+import { duel, withAbility } from './arena.ts';
 import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
@@ -61,6 +61,15 @@ for (const [name, look] of Object.entries(LOOKS)) test(`${name} draws its own lo
   assert.equal(k.renderer.shipView(s.id)!.model.halo.visible, false, 'falls back to the plain halo ring');
   play(k, 4, 2);
   assert.equal(fx.transients.length, 0);
+});
+
+test('a boost that makes shots miss as well keeps its flames, and gets the copies of a holo-field', async () => {
+  const { game: k } = await openGame(), w = fight(k, ['iron_swarm', 'dominion_wedge']), [s] = w.ships;
+  s.cfg = withAbility('iron_swarm', 'secondary', { evadeChance: 0.5 });
+  use(w, s, 'secondary');
+  play(k, 3, 20);
+  const { layers } = k.renderer.abilityFx.auras.get(s.id)!;
+  assert.deepEqual(['burn', 'holo'].map((look) => !!layers.get(look as 'burn')?.obj.visible), [true, true]);
 });
 
 // Reversed controls (Point-of-View Gun), freeze (Flash Rifle), shutdown (Shutdown Field).

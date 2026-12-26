@@ -82,7 +82,7 @@ export const proximityOf = ({ explode, fuse }: { explode?: ProjectileAbility['ex
 
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
 function sidesWords(sides: number[]): string {
-  const named: Record<string, string> = { 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };
+  const named: Record<string, string> = { 0: 'ahead', 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };
   const words = sides.map((a) => named[a] ?? `${a}°`);
   return sides.length === 2 && words.includes('left') && words.includes('right') ? 'broadsides' : words.join(', ');
 }
@@ -151,7 +151,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     },
     zone: {
       doc: 'Leaves a damaging field where it stops (or on release, with burstOnRelease): { radius, damagePerSecond, duration (s) }.',
-      card: (z) => [['Leaves a storm', `${z.damagePerSecond}/s for ${z.duration}s`]],
+      card: (z) => [['Leaves a storm', `${z.radius} wide, ${z.damagePerSecond}/s for ${z.duration}s`]],
     },
     orbit: {
       doc: 'Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is.',
@@ -182,7 +182,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     stoppedByShots: { doc: 'Enemy shots can shoot it down, as with `shootable`, but beams go through it unless they aim at shots themselves (`autoAim`), and solar flares and ion jets don\'t burn it up.' },
     destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
     triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
-    maxActive: { doc: 'Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don\'t count, and stolen ones it turns back can take it past the limit.' },
+    maxActive: { doc: 'Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don\'t count, and stolen ones it turns back can take it past the limit.', card: (n, ab) => (n && ab.orbit ? [['Most at once', n]] : []) },
     burstOnRelease: {
       doc: 'With burst, well or zone: one shot per press, which flies on while the key is held (for its `lifetime` at most). Letting go bursts it, or opens its well or zone, where it is. Letting go does nothing with holdCharge, explode or flak.',
       card: (_, ab) => (endsOnRelease(ab) ? [['Flies until', 'you let go']] : []),

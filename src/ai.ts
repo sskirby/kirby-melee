@@ -10,6 +10,7 @@ import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import type { Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
+import { isBoost } from './abilities/buff.ts';
 import { proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
@@ -108,8 +109,10 @@ const FOLD_SHOTS_TO_SPARE = 2;
 const FOLD_DRIFT_TIME = 1;
 /** ...our drift would still have us within this many times the distance we like to fight at (or the jump's own distance, if longer), without hitting them on the way. */
 const FOLD_DRIFT_RANGES = 1.5;
-/** ...and only if we can line up with the enemy's heading, which is where our nose must point to have them ahead of us, to this near while the drive spools up. */
+/** ...and only if we can line up with the enemy's heading, which is where our nose must point to have them ahead of us, to this near while the drive spools up... */
 const FOLD_AIM = fromDegrees(12);
+/** ...or within this many seconds, if it spools up faster than that: the rest of the turn then comes after the jump. */
+const FOLD_TURN_TIME = 0.6;
 /** Turn a single shot around only with this share of the battery full; two are always worth it. */
 const EFFECTOR_SPARE_ENERGY = 0.6;
 /** How many shots an enemy drone near us is worth, to an effector or any other area that clears the space around us: it keeps coming back. */
@@ -796,6 +799,7 @@ export class AIPilot {
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
+        if (ab.thrustMultiplier >= 1 && ab.maxSpeedMultiplier >= 1) return affordable && s.mode !== 1; // as fast in it: there is nothing to go back for
         const want = enemy && !danger && distance < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * DOGFIGHT_RANGES ? 1 : 0;
         return affordable && s.mode !== want;
       }
@@ -932,7 +936,7 @@ export class AIPilot {
   }
 
   /**
-   * If we folded in behind this enemy now, could we have our nose on them as we land, and would our own drift keep us near enough to fight
+   * If we folded in behind this enemy now, could we have our nose on them as we land, or soon after a quick jump, and would our own drift keep us near enough to fight
    * for a while, clear of the enemy and out of the central body? (A jump changes neither.) Counts on the enemy flying straight on while the drive spools up, and turning as it does now.
    */
   foldsInWell(ab: TeleportAbility, enemy: Ship, preferredRange: number): boolean {
@@ -940,7 +944,7 @@ export class AIPilot {
     const then = { x: enemy.x, y: enemy.y };
     w.arena.shift(then, enemy.vx * ab.spoolTime, enemy.vy * ab.spoolTime);
     const facing = this.facingAfter(enemy, ab.spoolTime);
-    if (!within(normAngle(facing - s.angle), toRadians(times(s.cfg.turnRate, ab.spoolTime * statMultiplier(s, 'turnMultiplier'))) + FOLD_AIM)) return false; // we'd land with our nose off the enemy
+    if (!within(normAngle(facing - s.angle), toRadians(times(s.cfg.turnRate, Math.max(ab.spoolTime, FOLD_TURN_TIME) * statMultiplier(s, 'turnMultiplier'))) + FOLD_AIM)) return false; // we'd be too long bringing our nose on to the enemy
     const landing = foldSpot(w, s, then, facing, ab.behindDistance);
     if (!landing) return false; // too near the central body: the jump would go somewhere random
     const dx = w.arena.dx(landing, then), dy = w.arena.dy(landing, then), rvx = enemy.vx - s.vx, rvy = enemy.vy - s.vy;
@@ -969,7 +973,10 @@ export class AIPilot {
       if (s.energy >= ab.energyCost + RAM_SPARE_ENERGY) sit.ramming = true;
       return sit.noseWithin(RAM_AIM);
     }
-    if (ab.evadeChance) return this.incoming(EVADE_WARNING) || (guardLeft(s) < EVADE_WARNING && this.beamOnMe());
+    if (ab.evadeChance) {
+      if (this.incoming(EVADE_WARNING) || (guardLeft(s) < EVADE_WARNING && this.beamOnMe())) return true;
+      if (!isBoost(ab)) return false;
+    }
     if (ab.zeroVelocity) return sit.fallingIntoCentralBody(1);
     if (danger) { sit.thrustOverride = true; return true; }
     return !!enemy && distance > BOOST_DISTANCE && sit.aimedWithin(BOOST_AIM);
@@ -982,8 +989,8 @@ export class AIPilot {
     if (ab.status) return !!enemy && distance < ab.radius * AREA_STATUS_REACH + enemy.r;
     // Turning shots around is worth it behind a shield too; clearing them away isn't.
     const threats = this.threatsWithin(ab.radius, !ab.subvert);
-    if (ab.subvert) return threats >= AREA_THREATS || (threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY);
-    return threats >= AREA_THREATS || (!!enemy && distance < ab.radius * AREA_PUSH_REACH + enemy.r);
+    if (threats >= AREA_THREATS || (ab.subvert && threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY)) return true;
+    return (!ab.subvert || ab.push > 0) && (!!enemy && distance < ab.radius * AREA_PUSH_REACH + enemy.r);
   }
 
   /**
@@ -1220,8 +1227,10 @@ export class AIPilot {
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
     // Both grip the enemy itself, never the decoy we may be aiming at.
     const gap = this.world.arena.distance(s, enemy);
-    if (!ab.pullForce) return gap < ab.range && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY);
-    if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
+    // (What reaches no further than we like to fight can't reel anyone in to there. It holds them, even if it pulls too.)
+    const holds = !ab.pullForce || ab.range <= sit.preferredRange;
+    if (ab.pullForce && sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
+    if (holds) return gap < ab.range && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY);
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
     return gap < ab.range && gap > Math.max(s.r + enemy.r + TRACTOR_HULL_GAP, sit.preferredRange);

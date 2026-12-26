@@ -1,7 +1,7 @@
 // Using abilities: what pressing, holding and releasing a key does for each
 // ability type. What the abilities are and their settings: src/abilities/.
 
-import { degrees, HALF_TURN, normAngle, radians, toRadians, turned, type Radians } from '../angles.ts';
+import { degrees, fromDegrees, HALF_TURN, normAngle, radians, toRadians, turned, type Radians } from '../angles.ts';
 import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
@@ -577,6 +577,9 @@ export function rewind(world: World, s: Ship, ab: RewindAbility): void {
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
 }
 
+/** Degrees between the courses of decoys launched together. */
+const DECOY_FAN = 60;
+
 /** How many drones a launch sends out: the usual number, or as many as there is still room for. */
 function launchSize(world: World, s: Ship, ab: SummonAbility): number {
   const count = ab.count ?? 1;
@@ -600,9 +603,10 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
     };
     if (ab.crewFromShip) s.crew -= ab.droneCrew;
     if (ab.drone === 'decoy') {
-      // A decoy looks just like the ship and flies off ahead of it.
-      Object.assign(d, { x: s.x, y: s.y, angle: s.angle, r: s.r, mass: s.mass,
-        vx: s.vx + cos(s.angle) * ab.speed, vy: s.vy + sin(s.angle) * ab.speed });
+      // A decoy looks just like the ship and flies off ahead of it. Several fan out, or they would look like one.
+      const ahead = size > 1 ? turned(s.angle, fromDegrees((i - (size - 1) / 2) * DECOY_FAN)) : s.angle;
+      Object.assign(d, { x: s.x, y: s.y, angle: ahead, r: s.r, mass: s.mass,
+        vx: s.vx + cos(ahead) * ab.speed, vy: s.vy + sin(ahead) * ab.speed });
     }
     world.add(world.drones, d);
   }

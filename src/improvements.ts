@@ -12,6 +12,9 @@ export type Improvement = GauntletUpgrade & { room: number; build?: CampaignImpr
 /** A star, for every signature. */
 const SIGNATURE_ICON = 'M12 1.500l3.200 6.900 7.500 0.900-5.500 5.200 1.400 7.400L12 18.200l-6.600 3.700 1.400-7.400L1.300 9.300l7.500-0.900z';
 
+/** The id of a ship's signature among the improvements. */
+export const signatureId = (ship: string): string => `signature:${ship}`;
+
 /** All that the campaign can offer. */
 export function improvementsOf({ blueprints, improvements, signatures }: CampaignConfig, upgrades: readonly GauntletUpgrade[]): Improvement[] {
   const found = blueprints.upgrades.flatMap((id) => upgrades.find((u) => u.id === id) ?? []);
@@ -19,8 +22,7 @@ export function improvementsOf({ blueprints, improvements, signatures }: Campaig
     ...found.map((u) => ({ ...u, room: 1 })),
     ...improvements.filter(({ id }, i) => !found.some((u) => u.id === id) && improvements.findIndex((one) => one.id === id) === i).map((own) => ({ ...own, limit: 1 })),
     // (No other id has a colon.)
-    ...signatures.filter(({ ship }, i) => signatures.findIndex((one) => one.ship === ship) === i)
-      .map((signature) => ({ id: `signature:${signature.ship}`, name: signature.name, icon: SIGNATURE_ICON, description: signature.description, limit: 1, room: 1, signature })),
+    ...signatures.map((signature) => ({ id: signatureId(signature.ship), name: signature.name, icon: SIGNATURE_ICON, description: signature.description, limit: 1, room: 1, signature })),
   ];
 }
 
