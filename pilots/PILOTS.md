@@ -38,10 +38,10 @@ function think(view) {
 - Ships start in orbit round the body, on opposite sides of it.
 - Crew is a ship's health, and doesn't grow back by itself. Energy does.
 - Using an ability costs its `energyCost`, and one that is held costs its `drainPerSecond` too. There is a short time between two uses. Some have more limits: `maxActive` is the most shots or drones you can have out at once, drones with `crewFromShip` take their crew from yours, and a shield or a buff can't be renewed while it lasts.
-- Holding an ability's key uses most abilities again and again, but some differ. Type `channel` works only while its key is held. A beam with `firesOnRelease` and a shot with `holdCharge` charge while it is held, and go off when it is let go. A shot with `burstOnRelease` is fired once for each press, flies while the key is held, and opens when it is let go. Type `transform` works once for each press.
+- Holding an ability's key uses most abilities again and again, but some differ. Type `channel` works only while its key is held. A beam with `firesOnRelease` and a shot with `holdCharge` charge while it is held, and go off when it is let go (a beam only if it is fully charged, or else nothing happens). A shot with `burstOnRelease` is fired once for each press, flies while the key is held, and opens when it is let go. Type `transform` works once for each press.
 - Some abilities take aim by themselves, but most guns fire where the nose points.
 - Rocks hurt ships that run into them, and stop shots. Power-ups help whoever touches them first.
-- A star sends out flares: a wedge whose front moves outward and shuts down each ship it passes over. A black hole has two opposite jets, which push ships away. Both give a warning first (`view.hazards`). `match.flares` and `match.jets` say how large and strong they are.
+- A star sends out flares: a wedge whose front moves outward and shuts down each ship it passes over, unless a shield or invulnerability is on. A black hole has two opposite jets, which push ships away. Both give a warning first (`view.hazards`). `match.flares` and `match.jets` say how large and strong they are.
 
 Both ships of a fight are of the same kind. Your pilot is tried out with some ships and then rated with **others**, so read
 what your ship does from `match.ship`. What each field of an ability means is in
@@ -99,7 +99,7 @@ It runs in an engine of its own, with plain JavaScript and nothing else: no netw
 no `Date`, `Promise`, `Proxy` or regular expressions. What it keeps in variables is there at the next decision, and gone
 after the fight. `Math.random()` gives the same numbers in every fight.
 
-- A decision may use 250,000 units of work, and loading and `start` ten times that. A function call takes one unit, and one round of a loop takes one to three. So a plain `for` loop gets about 125,000 rounds, and one that calls a function each round about 80,000. Functions can call each other about 150 deep. It has 32 MB of memory, the engine's own included, and the code may have 100,000 characters.
+- A decision may use 250,000 units of work, and loading and `start` ten times that. A function call takes one unit, and one round of a loop takes one or two, and each branch in it (`if`, `&&`, `||`, `?`) about one more. So a plain `for` loop gets about 125,000 rounds, and one that calls a function each round about 80,000. Functions can call each other about 150 deep. Async functions, generators and `import` don't work. It has 32 MB of memory, the engine's own included, and the code may have 100,000 characters.
 - If a decision fails or goes over a limit, the ship does nothing until the next one. (Code that crashes the engine itself flies nothing for the rest of the fight.) The result counts how often that happened.
 - `log(...)` (or `console.log`) keeps up to 60 lines a fight, for you to read afterwards.
-- A pilot is disqualified if its code runs for more than 90 seconds in all in one fight. The limit on work keeps you far from that, unless you have built-in functions go through huge arrays over and over.
+- A pilot is disqualified if its code runs for more than 15 minutes in all in one fight. The limit on work keeps you far from that, unless you have built-in functions go through huge arrays over and over.

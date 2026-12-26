@@ -44,10 +44,11 @@ const guests = await Promise.all(positionals.map(async (file): Promise<Entrant> 
   try { return { name, code: await readFile(file, 'utf8') }; } catch (e) { return fail(`Can't read ${file}: ${(e as Error).message}`); }
 }));
 const entrants = [...guests, ...COMPUTERS], normal = entrants.findIndex((e) => e.skill === 'normal');
-const { results, disqualified } = await flyAll(entrants, schedule(entrants.length, values.rated ? RATED_SHIPS : PRACTICE_SHIPS, arenas, seed), { threads });
+const ships = values.rated ? RATED_SHIPS : PRACTICE_SHIPS;
+const { results, disqualified } = await flyAll(entrants, schedule(entrants.length, ships, arenas, seed), { threads });
 
 const wide = Math.max(...entrants.map((e) => e.name.length));
-console.log(`${results.length} fights, with seed ${seed}. The computer pilot at Normal is rated 1000.\n\n${'pilot'.padEnd(wide)}  rating  95% between    points  fights  faults`);
+console.log(`${results.length} fights, with seed ${seed}, in ${[...new Set(results.map((r) => r.ship))].join(', ')}. The computer pilot at Normal is rated 1000.\n\n${'pilot'.padEnd(wide)}  rating  95% between    points  fights  faults`);
 for (const { entrant, rating, low, high, share, fights } of rate(results, normal)) {
   const faults = results.reduce((t, r) => t + (r.seats.includes(entrant) ? r.faults[r.seats.indexOf(entrant)].count : 0), 0);
   console.log(`${entrants[entrant].name.padEnd(wide)}  ${rating.toFixed(0).padStart(6)}  ${`${low.toFixed(0)} - ${high.toFixed(0)}`.padStart(11)}  ${`${(share * 100).toFixed(0)}%`.padStart(8)}  ${String(fights).padStart(6)}  ${String(faults).padStart(6)}`);

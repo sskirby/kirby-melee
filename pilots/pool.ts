@@ -9,9 +9,9 @@ import type { Orders } from './bout-worker.ts';
 
 /**
  * How long a pilot's code may run in one bout, in milliseconds. One that uses all the work it may in every decision of the
- * longest bout takes about 36 seconds, so whoever gets here does so by what isn't counted, on a slow machine too.
+ * longest bout, on the costliest things, was measured at up to 200 seconds. This leaves room for a slow or busy machine.
  */
-const PATIENCE = 90_000;
+const PATIENCE = 900_000;
 /** How often we look who is at it. Being found at it this many times running, or not, is how we measure that time. */
 const LOOKS = 60;
 

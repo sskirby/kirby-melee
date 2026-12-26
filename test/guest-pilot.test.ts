@@ -166,8 +166,8 @@ test('a pilot hears of a flare or a jet when it can be seen, and for how long it
 
 test('a pilot sees a power-up arrive, and when it can be taken', () => {
   const world = duelOf(), { arrivalSeconds, kinds } = still.powerUps;
-  const at = (presence?: number) => { world.powerUps = [{ id: 9, kind: 'powerUp', what: kinds[0], x: 0, y: 0, vx: 0, vy: 0, r: 9, t: 20, duration: 20, alive: true, presence }]; return pilotView(world, 0).powerUps[0].arriving; };
-  assert.deepEqual([at(0), at(0.5), at()], [arrivalSeconds, arrivalSeconds / 2, 0]);
+  const at = (presence?: number) => { world.powerUps = [{ id: 9, kind: 'powerUp', what: kinds[0], x: 0, y: 0, vx: 0, vy: 0, r: 9, t: 20, duration: 20, alive: true, presence }]; const [seen] = pilotView(world, 0).powerUps; return [seen.arriving, seen.left]; };
+  assert.deepEqual([at(0), at(0.5), at()], [[arrivalSeconds, 20 + arrivalSeconds], [arrivalSeconds / 2, 20 + arrivalSeconds / 2], [0, 20]]);
 });
 
 test('the guide for pilots names every field they are given', async () => {

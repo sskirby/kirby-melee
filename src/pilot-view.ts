@@ -84,9 +84,11 @@ export function pilotView(world: World, seat: number) {
         left: thousandth(flare ? Math.max(0, reachIn(arena, flare.reach) - h.front) / flare.speed : h.t),
       };
     }),
-    powerUps: world.powerUps.filter((p) => p.alive).map((p) => ({
-      name: p.what.name, ...moving(p), r: p.r, left: thousandth(p.t), arriving: thousandth((1 - (p.presence ?? 1)) * world.game.powerUps.arrivalSeconds),
-    })),
+    powerUps: world.powerUps.filter((p) => p.alive).map((p) => {
+      // (Its own clock starts once it has arrived.)
+      const arriving = (1 - (p.presence ?? 1)) * world.game.powerUps.arrivalSeconds;
+      return { name: p.what.name, ...moving(p), r: p.r, left: thousandth(arriving + p.t), arriving: thousandth(arriving) };
+    }),
   };
 }
 

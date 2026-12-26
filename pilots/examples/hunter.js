@@ -12,8 +12,8 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function lead(me, enemy, gun) {
   const own = gun.inheritVelocity ? me : { vx: 0, vy: 0 };
   let t = 0, aim = 0;
-  // Where the enemy will be depends on how long the shot flies, and that on where the enemy will be: a few rounds settle it.
-  for (let i = 0; i < 5; i++) {
+  // Where the enemy will be depends on how long the shot flies, and that on where the enemy will be: some rounds settle it.
+  for (let i = 0; i < 20; i++) {
     const dx = enemy.x + enemy.vx * t - me.x, dy = enemy.y + enemy.vy * t - me.y, far = Math.hypot(dx, dy) || 1;
     const along = (own.vx * dx + own.vy * dy) / far, aside = (own.vy * dx - own.vx * dy) / far;
     // The shot keeps our own speed: point against the part of it that goes past the enemy.
