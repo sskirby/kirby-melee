@@ -17,12 +17,16 @@
     },
     "spacing": {
      "$ref": "#/definitions/Count"
+    },
+    "rare": {
+     "$ref": "#/definitions/Count"
     }
    },
    "required": [
     "width",
     "height",
-    "spacing"
+    "spacing",
+    "rare"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -251,8 +255,14 @@
   "platforms": {
    "$ref": "#/definitions/PlatformConfig"
   },
+  "mines": {
+   "$ref": "#/definitions/MineConfig"
+  },
   "convoys": {
    "$ref": "#/definitions/ConvoyConfig"
+  },
+  "ambushes": {
+   "$ref": "#/definitions/AmbushConfig"
   },
   "help": {
    "$ref": "#/definitions/CampaignHelp"
@@ -377,7 +387,9 @@
   "improvements",
   "refits",
   "platforms",
+  "mines",
   "convoys",
+  "ambushes",
   "help",
   "aces",
   "quests",
@@ -483,6 +495,9 @@
       },
       "hazards": {
        "$ref": "#/definitions/HazardLevel"
+      },
+      "ambush": {
+       "type": "boolean"
       }
      },
      "additionalProperties": false,
@@ -737,6 +752,58 @@
    "type": "string",
    "pattern": "^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
   },
+  "MineConfig": {
+   "type": "object",
+   "properties": {
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "hp": {
+     "$ref": "#/definitions/Positive"
+    },
+    "height": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "width": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "orbitSpeed": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "trigger": {
+     "$ref": "#/definitions/Positive"
+    },
+    "fuseSeconds": {
+     "$ref": "#/definitions/Positive"
+    },
+    "blast": {
+     "$ref": "#/definitions/Positive"
+    },
+    "damage": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    }
+   },
+   "required": [
+    "radius",
+    "hp",
+    "height",
+    "width",
+    "orbitSpeed",
+    "trigger",
+    "fuseSeconds",
+    "blast",
+    "damage",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "The mines of a minefield (src/sim/mines.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "ConvoyConfig": {
    "type": "object",
    "properties": {
@@ -773,6 +840,30 @@
    ],
    "additionalProperties": false,
    "description": "The transports of a convoy, and the way they go (src/sim/convoy.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "AmbushConfig": {
+   "type": "object",
+   "properties": {
+    "after": {
+     "$ref": "#/definitions/Positive"
+    },
+    "warning": {
+     "$ref": "#/definitions/Positive"
+    },
+    "away": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "required": [
+    "after",
+    "warning",
+    "away"
+   ],
+   "additionalProperties": false,
+   "description": "How ships that lie in wait come in (src/sim/ambush.ts).",
    "patternProperties": {
     "^_": {}
    }
@@ -897,6 +988,27 @@
     "hunted": {
      "type": "boolean"
     },
+    "chased": {
+     "type": "object",
+     "properties": {
+      "by": {
+       "type": "string"
+      },
+      "every": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     "required": [
+      "by",
+      "every"
+     ],
+     "additionalProperties": false,
+     "description": "Which kind of place (id) comes after the ark, and after how many turns another one does.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "steps": {
      "type": "array",
      "items": {
@@ -937,6 +1049,9 @@
      "properties": {
       "distance": {
        "$ref": "#/definitions/CountRange"
+      },
+      "terrain": {
+       "type": "string"
       }
      },
      "required": [
@@ -1043,6 +1158,14 @@
      "$ref": "#/definitions/NonNegativeRange",
      "description": "The balance scores they may have."
     },
+    "from": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/ShipId"
+     },
+     "description": "The ships they are drawn from, in place of the Dominion's.",
+     "minItems": 1
+    },
     "skill": {
      "$ref": "#/definitions/Skill"
     },
@@ -1052,6 +1175,10 @@
     "platforms": {
      "$ref": "#/definitions/Count",
      "maximum": 6
+    },
+    "mines": {
+     "$ref": "#/definitions/Count",
+     "maximum": 60
     },
     "holdOut": {
      "type": "object",
@@ -1079,6 +1206,9 @@
       "^_": {}
      }
     },
+    "ambush": {
+     "type": "boolean"
+    },
     "setting": {
      "type": "object",
      "properties": {
@@ -1086,6 +1216,9 @@
        "type": "boolean"
       },
       "asteroids": {
+       "$ref": "#/definitions/Positive"
+      },
+      "powerUps": {
        "$ref": "#/definitions/Positive"
       }
      },
@@ -1491,6 +1624,10 @@
     "count": {
      "$ref": "#/definitions/Count"
     },
+    "rare": {
+     "type": "boolean",
+     "description": "Only some maps have it (map.rare)."
+    },
     "where": {
      "$ref": "#/definitions/NonNegativeRange",
      "description": "How far from the ark's start to the flagship: 0 is the start, 1 the flagship.",
@@ -1524,6 +1661,9 @@
     },
     "gate": {
      "type": "boolean"
+    },
+    "hears": {
+     "type": "boolean"
     }
    },
    "required": [
@@ -1554,7 +1694,10 @@
     "patrol",
     "convoy",
     "gate",
-    "shipyard"
+    "shipyard",
+    "listeningPost",
+    "refugees",
+    "nest"
    ],
    "description": "How a place looks on the map."
   },
@@ -1565,89 +1708,34 @@
      "type": "string"
     },
     "guards": {
-     "type": "object",
-     "additionalProperties": false,
-     "properties": {
-      "convoy": {
-       "$ref": "#/definitions/ConvoyGuard"
-      },
-      "chance": {
-       "type": "number",
-       "minimum": 0,
-       "maximum": 1
-      },
-      "ships": {
-       "$ref": "#/definitions/CountRange",
-       "description": "How many there are: near where the ark starts, and near the flagship."
-      },
-      "score": {
-       "$ref": "#/definitions/NonNegativeRange",
-       "description": "The balance scores they may have."
-      },
-      "skill": {
-       "$ref": "#/definitions/Skill"
-      },
-      "hazards": {
-       "$ref": "#/definitions/HazardLevel"
-      },
-      "platforms": {
-       "$ref": "#/definitions/Count",
-       "maximum": 6
-      },
-      "holdOut": {
-       "type": "object",
-       "properties": {
-        "seconds": {
-         "$ref": "#/definitions/Positive"
-        },
-        "first": {
-         "$ref": "#/definitions/NonNegative"
-        },
-        "every": {
-         "$ref": "#/definitions/NonNegative"
-        },
-        "toTheEnd": {
-         "type": "boolean"
-        }
-       },
-       "required": [
-        "seconds",
-        "first",
-        "every"
-       ],
-       "additionalProperties": false,
-       "patternProperties": {
-        "^_": {}
-       }
-      },
-      "setting": {
-       "type": "object",
-       "properties": {
-        "shower": {
-         "type": "boolean"
-        },
-        "asteroids": {
-         "$ref": "#/definitions/Positive"
-        }
-       },
-       "additionalProperties": false,
-       "patternProperties": {
-        "^_": {}
-       }
-      }
-     },
-     "required": [
-      "hazards",
-      "score",
-      "ships",
-      "skill"
-     ],
-     "patternProperties": {
-      "^_": {}
-     }
+     "$ref": "#/definitions/PlaceGuards"
     },
     "gives": {
      "$ref": "#/definitions/PlaceGift"
+    },
+    "uncovers": {
+     "$ref": "#/definitions/Count",
+     "description": "Hexes around the place."
+    },
+    "slows": {
+     "type": "object",
+     "properties": {
+      "moves": {
+       "$ref": "#/definitions/Count"
+      },
+      "turns": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     "required": [
+      "moves",
+      "turns"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
     },
     "holds": {
      "type": "boolean"
@@ -1661,6 +1749,117 @@
    ],
    "additionalProperties": false,
    "description": "Something to do at a place of the campaign.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "PlaceGuards": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "multiply": {
+     "$ref": "#/definitions/UpgradeStats"
+    },
+    "convoy": {
+     "$ref": "#/definitions/ConvoyGuard"
+    },
+    "duel": {
+     "type": "boolean"
+    },
+    "same": {
+     "type": "boolean",
+     "description": "They are those of the option before."
+    },
+    "chance": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "ships": {
+     "$ref": "#/definitions/CountRange",
+     "description": "How many there are: near where the ark starts, and near the flagship."
+    },
+    "score": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "description": "The balance scores they may have."
+    },
+    "from": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/ShipId"
+     },
+     "description": "The ships they are drawn from, in place of the Dominion's.",
+     "minItems": 1
+    },
+    "skill": {
+     "$ref": "#/definitions/Skill"
+    },
+    "hazards": {
+     "$ref": "#/definitions/HazardLevel"
+    },
+    "platforms": {
+     "$ref": "#/definitions/Count",
+     "maximum": 6
+    },
+    "mines": {
+     "$ref": "#/definitions/Count",
+     "maximum": 60
+    },
+    "holdOut": {
+     "type": "object",
+     "properties": {
+      "seconds": {
+       "$ref": "#/definitions/Positive"
+      },
+      "first": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "every": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "toTheEnd": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "seconds",
+      "first",
+      "every"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "ambush": {
+     "type": "boolean"
+    },
+    "setting": {
+     "type": "object",
+     "properties": {
+      "shower": {
+       "type": "boolean"
+      },
+      "asteroids": {
+       "$ref": "#/definitions/Positive"
+      },
+      "powerUps": {
+       "$ref": "#/definitions/Positive"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "hazards",
+    "score",
+    "ships",
+    "skill"
+   ],
+   "description": "Who guards a place of the campaign's map.",
    "patternProperties": {
     "^_": {}
    }

@@ -643,12 +643,20 @@ export interface CampaignGuards {
   ships: CountRange;
   /** The balance scores they may have. */
   score: NonNegativeRange;
+  /**
+   * The ships they are drawn from, in place of the Dominion's.
+   * @minItems 1
+   */
+  from?: ShipId[];
   skill: Skill;
   hazards: HazardLevel;
   /** @maximum 6 */
   platforms?: Count;
+  /** @maximum 60 */
+  mines?: Count;
   holdOut?: { seconds: Positive; first: NonNegative; every: NonNegative; toTheEnd?: boolean };
-  setting?: { shower?: boolean; asteroids?: Positive };
+  ambush?: boolean;
+  setting?: { shower?: boolean; asteroids?: Positive; powerUps?: Positive };
 }
 
 /** What something at a place brings. */
@@ -667,11 +675,27 @@ export interface ConvoyGuard {
   all?: ConvoyGift;
 }
 
+/** Who guards a place of the campaign's map. */
+export type PlaceGuards = CampaignGuards & {
+  multiply?: UpgradeStats;
+  convoy?: ConvoyGuard;
+  duel?: boolean;
+  /** They are those of the option before. */
+  same?: boolean;
+};
+
 /** Something to do at a place of the campaign. */
 export interface CampaignOption {
   name: string;
-  guards?: CampaignGuards & { convoy?: ConvoyGuard };
+  guards?: PlaceGuards;
   gives?: PlaceGift;
+  /** Hexes around the place. */
+  uncovers?: Count;
+  slows?: {
+    moves: Count;
+    /** @asType integer @minimum 1 */
+    turns: number;
+  };
   holds?: boolean;
   quest?: boolean;
 }
@@ -748,6 +772,27 @@ export interface FlagshipFit {
   };
 }
 
+/** The mines of a minefield (src/sim/mines.ts). */
+export interface MineConfig {
+  radius: Positive;
+  hp: Positive;
+  height: NonNegative;
+  width: NonNegative;
+  orbitSpeed: Degrees;
+  trigger: Positive;
+  fuseSeconds: Positive;
+  blast: Positive;
+  damage: NonNegative;
+  color: Color;
+}
+
+/** How ships that lie in wait come in (src/sim/ambush.ts). */
+export interface AmbushConfig {
+  after: Positive;
+  warning: Positive;
+  away: Positive;
+}
+
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
 export interface CampaignHelp {
   crate: { name: string; crewShare: NonNegative; seconds: Positive; color: Color };
@@ -767,7 +812,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -781,6 +826,8 @@ export interface CampaignPlace {
   fromAfar?: string;
   description: string;
   count: Count;
+  /** Only some maps have it (map.rare). */
+  rare?: boolean;
   /**
    * How far from the ark's start to the flagship: 0 is the start, 1 the flagship.
    * @minItems 2
@@ -800,6 +847,7 @@ export interface CampaignPlace {
   /** They look for nobody, and let the ark come to them. */
   peaceful?: boolean;
   gate?: boolean;
+  hears?: boolean;
 }
 
 /** What lies between the places of the campaign's map (src/terrain.ts). */
@@ -831,6 +879,7 @@ export interface CampaignTerrain {
     asteroids?: Positive;
     regen?: Positive;
     hazards?: HazardLevel;
+    ambush?: boolean;
   };
 }
 
@@ -847,7 +896,7 @@ export type CampaignGift = PlaceGift & {
 /** One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
-  go?: { distance: CountRange };
+  go?: { distance: CountRange; terrain?: string };
   fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
   /** @asType integer @minimum 1 */
   lend?: number;
@@ -873,6 +922,12 @@ export interface CampaignQuest {
   /** @asType integer @minimum 1 */
   turns: number;
   hunted?: boolean;
+  /** Which kind of place (id) comes after the ark, and after how many turns another one does. */
+  chased?: {
+    by: string;
+    /** @asType integer @minimum 1 */
+    every: number;
+  };
   /**
    * @minItems 1
    * @maxItems 3
@@ -922,6 +977,7 @@ export interface CampaignConfig {
     /** @asType integer @minimum 5 @maximum 21 */
     height: number;
     spacing: Count;
+    rare: Count;
   };
   ark: {
     ship: ShipId;
@@ -965,7 +1021,9 @@ export interface CampaignConfig {
   improvements: CampaignImprovement[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
+  mines: MineConfig;
   convoys: ConvoyConfig;
+  ambushes: AmbushConfig;
   help: CampaignHelp;
   aces: {
     /** @asType integer @minimum 1 */

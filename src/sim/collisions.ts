@@ -10,7 +10,7 @@ import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
 import { banks, builtInRam } from './gear.ts';
 import { flagshipRam, hullId, isInHull, partsOffBody, pushOut, spendFlagshipRam, touchesHull } from './flagship.ts';
-import { structures } from './platforms.ts';
+import { solidStructures, structures } from './platforms.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
@@ -158,7 +158,7 @@ function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
 
 /** Ships and rocks bounce off a platform, a transport or a part of a flagship, which they don't move. Only an enemy's ram hurts it. A desperate flagship rams with every part it has. */
 function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
-  for (const p of structures(world)) {
+  for (const p of solidStructures(world)) {
     for (const a of rocks) if (a.alive) bounce(world, a, p, world.game.collisions.restitution);
     const by = p.kind === 'part' ? p.owner : null;
     for (const s of ships) {
@@ -186,7 +186,7 @@ function dronesBump(world: World, rocks: Asteroid[]): void {
     // (A swarmer goes off on a transport, as on a ship.)
     const at = d.type === 'swarmer' && !d.returning && world.transports.find((t) => t.alive && t.side !== d.owner.side && world.arena.touching(d, t));
     if (at) { killDrone(world, d, true); damage(world, at, d.ab.damage, d.x, d.y, d.owner); continue; }
-    for (const a of [...rocks, ...structures(world)]) if (a.alive && !(a.kind === 'part' && (a.side === d.owner.side || LATCHING.has(d.type)))) bounce(world, d, a, world.game.collisions.restitution);
+    for (const a of [...rocks, ...solidStructures(world)]) if (a.alive && !(a.kind === 'part' && (a.side === d.owner.side || LATCHING.has(d.type)))) bounce(world, d, a, world.game.collisions.restitution);
   }
 }
 

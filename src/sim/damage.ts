@@ -7,6 +7,7 @@ import { killDrone } from './drones.ts';
 import { damagePlatform } from './platforms.ts';
 import { damageTransport } from './convoy.ts';
 import { damagePart, isPartGuarded } from './flagship.ts';
+import { damageMine } from './mines.ts';
 import { cos, sin } from '../trig.ts';
 import { endBursts } from './abilities.ts';
 import type { World } from '../sim.ts';
@@ -27,7 +28,7 @@ export function evades(world: World, t: Ship, x: number, y: number): boolean {
   return true;
 }
 
-/** Damage a ship, drone, platform, transport or part of a flagship. */
+/** Damage a ship, drone, platform, transport, mine or part of a flagship. */
 export function damage(world: World, t: Target, amount: number, x?: number, y?: number, _source?: Ship, by?: HitBy): void {
   if (t.kind === 'drone') {
     if (!t.alive) return;
@@ -39,6 +40,8 @@ export function damage(world: World, t: Target, amount: number, x?: number, y?: 
     if (isPartGuarded(t)) { world.emit({ type: 'deflect', id: t.owner.id, x: x ?? t.x, y: y ?? t.y, by }); return; }
     world.emit({ type: 'impact', x: x ?? t.x, y: y ?? t.y, color: '#ffffff', by });
     damagePart(world, t, amount);
+  } else if (t.kind === 'mine') {
+    damageMine(world, t, amount);
   } else if (t.kind === 'platform' || t.kind === 'transport') {
     if (t.alive) world.emit({ type: 'impact', x: x ?? t.x, y: y ?? t.y, color: '#ffffff', by });
     if (t.kind === 'platform') damagePlatform(world, t, amount); else damageTransport(world, t, amount);

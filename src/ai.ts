@@ -70,6 +70,10 @@ const LAUNCH_ROOM = 12;
 const FLARE_SHIELD_DISTANCE = 220;
 /** How far ahead to look for an asteroid in the way. */
 const ASTEROID_LOOK_AHEAD = 0.6;
+/** ...and a mine, which is set off from further away. */
+const MINE_LOOK_AHEAD = 3;
+/** Turn to a mine and shoot it only if we are this many seconds from it; otherwise there is just time to go round it. */
+const MINE_SHOOT_TIME = 1.2;
 /** Count it as a hit if we'd pass this close to an asteroid's surface. */
 const ASTEROID_CLEARANCE = 8;
 /** Shoot an asteroid in the way if it is this close to dead ahead. */
@@ -169,7 +173,7 @@ const DRONE_LAUNCH_DISTANCE = 1000;
 const DECOY_ENEMY_DISTANCE = 280;
 /** ...or when a homing or orbiting shot, or a mine that chases, is within this distance... */
 const DECOY_SHOT_DISTANCE = 500;
-/** ...or a drone that a decoy can draw off within this one. */
+/** ...or a drone worth drawing off (see `beingSought`) within this one. */
 const DECOY_DRONE_DISTANCE = 450;
 /** Change to the dogfighting form within this many times the distance we like to fight at. */
 const DOGFIGHT_RANGES = 1.5;
@@ -606,7 +610,7 @@ export class AIPilot {
   }
 
   /**
-   * Priority 3: turn aside from an asteroid or a platform we would hit within the look-ahead
+   * Priority 3: turn aside from an asteroid, a platform or a transport we would hit, or a mine that we would set off, within the look-ahead
    * time. Returns whether to fire the main weapon at it.
    */
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
@@ -616,13 +620,21 @@ export class AIPilot {
       const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
       const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
-      if (t < 0 || t > ASTEROID_LOOK_AHEAD) continue;
-      if (!(separationAfter(dx, dy, rvx, rvy, t) < a.r + s.r + ASTEROID_CLEARANCE)) continue;
+      if (t < 0 || t > (a.kind === 'mine' ? MINE_LOOK_AHEAD : ASTEROID_LOOK_AHEAD)) continue;
+      const reach = a.kind !== 'mine' ? a.r : a.fuse > 0 ? a.spec.blast : a.spec.trigger;
+      if (!(separationAfter(dx, dy, rvx, rvy, t) < reach + s.r + ASTEROID_CLEARANCE)) continue;
       sit.danger = sit.asteroid = true;
-      const toAsteroid = angleOf(dx, dy);
+      const toAsteroid = angleOf(dx, dy), ahead = within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE);
+      if (a.kind === 'mine') {
+        // Shoot it from outside its blast if there is time. Otherwise go round it, on the side that we would pass it on already.
+        const shoot = isWeapon(s.cfg.primary) && s.energy >= s.cfg.primary.energyCost && hypot(dx, dy) > a.spec.blast + s.r && t > MINE_SHOOT_TIME;
+        steer.heading = shoot ? toAsteroid : turned(toAsteroid, dx * rvy - dy * rvx > 0 ? times(QUARTER_TURN, -1) : QUARTER_TURN);
+        steer.thrust = !shoot;
+        return shoot && ahead;
+      }
       steer.heading = turned(toAsteroid, QUARTER_TURN);
       steer.thrust = true;
-      return !(a.kind !== 'asteroid' && a.side === s.side) && within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE) && isWeapon(s.cfg.primary);
+      return !(a.kind !== 'asteroid' && a.side === s.side) && ahead && isWeapon(s.cfg.primary);
     }
     return false;
   }
@@ -861,7 +873,7 @@ export class AIPilot {
         return ab.damagePerSecond > 0 && !ab.trail && aimed && !trackedTarget(w, s, ab); // (see wantChannel for one that tracks somebody)
       case 'summon':
         if (ab.drone === 'decoy' || ab.drone === 'leech') return false;
-        return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (only boarders pass over a decoy)
+        return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (boarders are no use against a decoy)
       case 'buff':
         return !!ab.ramDamage && s.buff?.ab !== ab && guard > gap / Math.max(1, s.cfg.maxSpeed * ab.maxSpeedMultiplier);
       case 'area':
@@ -1252,11 +1264,11 @@ export class AIPilot {
     return [...w.drones, ...w.projectiles.filter((p) => isLoose(p) && p.shootable)].some((e) => e.owner.side !== s.side && arcGap(w, enemy, e) < range);
   }
 
-  /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
+  /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone that isn't on us yet) close enough for a decoy to help? Not a leech: a decoy costs more than it saves us from one. */
   beingSought(): boolean {
     const w = this.world, s = this.ship;
     return w.projectiles.some((p) => isLoose(p) && p.owner.side !== s.side && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
-      || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
+      || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && d.type !== 'leech' && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
   /** How much is coming at us within `radius`: one for each enemy shot (without those that our own shield will stop, if `unshielded`), DRONE_THREAT for each drone. */
