@@ -263,6 +263,8 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'places[0].options[0].guards.ambush does nothing with holdOut: a battle has one twist at a time',
     'places[1].options[0].guards.ambush does nothing with a convoy: a battle has one twist at a time');
   await said({ ambushes: { warning: 9 } }, `ambushes.warning (9) must not be more than ambushes.after (${campaign.ambushes.after})`);
+  const { places } = (await loadConfig(fsRead)).campaign, world = places.findIndex((p) => p.lastBattle?.rebels);
+  await said({ places: places.map((p, i) => (i === world ? { ...p, lastBattle: { rebels: { ...p.lastBattle!.rebels!, score: [20, 14] } } } : p)) }, `places[${world}].lastBattle.rebels.score[0] (20) must not be more than places[${world}].lastBattle.rebels.score[1] (14)`);
   await said({ flagship: { escorts: { score: [9, 8] } } }, 'flagship.escorts.score[0] (9) must not be more than flagship.escorts.score[1] (8)');
   await said({ dominion: ['nobody'], start: { ships: ['somebody'] }, flagship: { ship: 'ghost' } },
     'start.ships[0] is "somebody", which is not a ship in the ship list',
