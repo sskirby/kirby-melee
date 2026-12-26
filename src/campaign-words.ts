@@ -278,14 +278,14 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
   ].filter(Boolean).join(' ');
 }
 
-/** How a battle went, for the headline of its result. */
-export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held = false, convoy = false): { title: string; sub: string } {
+/** How a battle went, for the headline of its result. `questLost`: it was the battle of a quest, which has failed. */
+export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held = false, convoy = false, questLost = false): { title: string; sub: string } {
   const { over, turn, battles, fleet } = c.state;
   if (over === 'won') return { title: 'The galaxy is free!', sub: `The flagship is beaten, on turn ${turn}, after ${battles} battle${battles === 1 ? '' : 's'}.` };
   if (over === 'lost') return { title: 'The ark is lost', sub: `The flagship caught it on turn ${turn}.` };
   if (held && convoy) return { title: went === 'won' ? 'Convoy stopped' : 'The convoy got away', sub: `${shipsText(fleet.length)} left.` };
   if (went === 'won') return { title: held ? 'You held out' : 'Battle won', sub: `${shipsText(fleet.length)} left.` };
-  if (went === 'drawn' && fleet.length) return { title: 'Neither came home', sub: `${shipsText(fleet.length)} left.` }; // (a duel for a place: nobody guards it any more)
+  if (went === 'drawn' && fleet.length && !convoy && !questLost) return { title: 'Neither came home', sub: `${shipsText(fleet.length)} left.` }; // (a duel for a place: nobody guards it any more)
   return { title: went === 'drawn' ? 'Nobody is left' : 'Battle lost', sub: fleet.length ? 'The ark falls back.' : 'The ark falls back, without a ship left. Build more.' };
 }
 

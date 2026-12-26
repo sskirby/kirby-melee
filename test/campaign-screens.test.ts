@@ -691,6 +691,17 @@ test('the battle of a quest is flown from the map, and losing it is told', async
   assert.match(p.text('over'), /Borrowed wings: The Mire Leech is gone\./);
 });
 
+test('a quest whose battle nobody comes home from has failed, and the ark falls back', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call'), ships = c.state.fleet.length;
+  call.quest = { id: 'borrowed-wings', ship: 'mire_leech' };
+  p.press('Space');
+  p.press('Space');
+  p.game.startsIn = 0;
+  p.destroy(...p.game.world!.ships.keys());
+  assert.equal(c.state.fleet.length, ships, 'the fleet was not in it');
+  assert.match(p.text('over'), /^Nobody is left ?The ark falls back\./);
+});
+
 test('a quest\'s hex says who is there now, and that a battle takes ships', async () => {
   const { p, c } = await campaign(), patrol = arkAt(p, c, 'patrol');
   const quest = { id: 'old-friends', ship: 'mire_leech', step: 1, at: { row: patrol.row, col: patrol.col }, until: 9, guards: ['iron_swarm'] };

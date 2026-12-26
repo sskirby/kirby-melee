@@ -174,6 +174,14 @@ test('the ark is slow for some turns after it takes slow ships along, and then a
   assert.equal(parseCampaign(JSON.stringify({ ...c.state, slowed: { moves: 1 } }), c.rules, ships), null);
 });
 
+test('ships that are as fast as the ark do not slow it down', () => {
+  const c = there({ places: [place({ options: [{ name: 'Take them in', gives: { crew: 5 }, slows: { moves: 9, turns: 3 } }] })] });
+  assert.deepEqual(c.act(0), { metal: 0, crew: 5, blueprints: [], lost: [] }, 'nothing is said of it');
+  assert.equal(c.slowed, null);
+  c.endTurn();
+  assert.equal(c.movesLeft, c.ark.moves);
+});
+
 test('while the ark holds a place that hears them, it knows of every ship that goes about', () => {
   const c = there({ places: [place({ options: [{ name: 'Listen', holds: true }], hears: true }), place({ id: 'patrol', moves: 1, options: [{ name: 'Attack', guards }] })] }), [, patrol] = c.state.places;
   Object.assign(patrol, hexesOf(shipped.map).sort((a, b) => hexDistance(b, c.state.ark) - hexDistance(a, c.state.ark))[0]);
