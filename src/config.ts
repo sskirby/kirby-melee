@@ -12,6 +12,7 @@ import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES, SLOTS } from './abilities/index.ts';
 import { shotsPerUse } from './abilities/projectile.ts';
 import { isSolid } from './terrain.ts';
+import { withChange } from './improvements.ts';
 import type { Ability, Config, Json, PowerUpKind, ReadJson, ShipConfig, ShipList } from './types.ts';
 
 /** A ship's JSON with every missing field filled in from the defaults. */
@@ -84,6 +85,13 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
   const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams, gauntlet, campaign };
   problems.push(...tooManyShots(index.ships, config.ships));
   refuse();
+  // (One for a ship that isn't in the list is no use, and nothing to point out, unless it looks mistyped: a mod may have a few ships only.)
+  config.campaign = { ...campaign, signatures: campaign.signatures.filter((s, i) => {
+    const ship = config.ships.find(({ id }) => id === s.ship), meant = ship ? '' : suggest(s.ship, config.ships.map(({ id }) => id));
+    const wrong = ship ? wrongSignature(campaign, i, ship) : meant ? [{ where: `config/campaign.json: signatures[${i}].ship`, message: `is "${s.ship}", which is not a ship in the ship list${meant}`, harmless: true }] : [];
+    problems.push(...wrong);
+    return !!ship && !wrong.length;
+  }) };
   problems.push(...uselessKeys(controls), ...unknownHulls(index.ships, config.ships), ...contradictions(config));
   if (problems.length) onHarmless?.(problems);
   return config;
@@ -150,6 +158,18 @@ function tooManyShots(files: string[], ships: ShipConfig[]): Problem[] {
   }));
 }
 
+/** What keeps a ship from having its signature: it may be made for an ability that a tweak or a mod has changed. The game does without it then. */
+function wrongSignature({ signatures }: Config['campaign'], i: number, ship: ShipConfig): Problem[] {
+  const { ship: id, change } = signatures[i], file = 'config/campaign.json', at = `signatures[${i}]`, first = signatures.findIndex((s) => s.ship === id);
+  const say = (where: string, message: string): Problem[] => [{ where: `${file}: ${where}`, message, harmless: true }];
+  if (first < i) return say(`${at}.ship`, `is the same as signatures[${first}].ship, and a ship has only one`);
+  const other = SLOTS.find((slot) => change[slot] && change[slot].type !== ship[slot]?.type);
+  if (other) return say(at, `is for an ability of the type "${change[other]!.type}", and the ship ${ship[other] ? `has a ${other} of the type "${ship[other].type}"` : `has no ${other}`}, so there is none for it`);
+  const changed = withChange(ship, change), fine = (s: ShipConfig) => new Set([...checkFile('ship', s, id), ...tooManyShots([id], [s])].map(problemText)), before = fine(ship);
+  const [wrong] = [...fine(changed)].filter((text) => !before.has(text));
+  return wrong ? say(at, `doesn't go with the ship's abilities, so there is none for it: ${wrong}`) : [];
+}
+
 function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {
   return ships.flatMap(({ model: { type } }, i) => (isHullType(type) ? [] : [{
     where: `config/ships/${files[i]}.json: model.type`, harmless: true,
@@ -184,7 +204,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ...campaign.terrain.map(({ where }, i): (typeof pairs)[number] => ['config/campaign.json', `terrain[${i}].where[0]`, `terrain[${i}].where[1]`, where]),
     ...list.flatMap(({ score, steps }, i): (typeof pairs) => ([
       ['score', score],
-      ...steps.flatMap(({ go, fight }, n) => [[`steps[${n}].go.distance`, go?.distance], [`steps[${n}].fight.guards.score`, fight?.guards.score]] as const),
+      ...steps.flatMap(({ go, fight }, n) => [[`steps[${n}].go.distance`, go?.distance], [`steps[${n}].fight.guards.score`, fight?.guards.score], ...(fight?.rounds ?? []).map(({ score }, k) => [`steps[${n}].fight.rounds[${k}].score`, score] as const)] as const),
     ] as const).map(([field, range]) => ['config/campaign.json', `quests.list[${i}].${field}[0]`, `quests.list[${i}].${field}[1]`, range])),
     ...([
       ['asteroids.count', asteroids.count],
@@ -266,7 +286,8 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
       if (terrain !== undefined && !lies) say(`steps[${n}].go.terrain`, `is "${terrain}", which is not in terrain, so the quest never comes up`);
       if (lies?.blocks) say(`steps[${n}].go.terrain`, `is "${terrain}", which the ark can't enter`);
       if (lies?.drifts) say(`steps[${n}].go.terrain`, `is "${terrain}", which drifts away from where the map marks it`);
-      if ([step.go, step.fight, step.lend, step.hold, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, fight, lend, hold and choose, so the quest never comes up');
+      if ([step.go, step.give, step.fight, step.lend, step.hold, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, give, fight, lend, hold and choose, so the quest never comes up');
+      if (step.fight?.rounds && step.fight.fly !== 'first') say(`steps[${n}].fight.rounds`, 'needs fly to be "first", so the quest never comes up');
       if (step.choose && n < steps.length - 1) say(`steps[${n}].choose`, 'ends the quest, so the steps after it are never played');
     });
   });

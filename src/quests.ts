@@ -2,14 +2,14 @@
 // (quests.list) of up to three steps. Here is what becomes of the cards the player has taken on, which are in the
 // campaign's state; `Campaign` (src/campaign.ts) has the map, the fleet and the battles, and asks here.
 //
-// A step is one of five kinds: `go` to a hex, or to terrain of a kind, which is over on arrival; `fight`, `lend` a ship or `choose` an ending, all
-// at the hex where the quest is; `hold` on to something for some turns, wherever the ark goes. After the last step comes what the card `gives`. To add a kind: `CampaignStep`
+// A step is one of six kinds: `go` to a hex, or to terrain of a kind, which is over on arrival; `give` something, `fight`, `lend` a ship or `choose` an ending,
+// all at the hex where the quest is (a fight may be several `rounds`, for one ship that stays there between them); `hold` on to something for some turns, wherever the ark goes. After the last step comes what the card `gives`. To add a kind: `CampaignStep`
 // (src/types.ts), what begins and ends it here, and its button in `questActions` (src/campaign-words.ts).
 
 import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { makeRng, shuffled } from './util.ts';
 import type { Campaign, FleetShip, Outcome, Place } from './campaign.ts';
-import type { CampaignGift, CampaignOddity, CampaignQuest, CampaignStep } from './types.ts';
+import type { CampaignGift, CampaignGuards, CampaignOddity, CampaignQuest, CampaignStep } from './types.ts';
 
 /** A quest that somebody calls for. */
 export interface Call {
@@ -37,6 +37,9 @@ export interface QuestState extends Call {
   guards?: string[];
   /** The ship that is lent, and the turn in which it comes back. */
   lent?: FleetShip & { back: number };
+  /** How many rounds of this step's fight have been won, and the ship that is in it: not in the fleet between rounds, so that nobody can mend it. */
+  won?: number;
+  entered?: FleetShip;
   /** The turn in which it has been held on to for long enough. */
   held?: number;
 }
@@ -44,14 +47,16 @@ export interface QuestState extends Call {
 /** What became of a quest, for the player to read. */
 export interface QuestNews {
   id: string;
-  /** `taken` on, on to its `next` step, or over: `done`, `failed`, or `off` as the flagship comes. */
-  how: 'taken' | 'next' | 'done' | 'failed' | 'off';
+  /** `taken` on, on to its `next` step, or over: `done`, `failed`, `left` by the player, or `off` as the flagship comes. */
+  how: 'taken' | 'next' | 'done' | 'failed' | 'left' | 'off';
   /** The ship (id) that is back from it. */
   back?: string;
   /** The ship (id) that it was about. */
   ship?: string;
   /** The name of the place that it was about. */
   place?: string;
+  /** How many rounds of its fight are won, of how many. */
+  rounds?: { won: number; of: number };
 }
 
 /** Sets the draws of quests apart from the campaign's others. */
@@ -107,13 +112,16 @@ const hasTerrain = (c: Campaign, { steps }: CampaignQuest): boolean => steps.eve
   return !!nearest && (i > 0 || (n >= go.distance[0] && n <= go.distance[1]));
 });
 
+/** Is there still a rare part to win, if that is what a quest gives? */
+const hasPrize = (c: Campaign, card: CampaignQuest): boolean => !gifts(card).some((g) => g.refits) || c.hasPartsToFind;
+
 /** Could this quest be taken on now, as far as what it is about goes? */
 function makesSense(c: Campaign, card: CampaignQuest): boolean {
   const { ship, steps } = card;
   if (ship === undefined && speaksOfShip(card)) return false;
-  if (steps.some((s) => [s.go, s.fight, s.lend, s.hold, s.choose].filter(Boolean).length !== 1) || !hasTerrain(c, card)) return false;
+  if (steps.some((s) => [s.go, s.give, s.fight, s.lend, s.hold, s.choose].filter(Boolean).length !== 1 || (s.fight?.rounds && s.fight.fly !== 'first')) || !hasTerrain(c, card)) return false;
   const about = ship === undefined || (ship === 'lost' ? !!c.state.wrecked?.length : ship === 'new' ? c.newShips(card.score).length > 0 : c.newShips().some((s) => s.id === ship));
-  return about && (!gifts(card).some((g) => g.weakens) || !!targetOf(c));
+  return about && (!gifts(card).some((g) => g.weakens) || !!targetOf(c)) && hasPrize(c, card);
 }
 
 /** The quest that a call the ark has just come to is about: one that nobody has called for yet. Undefined if there is none left. */
@@ -129,7 +137,7 @@ export function drawQuest(c: Campaign): Call | undefined {
 /** Is what somebody calls for still to be had, or has the player done without it meanwhile? */
 export function stillCalled(c: Campaign, { id, ship, target }: Call): boolean {
   const place = target && c.placeAt(target), { blueprints, wrecked = [] } = c.state;
-  return (!target || (!!place && canWeaken(c, place))) && (ship === undefined || (cardOf(c, id).ship === 'lost' ? wrecked.includes(ship) : !blueprints.includes(ship)));
+  return (!target || (!!place && canWeaken(c, place))) && hasPrize(c, cardOf(c, id)) && (ship === undefined || (cardOf(c, id).ship === 'lost' ? wrecked.includes(ship) : !blueprints.includes(ship)));
 }
 
 /** Take on the quest that is called for at a hex. */
@@ -155,13 +163,37 @@ function begin(c: Campaign, q: QuestState): void {
     q.at = free.sort((a, b) => off(a) - off(b))[0] ?? q.at;
     if (go.terrain) c.uncover(q.at);
   }
-  if (fight) q.guards = c.drawGuards(fight.guards, QUEST_SEED);
+  if (fight) q.guards = c.drawGuards(guardsNow(c, q), QUEST_SEED);
+}
+
+/** What the config says of those to beat in the battle that is next: each round may have others. */
+export function guardsNow(c: Campaign, q: QuestState): CampaignGuards {
+  const { guards, rounds = [] } = stepOf(c, q).fight!;
+  return q.won ? { ...guards, ...rounds[q.won - 1] } : guards;
+}
+/** How many battles its fight is. */
+export const roundsOf = (c: Campaign, q: QuestState): number => 1 + (stepOf(c, q).fight?.rounds?.length ?? 0);
+
+/** A round of its fight is won, and there are more: the ship, the first of the fleet, stays for them as it is. */
+export function nextRound(c: Campaign, q: QuestState): Outcome {
+  q.won = (q.won ?? 0) + 1;
+  q.entered = c.state.fleet.shift()!;
+  q.guards = c.drawGuards(guardsNow(c, q), QUEST_SEED + q.won); // (not the same ship again)
+  return { ...nothing(), quests: [{ id: q.id, how: 'next', rounds: { won: q.won, of: roundsOf(c, q) } }] };
+}
+
+/** Leave a fight between two rounds, with the ship. That is the end of the quest. */
+export function walkAway(c: Campaign, q: QuestState): Outcome | null {
+  if (!q.entered || !c.canDoQuests || !questsHere(c).includes(q)) return null;
+  c.state.busy = true;
+  return { ...nothing(), quests: [fail(c, q, 'left')] };
 }
 
 /** The step is done: on to the next, or to the end. Returns what the whole quest gave if that was the last. */
 export function advance(c: Campaign, q: QuestState, gives?: CampaignGift): Outcome | null {
   delete q.guards;
   delete q.held;
+  delete q.won;
   if (!gives && ++q.step < cardOf(c, q.id).steps.length) { begin(c, q); return null; }
   end(c, q);
   const gift = gives ?? cardOf(c, q.id).gives ?? {}, target = q.target && c.placeAt(q.target), weakens = target && canWeaken(c, target) && gift.weakens;
@@ -180,13 +212,20 @@ function end(c: Campaign, q: QuestState): void {
 }
 
 /** A quest is over without its end. A ship that is lent comes back. */
-export function fail(c: Campaign, q: QuestState, how: 'failed' | 'off' = 'failed'): QuestNews {
+export function fail(c: Campaign, q: QuestState, how: 'failed' | 'left' | 'off' = 'failed'): QuestNews {
   const place = q.target && c.placeAt(q.target)?.name;
   end(c, q);
-  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q) };
+  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q, how === 'left') };
 }
 
-function comeBack(c: Campaign, q: QuestState): { back?: string } {
+/** `first`: a ship that was between two rounds leads the fleet again. Otherwise the player may have made another the first since. */
+function comeBack(c: Campaign, q: QuestState, first = false): { back?: string } {
+  const { entered } = q;
+  if (entered) {
+    delete q.entered;
+    if (first) c.state.fleet.unshift(entered); else c.state.fleet.push(entered);
+    return { back: entered.id };
+  }
   if (!q.lent) return {};
   const { back: _, ...ship } = q.lent;
   delete q.lent;
@@ -268,13 +307,32 @@ export function choose(c: Campaign, q: QuestState, ending: number): Outcome | nu
   return advance(c, q, endings[ending].gives);
 }
 
+/** Is a ship of the fleet missing for the battle of a quest that is next, or that comes once the player has given something? */
+export function lacksShip(c: Campaign, q: QuestState): boolean {
+  const { fight = stepOf(c, q).give && cardOf(c, q.id).steps[q.step + 1]?.fight } = stepOf(c, q);
+  return !!fight && fight.fly !== 'ship' && !q.entered && !c.state.fleet.length;
+}
+
+/** Can the player give what a step asks for? */
+export const mayGive = (c: Campaign, q: QuestState): boolean => { const { metal, crew } = stepOf(c, q).give!; return c.state.metal >= metal && c.state.crew >= crew && !lacksShip(c, q); };
+
+/** Give what a step asks for. Returns what came of it, if that was all of the quest. */
+export function giveFor(c: Campaign, q: QuestState): Outcome | null {
+  const { give } = stepOf(c, q), { state } = c;
+  if (!give || !c.canDoQuests || !questsHere(c).includes(q) || !mayGive(c, q)) return null;
+  state.metal -= give.metal;
+  state.crew -= give.crew;
+  state.busy = true;
+  return advance(c, q);
+}
+
 /** Is there anybody to beat in the battle of a quest? The guards of a card may be there only at times. */
 export const hasFoes = (c: Campaign, q: QuestState): boolean => !!stepOf(c, q).fight?.ship || !!q.guards?.length;
 
-/** Can the battle of a quest begin now? */
+/** Can the battle of a quest begin now? The later rounds of a fight are no more work for the ark than the first. */
 export function mayFight(c: Campaign, q: QuestState): boolean {
   const { fight } = stepOf(c, q);
-  return c.canDoQuests && !c.state.acted && questsHere(c).includes(q) && !!fight && (fight.fly === 'ship' || c.state.fleet.length > 0);
+  return c.canDoQuests && (!c.state.acted || !!q.won) && questsHere(c).includes(q) && !!fight && !lacksShip(c, q);
 }
 
 export const nothing = (): Outcome => ({ metal: 0, crew: 0, blueprints: [], lost: [] });
@@ -305,6 +363,8 @@ export function questsFit(quests: readonly QuestState[], list: readonly Campaign
     const step = list.find((one) => one.id === q.id)?.steps[q.step];
     return !!step && callFits(q, list, is) && count(q.step) && onMap(q.at) && count(q.until) && (q.taken === undefined || count(q.taken)) && shipIds(q.guards ?? [])
       && (q.crew === undefined || (amount(q.crew) && q.crew > 0)) && !!step.fight === !!q.guards && !!step.hold === (q.held !== undefined) && (q.held === undefined || count(q.held))
+      && (q.won === undefined ? !q.entered : count(q.won) && q.won > 0 && q.won <= (step.fight?.rounds?.length ?? 0))
+      && (!q.entered || (shipIds([q.entered.id]) && amount(q.entered.crew) && q.entered.crew > 0))
       && (!q.lent || (!!step.lend && shipIds([q.lent.id]) && amount(q.lent.crew) && q.lent.crew > 0 && count(q.lent.back)));
   });
 }

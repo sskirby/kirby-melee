@@ -970,11 +970,23 @@ export interface CampaignOddity {
   setting?: { body?: CentralBodyKind; shower?: boolean; asteroids?: Positive };
 }
 
-/** One step of a quest: exactly one of `go`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
+/** One step of a quest: exactly one of `go`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
   go?: { distance: CountRange; terrain?: string };
-  fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
+  give?: { name: string; metal: NonNegative; crew: NonNegative };
+  fight?: {
+    name: string;
+    foe?: string;
+    guards: CampaignGuards;
+    ship?: boolean;
+    fly?: 'first' | 'ship';
+    /**
+     * What is different about the guards of each battle after the first.
+     * @minItems 1
+     */
+    rounds?: { score: NonNegativeRange; skill: CampaignGuards['skill'] }[];
+  };
   /** @asType integer @minimum 1 */
   lend?: number;
   /** @asType integer @minimum 1 */
@@ -1029,6 +1041,17 @@ export interface CampaignImprovement {
   build: { metal: Positive; crew: Positive };
   /** @asType integer @minimum 1 */
   room: number;
+}
+
+/** What a signature changes about an ability: any of its settings, for an ability of this type only. */
+export interface SignatureChange { type: AbilityType; [setting: string]: Json }
+
+/** The improvement that only the blueprint of one ship can get: something new that the ship can do. */
+export interface CampaignSignature {
+  ship: string;
+  name: string;
+  description: string;
+  change: { primary?: SignatureChange; secondary?: SignatureChange };
 }
 
 /** Something that makes the ark better, for good. */
@@ -1098,12 +1121,14 @@ export interface CampaignConfig {
     room: Count;
     /** @asType integer @minimum 1 @maximum 6 */
     choices: number;
+    signatures: Count;
     /** @uniqueItems true */
     upgrades: string[];
     /** @uniqueItems true */
     rare: string[];
   };
   improvements: CampaignImprovement[];
+  signatures: CampaignSignature[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
   mines: MineConfig;

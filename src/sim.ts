@@ -428,7 +428,8 @@ export class World {
   /** Move a body on by one step (of `dt` seconds), under gravity or not. */
   integrate(e: Moving, gravity: boolean, dt = this.dt): void {
     if (gravity) this.applyGravity(e, dt);
-    limitSpeed(e, this.game.physics.absoluteMaxSpeed);
+    const top = this.game.physics.absoluteMaxSpeed;
+    limitSpeed(e, 'speed' in e && typeof e.speed === 'number' ? Math.max(top, e.speed) : top); // (a shot made to fly faster than that does)
     this.arena.shift(e, e.vx * dt, e.vy * dt);
   }
 

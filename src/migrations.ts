@@ -411,6 +411,10 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'vault') ? places : [...places, VAULT])),
   },
   {
+    note: 'the campaign has a tournament',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'tournament') ? list : [...list, TOURNAMENT])),
+  },
+  {
     note: 'the campaign has a wreck to tow away before the Dominion does, and a quest to save a ship that falls',
     run: (m) => {
       m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'tug') ? places : [...places, TUG]));
@@ -683,6 +687,18 @@ const IMPROBABLE_CARGO: Json = {
   steps: [{ text: 'Keep the cargo aboard for 3 turns. Every battle has an odd rule until then, and every patrol is after the ark.', hold: 3 }],
   gives: { blueprint: true },
   failed: 'The cargo has turned into a bowl of flowers.',
+};
+
+/** The quest of migration 30. */
+const TOURNAMENT: Json = {
+  id: 'tournament', name: 'The tournament', turns: 5,
+  text: '"One ship, three duels, and nobody touches a wrench in between. Pay at the door. The prize? Nobody builds those any more."',
+  steps: [
+    { text: 'Pay to enter. The first ship of your fleet will fly.', give: { name: 'Enter the tournament', metal: 15, crew: 0 } },
+    { text: 'Three duels with one ship, without repairs in between. After each you can walk away with it.', fight: { name: 'Fly the duel', foe: 'Challenger', fly: 'first', guards: { ships: [1, 1], score: [18, 18], skill: 'easy', hazards: 'low', from: ['variable_kestrel', 'starwing_brawler', 'nova_ascendant', 'kharr_raptor', 'paradox_box', 'torch_corvette', 'red_marlin', 'scrap_krusha', 'polite_disagreement', 'teardrop_probe', 'singularity_frigate', 'wraithsong_corsair'] }, rounds: [{ score: [21, 22], skill: 'easy' }, { score: [23, 24], skill: 'easy' }] } },
+  ],
+  gives: { refits: 1 },
+  failed: 'You are out. The crowd is already looking at the next ship.',
 };
 
 /** The keys both players had until they could pick them. */
