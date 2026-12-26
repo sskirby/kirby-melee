@@ -47,7 +47,7 @@
     "speed": 880,
     "inheritVelocity": true,
     "damage": 6,
-    "lifetime": 1.6,
+    "lifetime": 3.2,
     "radius": 3.5,
     "mass": 3,
     "gravity": true,

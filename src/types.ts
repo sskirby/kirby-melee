@@ -415,6 +415,8 @@ export interface GameConfig {
       /** @minItems 3 */
       orange: Color[];
     };
+    /** @minItems 1 */
+    rebelColors: Color[];
     showPlayerRings: boolean;
     /** Seconds the player ring takes to close in onto each ship that a person flies at the start of a duel; 0 turns it off. */
     startHighlightSeconds: number;
@@ -564,6 +566,8 @@ export interface Gear {
 /** A ship as it flies: with what the gauntlet's upgrades built into it, if any. */
 export type FittedShip = ShipConfig & {
   gear?: Gear;
+  /** It is the Dominion's flagship. */
+  flagship?: FlagshipFit;
   /** The crew it still has as it enters the fight, if not all of them. (A campaign's ships are fitted so, as those in reserve have lost some too.) */
   aboard?: number;
 };
@@ -641,12 +645,20 @@ export interface CampaignGuards {
   ships: CountRange;
   /** The balance scores they may have. */
   score: NonNegativeRange;
+  /**
+   * The ships they are drawn from, in place of the Dominion's.
+   * @minItems 1
+   */
+  from?: ShipId[];
   skill: Skill;
   hazards: HazardLevel;
   /** @maximum 6 */
   platforms?: Count;
+  /** @maximum 60 */
+  mines?: Count;
   holdOut?: { seconds: Positive; first: NonNegative; every: NonNegative; toTheEnd?: boolean };
-  setting?: { shower?: boolean; asteroids?: Positive };
+  ambush?: boolean;
+  setting?: { shower?: boolean; asteroids?: Positive; powerUps?: Positive };
 }
 
 /** What something at a place brings. */
@@ -667,14 +679,32 @@ export interface ConvoyGuard {
 
 /** Who guards a place of the campaign's map. */
 export type PlaceGuards = CampaignGuards & {
-  /** The ships they are drawn from, if not the Dominion's. */
-  from?: ShipId[];
   multiply?: UpgradeStats;
   convoy?: ConvoyGuard;
   duel?: boolean;
+  joins?: boolean;
   /** They are those of the option before. */
   same?: boolean;
 };
+
+/** What there is for sale at a market, and what it costs. */
+export interface MarketLot {
+  takes: CampaignGoods;
+  gives: CampaignGoods & { probes?: Count; blueprint?: boolean; refit?: boolean };
+}
+
+/** The smugglers' market (src/market.ts). */
+export interface CampaignMarket {
+  swaps: { takes: CampaignGoods; gives: CampaignGoods }[];
+  table: Count;
+  shop: {
+    stock: Count;
+    /** @asType integer @minimum 1 */
+    every: number;
+    goods: MarketLot[];
+  };
+  deals: MarketLot[];
+}
 
 /** Something to do at a place of the campaign. */
 export interface CampaignOption {
@@ -683,6 +713,9 @@ export interface CampaignOption {
   gives?: PlaceGift;
   /** Hexes around the place. */
   uncovers?: Count;
+  /** Places. */
+  tells?: Count;
+  trades?: boolean;
   slows?: {
     moves: Count;
     /** @asType integer @minimum 1 */
@@ -690,6 +723,7 @@ export interface CampaignOption {
   };
   holds?: boolean;
   quest?: boolean;
+  market?: CampaignMarket;
 }
 
 /** An orbital defense platform (src/sim/platforms.ts). */
@@ -721,6 +755,70 @@ export interface ConvoyConfig {
   color: Color;
 }
 
+/** What makes a ship the Dominion's flagship: a hull several times as big, in parts, and a fight in three phases (src/sim/flagship.ts). */
+export interface FlagshipFit {
+  size: Positive;
+  radius: Positive;
+  mass: Positive;
+  hp: { nose: Positive; battery: Positive; hangar: Positive; engines: Positive };
+  crewPerPart: NonNegative;
+  nose: {
+    /** @minimum 0 @maximum 360 */
+    arc: Degrees;
+    /** @minimum 0 */
+    turnRate: Degrees;
+    /** @minimum 0 */
+    aimTurnRate: Degrees;
+    aimSeconds: Positive; restSeconds: Positive; range: Positive; damage: NonNegative; width: Positive; energyCost: NonNegative; color: Color;
+  };
+  battery: {
+    every: Positive;
+    /** @asType integer @minimum 1 @maximum 20 */
+    shots: number;
+    /** @minimum 0 @maximum 360 */
+    spread: Degrees;
+    damage: NonNegative; speed: Positive; range: Positive; energyCost: NonNegative; color: Color;
+  };
+  hangar: {
+    every: Positive;
+    /** @asType integer @minimum 1 @maximum 12 */
+    count: number;
+    /** @asType integer @minimum 1 @maximum 24 */
+    maxActive: number;
+    crew: Positive; seconds: Positive; speed: Positive;
+    /** @minimum 0 */
+    turnRate: Degrees;
+    damage: NonNegative; fireCooldown: Positive; color: Color;
+  };
+  crippled: { thrust: NonNegative; turnRate: NonNegative };
+  rage: {
+    /** @minimum 0 @maximum 1 */
+    crewShare: number;
+    shieldSeconds: NonNegative; thrust: Positive; maxSpeed: Positive; ramDamage: NonNegative;
+  };
+}
+
+/** The mines of a minefield (src/sim/mines.ts). */
+export interface MineConfig {
+  radius: Positive;
+  hp: Positive;
+  height: NonNegative;
+  width: NonNegative;
+  orbitSpeed: Degrees;
+  trigger: Positive;
+  fuseSeconds: Positive;
+  blast: Positive;
+  damage: NonNegative;
+  color: Color;
+}
+
+/** How ships that lie in wait come in (src/sim/ambush.ts). */
+export interface AmbushConfig {
+  after: Positive;
+  warning: Positive;
+  away: Positive;
+}
+
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
 export interface CampaignHelp {
   crate: { name: string; crewShare: NonNegative; seconds: Positive; color: Color };
@@ -740,7 +838,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market' | 'rival';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -770,6 +868,16 @@ export interface CampaignPlace {
   eachTurn?: CampaignGoods;
   alarm: NonNegative;
   weakens?: UpgradeStats;
+  lastBattle?: {
+    fewerEscorts?: Count;
+    noShield?: boolean;
+    rebels?: {
+      score: NonNegativeRange;
+      skill: Skill;
+      /** @minimum 0.01 @maximum 1 */
+      crew: number;
+    };
+  };
   /** Hexes a turn, for ships that go about. */
   moves?: Count;
   /** They look for nobody, and let the ark come to them. */
@@ -807,6 +915,7 @@ export interface CampaignTerrain {
     asteroids?: Positive;
     regen?: Positive;
     hazards?: HazardLevel;
+    ambush?: boolean;
   };
 }
 
@@ -820,13 +929,23 @@ export type CampaignGift = PlaceGift & {
   alarm?: NonNegative;
 };
 
-/** One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts). */
+/** An odd rule that battles have while a quest is on: what it does to every ship on both sides, and to the arena. */
+export interface CampaignOddity {
+  name: string;
+  text: string;
+  multiply?: Omit<UpgradeStats, 'crew'>;
+  setting?: { body?: CentralBodyKind; shower?: boolean; asteroids?: Positive };
+}
+
+/** One step of a quest: exactly one of `go`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
-  go?: { distance: CountRange };
+  go?: { distance: CountRange; terrain?: string };
   fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
   /** @asType integer @minimum 1 */
   lend?: number;
+  /** @asType integer @minimum 1 */
+  hold?: number;
   /**
    * @minItems 2
    * @maxItems 3
@@ -849,6 +968,14 @@ export interface CampaignQuest {
   /** @asType integer @minimum 1 */
   turns: number;
   hunted?: boolean;
+  /** Battles have one of `quests.oddities` while it is on. */
+  odd?: boolean;
+  /** Which kind of place (id) comes after the ark, and after how many turns another one does. */
+  chased?: {
+    by: string;
+    /** @asType integer @minimum 1 */
+    every: number;
+  };
   /**
    * @minItems 1
    * @maxItems 3
@@ -910,6 +1037,7 @@ export interface CampaignConfig {
     height: number;
     spacing: Count;
     rare: Count;
+    worlds: Count;
   };
   ark: {
     ship: ShipId;
@@ -955,7 +1083,9 @@ export interface CampaignConfig {
   signatures: CampaignSignature[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
+  mines: MineConfig;
   convoys: ConvoyConfig;
+  ambushes: AmbushConfig;
   help: CampaignHelp;
   aces: {
     /** @asType integer @minimum 1 */
@@ -967,10 +1097,12 @@ export interface CampaignConfig {
     /** @uniqueItems true */
     perks: string[];
   };
-  quests: { carried: Count; list: CampaignQuest[] };
+  quests: { carried: Count; oddities: CampaignOddity[]; list: CampaignQuest[] };
   dominion: ShipId[];
   flagship: {
+    name: string;
     ship: ShipId;
+    fit: FlagshipFit;
     multiply: UpgradeStats;
     escorts: CampaignGuards;
   };

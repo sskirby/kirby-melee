@@ -5,7 +5,7 @@ export const HULL_TYPES = [
   'cruiser', 'carrier', 'crescent', 'crystal', 'alien', 'saucer', 'organic', 'raptor', 'fighter', 'swarm',
   'dart', 'raider', 'cathedral', 'scrapper', 'wraith', 'scythe', 'kraken', 'covenant', 'corvette',
   'heighliner', 'frigate', 'warden', 'paradox', 'battleship', 'valkyrie', 'asgard', 'improbable', 'thargoid',
-  'culture', 'protoss', 'reaver', 'marlin', 'droplet', 'monitor', 'andromeda', 'lightjet',
+  'culture', 'protoss', 'reaver', 'marlin', 'droplet', 'monitor', 'andromeda', 'lightjet', 'flagship',
 ] as const;
 export type HullType = typeof HULL_TYPES[number];
 export const isHullType = (type: string): type is HullType => (HULL_TYPES as readonly string[]).includes(type);

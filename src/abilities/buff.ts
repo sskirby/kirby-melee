@@ -20,11 +20,6 @@ export interface BuffAbility extends AbilityBase, StatMultipliers {
   evadeChance: number;
 }
 
-/** How many times as fast a buff has to make the ship to be a boost: more than the little that a holo-field gives. */
-const BOOST = 1.5;
-/** Is this a boost, to chase or get away with, whatever else it does? */
-export const isBoost = (ab: BuffAbility): boolean => ab.maxSpeedMultiplier >= BOOST;
-
 export const buff = defineAbility<BuffAbility>({
   type: 'buff',
   doc: 'Changes the ship for a while. Pressing again does not renew it early; holding the key starts it again once it runs out.',

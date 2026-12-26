@@ -116,7 +116,7 @@ test('online games that go over a limit, in what they ask of the page or in time
   game.tweaksInUse = 1;
   p.tick();
   const { world } = game, lock = game.online!.lock!;
-  const s = { ships: world!.ships.map(({ id, player, nth, side }) => ({ id, player, nth, side })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], gates: [], platforms: [], convoys: [], transports: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+  const s = { ships: world!.ships.map(({ id, player, nth, side }) => ({ id, player, nth, side })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], gates: [], platforms: [], mines: [], convoys: [], transports: [], parts: [], asteroidRespawnTimers: [], orphans: [], winner: null };
   world!.step = () => {}; // (its ships are empty, and it is the catching up that counts here)
   lock.resyncLeft = -1e9;
   lock.awaitingSnapshot = true;
@@ -134,7 +134,7 @@ test('a campaign is counted as it begins, and once as it ends', async () => {
   for (const end of ['won', 'lost']) {
     game.newCampaign(7);
     const { state, rules } = game.campaign!;
-    Object.assign(state, { alarm: rules.alarm.max, fleet: end === 'won' ? state.fleet : [] });
+    Object.assign(state, { alarm: rules.alarm.max, fleet: end === 'won' ? state.fleet : [], escorts: state.escorts.slice(0, 2) });
     game.onMap((c) => c.attackFlagship());
     if (end === 'won') p.destroy(...game.world!.sides.flatMap((side, i) => (side ? [i] : [])));
     assert.equal(game.state, 'over');

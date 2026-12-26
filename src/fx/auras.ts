@@ -17,7 +17,6 @@ import type { World, SimEvent, Ship } from '../sim.ts';
 import type { BuffAbility, Color, TeleportAbility } from '../types.ts';
 import type { Arena } from '../arena.ts';
 import { abilityOfType } from '../abilities/index.ts';
-import { isBoost } from '../abilities/buff.ts';
 import { angleOf, degrees, FULL_TURN, toRadians } from '../angles.ts';
 import { clamp01, rampUp, wave, approach, drain } from '../curves.ts';
 import { speedOf } from '../motion.ts';
@@ -30,13 +29,14 @@ type BlinkEvent = Extract<SimEvent, { type: 'blink' }>;
 export type AuraModel = ShipModel & { halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> };
 
 export type BuffLook = 'ram' | 'burn' | 'holo' | 'halt';
-/** What to draw for a buff: one look, or two for a boost that makes shots miss as well. */
-export const buffLooks = (ab: BuffAbility): BuffLook[] =>
-  ab.ramDamage ? ['ram'] : ab.evadeChance ? (isBoost(ab) ? ['holo', 'burn'] : ['holo']) : ab.zeroVelocity ? ['halt'] : (ab.thrustMultiplier ?? 1) > 1 || (ab.maxSpeedMultiplier ?? 1) > 1 ? ['burn'] : [];
+export const buffLook = (ab: BuffAbility): BuffLook | null =>
+  ab.ramDamage ? 'ram' : ab.evadeChance ? 'holo' : ab.zeroVelocity ? 'halt' : (ab.thrustMultiplier ?? 1) > 1 || (ab.maxSpeedMultiplier ?? 1) > 1 ? 'burn' : null;
 export const spoolLook = (ab: TeleportAbility): 'fold' | 'jump' => (ab.destination === 'behindEnemy' ? 'fold' : 'jump');
 
 /** How strong a shield's bubble is round a cloaked ship, next to an uncloaked one. */
 const CLOAKED_SHIELD = 0.15;
+/** How strongly the bubble round the flagship flares when it is hit, next to another ship's: it is so big, and hit so often, that it would be a white disc. */
+const HUGE_SHIELD_FLARE = 0.2;
 
 // ---------------------------------------------------------------- shaders
 
@@ -317,7 +317,7 @@ export class AbilityFx {
       }
       if (e.type === 'deflect') {
         const layer = this.auras.get(e.id)?.layers.get('shield');
-        if (layer?.obj.visible) layer.mats[0].uniforms.uHit.value = 1;
+        if (layer?.obj.visible) layer.mats[0].uniforms.uHit.value = world.ships.some((s) => s.id === e.id && s.flagship) ? HUGE_SHIELD_FLARE : 1;
       }
     }
   }
@@ -496,12 +496,12 @@ export class AbilityFx {
     while (h.length && h[0].t < t - 6) h.shift();
 
     const alive = e.alive;
-    const looks = alive && e.buff ? buffLooks(e.buff.ab) : [];
+    const look = alive && e.buff ? buffLook(e.buff.ab) : null;
     const color = e.buff?.ab.color ?? '#ffffff';
     const speed = Math.hypot(e.vx, e.vy);
 
     // Ramming prow.
-    const ram = this.lit(aura, 'ram', looks.includes('ram'), dt, 14, () => {
+    const ram = this.lit(aura, 'ram', look === 'ram', dt, 14, () => {
       const m = plane(RAM, color);
       m.position.set(1.05, 0, 0.6);
       m.scale.set(1.0, 1.35, 1);
@@ -513,14 +513,14 @@ export class AbilityFx {
       mat.uniforms.uTime.value = t;
       mat.uniforms.uColor.value.copy(hot(color, 1.2));
       mat.uniforms.uAlpha.value = ram.level * (0.7 + 0.3 * rampUp(speed, 300));
-      if (looks.includes('ram')) for (let n = aura.specks.ram.due(RAM_RATE, dt); n > 0; n--) {
+      if (look === 'ram') for (let n = aura.specks.ram.due(RAM_RATE, dt); n > 0; n--) {
         const r = model.root.scale.x, c = Math.cos(e.angle), sn = Math.sin(e.angle), side = Math.random() < 0.5 ? 1 : -1;
         this.spawn(e.x + (c * 1.0 - sn * 0.8 * side) * r, e.y + (sn * 1.0 + c * 0.8 * side) * r, 1, color, 40, 0.35, e.vx - c * 120 - sn * side * 60, e.vy - sn * 120 + c * side * 60);
       }
     }
 
     // Afterburner: longer flames with shock diamonds in them.
-    const burn = this.lit(aura, 'burn', looks.includes('burn'), dt, 12, () => {
+    const burn = this.lit(aura, 'burn', look === 'burn', dt, 12, () => {
       const g = new THREE.Group();
       const mats: FxMaterial[] = [];
       for (const f of model.flames) {
@@ -542,7 +542,7 @@ export class AbilityFx {
     }
 
     // Holo-field: flickering holographic copies drifting about the real ship.
-    const holo = this.lit(aura, 'holo', looks.includes('holo'), dt, 12, () => {
+    const holo = this.lit(aura, 'holo', look === 'holo', dt, 12, () => {
       const g = new THREE.Group();
       const mats: FxMaterial[] = [];
       for (let i = 0; i < 3; i++) {
@@ -569,7 +569,7 @@ export class AbilityFx {
     }
 
     // Gravitic halt: a bubble with clamps, ripples falling inward.
-    const halt = this.lit(aura, 'halt', looks.includes('halt'), dt, 12, () => {
+    const halt = this.lit(aura, 'halt', look === 'halt', dt, 12, () => {
       const m = plane(HALT, color);
       m.position.z = 1;
       m.scale.setScalar(1.75);
@@ -715,7 +715,7 @@ export class AbilityFx {
       mat.uniforms.uAlpha.value = aura.shell.look === 'dissolve' ? 1 : 1 - k;
       for (const m of aura.shell.meshes) m.visible = k < 1;
     }
-    return looks.length > 0;
+    return look !== null;
   }
 
   update(dt: number): void {

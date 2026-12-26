@@ -355,11 +355,11 @@ test('no gate opens on a platform', () => {
   assert.deepEqual(close, []);
 });
 
-test('battles for the Dominion\'s planets have platforms on its side, and others have none', () => {
+test('battles for the Dominion\'s worlds that weaken the flagship have platforms on its side, and others have none', () => {
   let planets = 0;
   for (const kind of campaign.places) kind.options.forEach((o, option) => {
     if (!o.guards) return;
-    const c = Campaign.start(campaign, ships, 3, upgrades), at = c.state.places.findIndex((p) => p.kind === kind.id);
+    const c = Campaign.start({ ...campaign, map: { ...campaign.map, worlds: 9 } }, ships, 3, upgrades), at = c.state.places.findIndex((p) => p.kind === kind.id);
     if (at < 0) return;
     const { row, col } = c.state.places[at];
     Object.assign(c.state, { ark: { row, col } });
@@ -378,5 +378,5 @@ test('battles for the Dominion\'s planets have platforms on its side, and others
     c.state.places[at].guards[option] = [];
     assert.equal(hexInfo(c, c.state.ark, () => undefined).facts?.some(([name]) => name === 'Defenses'), false, 'nobody is left who fires them');
   });
-  assert.equal(planets, 3);
+  assert.equal(planets, 5);
 });

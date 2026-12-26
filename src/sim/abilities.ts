@@ -1,7 +1,7 @@
 // Using abilities: what pressing, holding and releasing a key does for each
 // ability type. What the abilities are and their settings: src/abilities/.
 
-import { degrees, fromDegrees, HALF_TURN, normAngle, radians, toRadians, turned, type Radians } from '../angles.ts';
+import { degrees, HALF_TURN, normAngle, radians, toRadians, turned, type Radians } from '../angles.ts';
 import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
@@ -13,6 +13,7 @@ import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
 import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
+import { hullId } from './flagship.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Ability, AreaAbility, BeamAbility, BlinkAbility, ChannelAbility, Color, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
@@ -237,12 +238,9 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
       else {
         const off = swing(s, ab);
         if (!ab.autoAim) fireBeam(world, s, ab, turned(s.angle, off), { mult });
-        // Beams for every shot leave alone what one before them has hit: they pass the shots and a ship that dodged, and a ship in the way is hurt only once.
+        // Beams for every shot leave alone what one before them has hit: they pass a ship that dodged, and one in the way is hurt only once.
         const hitSet = new Set<number>(), dodged = new Set<number>();
-        for (const aim of aims) {
-          const before = new Set(hitSet);
-          fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), off), { hitSet, dodged, mult, stops: (p) => !before.has(p.id) });
-        }
+        for (const aim of aims) fireBeam(world, s, ab, turned(world.arena.bearing(s, aim), off), { hitSet, dodged, mult });
       }
       break;
     case 'shield':
@@ -510,10 +508,10 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
  */
 function dive(world: World, s: Ship, ab: BlinkAbility, path: Ray, distance: number): void {
   const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => isLoose(p) && p.owner.side !== s.side)];
-  for (const t of pool) {
-    if (!t.alive) continue;
-    const entry = path.entry(t, t.r + s.r * 0.7, distance);
-    if (entry === null) continue;
+  const met = pool.flatMap((t) => { const entry = t.alive ? path.entry(t, t.r + s.r * 0.7, distance) : null; return entry === null ? [] : [{ t, entry }]; });
+  for (const { t, entry } of met) {
+    // (Of a flagship, what it comes to first.)
+    if (met.some((o) => o.t !== t && hullId(o.t) === hullId(t) && (o.entry < entry || (o.entry === entry && o.t.id < t.id)))) continue;
     const { x: hx, y: hy } = path.pointAt(entry);
     afterTurns(world, () => {
       if (t.kind === 'projectile') shootDown(world, t, hx, hy);
@@ -577,9 +575,6 @@ export function rewind(world: World, s: Ship, ab: RewindAbility): void {
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
 }
 
-/** Degrees between the courses of decoys launched together, or fewer where that many don't fit in a circle. */
-const DECOY_FAN = 60;
-
 /** How many drones a launch sends out: the usual number, or as many as there is still room for. */
 function launchSize(world: World, s: Ship, ab: SummonAbility): number {
   const count = ab.count ?? 1;
@@ -603,10 +598,9 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
     };
     if (ab.crewFromShip) s.crew -= ab.droneCrew;
     if (ab.drone === 'decoy') {
-      // A decoy looks just like the ship and flies off ahead of it. Several fan out, or they would look like one.
-      const ahead = size > 1 ? turned(s.angle, fromDegrees((i - (size - 1) / 2) * Math.min(DECOY_FAN, 360 / size))) : s.angle;
-      Object.assign(d, { x: s.x, y: s.y, angle: ahead, r: s.r, mass: s.mass,
-        vx: s.vx + cos(ahead) * ab.speed, vy: s.vy + sin(ahead) * ab.speed });
+      // A decoy looks just like the ship and flies off ahead of it.
+      Object.assign(d, { x: s.x, y: s.y, angle: s.angle, r: s.r, mass: s.mass,
+        vx: s.vx + cos(s.angle) * ab.speed, vy: s.vy + sin(s.angle) * ab.speed });
     }
     world.add(world.drones, d);
   }

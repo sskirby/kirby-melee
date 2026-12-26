@@ -412,6 +412,10 @@ campaign has a new map. It is saved in the browser after every step, and goes on
   and you can build the part from then on, or beat the guards and have one fitted for free.
 - **Rare places** are different in every galaxy, which has only some of them. A **listening post** is won in a duel, your first ship against theirs: it uncovers all that lies around it, and while you hold it you hear
   every ship of the Dominion that goes about. A **refugee fleet** has many people for your crews, but the ark waits for them for three turns. A **beast's nest** has a Hive Kraken with twice its usual crew, and you pick what you fight it for.
+- **The smugglers' market** is in some galaxies, always open, and trading there takes none of your turn. It has one deal a turn, better or worse. You can always swap metal for crew, crew for metal, and a blueprint of yours
+  for one on the table. The shop sells one each of a few goods for metal, such as blueprints and rare parts, and has new ones every five turns.
+- **A rival captain** is in some galaxies: an ace with a ship of their own, who isn't the Dominion's. Do one of three things, once. Talk, and they mark three places on your map. Trade a ship of yours for theirs, captain and all.
+  Or fight a duel, your first ship against theirs, without the ark's help: the loser joins the winner.
 - **Aces** are ships that have been in three battles you won. They get a name of their own, and you pick one of three perks for them. It is lost with the ship.
 - **Quests** come from calls for help on the map. Go there to hear what it is about, and take it on if you like: a hex to reach, a duel, a ship to lend, a choice at the end.
   You can have two at a time, and each has to be done within a few turns. Its hex is marked **!** on the map.

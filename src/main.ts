@@ -36,10 +36,11 @@ import { MatchFlow, isBuild, percent, shipToBuild, type HeldAction, type Overlay
 import { COOP_SIDES, type CoopRun } from './coop.ts';
 import type { GauntletRun } from './gauntlet.ts';
 import { isAgainstComputer } from './modes.ts';
-import { actionsAt, END_TURN, hasWorkLeft, mayEndTurn } from './campaign-words.ts';
+import { actionsAt, END_TURN, hasWorkLeft, mayEndTurn, type MapAction } from './campaign-words.ts';
 import { sameHex, type Hex } from './hex.ts';
 import { Portraits } from './portraits.ts';
-import type { Campaign } from './campaign.ts';
+import type { Campaign, FleetShip } from './campaign.ts';
+import { tradeShip } from './rival.ts';
 import { rampUp } from './curves.ts';
 import type { Spot } from './framing.ts';
 import { clamp, clock, notDownloaded } from './util.ts';
@@ -124,7 +125,9 @@ export class Game extends MatchFlow {
   /** The hex the player looks at on the campaign's map. Null: the ark's. */
   mapCursor: Hex | null = null;
   /** The list in the map's panel: the ships that can be built, what makes the ark better, or the perks of a new ace. */
-  list: 'ships' | 'ark' | 'ace' | null = null;
+  list: 'ships' | 'ark' | 'ace' | 'market' | 'rival' | null = null;
+  /** The blueprint (ship id) that the player wants from the market's table, while they pick one to give. */
+  wanted: string | null = null;
   /** The player is picking a way to send a probe. */
   probing = false;
   /** What a blueprint has just got, for a screen reader. */
@@ -745,6 +748,7 @@ export class Game extends MatchFlow {
   }
 
   showList(list: typeof this.list): void {
+    this.wanted = null;
     this.list = list;
     this.render();
   }
@@ -777,9 +781,27 @@ export class Game extends MatchFlow {
     this.onMap((c) => { c.choosePerk(perk); this.improvedNow = `${ship.name} has ${one.name} now.`; this.list = c.newAce ? 'ace' : null; });
   }
 
+  /** Pick a blueprint on the market's table (ship id), to choose which of the ark's goes for it, or none (null). */
+  wantPlans(id: string | null): void {
+    this.wanted = id;
+    this.render();
+  }
+
+  /** Give the captain that the ark has met this ship of the fleet for theirs. */
+  tradeShip(ship: FleetShip): void {
+    this.onMap((c) => { this.list = null; return tradeShip(c, ship); });
+  }
+
+  /** Do what a button of the map does. */
+  doOnMap(a: MapAction): void {
+    if (a.opens) this.showList(a.opens); // (which leaves what the map says as it is)
+    else this.onMap(a.run);
+  }
+
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {
     const at = this.campaign?.state.ark;
     this.improvedNow = '';
+    this.wanted = null;
     this.probing = false;
     this.hold = null; // what it was held for may be different now
     super.onMap(what, crewFlies);
@@ -805,7 +827,7 @@ export class Game extends MatchFlow {
     }
     const to = { row: clamp(row, 0, height - 1), col: clamp(col, 0, width - 1) };
     if (!sameHex(to, this.cursor)) this.pointAt(to);
-    else if (!listed && act) { const [first] = actionsAt(campaign, this.cursor, this.probing); if (first) this.onMap(first.run); }
+    else if (!listed && act) { const [first] = actionsAt(campaign, this.cursor, this.probing); if (first) this.doOnMap(first); }
     else if (end && this.mayDo('endTurn')) this.hold = { action: 'endTurn', by: 'Enter', seconds: 0 };
     else if (!listed && !this.probing && end && mayEndTurn(campaign)) this.onMap(END_TURN.run);
   }

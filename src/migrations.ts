@@ -383,6 +383,29 @@ export const MIGRATIONS: Migration[] = [
     note: 'some maps of the campaign have a listening post, a refugee fleet or a beast\'s nest',
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...RARE_PLACES.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
   },
+  {
+    note: 'the campaign has a quest to hatch an egg, with Krakens after it',
+    run: (m) => {
+      m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'kraken') ? places : [...places, KRAKEN]));
+      m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'egg') ? list : [...list, EGG]));
+    },
+  },
+  {
+    note: 'some maps of the campaign have a smugglers\' market',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'market') ? places : [...places, MARKET])),
+  },
+  {
+    note: 'the campaign has shipyard, shield and rebel worlds, which change the battle against the flagship',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...FLAGSHIP_WORLDS.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
+  },
+  {
+    note: 'some maps of the campaign have a rival captain',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'rival') ? places : [...places, RIVAL])),
+  },
+  {
+    note: 'the campaign has a quest that gives battles odd rules',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'improbable-cargo') ? list : [...list, IMPROBABLE_CARGO])),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -521,6 +544,50 @@ const SHOWER_SEASON: Json = {
   failed: 'Nobody answers from the shower any more.',
 };
 
+/** The rival captain, as they first came. */
+const RIVAL: Json = {
+  id: 'rival', look: 'rival', names: ['Magpie', 'Two Suns', 'Old Vinegar'], count: 1, where: [0.2, 0.8], alarm: 0, rare: true,
+  fromAfar: 'One ship, engines cold and lamps on. It isn\'t the Dominion\'s, and somebody aboard is looking at you too.',
+  description: '"Another fool out here!" This captain has time for one thing, and then flies on.',
+  options: [
+    { name: 'Talk', tells: 3 },
+    { name: 'Trade ships', trades: true },
+    { name: 'Duel', guards: { ships: [1, 1], score: [18, 22], from: ['starwing_brawler', 'variable_kestrel', 'nova_ascendant', 'kharr_raptor', 'torch_corvette', 'paradox_box', 'scrap_krusha'], multiply: { crew: 0.75 }, skill: 'normal', hazards: 'low', duel: true, joins: true } },
+  ],
+};
+
+/** The smugglers' market, as it first came. */
+const MARKET: Json = {
+  id: 'market', look: 'market', names: ['The Back Room', 'No Questions'], count: 1, where: [0.15, 0.7], fromAfar: 'Old freighters tied together, under lamps of every color. Somebody waves you in.', description: 'Smugglers, and they are always open. Trading takes none of the ark\'s time, and nobody asks where you got it.', alarm: 0, rare: true,
+  options: [{
+    name: 'Trade',
+    market: {
+      swaps: [{ takes: { metal: 15 }, gives: { crew: 10 } }, { takes: { crew: 15 }, gives: { metal: 10 } }],
+      table: 2,
+      shop: {
+        stock: 4, every: 5,
+        goods: [
+          { takes: { metal: 35 }, gives: { blueprint: true } },
+          { takes: { metal: 35 }, gives: { blueprint: true } },
+          { takes: { metal: 60 }, gives: { refit: true } },
+          { takes: { metal: 25 }, gives: { crew: 20 } },
+          { takes: { metal: 10 }, gives: { probes: 1 } },
+        ],
+      },
+      deals: [
+        { takes: { metal: 20, crew: 15 }, gives: { blueprint: true } },
+        { takes: { crew: 45 }, gives: { blueprint: true } },
+        { takes: { metal: 40, crew: 10 }, gives: { refit: true } },
+        { takes: { metal: 10 }, gives: { crew: 15 } },
+        { takes: { metal: 30 }, gives: { crew: 15 } },
+        { takes: { crew: 20 }, gives: { metal: 25 } },
+        { takes: { crew: 30 }, gives: { metal: 15 } },
+        { takes: { metal: 5 }, gives: { probes: 1 } },
+      ],
+    },
+  }],
+};
+
 /** The campaign's first rare places, as they first came. */
 const RARE_PLACES: Json[] = [
   {
@@ -544,6 +611,36 @@ const RARE_PLACES: Json[] = [
     ],
   },
 ];
+
+/** The other worlds that weaken the campaign's flagship, as they first came. */
+const FLAGSHIP_WORLDS: Json[] = [
+  { id: 'shipyard-world', look: 'planet', planet: 'terran', names: ['Forge', 'Drydock', 'Anvil'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'A shipyard world of the Dominion. Free it, and two of the flagship\'s escorts never leave their docks.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { fewerEscorts: 2 } },
+  { id: 'shield-world', look: 'planet', planet: 'ice', names: ['Aegis', 'Glasswall', 'Palisade'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'The flagship\'s shield is made here. Free this world, and once the shield is down it stays down.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { noShield: true } },
+  { id: 'rebel-world', look: 'planet', planet: 'water', names: ['Ember', 'Defiance', 'Last Stand'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'This world never gave in. Free it, and three rebel ships fight on your side against the flagship.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { rebels: { score: [14, 22], skill: 'normal', crew: 0.5 } } },
+];
+
+/** The quest with the egg as it first came, and those who are after it. */
+const EGG: Json = {
+  id: 'egg', name: 'The egg', ship: 'hive_kraken', turns: 5, chased: { by: 'kraken', every: 2 },
+  text: '"We found this egg in our hold. It hums. They say it only hatches in a black hole, and that every Kraken around can smell it. Please, take it."',
+  steps: [{ text: 'Take the egg into a black hole. Every Kraken on the way wants it back.', go: { terrain: 'black-hole', distance: [3, 8] } }],
+  gives: { ship: true },
+  failed: 'The egg is lost.',
+};
+const KRAKEN: Json = {
+  id: 'kraken', look: 'patrol', names: ['Old Kraken', 'Hungry Kraken', 'Angry Kraken'], count: 0, where: [0, 1],
+  fromAfar: 'A Hive Kraken. It smells the egg, wherever the ark hides.', description: 'A Hive Kraken. It smells the egg, wherever the ark hides.',
+  options: [{ name: 'Fight it off', guards: { from: ['hive_kraken'], ships: [1, 1], score: [0, 99], skill: 'normal', hazards: 'low' } }],
+  alarm: 0, moves: 2,
+};
+
+const IMPROBABLE_CARGO: Json = {
+  id: 'improbable-cargo', name: 'Improbable cargo', ship: 'golden_improbability', turns: 3, hunted: true, odd: true,
+  text: '"It\'s the heart of a {ship}, and it\'s leaking. Keep it aboard until it settles down. Odd things may happen. The Dominion will come for it, too."',
+  steps: [{ text: 'Keep the cargo aboard for 3 turns. Every battle has an odd rule until then, and every patrol is after the ark.', hold: 3 }],
+  gives: { blueprint: true },
+  failed: 'The cargo has turned into a bowl of flowers.',
+};
 
 /** The keys both players had until they could pick them. */
 const KEYS_BEFORE: readonly PlayerKeys[] = [

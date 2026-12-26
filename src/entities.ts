@@ -3,9 +3,10 @@
 // (src/netstate.ts), and the renderer keeps its meshes keyed by `id`.
 
 import type { Radians } from './angles.ts';
+import type { PartName } from './sim/flagship.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig, MineConfig,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -15,7 +16,7 @@ export interface Moving extends Point { vx: number; vy: number }
 /** A round body that collides. */
 export interface Body extends Moving {
   id: number;
-  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport';
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport' | 'mine' | 'part';
   r: number;
   mass: number;
   alive: boolean;
@@ -58,6 +59,19 @@ export interface Platform extends Body {
   rest: number;
 }
 
+/** A mine of a field that circles the central body (src/sim/mines.ts). Its `side` is nobody's, and its `mass` 0: nothing moves it. */
+export interface Mine extends Body {
+  kind: 'mine';
+  side: number;
+  spec: MineConfig;
+  /** Where on its way round it is, and how far from the middle of the central body. */
+  orbit: Radians;
+  out: number;
+  hp: number;
+  /** Seconds until it blows up, once it is set off. 0 until then. */
+  fuse: number;
+}
+
 /** An unarmed ship of a convoy, which nobody flies (src/sim/convoy.ts). Its `mass` is 0: nothing moves it off its way. */
 export interface Transport extends Body {
   kind: 'transport';
@@ -88,6 +102,28 @@ export interface Convoy extends Point {
   t: number;
 }
 
+/** What a part of the flagship does. */
+export type PartKind = 'nose' | 'battery' | 'hangar' | 'engines';
+
+/** A part of the flagship that can be shot off (src/sim/flagship.ts). It goes where its flagship does, so its `mass` is 0. */
+export interface Part extends Body {
+  kind: 'part';
+  name: PartName;
+  side: number;
+  owner: Ship;
+  /** Which way its gun points, if it has one. */
+  angle: Radians;
+  hp: number;
+  maxHp: number;
+  /** Seconds until the nose gun fires, while it aims. 0 while it doesn't. */
+  aim: number;
+  /** Seconds until its gun may fire (or aim) again. */
+  rest: number;
+}
+
+/** How far a flagship's fight has got (src/sim/flagship.ts): its phase, the parts it has lost, and the seconds until its hangar launches again and until running into it hurts again. */
+export interface FlagshipState { phase: 1 | 2 | 3; lost: PartName[]; launch: number; ram: number }
+
 /** Damage over time (corrosion) eating a ship's hull. */
 export interface Dot { damage: number; left: number; interval: number; next: number; color: Color }
 
@@ -102,6 +138,8 @@ export interface Ship extends Body {
   cfg: FittedShip;
   /** For a ship with gear (src/sim/gear.ts): seconds until it can lay its next mine and its next bit of fire, and how many volleys its swinging gun has fired. */
   gear?: { mine: number; fire: number; shots: number };
+  /** For the Dominion's flagship. */
+  flagship?: FlagshipState;
   angle: Radians;
   crew: number;
   crewMax: number;
@@ -168,8 +206,11 @@ export interface Ship extends Body {
   crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
   /** Seconds since it was lost. */
   lostFor: number;
-  /** A seat that nobody has flown from yet, kept for a ship that is called in early (src/ark-help.ts), until that is there. */
-  onCall?: 'free' | 'called';
+  /**
+   * A seat that nobody has flown from yet: 'free' for a ship that is called in early (src/ark-help.ts), 'waits' for one that
+   * joins in later by itself (WorldOptions.joins), and 'called' from then until that is there.
+   */
+  onCall?: 'free' | 'called' | 'waits';
   /** It is gone, but was not destroyed: it flew off (src/sim/hold-out.ts). */
   left?: boolean;
   thrusting: boolean;
@@ -272,7 +313,7 @@ export interface Turns {
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
   /** What has been shot down, broken or blown up in these turns: a chain reaction (explode.chain) sets it off too, whichever came first. */
-  wrecks: Set<Asteroid | Projectile | Drone | Ship | Platform | Transport>;
+  wrecks: Set<Asteroid | Projectile | Drone | Ship | Platform | Transport | Part>;
   /** The bombs with `chain` that have gone off in these turns. */
   chains: ChainReaction[];
 }
@@ -394,10 +435,12 @@ export interface Gate {
   r: number;
   /** Seconds until the ship comes through: below 0, since it did. */
   t: number;
+  /** How long it is open before that, if not as long as the rules say (match.gate). */
+  open?: number;
 }
 
 /** What an enemy weapon can hurt. */
-export type Target = Ship | Drone | Platform | Transport;
+export type Target = Ship | Drone | Platform | Transport | Mine | Part;
 export type Entity = Ship | Drone | Projectile | Asteroid;
 
 // ---------------------------------------------------------------- events

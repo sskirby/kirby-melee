@@ -8,8 +8,9 @@ import { factOf, guardsOf, optionText, outcomeText, placesWithFact } from '../sr
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { CampaignOption, Config } from '../src/types.ts';
+import { oddityOf } from '../src/quests.ts';
 import type { NetLink } from '../src/net.ts';
-import type { Campaign, Place } from '../src/campaign.ts';
+import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
 const KEPT = 'kirbyMelee.campaign';
 
@@ -455,7 +456,7 @@ test('the panel tells what is known of a hex, and no more', async () => {
 test('what a place gives is not told until the ark has been there, on the map or in the panel', async () => {
   const { p, c } = await campaign(), told = /\d+ (metal|crew|blueprint)|fifth|Then every turn/;
   c.state.seen.push(...hexesOf(c.rules.map).keys());
-  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length), 'a click over the others is one on the hex behind');
+  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length && x.kind !== 'rival' /* who is no danger */), 'a click over the others is one on the hex behind');
   for (const place of c.state.places) {
     p.game.pointAt(place);
     assert.ok(p.text('hex-info').startsWith(place.name));
@@ -666,6 +667,76 @@ test('a quest from the call to its end: the panel says what to do next, where, a
   assert.ok(!p.html('id="campaign"').includes('id="quests"'));
 });
 
+test('the news names a Kraken that comes for the egg, and the panel says where it is headed', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  c.state.places = [call];
+  Object.assign(c.state, { alarm: 0, noticed: [] });
+  c.state.terrain = [{ kind: 'black-hole', hexes: [{ row: call.row, col: call.col > 6 ? call.col - 5 : call.col + 5 }] }];
+  call.quest = { id: 'egg', ship: 'hive_kraken' };
+  p.game.render();
+  p.press('Space');
+  const [kraken] = c.state.places;
+  assert.equal(p.text('map-news'), `The egg: taken on. The ${kraken.name} is after the ark!`);
+  p.game.pointAt(kraken);
+  assert.match(p.text('hex-info'), new RegExp(`^${kraken.name}.*Headed for ?the ark, 2 turns away`));
+  // The ark goes for it: seen, that needs no words.
+  Object.assign(kraken, { row: c.state.ark.row, col: c.state.ark.col + 1 });
+  const at = { row: kraken.row, col: kraken.col }, away = structuredClone(c.state);
+  assert.equal(c.move(at), true);
+  // Unseen, or as it comes to the ark, it has its name in the news.
+  Object.assign(c.state, structuredClone(away), { seen: [] });
+  assert.match(outcomeText(c.move(at) as Outcome, (id) => p.game.shipById(id), c.rules.quests.list), new RegExp(`The ${kraken.name} is in the ark's way!`));
+  Object.assign(c.state, away);
+  p.game.onMap((x) => x.endTurn());
+  assert.equal(p.text('map-news'), `The ${kraken.name} has caught the ark!`);
+  // The battle calls it that too.
+  const [name] = [kraken.name];
+  p.press('Space');
+  const world = p.game.world!;
+  assert.deepEqual(world.ships.map((_, i) => p.game.playerName(i)), ['You', 'Wing 2', 'Wing 3', name]);
+  lose(p, 3);
+  assert.match(p.text('over'), new RegExp(`Your fleet.*The ${name}`));
+  assert.doesNotMatch(p.text('over'), /Dominion/);
+  p.tick(60);
+  p.press('Enter');
+  // Later ones are told as the turn begins.
+  Object.assign(c.state, structuredClone(away), { places: [], turn: away.turn + 1 });
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('map-news'), /^The \w+ Kraken is after the ark!$/);
+});
+
+test('the odd rule of the next battle stands with the quest that brings it', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  call.quest = { id: 'improbable-cargo', ship: 'golden_improbability' };
+  p.game.render();
+  p.press('Space');
+  assert.match(p.text('quests'), new RegExp(`3 turns left ?Keep the cargo aboard.*Next battle: ${oddityOf(c)!.name}\\.`));
+  assert.match(p.text('hex-info'), /^Empty space/, 'there is nothing to do for it anywhere');
+  // Other quests say nothing of the rule.
+  const [cargo] = c.state.quests!, patrol = c.state.places.find((x) => c.kindOf(x).id === 'patrol')!;
+  c.state.quests!.push({ id: 'smugglers-run', step: 0, at: { row: 0, col: 0 }, until: 9 });
+  p.game.render();
+  assert.equal(p.text('quests').match(/Next battle/g)!.length, 1);
+  // The last turn is no reason to hurry.
+  cargo.held = c.state.turn + 1;
+  c.state.quests = [cargo];
+  p.game.render();
+  assert.match(p.text('quests'), /1 turn left/);
+  assert.ok(!p.html('id="quests"').includes('text-error'));
+  // Whoever is caught reads the rule before the fight.
+  const { row, col } = c.state.ark, rule = oddityOf(c)!;
+  c.state.places = [{ ...patrol, row, col: col + 1, goal: { row, col } }];
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('hex-info'), new RegExp(`^Caught!.*Odd rule ?${rule.name}\\. ${rule.text}`));
+  assert.ok(p.text('announcer').includes(`Odd rule: ${rule.name}.`), 'for screen readers too');
+  // The same for who runs into somebody unseen.
+  c.settle([c.state.fleet.map((s) => s.crew), [1]]);
+  Object.assign(c.state, { quests: [{ ...cargo, step: 0, held: c.state.turn + 2 }], seen: [], noticed: [], moved: 0, acted: false, ark: { row, col }, places: [{ ...patrol, row, col: col + 1 }] });
+  p.game.onMap((x) => x.move({ row, col: col + 1 }));
+  assert.ok(c.state.battle && !c.caughtBy);
+  assert.match(p.text('hex-info'), new RegExp(`^Patrol.*Odd rule ?${oddityOf(c)!.name}`));
+});
+
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {
   const { p, c } = await campaign(), call = arkAt(p, c, 'call'), planet = c.state.places.find((x) => c.kindOf(x).look === 'planet')!;
   call.quest = { id: 'trojan-freighter', target: { row: planet.row, col: planet.col } };
@@ -833,6 +904,7 @@ test('a battle that is left half way waits on the map', async () => {
 test('the flagship beaten wins the campaign, and the next one is new', async () => {
   const { p, c } = await campaign();
   c.state.ark = { ...c.state.flagship };
+  c.state.escorts.length = 2; // (all in the fight from the start)
   p.game.render();
   assert.match(p.buttons('map-panel')[0], /^Attack the flagship/);
   p.press('Space');
@@ -1187,7 +1259,7 @@ test('a new ace: its perks are shown after the battle, one is picked, and its ca
 
 test('nothing is said of rare parts where none can be found, and the list of ships to build is read out', async () => {
   const { p, c } = await campaign();
-  c.state.places = c.state.places.filter((x) => c.kindOf(x).look !== 'shipyard');
+  c.state.places = c.state.places.filter((x) => !['shipyard', 'market'].includes(c.kindOf(x).look));
   p.game.showList('ark');
   assert.doesNotMatch(p.text('map-panel'), /Rare parts/);
   p.game.showList('ships');
@@ -1293,4 +1365,31 @@ test('what an option at a place says about slowing the ark, uncovering the map a
   c.uncover(place);
   p.game.pointAt(place);
   assert.doesNotMatch(p.text('hex-info'), /duel|Its crew|Defenses/);
+});
+
+test('rebels join the last battle under names and colours of their own, and those that are lost are struck out and gone for good', async () => {
+  const { p, c } = await campaign(), { game } = p;
+  const kind = c.rules.places.find((k) => k.lastBattle?.rebels)!;
+  c.state.places.push({ row: 0, col: 0, kind: kind.id, name: 'Ember', held: true, visited: true, guards: [[]] });
+  c.state.ark = { ...c.state.flagship };
+  c.state.escorts.length = 2; // (all in the fight from the start)
+  const [first, ...others] = c.rebels, name = game.shipById(first)!.name;
+  game.onMap((x) => x.attackFlagship(), false);
+  game.startsIn = 0;
+  const world = game.world!, seat = world.joins!.indexOf(1);
+  assert.doesNotMatch(p.text('hud'), /Rebel/);
+  for (const s of world.ships) s.invuln = 99;
+  p.tickUntil(() => world.ships[seat].alive, 300);
+  p.tick(2);
+  assert.match(p.text('hud'), new RegExp(`Rebel 1 ${name}`));
+  assert.deepEqual(world.joins!.flatMap((phase, i) => (phase ? [game.colors[i]] : [])), game.world!.game.render.rebelColors);
+  p.game.world!.ships.forEach((s, i) => { if (i === seat) Object.assign(s, { shield: 0, invuln: 0, arriving: 0 }); });
+  world.damageShip(world.ships[seat], 999);
+  Object.assign(world.ships[seat + 1], { alive: true, onCall: undefined }); // (as if the second had come)
+  lose(p, 3, 4, 5);
+  const [side] = p.all('class="fleets').join().split('The Dominion');
+  assert.match(side, new RegExp(`class="[^"]*lost[^"]*"[^>]*>${name} \\(<!-- -->Rebel 1|class="[^"]*lost[^"]*"[^>]*>${name} \\(Rebel 1`));
+  assert.match(side, new RegExp(`class="cursor-help"[^>]*>${game.shipById(others[0])!.name} \\((<!-- -->)?Rebel 2`), 'not one that lives');
+  assert.doesNotMatch(side, /Rebel 3/);
+  assert.deepEqual(c.state.rebels, others);
 });
