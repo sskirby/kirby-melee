@@ -41,6 +41,10 @@ test('a battle of the campaign to hold out in is said not to go with a convoy', 
   assert.match(await harmless({ 'config/campaign.json': { places } }), /guards\.holdOut does nothing with a convoy/);
 });
 
+test('a ship whose limpets are not said to do anything is reported', async () => {
+  assert.match(await harmless({ 'config/ships/bastion_carrier.json': { secondary: { drone: 'limpet' } } }), /bastion_carrier\.json: secondary\.limpet is missing/);
+});
+
 test('the shipped config passes its own checks', async () => {
   assert.equal(await harmless({}), '');
 });

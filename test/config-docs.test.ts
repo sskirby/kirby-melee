@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { byId } from './arena.ts';
 import { readFile } from 'node:fs/promises';
 import { fieldHelp, configReference } from '../src/config-docs.ts';
 import { abilityField, cardRows, energyPrice, ABILITY_TYPES } from '../src/abilities/index.ts';
@@ -154,6 +155,11 @@ test('an ability\'s energy cost is written short for the HUD', () => {
   assert.equal(price('Tractor Beam', { drainPerSecond: 0.1 + 0.2 }), '0.3/s');
   const lance = all.find((ab) => ab.type === 'beam' && ab.scalesWithEnergy)!;
   assert.equal(energyPrice(lance), `${lance.energyCost}+`, 'takes the whole battery');
+});
+
+test('a card shows the damage of a drone only if it does any', () => {
+  const damages = (id: string) => [byId(id).primary, byId(id).secondary].some((ab) => ab?.type === 'summon' && cardRows(ab).some(([label]) => label === 'Damage'));
+  assert.deepEqual(['bastion_carrier', 'mire_leech', 'ravager_hulk', 'shard_lattice', 'red_marlin'].map(damages), [true, false, false, false, false]);
 });
 
 test('a card shows the damage of a shot that explodes as its blast, not the damage it never does', () => {

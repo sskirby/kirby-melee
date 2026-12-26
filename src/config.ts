@@ -228,6 +228,10 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     if (u.multiply || Object.keys(u.fit ?? {}).length) return;
     problems.push({ where: `config/gauntlet.json: upgrades[${i}]`, message: `("${u.name.slice(0, 40)}") does nothing, so it is never offered: it needs multiply or fit`, harmless: true });
   });
+  for (const { id, ...ship } of ships) for (const slot of SLOTS) {
+    const ab = ship[slot];
+    if (ab?.type === 'summon' && ab.drone === 'limpet' && !ab.limpet) problems.push({ where: `config/ships/${id}.json: ${slot}.limpet`, message: 'is missing, so its limpets do nothing: it says how much each slows a ship, and how many one can carry', harmless: true });
+  }
   const kinds = campaign.places.map((p) => p.id);
   problems.push(...kinds.flatMap((id, i): Problem[] => (kinds.indexOf(id) < i
     ? [{ where: `config/campaign.json: places[${i}].id`, message: `is the same as places[${kinds.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));

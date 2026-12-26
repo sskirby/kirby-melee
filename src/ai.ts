@@ -8,7 +8,7 @@
 import { clamp, type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
-import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
+import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, SummonAbility, TeleportAbility } from './types.ts';
 import type { FlagshipState, Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
 import { goesAllRound, proximityOf } from './abilities/projectile.ts';
@@ -356,7 +356,7 @@ class Situation {
 export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying' | 'gunFirst'>;
 
 /** Does this do nothing to a transport of a convoy, which has no crew to board, can't be held or switched off, and shoots at nobody? */
-const onlyForShips = (ab: Ability): boolean => (ab.type === 'summon' && (ab.drone === 'boarder' || ab.drone === 'leech'))
+const onlyForShips = (ab: Ability): boolean => (ab.type === 'summon' && ['boarder', 'leech', 'limpet'].includes(ab.drone))
   || (ab.type === 'channel' && !(ab.damagePerSecond > 0) && !ab.trail) || (ab.type === 'area' && !!ab.status)
   || (ab.type === 'teleport' && ab.destination === 'behindEnemy') || (ab.type === 'projectile' && (!!ab.tether || ab.spawnAt === 'enemy'));
 
@@ -756,7 +756,7 @@ export class AIPilot {
     const enemy = this.visibleEnemy();
     const fighting = !!enemy && w.arena.distance(s, enemy) < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * FETCH_ENEMY_RANGES;
     if (time > Math.min(fighting ? FETCH_TIME_FIGHTING : FETCH_TIME, p.t)) return null;
-    if (enemy && w.arena.distance(enemy, p) / Math.max(1, enemy.cfg.maxSpeed * FETCH_SPEED) < time * FETCH_LOST_RACE) return null;
+    if (enemy && w.arena.distance(enemy, p) / Math.max(1, enemy.cfg.maxSpeed * statMultiplier(enemy, 'maxSpeedMultiplier') * FETCH_SPEED) < time * FETCH_LOST_RACE) return null;
     return meet;
   }
 
@@ -829,6 +829,7 @@ export class AIPilot {
         return affordable && this.wantTeleport(ab, sit, other);
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
+        if (ab.drone === 'limpet' && !!enemy && !this.roomForLimpet(ab, enemy)) return false;
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
@@ -885,7 +886,7 @@ export class AIPilot {
         return ab.damagePerSecond > 0 && !ab.trail && aimed && !trackedTarget(w, s, ab); // (see wantChannel for one that tracks somebody)
       case 'summon':
         if (ab.drone === 'decoy' || ab.drone === 'leech') return false;
-        return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (boarders are no use against a decoy)
+        return (aimed || ab.drone === 'boarder' || ab.drone === 'limpet') && guard > gap / Math.max(1, ab.speed); // (boarders and limpets are no use against a decoy)
       case 'buff':
         return !!ab.ramDamage && s.buff?.ab !== ab && guard > gap / Math.max(1, s.cfg.maxSpeed * ab.maxSpeedMultiplier);
       case 'area':
@@ -1267,6 +1268,12 @@ export class AIPilot {
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
     return gap < ab.range && gap > Math.max(s.r + enemy.r + TRACTOR_HULL_GAP, sit.preferredRange);
+  }
+
+  /** Is there room on this enemy for another limpet, once those that are on their way have landed? */
+  roomForLimpet({ limpet }: SummonAbility, enemy: Ship): boolean {
+    const coming = this.world.drones.filter((d) => d.alive && d.type === 'limpet' && d.owner.side === this.ship.side).length;
+    return !!limpet && (enemy.limpets?.length ?? 0) + coming < limpet.most;
   }
 
   /** Is any enemy shot or drone within `range` of us? */

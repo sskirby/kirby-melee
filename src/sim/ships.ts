@@ -206,11 +206,12 @@ export function flyOn(world: World, body: Moving, gravity: boolean, dt = world.d
   world.integrate(body, gravity, dt);
 }
 
-/** Buffs, a transformed mode, power-ups and the state of a flagship multiply a ship's thrust, top speed, turning and damage. */
+/** Buffs, a transformed mode, power-ups, limpets and the state of a flagship multiply a ship's thrust, top speed, turning and damage. */
 export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
   let m = s.buff?.ab[key] ?? 1;
   if (s.mode) m *= s.modeAb?.[key] ?? 1;
   if (s.boost) m *= s.boost.what[key] ?? 1;
+  if (s.limpets && key !== 'damageMultiplier') for (const { does } of s.limpets) m *= does[key];
   if (s.flagship) m *= flagshipMultiplier(s, key);
   return m;
 }
