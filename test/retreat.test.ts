@@ -291,6 +291,21 @@ test('a pilot that is leaving neither turns to ram an enemy nor jumps to behind 
   assert.ok(Math.abs(normAngle(d.angle - w.arena.bearing(d, gate))) < 0.6, 'nose to the gate');
 });
 
+test('nor does it jump when it would have, with an enemy in sight that looks away', () => {
+  const jumps = (leaving: boolean) => {
+    const w = battle({ teamFleets: [[byId('fold_navigator'), B], [B, A]] }), [f, , foe, other] = w.ships;
+    w.time = 10;
+    other.alive = false;
+    if (leaving) callWayOut(w, 0);
+    w.arena.place(f, -400, 1100);
+    w.arena.place(foe, 400, 1100);
+    Object.assign(f, { angle: radians(0), vx: 0, vy: 0, energy: f.cfg.energy.max });
+    Object.assign(foe, { angle: radians(0), vx: 0, vy: 0, invuln: 0 });
+    return new AIPilot(w, f).think()[f.cfg.primary?.type === 'teleport' ? 'primary' : 'secondary'];
+  };
+  assert.deepEqual([jumps(false), jumps(true)], [true, false]);
+});
+
 test('a snapshot has it, and so has a replay, at the same moment', () => {
   const options = { seed: 2, sides: SIDES, teamFleets: [[A, B, B, A], [B, B, A]], wayOut: campaign.retreat }, start = starters(options.teamFleets, SIDES);
   const world = new World(calm, start, options), recording = new Recording({ game: calm, ships: start, humans: [true, true, true, true], options }, world);
@@ -380,6 +395,28 @@ test('those that stay can win it, and then it is no retreat', async () => {
   assert.match(p.text('over'), /Battle won/);
 });
 
+test('the headline is about the convoy that got through, or the fleet that was lost, though a ship got out', async () => {
+  const { p, world } = await flown(), spec = campaign.convoys;
+  p.game.retreat();
+  p.tick(60 * openSeconds + 10);
+  into(world, world.ships[0]);
+  p.tick(2);
+  Object.assign(world, { convoys: [{ id: 9001, kind: 'convoy', side: 1, spec, x: 0, y: 1300, angle: 0, length: 3400, count: 3, sent: 3, caught: 0, away: 3, t: 0 }] });
+  p.tick(60 * 4);
+  assert.match(p.text('over'), /The convoy got away/);
+
+  // (Rebels who joined in are no ships of the fleet.)
+  const q = await flown(), [a, ...rest] = q.world.ships;
+  Object.assign(q.world, { joins: [1] });
+  q.p.game.retreat();
+  q.p.tick(60 * openSeconds + 10);
+  for (const s of rest) if (s.side === 0) { s.invuln = 0; q.world.damageShip(s, 9999); }
+  into(q.world, a);
+  q.p.tick(60 * 4);
+  assert.equal(q.p.game.state, 'over');
+  assert.doesNotMatch(q.p.text('over'), /You got away/);
+});
+
 test('the key works with the ark\'s list open, which goes as it is in the place of the button', async () => {
   const { p, world } = await flown();
   p.press('KeyE');
@@ -448,4 +485,7 @@ test('its key gives way to whoever else has it', async () => {
   assert.equal(p.game.retreatKey, undefined);
   p.game.render();
   assert.equal(p.text('btn-retreat'), 'Retreat (hold)');
+  const q = (await flown()).p.game;
+  q.config.controls.mute = 'KeyQ';
+  assert.equal(q.retreatKey, undefined);
 });
