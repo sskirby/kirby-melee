@@ -195,8 +195,8 @@ test('Kamikaze: whoever is player 1, and only on the ship that the last knock wa
 });
 
 test('the computer flies its last few of a crew into the enemy with Kamikaze, and not with more left or behind a shield', () => {
-  const charges = (crew: number, them: Partial<Ship> = {}, { friend = false, aCfg = signed('iron_swarm') } = {}) => {
-    const w = new World(weightless, [aCfg, byId('dominion_wedge'), byId('talon_interceptor')], { seed: 2, sides: [0, 1, friend ? 0 : 1] }), [s, t, o] = w.ships;
+  const charges = (crew: number, them: Partial<Ship> = {}, { friend = false, reserves = 0, aCfg = signed('iron_swarm') } = {}) => {
+    const w = new World(weightless, [aCfg, byId('dominion_wedge'), byId('talon_interceptor')], { seed: 2, sides: [0, 1, friend ? 0 : 1], reserves: [Array(reserves).fill(aCfg)] }), [s, t, o] = w.ships;
     Object.assign(s, { x: 0, y: 400, vx: 0, vy: 0, angle: 0, crew });
     Object.assign(t, { x: 380, y: 400, vx: 0, vy: 0, ...them });
     Object.assign(o, { x: 0, y: 1400, vx: 0, vy: 0 });
@@ -206,6 +206,7 @@ test('the computer flies its last few of a crew into the enemy with Kamikaze, an
   assert.deepEqual([charges(2), charges(8), charges(2, {}, { aCfg: byId('iron_swarm') })], [true, false, false]);
   assert.deepEqual([charges(2, { shield: 5 }), charges(2, { arriving: 1 })], [false, false], 'not at one that nothing hurts');
   assert.deepEqual([charges(2, {}, { friend: true }), charges(2, { crew: 8 }, { friend: true })], [false, true], 'with friends left, only if it takes them along');
+  assert.equal(charges(2, {}, { reserves: 1 }), false, 'or with another ship of ours to come');
 });
 
 test('the computer cloaks from a beam with Deep cloak, and nobody wastes a beam on what it goes through', () => {

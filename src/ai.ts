@@ -20,6 +20,7 @@ import { EMPTY_INPUT, isLoose, isOwn } from './sim/common.ts';
 import { arcGap, arcsOnTo, behindBody, lightPasses, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
+import { shipsToCome } from './sim/gates.ts';
 import { hullReach, isBehindEscorts, isInNoseLine } from './sim/flagship.ts';
 import { isAimedAt, structures } from './sim/platforms.ts';
 import { wayOutOf } from './sim/way-out.ts';
@@ -1020,11 +1021,11 @@ export class AIPilot {
     return !!enemy && distance > BOOST_DISTANCE && sit.aimedWithin(BOOST_AIM);
   }
 
-  /** Is it time to die ramming this enemy? Only if that takes them along, or as the last of our side; not while there is a power-up to fetch. */
+  /** Is it time to die ramming this enemy? Only if that takes them along, or as the last of our side, with no more to come; not while there is a power-up to fetch. */
   lastChargePays(ab: BuffAbility, enemy: Ship, sit: Situation): boolean {
     const w = this.world, s = this.ship;
     if (!ab.kamikaze || s.crew > KAMIKAZE_CREW || sit.fetch || this.isTransport(enemy) || isGuarded(enemy) || s.side === w.tasked) return false;
-    return enemy.crew <= ab.kamikaze || !w.ships.some((o) => o !== s && o.alive && o.side === s.side);
+    return enemy.crew <= ab.kamikaze || !w.ships.some((o) => o.side === s.side && ((o !== s && o.alive) || shipsToCome(w, o) > 0));
   }
 
   /** Set off a field around us, with the energy for it? */
