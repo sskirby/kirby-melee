@@ -41,9 +41,10 @@ function placeFor(world: World, from: Ship, { away, radius }: WayOutConfig): Poi
   const rate = (way: Radians) => {
     const at = arena.pointFrom(from, way, away), passes = arena.distanceToSegment(body, from, cos(way) * away, sin(way) * away) > body.r + PAST_BODY;
     const clear = arena.distance(at, body) > least && [...world.asteroids, ...structures(world)].every((a) => arena.distance(at, a) > a.r + radius + FROM_THINGS);
+    const apart = world.gates.every((g) => !g.goal || arena.distance(at, g) > g.r + radius + FROM_THINGS); // (two gates in one place are hard to tell apart)
     const alone = Math.min(arena.width, ...foes.map((s) => arena.distance(s, at)));
     // (`away` can go round the back of a small arena, and come out near the ship again.)
-    return { at, worth: alone + 2 * arena.distance(from, at) + (clear ? 2 * arena.width : 0) + (passes ? arena.width : 0) };
+    return { at, worth: alone + 2 * arena.distance(from, at) + (clear && apart ? 2 * arena.width : 0) + (passes ? arena.width : 0) };
   };
   return Array.from({ length: WAYS }, (_, i) => rate(radians((i / WAYS) * FULL_TURN))).reduce((best, one) => (one.worth > best.worth ? one : best)).at;
 }

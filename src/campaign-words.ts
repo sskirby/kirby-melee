@@ -4,10 +4,11 @@
 import { underWay } from './sim/convoy.ts';
 import { escortsLeft } from './sim/flagship.ts';
 import { secondsToHold } from './sim/hold-out.ts';
+import { towerOf } from './sim/tug.ts';
 import { stillHere, wayOutOf } from './sim/way-out.ts';
-import type { World } from './sim.ts';
+import type { Hulk, World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
-import { choose, cardOf, giveFor, handsFull, hasFoes, hasSpot, lacksShip, lend, mayFight, mayGive, mayLend, oddityOf, questsHere, questsOf, questText, roundsOf, stepOf, toLend, walkAway, withNames, type QuestState } from './quests.ts';
+import { canHear, choose, cardOf, couldBe, giveFor, handsFull, hasFoes, hasSpot, lacksShip, lend, mayFight, mayGive, mayLend, oddityOf, questsHere, questsOf, questText, roundsOf, stepOf, takeReading, tellsMore, toLend, walkAway, withNames, type QuestState } from './quests.ts';
 import { isOfUse, marketOf, onTheTable, type Lot } from './market.ts';
 import { captainOf, duelOf, placesToTell, type RivalNews, shipTrade } from './rival.ts';
 import { trialOf } from './vault.ts';
@@ -69,6 +70,10 @@ function convoyFacts(c: Campaign, place: Place): [string, string][] {
   return transports ? [['Convoy', `${transports} unarmed transport${transports === 1 ? '' : 's'}. Beating the escort doesn't stop ${transports === 1 ? 'it' : 'them'}: shoot out the engines.`]] : [];
 }
 
+/** How to win a wreck that is fought over, as a fact for the panel. */
+const tugFacts = (c: Campaign, place: Place): [string, string][] => (c.kindOf(place).options.some(({ guards }, i, all) => guards?.tug && !guards.holdOut && !guards.convoy && place.guards[i].length && surelyGuarded(all, i))
+  ? [['Tug of war', 'Whoever tows the wreck through their gate has it. Heavy ships tow best, and beating the others wins too.']] : []);
+
 /** The platforms and mines that circle a place, as facts for the panel. */
 function platformFacts(c: Campaign, place: Place): [string, string][] {
   const most = (what: 'platforms' | 'mines') => Math.max(0, ...c.kindOf(place).options.map((o, i, all) => (place.guards[i].length && surelyGuarded(all, i) ? o.guards?.[what] ?? 0 : 0))), n = most('platforms');
@@ -82,7 +87,7 @@ function battleFacts(c: Campaign, place: Place): [string, string][] {
   return [
     ...(options.some((_, i) => c.isDuel(place, i) && !guardedByCaptain(c, place, i) && !c.isTrial(place, i) && surelyGuarded(options, i)) ? [['A duel', 'Only the first ship of your fleet flies.'] as [string, string]] : []),
     ...(crew && !(captainOf(c, place) && c.isKnown(place)) ? [['Its crew', crew < 1 ? 'fewer than usual' : `${crew} times as many as usual`] as [string, string]] : []),
-    ...trialFacts(c, place), ...convoyFacts(c, place), ...platformFacts(c, place),
+    ...trialFacts(c, place), ...convoyFacts(c, place), ...tugFacts(c, place), ...platformFacts(c, place),
   ];
 }
 
@@ -160,6 +165,22 @@ function terrainInfo(c: Campaign, at: Hex): HexInfo {
 const workFacts = (c: Campaign, place: Place): [string, string][] =>
   [...headedFacts(c, place), ...captainFacts(c, place), ...c.kindOf(place).options.flatMap((o, i): [string, string][] => (o.quest || o.market ? [] : [[o.name, optionText(c, place, o, i)]]))];
 
+/** Name of the fact that says what readings tell of a hex. */
+export const SIGNAL = 'Signal';
+function signalFacts(c: Campaign, at: Hex): [string, string][] {
+  const tracked = questsOf(c).filter((q) => q.signal), told = tracked.flatMap((q) => {
+    const heard = q.readings!.find((r) => sameHex(r, at)), hexes = couldBe(c, q), whose = tracked.length > 1 ? `${cardOf(c, q.id).name}: ` : '';
+    if (heard) return [`${whose}${hexesText(heard.away)} away from here`];
+    return hexes.some((h) => sameHex(h, at)) ? [`${whose}${hexes.length > 1 ? `it could come from here, or from ${hexesText(hexes.length - 1).replace(/ /, ' other ')}` : 'it has to come from here'}`] : [];
+  });
+  return told.length ? [[SIGNAL, told.join('. ')]] : [];
+}
+/** What the readings for a quest tell so far. */
+export function signalText(c: Campaign, q: QuestState): string {
+  const n = couldBe(c, q).length;
+  return `${q.readings!.length} reading${q.readings!.length === 1 ? '' : 's'} so far. ${n === 1 ? 'It can only come from one hex now.' : `It could come from ${n} hexes.`}${n > 1 && !c.state.acted && !tellsMore(c, q) ? ' All of them are as far from here, so another reading has to be somewhere else.' : ''}`;
+}
+
 /** What the odd rule of a battle stands under. */
 export const ODD = 'Odd rule';
 /** The odd rule of the battle that is on. */
@@ -171,7 +192,7 @@ function oddFacts(c: Campaign): [string, string][] {
 /** What the player knows of a hex. If a battle is on there, its odd rule comes first. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
   const info = knownOf(c, at, shipById);
-  return c.state.battle && sameHex(at, c.state.ark) ? { ...info, facts: [...oddFacts(c), ...info.facts] } : info;
+  return { ...info, facts: [...(c.state.battle && sameHex(at, c.state.ark) ? oddFacts(c) : []), ...signalFacts(c, at), ...info.facts] };
 }
 
 function knownOf(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
@@ -239,6 +260,8 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
     ...c.options.flatMap((o, i): MapAction[] => (o.trades ? (shipTrade(c) ? [{ id: 'trade-ships', label: o.name, opens: 'rival', run: () => null }] : []) : c.needsShips(i) || nothingToTell(c, o) || o.market || (o.quest && (!c.here!.quest || handsFull(c))) ? [] : [{ id: `option-${i}`, label: o.name, fights: surelyGuarded(c.options, i) && c.here!.guards[i].length > 0, run: (x) => x.act(i) }])),
     ...(marketOf(c) ? [{ id: 'trade', label: c.kindOf(c.here!).options.find((o) => o.market)!.name, opens: 'market' as const, run: () => null }] : []),
     ...(c.exit ? [{ id: 'through', label: c.exit.through === 'gate' ? 'Go through the gate' : 'Go back through', run: (x: Campaign) => x.goThrough() }] : []),
+    // (After the way through, which it would close: it is the ark's work for the turn.)
+    ...canHear(c).map((q): MapAction => ({ id: `read-${q.id}`, label: questsOf(c).filter((one) => one.signal).length > 1 ? `Take a reading: ${cardOf(c, q.id).name}` : 'Take a reading', run: (x) => takeReading(x, q) })),
   ];
 }
 
@@ -330,7 +353,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, chasers = [], saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed, probes, swapped, rival, told, trial } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, chasers = [], saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed, probes, swapped, rival, told, trial, towedOff } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
@@ -339,13 +362,14 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     swung && `The ark swings round the star: ${swung} more hex${swung === 1 ? '' : 'es'} this turn.`,
     probe && `The probe hit something: ${probe}.`,
     probe === null && 'The probe flew off the map, with nothing in its way.',
-    ...quests.flatMap(({ id, how, back, ship, place, rounds }) => {
+    ...quests.flatMap(({ id, how, back, ship, place, rounds, heard }) => {
       const card = questsAll.find((q) => q.id === id);
       if (!card) return [];
-      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : '', left: 'you walked away.', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
+      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : heard ? `it is ${hexesText(heard.away)} away, and could come from ${heard.left === 1 ? 'only one hex' : hexesText(heard.left)}.` : '', left: 'you walked away.', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
       return [said && `${card.name}: ${said}`, back && `The ${names([back])} is back.`];
     }),
     ...afterArk(chasers),
+    towedOff && `The Dominion has towed ${towedOff} away.`,
     rival && rivalText(rival, names),
     trial && (trial === 'passed' ? 'You passed the trial.' : 'The vault has seen enough, and shuts for good.'),
     told && `${told.name} marked ${told.marked === 1 ? 'a place' : `${told.marked} places`} on your map${told.gone ? ', and flew on' : ''}.`,
@@ -383,11 +407,12 @@ export const shipsLeft = (c: Campaign): number => c.state.fleet.length + questsO
 export const trialResult = (passed: boolean): { title: string; sub: string } => ({ title: passed ? 'Trial passed' : 'Trial failed', sub: 'None of your ships was at stake.' });
 
 /** How a battle went, for the headline of its result. `questLost`: it was the battle of a quest, which has failed. */
-export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held = false, convoy = false, questLost = false, retreated = false): { title: string; sub: string } {
+export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held = false, convoy = false, questLost = false, retreated = false, towed: number | null = null): { title: string; sub: string } {
   const { over, turn, battles, fleet } = c.state, left = shipsLeft(c);
   if (over === 'won') return { title: 'The galaxy is free!', sub: `The flagship is beaten, on turn ${turn}, after ${battles} battle${battles === 1 ? '' : 's'}.` };
   if (over === 'lost') return { title: 'The ark is lost', sub: `The flagship caught it on turn ${turn}.` };
   if (retreated) return { title: 'You got away', sub: `${shipsText(left)} left. The ark falls back.` };
+  if (towed !== null) return { title: towed === 0 ? (went === 'won' ? 'Towed away' : 'Battle lost') : towed < 0 ? 'It burned up' : 'They got the wreck', sub: `${shipsText(left)} left.${towed < 0 ? ' The ark falls back.' : ''}` };
   if (held && convoy) return { title: went === 'won' ? 'Convoy stopped' : 'The convoy got away', sub: `${shipsText(left)} left.` };
   if (went === 'won') return { title: held ? 'You held out' : 'Battle won', sub: `${shipsText(left)} left.` };
   if (went === 'drawn' && fleet.length && !convoy && !questLost) return { title: 'Neither came home', sub: `${shipsText(left)} left.` }; // (a duel for a place: nobody guards it any more)
@@ -403,11 +428,20 @@ export function oddText(c: Campaign): string {
 /** What stands over a battle that is about more than beating the others, or that ours are leaving, on a line each. '' in any other, or once it is decided. */
 export const holdText = (world: World | null | undefined): string => [world && world.leaving !== null && wayOutText(world), goalText(world)].filter(Boolean).join('\n');
 
-/** How long to last, how a convoy fares, or what to do about the flagship. (Also as ours leave: those that stay can still do it.) */
+/** How long to last, how a convoy fares, who has the wreck, or what to do about the flagship. (Also as ours leave: those that stay can still do it.) */
 function goalText(world: World | null | undefined): string {
   const left = world ? secondsToHold(world) : null, convoy = world?.convoys[0];
+  if (world?.hulks.length) return world.endTimer !== null ? '' : tugText(world, world.hulks[0]);
   if (convoy) return world.held || world.endTimer !== null ? '' : [convoy.caught || convoy.away ? `${underWay(convoy)} to stop` : `${convoy.count} transport${convoy.count === 1 ? '' : 's'} to stop`, convoy.caught && `${convoy.caught} stopped`, convoy.away && `${convoy.away} got away`].filter(Boolean).join(', '); // (short: small screens have little room)
   return left === null ? flagshipText(world) : `Hold out: ${Math.ceil(left)} s`;
+}
+
+/** Who has the wreck, and what to do about it. (Short, as above.) */
+function tugText(world: World, h: Hulk): string {
+  const tower = towerOf(world, h);
+  if (!tower) return world.tug!.falls ? 'Hook the ship before it falls' : 'Fly to the wreck to hook it';
+  if (tower.side !== 0) return 'They have the wreck: stop them';
+  return tower.player === 0 ? 'Tow it into your gate' : 'Your side tows it: cover them';
 }
 
 /** How long it is until the way out opens, and then how many ships still have to fly into it. (Short, for the room between a phone's buttons.) */

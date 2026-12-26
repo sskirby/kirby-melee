@@ -21,7 +21,7 @@ export type WorldState = Record<string, Json>;
 /** The World as the encoder sees it: its state fields by name. */
 type Fields = Record<string, Json>;
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'platforms', 'mines', 'convoys', 'transports', 'parts', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer', 'held', 'leaving'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'platforms', 'mines', 'convoys', 'transports', 'hulks', 'parts', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer', 'held', 'leaving', 'towedBy'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
 const HAZARD_PHASES = ['calm', 'warning', 'firing'];
@@ -85,7 +85,7 @@ export function saveWorld(world: World): WorldState {
 }
 
 /** Lists of other things that take time every step. */
-const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'powerUps', 'gates', 'platforms', 'mines', 'convoys', 'transports', 'parts', 'asteroidRespawnTimers'];
+const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'powerUps', 'gates', 'platforms', 'mines', 'convoys', 'transports', 'hulks', 'parts', 'asteroidRespawnTimers'];
 /** The longest list inside anything in a saved world, and the longest trail of a ship that can rewind (20 places a second). */
 const MAX_LIST = 5000, MAX_TRAIL = 50_000;
 
@@ -103,6 +103,7 @@ function checkSaved(world: World, state: WorldState): void {
   if (!(state.ships as Fields[]).every((s, i) => isIndex(world.fleets[i], s.nth))) throw new Error('a saved world with a ship nobody brought');
   if (!(state.gates as Fields[]).every((g) => isIndex(world.fleets, g.player))) throw new Error('a saved world with a gate for nobody');
   if (![null, ...world.sides].includes(state.leaving)) throw new Error('a saved world that a side leaves which is not in it');
+  if (![null, -1, ...world.sides].includes(state.towedBy)) throw new Error('a saved world with a wreck towed by nobody in it');
   if (![null, -1, ...world.ships.map((s) => s.side)].includes(state.winner)) throw new Error('a saved world with a winner who was not in it');
 }
 
@@ -176,6 +177,7 @@ export function hashWorld(world: World): number {
   for (const c of world.convoys) { mix(c.sent); mix(c.caught); mix(c.away); mix(c.t); }
   for (const m of world.mines) { mix(m.id); mix(m.x); mix(m.y); mix(m.hp); mix(m.fuse); }
   for (const t of world.transports) { mix(t.id); mix(t.x); mix(t.y); mix(t.hp); }
+  for (const h of world.hulks) { mix(h.x); mix(h.y); mix(h.vx); mix(h.vy); mix(h.angle); mix(h.by ?? -1); mix(h.length); }
   for (const p of world.parts) { mix(p.id); mix(p.x); mix(p.y); mix(p.angle); mix(p.hp); mix(p.aim); mix(p.rest); }
   for (const s of world.ships) for (const l of s.limpets ?? []) { mix(l.id); mix(l.x); mix(l.y); }
   for (const s of world.ships) { if (s.sideShield) mix(s.sideShield); if (s.recalled) mix(1); }

@@ -449,7 +449,7 @@ export interface QualityConfig {
 export interface RoastsConfig {
   /** Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half. */
   topSpeedFraction: number;
-  /** Lines for crashing into the central body / an asteroid. {ship}, {body} and {speed} are filled in. */
+  /** Lines for crashing into the central body (or a singularity) / an asteroid. {ship}, {body} and {speed} are filled in. */
   centralBody: string[];
   asteroid: string[];
 }
@@ -659,6 +659,7 @@ export interface CampaignGuards {
   mines?: Count;
   holdOut?: { seconds: Positive; first: NonNegative; every: NonNegative; toTheEnd?: boolean };
   ambush?: boolean;
+  tug?: { falls: boolean };
   setting?: { shower?: boolean; asteroids?: Positive; powerUps?: Positive };
 }
 
@@ -754,6 +755,30 @@ export interface ConvoyConfig {
   first: NonNegative;
   every: Positive;
   aside: NonNegative;
+  color: Color;
+}
+
+/** A wreck to tow away, the line and the gates (src/sim/tug.ts). */
+export interface TugConfig {
+  radius: Positive;
+  mass: Positive;
+  height: NonNegative;
+  reach: NonNegative;
+  line: Positive;
+  snaps: Positive;
+  /**
+   * @minimum 0.05
+   * @maximum 1
+   */
+  turnMultiplier: number;
+  gate: Positive;
+  /** @minimum 50 */
+  fallsFrom: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  drag: number;
   color: Color;
 }
 
@@ -946,10 +971,11 @@ export interface CampaignOddity {
   setting?: { body?: CentralBodyKind; shower?: boolean; asteroids?: Positive };
 }
 
-/** One step of a quest: exactly one of `go`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
+/** One step of a quest: exactly one of `go`, `track`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
   go?: { distance: CountRange; terrain?: string };
+  track?: { distance: CountRange };
   give?: { name: string; metal: NonNegative; crew: NonNegative };
   fight?: {
     name: string;
@@ -1109,6 +1135,7 @@ export interface CampaignConfig {
   platforms: PlatformConfig;
   mines: MineConfig;
   convoys: ConvoyConfig;
+  tugs: TugConfig;
   ambushes: AmbushConfig;
   help: CampaignHelp;
   aces: {

@@ -9,8 +9,8 @@ import { clamp, type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, SummonAbility, TeleportAbility } from './types.ts';
-import type { FlagshipState, Moving } from './entities.ts';
-import { SLOTS } from './abilities/index.ts';
+import type { FlagshipState, Moving, SolidBody } from './entities.ts';
+import { abilityOfType, SLOTS } from './abilities/index.ts';
 import { goesAllRound, proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
@@ -24,13 +24,14 @@ import { shipsToCome } from './sim/gates.ts';
 import { hullReach, isBehindEscorts, isInNoseLine } from './sim/flagship.ts';
 import { isAimedAt, structures } from './sim/platforms.ts';
 import { wayOutOf } from './sim/way-out.ts';
+import { goalOf, shareOfPush, towerOf } from './sim/tug.ts';
 import { paceOf, wallDist } from './sim/fields.ts';
 import type { TearConfig } from './abilities/maneuver.ts';
 import { Ray } from './ray.ts';
 import { isGuarded } from './sim/damage.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
 import { inHazardPath } from './sim/hazards.ts';
-import { burnEngine, flyOn, statMultiplier } from './sim/ships.ts';
+import { burnEngine, flyOn, shotLifetime, statMultiplier } from './sim/ships.ts';
 import { cos, hypot, sin } from './trig.ts';
 
 // Distances are in arena units, times in seconds.
@@ -178,6 +179,14 @@ const AT_REST = {
   alive: true, shield: 0, invuln: 0, arriving: 0, cloak: 0, buff: null, boost: null, charging: null, sweep: null, spool: null, channel: null, tether: null, holdCharge: null, helm: 1,
   status: { invert: 0, scramble: 0, freeze: 0, shutdown: 0 }, prev: EMPTY_INPUT,
 } satisfies Partial<Ship>;
+/** Seconds ahead that it foresees where a drifting wreck will be. */
+const WRECK_LOOK_AHEAD = 6;
+/** The room it leaves between the gate of the others and a wreck that it tows, and the seconds ahead that it looks for it. */
+const GATE_CLEARANCE = 100, GATE_LOOK_AHEAD = 8;
+/** On the way to its own gate, the most seconds' worth of drifting past it that it steers against. */
+const HOME_LOOK_AHEAD = 4;
+/** The same for the central body, and how far round that it aims at a time. */
+const WRECK_CLEARANCE = 150, WAY_ROUND = fromDegrees(50);
 /** Leave a convoy alone for an escort that is nearer than this, and nearer than the convoy. */
 const ESCORT_NEAR = 450;
 /** Room it leaves beside the line that a platform is about to fire along. */
@@ -225,6 +234,8 @@ const CHARGE_START_AIM = fromDegrees(60);
 const ORBIT_SHOT_DISTANCE = 1100;
 /** Don't throw a bomb that hurts its owner at an enemy less than this beyond where its blast reaches us, nor if it would go off that near. */
 const OWN_BLAST_ROOM = 60;
+/** Open a singularity only on an enemy at least this far away: any nearer, and we fall into it as often as they do. */
+const SINGULARITY_ROOM = 250;
 /** Throw one that can be shot down only while the enemy's guns point this far from us: otherwise they hit it before it is clear of us. */
 const GUNS_AWAY = fromDegrees(45);
 /** A rock whirling on the claw is let fly at an enemy it would reach within this many seconds, passing this share of the way from its middle to a miss. */
@@ -291,18 +302,20 @@ class Situation {
   enemy: Ship | null;
   /** About to hit the central body or an asteroid: getting clear comes before fighting. */
   danger = false;
-  /** The danger is an asteroid, not the central body. */
+  /** The danger is an asteroid, not a body that we would crash into. */
   asteroid = false;
   /** The danger is the central body's flare or jets, not the body itself. */
   hazard = false;
   /** A solar flare's front is about to reach us. */
   flareArriving = false;
-  /** The arrow from us to the central body, and its length. */
-  bodyDx: number;
-  bodyDy: number;
-  bodyDistance: number;
-  /** Closer to the central body's centre than this is too close. */
-  bodySafeDistance: number;
+  /** The body to keep clear of: the central body, or a singularity that we are about to hit. */
+  body!: SolidBody;
+  /** The arrow from us to it, and its length. */
+  bodyDx = 0;
+  bodyDy = 0;
+  bodyDistance = Infinity;
+  /** Closer to its centre than this is too close. */
+  bodySafeDistance = 0;
   /** What we are aiming at: the enemy or its decoy. */
   target: Target | null = null;
   /** Distance to what we are aiming at (the enemy or its decoy); Infinity with no enemy. */
@@ -324,12 +337,8 @@ class Situation {
   /** An ability wants our prow pointed straight at the enemy. */
   ramming = false;
 
-  constructor(enemy: Ship | null, bodyDx: number, bodyDy: number, bodySafeDistance: number) {
+  constructor(enemy: Ship | null) {
     this.enemy = enemy;
-    this.bodyDx = bodyDx;
-    this.bodyDy = bodyDy;
-    this.bodyDistance = hypot(bodyDx, bodyDy);
-    this.bodySafeDistance = bodySafeDistance;
   }
 
   /** Is our weapon within `tolerance` of the aim point? */
@@ -352,13 +361,13 @@ class Situation {
     return Math.max(least, angularRadius(radius, this.distance));
   }
 
-  /** The central body danger (not an asteroid), with us inside `share` of the safe distance. */
-  fallingIntoCentralBody(share: number): boolean {
-    return this.fromCentralBody() && this.bodyDistance < this.bodySafeDistance * share;
+  /** The danger of the central body or a singularity (not an asteroid), with us inside `share` of the safe distance. */
+  fallingIntoBody(share: number): boolean {
+    return this.fromBody() && this.bodyDistance < this.bodySafeDistance * share;
   }
 
-  /** The danger is the central body itself: we are about to hit it. */
-  fromCentralBody(): boolean {
+  /** The danger is the central body itself, or a singularity: we are about to hit it. */
+  fromBody(): boolean {
     return this.danger && !this.asteroid && !this.hazard;
   }
 }
@@ -476,13 +485,16 @@ export class AIPilot {
     const out: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
     if (!s.alive) return out;
 
-    const enemy = this.transportToStop() ?? this.visibleEnemy();
-    const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + hullReach(s) + this.cfg.centralBodySafetyMargin * w.theme.centralBody.densityMultiplier);
+    const enemy = this.thief() ?? this.transportToStop() ?? this.visibleEnemy();
+    const sit = new Situation(enemy);
+    this.watch(sit, w.centralBody);
     const steer: Steering = { heading: null, thrust: false };
 
     const wayOut = s.side === w.leaving ? wayOutOf(w, s.side) : undefined;
-    if (!wayOut) sit.fetch = this.powerUpToFetch();
+    const wreck = wayOut ? null : this.wreckToFetch(), haul = wayOut || wreck ? null : this.haulTo();
+    if (!wayOut && !haul) sit.fetch = wreck ?? this.powerUpToFetch();
     this.avoidCentralBody(sit, steer);
+    if (!sit.danger) this.avoidSingularities(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) this.avoidPlatformBeams(sit, steer);
     const atRock = !sit.danger && !s.flagship /* (too big to mind them) */ && this.avoidAsteroids(sit, steer);
@@ -490,7 +502,7 @@ export class AIPilot {
     else if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
     // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy. One that is held once it is charged can wait.)
-    const goal = wayOut ?? sit.fetch;
+    const goal = wayOut ?? haul ?? sit.fetch;
     if (goal && !sit.danger && !(s.charging && !isHeldReady(s.charging)) && !s.sweep) { this.fetch(goal, steer); this.gunFirst = false; }
 
     // (A beam that fires on release is let go at a rock once it is charged.)
@@ -502,7 +514,7 @@ export class AIPilot {
     if (out.secondary && s.cfg.primary?.type === 'channel' && !(s.cfg.primary.damagePerSecond > 0) && s.cfg.secondary?.type === 'channel' && s.cfg.secondary.damagePerSecond > 0) out.primary = false;
     if (s.flagship && enemy) this.flyFlagship(s.flagship, sit, steer, enemy);
     if (sit.thrustOverride) steer.thrust = true;
-    if (sit.ramming && enemy && !wayOut && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
+    if (sit.ramming && enemy && !wayOut && !sit.fromBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body or a singularity
 
     // A fold keeps our facing and drift: from the moment we press it, turn the way the enemy will face, and catch up with them that way.
     const fold = s.spool?.ab ?? SLOTS.map((slot) => (out[slot] ? s.cfg[slot] : null)).find((ab) => ab?.type === 'teleport');
@@ -551,6 +563,40 @@ export class AIPilot {
     };
   }
 
+  /** The enemy that has the wreck on its line, if we can see it: that one before any other. */
+  thief(): Ship | null {
+    const w = this.world, [tower] = w.hulks.flatMap((h) => towerOf(w, h) ?? []);
+    return tower && tower.side !== this.ship.side && this.sees(tower) ? tower : null;
+  }
+
+  /** Where to meet the wreck that nobody has on a line, if our side has a gate for it and none of us is nearer. */
+  wreckToFetch(): Point | null {
+    const w = this.world, s = this.ship, far = (one: Point) => w.arena.distance(one, h), h = w.hulks.find((one) => one.by === null)!;
+    if (!h || w.endTimer !== null || !goalOf(w, s.side) || w.ships.some((one) => one !== s && one.alive && one.side === s.side && far(one) < far(s))) return null;
+    const time = far(s) / Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
+    return time < WRECK_LOOK_AHEAD ? this.onItsOrbit(h, time) : h;
+  }
+
+  /** With the wreck behind us: where to fly so that it goes through our gate, a line's length past that. */
+  haulTo(): Point | null {
+    const w = this.world, h = w.hulks.find((one) => one.by === this.ship.id), gate = h && goalOf(w, this.ship.side);
+    if (!gate) return null;
+    const { arena, centralBody: body } = w, toGate = arena.bearing(h, gate), d = arena.distance(h, gate);
+    const passes = (by: Point & { r: number }, way = toGate, far = d) => arena.distanceToSegment(by, h, cos(way) * far, sin(way) * far) - by.r - h.r;
+    // (The others have it if it goes through their gate. It may drift there by itself, or the short way home leads round the edge and right through: pull it aside, on the side it is on.)
+    const theirs = w.gates.find((g) => g.goal && g !== gate), drift = courseOf(h), coming = speedOf(h) * GATE_LOOK_AHEAD, aside = (way: Radians) => turned(way, normAngle(arena.bearing(h, theirs!) - way) < 0 ? QUARTER_TURN : times(QUARTER_TURN, -1));
+    if (theirs && passes(gate, drift, coming) > -h.r && passes(theirs, drift, coming) < GATE_CLEARANCE) return arena.pointFrom(h, aside(drift), theirs.r + h.r + 2 * GATE_CLEARANCE);
+    if (theirs && passes(theirs) < GATE_CLEARANCE) return arena.pointFrom(theirs, aside(toGate), theirs.r + h.r + 2 * GATE_CLEARANCE);
+    if (passes(body) > WRECK_CLEARANCE) {
+      // (Against what would carry it past, as a wreck is slow to turn from its course.)
+      const past = speedOf(h) * sin(radians(drift - toGate)) * Math.min(d / Math.max(speedOf(h), 1), HOME_LOOK_AHEAD);
+      return arena.pointFrom(arena.pointFrom(gate, toGate, h.length), turned(toGate, QUARTER_TURN), -past);
+    }
+    // (With the central body in the way: round it, on the side it is on already.)
+    const at = arena.bearing(body, h), round = normAngle(arena.bearing(body, gate) - at) > 0 ? WAY_ROUND : times(WAY_ROUND, -1);
+    return arena.pointFrom(body, turned(at, round), Math.max(arena.distance(body, h), body.r + h.r + 2 * WRECK_CLEARANCE) + h.length);
+  }
+
   /** Is what we fight only the stand-in for a transport? */
   isTransport(enemy: Ship): boolean { return this.world.transports.some((t) => t.id === enemy.id); }
 
@@ -566,32 +612,77 @@ export class AIPilot {
     const approach = speedToward(s.vx, s.vy, bodyDx, bodyDy, bodyDistance);
     // (A power-up orbits close in: on the way to it, only a real fall is one too many.)
     const timeToSurface = approach > 0 && !sit.fetch ? (bodyDistance - bodySafeDistance) / approach : Infinity;
-    if (!(bodyDistance < bodySafeDistance || timeToSurface < this.cfg.lookAheadTime || this.fallsIn())) return;
+    if (!(bodyDistance < bodySafeDistance || timeToSurface < this.cfg.lookAheadTime || this.fallsInto() === this.world.centralBody)) return;
+    this.leave(sit, steer);
+  }
+
+  /** How far to keep from the middle of this body. */
+  safeDistance(body: SolidBody): number {
+    return body.r + hullReach(this.ship) + this.cfg.centralBodySafetyMargin * (body.kind === 'well' ? 1 : this.world.theme.centralBody.densityMultiplier);
+  }
+
+  /** This is the body to keep clear of. */
+  watch(sit: Situation, body: SolidBody): void {
+    const { arena } = this.world;
+    sit.body = body;
+    sit.bodyDx = arena.dx(this.ship, body);
+    sit.bodyDy = arena.dy(this.ship, body);
+    sit.bodyDistance = hypot(sit.bodyDx, sit.bodyDy);
+    sit.bodySafeDistance = this.safeDistance(body);
+  }
+
+  /** Get away from the body that we are about to hit: at a slant, on whichever side we're already drifting toward. */
+  leave(sit: Situation, steer: Steering): void {
+    const s = this.ship, { bodyDx, bodyDy } = sit;
     sit.danger = true;
-    // Leave at a slant, on whichever side we're already drifting toward.
     const away = angleOf(-bodyDx, -bodyDy);
     const driftingLeft = bodyDx * s.vy - bodyDy * s.vx > 0;
     steer.heading = turned(away, times(ESCAPE_ANGLE, driftingLeft ? -1 : 1));
     steer.thrust = true;
   }
 
+  /** The same for a singularity that we are falling into, or flying at. */
+  avoidSingularities(sit: Situation, steer: Steering): void {
+    if (!this.world.wells.length) return;
+    const hole = this.fallsInto();
+    if (hole?.kind !== 'well') return;
+    this.watch(sit, hole);
+    this.leave(sit, steer);
+  }
+
+  /** Will gravity pull us into something? (See fallsInto.) */
+  fallsIn(burnFor = 0, from: Point = this.ship): boolean { return this.fallsInto(burnFor, from) !== null; }
+
   /**
-   * Will gravity pull us into the central body (or as good as) if we burn the
-   * engine along our nose for `burnFor` seconds, and otherwise coast, starting `from` here or somewhere else? (Counts a
-   * singularity well or ion jet as staying as it is now: they seldom matter here.)
+   * What will gravity pull us into (or as good as): the central body or a singularity, if we burn the
+   * engine along our nose for `burnFor` seconds, and otherwise coast, starting `from` here or somewhere else? Null if
+   * nothing. (Counts an ion jet, and a singularity's pull, as staying as it is now.)
    */
-  fallsIn(burnFor = 0, from: Point = this.ship): boolean {
+  fallsInto(burnFor = 0, from: Point = this.ship): SolidBody | null {
     const w = this.world, s = this.ship;
-    const tooClose = w.centralBody.r + hullReach(s) + FALL_CLEARANCE;
+    const solid = w.solidBodies(), room = hullReach(s) + FALL_CLEARANCE;
     const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
-    const ghost = { x: from.x, y: from.y, vx: s.vx, vy: s.vy };
+    const push = shareOfPush(w, s), wreck = w.hulks.find((h) => h.by === s.id); // (less, with a wreck on the line)
+    // (Once the line pulls, both go on at the speed that they have together.)
+    const share = (own: number, its: number) => own * push + its * (1 - push), speeds = [{ vx: s.vx, vy: s.vy }, ...(wreck ? [{ vx: share(s.vx, wreck.vx), vy: share(s.vy, wreck.vy) }] : [])];
+    for (const v of speeds) {
+      const hit = this.comesDown({ x: from.x, y: from.y, ...v }, solid, room, lookAhead, burnFor, push);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  /** `fallsInto` for one speed to start with. Moves the `ghost`. */
+  private comesDown(ghost: Point & { vx: number; vy: number }, solid: readonly SolidBody[], room: number, lookAhead: number, burnFor: number, push: number): SolidBody | null {
+    const w = this.world, s = this.ship;
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
-      if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
-      if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP);
+      const hit = solid.find((b) => w.arena.distance(ghost, b) < b.r + room && lasts(b, t));
+      if (hit) return hit;
+      if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP * push);
       const weightless = !!s.buff?.ab.ignoreGravity && t < s.buff.t;
       flyOn(w, ghost, !weightless, FALL_FORECAST_STEP);
     }
-    return false;
+    return null;
   }
 
   /**
@@ -691,7 +782,7 @@ export class AIPilot {
       const throwAt = this.leadFor(storm, target);
       sit.stormOff = normAngle(throwAt - s.angle);
       // Beyond the reach of its main gun, it aims the storm instead, when it can throw one.
-      if (!s.charging && distance > abilityRange(weapon) + target.r && this.canThrow(storm)) { aim = throwAt; gunAngle = radians(0); }
+      if (!s.charging && distance > abilityRange(s, weapon) + target.r && this.canThrow(storm)) { aim = throwAt; gunAngle = radians(0); }
     }
     sit.target = target;
     sit.distance = distance;
@@ -715,7 +806,7 @@ export class AIPilot {
     }
     // A broadside burns along its nose, across the line to them, which is a dodge in range but no way to get there: beyond the reach of its guns it leans in.
     // (Not from where it stops firing, a hull's radius nearer: it wins fewer fights that way.)
-    else if (gunAngle !== 0 && distance > abilityRange(weapon) + target.r) {
+    else if (gunAngle !== 0 && distance > abilityRange(s, weapon) + target.r) {
       const lean = normAngle(sit.noseOff - sit.aimOff); // how much nearer the enemy than broadside-on our nose could point
       steer.heading = turned(aim, radians(clamp(lean, -BROADSIDE_LEAN, BROADSIDE_LEAN)));
       linedUp = within(normAngle(steer.heading - s.angle), CLOSE_IN_AIM);
@@ -731,7 +822,7 @@ export class AIPilot {
       const pace = paceOf(this.world, target); // (it may be in a tear of ours)
       const rvx = target.vx * pace - (weapon.inheritVelocity ? s.vx : 0);
       const rvy = target.vy * pace - (weapon.inheritVelocity ? s.vy : 0);
-      const flightTime = Math.min(hypot(aimX, aimY) / weapon.speed, weapon.lifetime);
+      const flightTime = Math.min(hypot(aimX, aimY) / weapon.speed, shotLifetime(s, weapon));
       aimX += rvx * flightTime;
       aimY += rvy * flightTime;
     }
@@ -780,7 +871,7 @@ export class AIPilot {
   }
 
   /** Where something circling the central body will be `seconds` from now. */
-  onItsOrbit(p: PowerUp, seconds: number): Point {
+  onItsOrbit(p: Moving, seconds: number): Point {
     const { arena, centralBody } = this.world;
     const dx = arena.dx(centralBody, p), dy = arena.dy(centralBody, p), d = hypot(dx, dy);
     const turnRate = d > 0 ? (dx * p.vy - dy * p.vx) / (d * d) : 0; // radians a second
@@ -847,7 +938,7 @@ export class AIPilot {
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
-        const want = enemy && !danger && distance < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * DOGFIGHT_RANGES ? 1 : 0;
+        const want = enemy && !danger && distance < dogfightDistance(s) ? 1 : 0;
         // A side shield that is used up is whole again after a change there and back, each of which takes a new press.
         if (ab.sideShield && s.prev[slot]) return false;
         if (want && s.mode && ab.sideShield && !s.sideShield) return s.cd[slot] <= 0 && s.energy >= 2 * ab.energyCost + (other ? shotCost(other) : 0);
@@ -858,7 +949,7 @@ export class AIPilot {
         return this.incoming(SHIELD_WARNING) || (distance < IMPROBABILITY_DISTANCE && s.energy >= s.cfg.energy.max * IMPROBABILITY_ENERGY);
       case 'rewind':
         if (!affordable) return false;
-        return this.incoming(JUMP_WARNING) || sit.fallingIntoCentralBody(REWIND_FALL_SHARE);
+        return this.incoming(JUMP_WARNING) || sit.fallingIntoBody(REWIND_FALL_SHARE);
       case 'buff':
         return this.wantBuff(ab, sit, affordable);
       case 'area':
@@ -890,9 +981,9 @@ export class AIPilot {
       case 'projectile': {
         if (s.heldShot[slot] || s.holdCharge?.slot === slot) return false; // it is in flight, or charging: see wantShot
         // A burst all round is also for shots and drones.
-        if (goesAllRound(ab) && this.hostileWithin(abilityRange(ab) + WIDE_SHOT_MARGIN)) return false;
+        if (goesAllRound(ab) && this.hostileWithin(abilityRange(s, ab) + WIDE_SHOT_MARGIN)) return false;
         // Knives circle us until an enemy is near.
-        if (ab.orbit && gap >= ab.orbit.strikeRange && guard <= (ab.lifetime || Infinity)) return false;
+        if (ab.orbit && gap >= ab.orbit.strikeRange && guard <= (shotLifetime(s, ab) || Infinity)) return false;
         // One that we charge is worth letting go of a while after we start.
         return this.stoppedByShield(ab, sit, ab.holdCharge ? ab.holdCharge.maxTime * CHARGED_ENOUGH : 0);
       }
@@ -921,7 +1012,7 @@ export class AIPilot {
     const { enemy, target } = sit;
     if (!enemy || ab.tether || ab.well) return false;
     // A bomb on a timer goes off at the end of it, whatever it meets.
-    if (ab.fuse || ab.spawnAt === 'enemy') return (target === enemy || ab.spawnAt === 'enemy') && guardLeft(enemy) > wait + (ab.lifetime || Infinity);
+    if (ab.fuse || ab.spawnAt === 'enemy') return (target === enemy || ab.spawnAt === 'enemy') && guardLeft(enemy) > wait + (shotLifetime(this.ship, ab) || Infinity);
     return target === enemy && guardLeft(enemy) > wait + this.flightTime(ab, enemy);
   }
 
@@ -968,7 +1059,7 @@ export class AIPilot {
     // A damaging dive goes straight through an enemy dead ahead.
     if (ab.pathDamage && enemy && !(sit.target === enemy && guardLeft(enemy) > 0) && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * DIVE_TARGET_SHARE))) return true;
     // In danger from the central body: jump if we are pointing roughly away from it.
-    if (sit.fromCentralBody()) return within(normAngle(angleOf(-sit.bodyDx, -sit.bodyDy) - s.angle), BLINK_ESCAPE_CONE);
+    if (sit.fromBody()) return within(normAngle(angleOf(-sit.bodyDx, -sit.bodyDy) - s.angle), BLINK_ESCAPE_CONE);
     if (!enemy) return false;
     if (this.incoming(JUMP_WARNING)) return true;
     return distance > ab.distance + BLINK_CLOSE_IN_ROOM && sit.aimedWithin(BLINK_CLOSE_IN_AIM) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
@@ -1030,7 +1121,7 @@ export class AIPilot {
       return sit.noseWithin(RAM_AIM);
     }
     if (ab.evadeChance) return this.incoming(EVADE_WARNING) || (guardLeft(s) < EVADE_WARNING && this.beamOnMe());
-    if (ab.zeroVelocity) return sit.fallingIntoCentralBody(1);
+    if (ab.zeroVelocity) return sit.fallingIntoBody(1);
     if (danger) { sit.thrustOverride = true; return true; }
     return !!enemy && distance > BOOST_DISTANCE && sit.aimedWithin(BOOST_AIM);
   }
@@ -1060,8 +1151,8 @@ export class AIPilot {
    */
   safeLanding(ab: BlinkAbility, sit: Situation): boolean {
     const w = this.world, s = this.ship;
-    const landing = w.arena.distance(w.arena.pointFrom(s, s.angle, ab.distance), w.centralBody);
-    return landing >= sit.bodySafeDistance + BLINK_LANDING_ROOM || sit.fromCentralBody();
+    const landing = w.arena.pointFrom(s, s.angle, ab.distance);
+    return w.solidBodies().every((b) => (b === sit.body && sit.fromBody()) || w.arena.distance(landing, b) >= this.safeDistance(b) + BLINK_LANDING_ROOM);
   }
 
   /**
@@ -1072,7 +1163,7 @@ export class AIPilot {
    */
   wantReverse(sit: Situation): boolean {
     const s = this.ship;
-    if (sit.fallingIntoCentralBody(REVERSE_FALL_SHARE)) return speedToward(s.vx, s.vy, sit.bodyDx, sit.bodyDy, Math.max(sit.bodyDistance, 1)) > 0;
+    if (sit.fallingIntoBody(REVERSE_FALL_SHARE)) return speedToward(s.vx, s.vy, sit.bodyDx, sit.bodyDy, Math.max(sit.bodyDistance, 1)) > 0;
     if (!sit.enemy || sit.danger) return false;
     const fast = s.cfg.maxSpeed * REVERSE_SPEED;
     return sit.distance < sit.preferredRange * REVERSE_TOO_CLOSE && sit.closingSpeed > fast;
@@ -1107,7 +1198,7 @@ export class AIPilot {
   wantShot(slot: Slot, ab: ProjectileAbility, sit: Situation, affordable: boolean): boolean {
     const w = this.world, s = this.ship;
     const { enemy, distance } = sit;
-    const range = abilityRange(ab);
+    const range = abilityRange(s, ab);
     if (ab.holdCharge) {
       const charge = s.holdCharge;
       if (charge?.slot === slot) {
@@ -1125,12 +1216,13 @@ export class AIPilot {
     if (ab.burstOnRelease) {
       // Hold while our crystal or storm flies; let go when it is next to the enemy.
       const mine = w.projectiles.find((p) => isOwn(p, s, ab));
-      if (mine) return mine.age < ab.lifetime - BURST_BEFORE_END && !this.reached(mine, ab, enemy);
+      if (mine) return mine.age < mine.lifetime - BURST_BEFORE_END && !this.reached(mine, ab, enemy);
       // Our shot is gone but the key is still down: let go so the next press fires.
       if (s.heldShot[slot]) return false;
     }
     if (ab.tether && w.projectiles.some((p) => isOwn(p, s, ab))) return !s.prev[slot] && this.rockWouldHit(ab, enemy); // (a fresh press lets it fly)
     if (!enemy || !affordable) return false;
+    if (ab.well?.coreRadius && distance < SINGULARITY_ROOM) return false; // it would pull us in as well
     if (ab.tether && s.tether) return false; // already hooked: save the energy
     if (ab.triggerRadius) return distance < MINE_DISTANCE;
     if (goesAllRound(ab)) {
@@ -1140,7 +1232,14 @@ export class AIPilot {
     // A storm needn't hit: it is enough that it opens over the target.
     const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r, off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, size) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
+    if (this.hitsHarderSoon(distance) && s.energy < s.cfg.energy.max) return false; // the energy is worth more there, unless the battery is full
     return distance < range && (within(off, tolerance) || this.willTrip(ab, enemy)) && !this.bombsUs(ab, enemy);
+  }
+
+  /** Are we on our way in, to change there to a mode that hits harder? */
+  hitsHarderSoon(distance: number): boolean {
+    const s = this.ship, change = abilityOfType(s.cfg, 'transform');
+    return !!change && !s.mode && change.damageMultiplier > 1 && distance >= dogfightDistance(s);
   }
 
   /** Would a rock that our claw whirls round us hit the enemy, let go now? */
@@ -1161,11 +1260,11 @@ export class AIPilot {
     if (!near || ab.homing || ab.drift) return false;
     const w = this.world, s = this.ship, { arena } = w, step = BOMB_FORECAST_STEP;
     const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy }, falls = !this.isTransport(enemy);
-    for (let t = step; t < Math.min(ab.lifetime || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
+    for (let t = step; t < Math.min(shotLifetime(s, ab) || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
       w.integrate(bomb, ab.gravity, step);
       flyOn(w, us, true, step);
       flyOn(w, them, falls, step);
-      if (arena.touching({ ...bomb, r: ab.radius }, w.centralBody)) return false;
+      if (w.solidBodies().some((b) => lasts(b, t) && arena.touching({ ...bomb, r: ab.radius }, b))) return false;
       const clear = !ab.explode!.hurtsOwner || arena.distance(bomb, us) > ab.explode!.radius + s.r;
       if (clear && t > w.game.combat.projectileArmTime && arena.distance(bomb, them) < (near + enemy.r) * TRIP_AIM) return true;
     }
@@ -1196,7 +1295,7 @@ export class AIPilot {
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
     const drifting = (b: Moving & { speed?: number }, r: number, falls: boolean, left = Infinity, ship = false) => ({ speed: b.speed, x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left, ship });
     const inTheWay = [
-      drifting(w.centralBody, w.centralBody.r, false),
+      ...w.solidBodies().map((b) => drifting(b, b.r, false, b.kind === 'well' ? b.t : Infinity)),
       ...shots.map((p) => drifting(p, p.r + SHOT_TOUCH_ROOM, p.gravity, p.lifetime ? p.lifetime - p.age : Infinity)),
       ...w.zones.filter((z) => z.shredsShots && theirs(z)).map((z) => drifting(z, z.radius, false, z.t)),
       // A bomb on a timer flies on through these.
@@ -1211,7 +1310,7 @@ export class AIPilot {
       const dx = arena.dx(bomb, b), dy = arena.dy(bomb, b), rvx = b.vx - bomb.vx, rvy = b.vy - bomb.vy;
       return separationAfter(dx, dy, rvx, rvy, clamp(timeOfClosestApproach(dx, dy, rvx, rvy), 0, step)) < b.reach;
     };
-    const lookAhead = Math.min(ab.lifetime, BOMB_LOOK_AHEAD_MAX);
+    const lookAhead = Math.min(shotLifetime(s, ab), BOMB_LOOK_AHEAD_MAX);
     for (let t = 0, stopped = false; t < lookAhead && !stopped; t += step) {
       stopped = inTheWay.some((b) => meets(b, t)) || walls.some((wall) => t <= wall.t && wallDist(w, wall, bomb) < ab.radius + SHOT_TOUCH_ROOM);
       w.integrate(bomb, ab.gravity, step);
@@ -1227,7 +1326,7 @@ export class AIPilot {
     const bears = (side: Degrees) => within(normAngle(offNose - toRadians(side)), GUNS_AWAY);
     return ([enemy.cfg.primary, enemy.cfg.secondary]).some((ab) => {
       if (beamsOnly && !isBeam(ab) && !burns(ab)) return false;
-      if (distance !== undefined && (ab?.type === 'area' ? ab.radius : abilityRange(ab) || -Infinity) < distance) return false;
+      if (distance !== undefined && (ab?.type === 'area' ? ab.radius : abilityRange(enemy, ab) || -Infinity) < distance) return false;
       if (ab?.type === 'beam' && ab.autoAim) return true;
       if (ab?.type === 'area' && ab.subvert) return true; // it turns the bomb round
       if (ab?.type === 'projectile' && goesAllRound(ab)) return true;
@@ -1275,7 +1374,7 @@ export class AIPilot {
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
     const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, sit.enemy!.r + reach);
     const hidden = ab.sweepArc ? behindBody(w, s, ab.range, target) : stopsOnBody(w, s, ab.range, s.angle, target);
-    return distance < abilityRange(ab) + sit.enemy!.r && sit.aimedWithin(tolerance) && !hidden;
+    return distance < abilityRange(this.ship, ab) + sit.enemy!.r && sit.aimedWithin(tolerance) && !hidden;
   }
 
   /** Is there the energy to start holding this ability, or are we holding it already? */
@@ -1301,7 +1400,7 @@ export class AIPilot {
     // A web that reaches further than we like to fight leaves the energy for our guns until they are near.
     if (!ab.pullForce && gap > sit.preferredRange && s.energy < (s.cfg.primary?.energyCost ?? 0) * (s.channel === ab ? WEB_SHOTS_TO_KEEP : WEB_SHOTS_TO_SPARE)) return false;
     if (!ab.pullForce) return gap < ab.range && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY);
-    if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
+    if (sit.fromBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
     return gap < ab.range && gap > Math.max(s.r + enemy.r + TRACTOR_HULL_GAP, sit.preferredRange);
@@ -1423,11 +1522,15 @@ export class AIPilot {
     return guard > arrival + (p.zone?.duration ?? 0) + (p.flak?.duration ?? 0); // a storm goes on for a while
   }
 
-  /** In how many seconds this bomb on a timer goes off: when its time is up, or on the central body if it flies into it first. */
+  /** In how many seconds this bomb on a timer goes off: when its time is up, or on the central body or a singularity if it flies into one first. */
   untilBlast(p: Projectile): number {
-    const { arena, centralBody } = this.world, left = p.lifetime - p.age, speed = speedOf(p);
-    const landing = speed > 0 ? new Ray(arena, p.x, p.y, courseOf(p)).entry(centralBody, centralBody.r + p.r, speed * left) : null;
-    return landing === null ? left : Math.min(left, landing / speed);
+    const { arena } = this.world, left = p.lifetime - p.age, speed = speedOf(p);
+    if (!(speed > 0)) return left;
+    const way = new Ray(arena, p.x, p.y, courseOf(p));
+    return Math.min(left, ...this.world.solidBodies().map((b) => {
+      const landing = (way.entry(b, b.r + p.r, speed * left) ?? Infinity) / speed;
+      return lasts(b, landing) ? landing : left;
+    }));
   }
 
   /**
@@ -1463,6 +1566,9 @@ export class AIPilot {
     return false;
   }
 }
+
+/** Will this body still be there in `t` seconds? A singularity collapses. */
+const lasts = (b: SolidBody, t: number): boolean => b.kind !== 'well' || t < b.t;
 
 /** For how many seconds yet nothing can hurt this ship: a shield of its own or from a power-up, or the moment after a blink or a rewind. */
 function guardLeft(s: Ship): number { return Math.max(s.shield, s.invuln); }
@@ -1521,13 +1627,17 @@ function isBeam(ab: Ability | undefined): ab is BeamAbility {
   return ab?.type === 'beam';
 }
 
-function abilityRange(ab: Ability | undefined): number {
+/** Within this, a ship that can change its mode changes to the one for dogfights. */
+const dogfightDistance = (s: Ship): number => (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * DOGFIGHT_RANGES;
+
+/** How far this ship, in the mode it is in, reaches with an ability. */
+function abilityRange(s: Ship, ab: Ability | undefined): number {
   if (!ab) return 0;
   if (ab.type === 'beam' || ab.type === 'channel') return ab.range;
   if (ab.type === 'projectile') {
     if (ab.returns) return ab.speed * ab.returns.after * LONG_SHOT_RANGES;
     // A flak shell's cloud reaches past where the shell bursts.
-    const reach = ab.speed * ab.lifetime;
+    const reach = ab.speed * shotLifetime(s, ab);
     return (ab.homing ? reach * LONG_SHOT_RANGES : Math.min(reach * SHOT_RANGE_SHARE, PLAIN_SHOT_REACH)) + (ab.flak?.radius ?? 0);
   }
   return 0;

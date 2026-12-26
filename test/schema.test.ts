@@ -266,6 +266,21 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said({ places: [twist('station'), twist('convoy'), raiders] },
     'places[0].options[0].guards.ambush does nothing with holdOut: a battle has one twist at a time',
     'places[1].options[0].guards.ambush does nothing with a convoy: a battle has one twist at a time');
+  const convoy = campaign.places.find((x) => x.id === 'convoy')!, [stop] = convoy.options;
+  await said({ places: [twist('tug'), { ...convoy, options: [{ ...stop, guards: { ...stop.guards, tug: { falls: false } } }] }, raiders] },
+    'places[0].options[0].guards.ambush does nothing with tug: a battle has one twist at a time',
+    'places[1].options[0].guards.tug does nothing with a convoy: a battle has one twist at a time');
+  const { ambush: _, ...tugs } = twist('tug').options[0].guards, alone = (guards: object) => ({ places: [{ ...twist('tug'), options: [{ guards: { ...tugs, ...guards }, name: 'Go', gives: { metal: 1 } }] }, raiders] });
+  await said(alone({ tug: { falls: true } }), 'places[0].options[0].guards.tug.falls does nothing at a place, only in a quest');
+  const one = { duel: true, ships: [1, 1] };
+  await said(alone({ ...one, joins: true }), 'places[0].options[0].guards.joins needs a place without `moves`, `duel` and one ship ([1, 1]), and no `chance`, `same`, `holdOut`, `tug` or `convoy`, or it does nothing');
+  await said(alone({ ...one, lends: true }), 'places[0].options[0].guards.lends needs a place without `moves`, `duel` and one ship ([1, 1]), and no `holds`, `chance`, `same`, `joins`, `multiply`, `platforms`, `ambush`, `holdOut`, `tug` or `convoy`, or it does nothing');
+  const job = list.findIndex((q) => q.id === 'tow-job'), late = { holdOut: { seconds: 9, first: 0, every: 0 }, ambush: true };
+  await said({ quests: { list: list.map((q, i) => (i === job ? { ...q, steps: q.steps.map((s) => (s.fight ? { ...s, fight: { ...s.fight, guards: { ...s.fight.guards, ...late } } } : s)) } : q)) } },
+    `quests.list[${job}].steps[1].fight.guards.tug does nothing with holdOut: a battle has one twist at a time`,
+    `quests.list[${job}].steps[1].fight.guards.ambush does nothing with holdOut: a battle has one twist at a time`);
+  const reach = Math.max(campaign.tugs.line, campaign.tugs.radius + campaign.tugs.reach) + Math.max(...(await load({})).ships.map((s) => s.radius));
+  await said({ tugs: { ...campaign.tugs, snaps: reach } }, `tugs.snaps (${reach}) must be more than ${reach}, for this line, reach and radius and the biggest ship, or the line snaps as soon as it pulls`);
   await said({ ambushes: { warning: 9 } }, `ambushes.warning (9) must not be more than ambushes.after (${campaign.ambushes.after})`);
   const { places } = (await loadConfig(fsRead)).campaign, world = places.findIndex((p) => p.lastBattle?.rebels);
   await said({ places: places.map((p, i) => (i === world ? { ...p, lastBattle: { rebels: { ...p.lastBattle!.rebels!, score: [20, 14] } } } : p)) }, `places[${world}].lastBattle.rebels.score[0] (20) must not be more than places[${world}].lastBattle.rebels.score[1] (14)`);
@@ -294,6 +309,7 @@ test('campaign settings that can not go together are pointed out, but can be pla
   const [, wings] = campaign.quests.list, [fly] = wings.steps;
   await said(quests({ ...wings, score: [28, 18] }), 'quests.list[0].score[0] (28) must not be more than quests.list[0].score[1] (18)');
   await said(quests({ ...wings, steps: [{ ...go, go: { distance: [5, 2] } }] }), 'quests.list[0].steps[0].go.distance[0] (5) must not be more than quests.list[0].steps[0].go.distance[1] (2)');
+  await said(quests({ ...boat, steps: [{ text: '', track: { distance: [5, 2] } }] }), 'quests.list[0].steps[0].track.distance[0] (5) must not be more than quests.list[0].steps[0].track.distance[1] (2)');
   await said(quests({ ...wings, steps: [{ ...fly, fight: { ...fly.fight!, guards: { ...fly.fight!.guards, score: [9, 8] } } }] }), 'quests.list[0].steps[0].fight.guards.score[0] (9) must not be more than quests.list[0].steps[0].fight.guards.score[1] (8)');
   const several = (fly: string | undefined, score: number[]) => quests({ ...wings, steps: [{ text: '', fight: { name: '', guards: wings.steps[0].fight!.guards, ...(fly ? { fly } : {}), rounds: [{ score, skill: 'easy' }] } }] });
   await said(several('first', [9, 8]), 'quests.list[0].steps[0].fight.rounds[0].score[0] (9) must not be more than quests.list[0].steps[0].fight.rounds[0].score[1] (8)');
@@ -301,7 +317,7 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said(quests({ ...duel, ship: 'raft' }), 'quests.list[0].ship is "raft", which is not a ship in the ship list, so the quest never comes up');
   await said(quests({ ...boat, gives: { ship: true } }), 'quests.list[0].ship is missing, but the quest speaks of one, so it never comes up');
   await said(quests({ ...duel, steps: [{ ...go, lend: 2 }, end, go] }),
-    'quests.list[0].steps[0] needs one of go, give, fight, lend, hold and choose, so the quest never comes up',
+    'quests.list[0].steps[0] needs one of go, track, give, fight, lend, hold and choose, so the quest never comes up',
     'quests.list[0].steps[1].choose ends the quest, so the steps after it are never played');
   const egg = campaign.quests.list.find((q) => q.id === 'egg')!, to = (terrain: string) => quests({ ...egg, steps: [{ ...egg.steps[0], go: { distance: [2, 8], terrain } }] });
   await said(quests({ ...egg, chased: { by: 'mine', every: 2 } }), 'quests.list[0].chased.by is "mine", which is not a place with moves and guards, so nobody comes');

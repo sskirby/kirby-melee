@@ -367,6 +367,9 @@
       },
       "softening": {
        "$ref": "#/definitions/NonNegative"
+      },
+      "coreRadius": {
+       "$ref": "#/definitions/NonNegative"
       }
      },
      "required": [
@@ -1553,6 +1556,9 @@
      },
      "minItems": 2,
      "maxItems": 2
+    },
+    "lifetimeMultiplier": {
+     "$ref": "#/definitions/Positive"
     },
     "sideShield": {
      "$ref": "#/definitions/SideShieldConfig"

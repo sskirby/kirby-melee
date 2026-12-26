@@ -429,6 +429,26 @@ export const MIGRATIONS: Migration[] = [
       for (const field of Object.keys(special)) if (!both.includes(field)) m.drop(file, `secondary.${field}`, 'it launches limpets now, not mines: tweak secondary.limpet instead');
     },
   },
+  {
+    note: 'the campaign has a ghost signal',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'ghost-signal') ? list : [...list, GHOST_SIGNAL])),
+  },
+  {
+    note: 'the campaign has a wreck to tow away before the Dominion does, and a quest to save a ship that falls',
+    run: (m) => {
+      m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'tug') ? places : [...places, TUG]));
+      m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'tow-job') ? list : [...list, TOW_JOB]));
+    },
+  },
+  {
+    note: 'the Variable Kestrel\'s gunpod lasts twice as long, which its Guardian mode halves (secondary.lifetimeMultiplier)',
+    run: (m) => {
+      const patch = m.files['config/ships/variable_kestrel.json'], special = getAt(patch, ['secondary']);
+      if (isObj(special) && 'type' in special && special.type !== 'transform') special.lifetimeMultiplier = null; // (a setting it doesn't have)
+      // Whoever set the gun's lifetime meant it for both modes.
+      else if (special !== null && isObj(patch) && typeof getAt(patch, ['primary', 'lifetime']) === 'number') patch.secondary = { ...(isObj(special) ? special : {}), lifetimeMultiplier: 1 };
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -567,6 +587,30 @@ const SHOWER_SEASON: Json = {
   failed: 'Nobody answers from the shower any more.',
 };
 
+/** The wreck to tow away, and the quest to save a ship that falls, as they came. */
+const TUG: Json = {
+  id: 'tug',
+  look: 'derelict',
+  names: ['The Iron Whale', 'Old Leviathan'],
+  count: 1,
+  where: [0.15, 0.85],
+  fromAfar: 'A dead giant, with ships of the Dominion all around it. Who gets to keep it?',
+  description: 'Too big to take apart out here. Hook it on a line and tow it through your gate, before they tow it through theirs.',
+  options: [{ name: 'Tow it away', guards: { ships: [2, 2], score: [14, 20], skill: 'normal', hazards: 'low', tug: { falls: false } }, gives: { metal: 40, blueprints: 1 } }],
+  alarm: 1,
+};
+const TOW_JOB: Json = {
+  id: 'tow-job',
+  name: 'Tow job',
+  ship: 'new',
+  score: [18, 26],
+  turns: 6,
+  text: '"Our engines are dead, and we are coming down. We are all in the lifeboats. Get the {ship} out of there, and you can have it."',
+  steps: [{ text: 'Find the {ship} before it falls.', go: { distance: [2, 4] } }, { text: 'Fly close to it to hook it on a line, and tow it through your gate before it burns up. Somebody would rather see it fall.', fight: { name: 'Throw it a line', guards: { ships: [1, 1], score: [14, 20], skill: 'normal', hazards: 'low', tug: { falls: true } } } }],
+  gives: { ship: true },
+  failed: 'The {ship} is gone.',
+};
+
 /** The vault, as it first came. */
 const VAULT: Json = {
   id: 'vault', look: 'vault', names: ['Quiet Vault', 'Sealed Vault', 'Patient Vault'], count: 1, where: [0.3, 0.9], alarm: 0, rare: true,
@@ -689,6 +733,15 @@ const TOURNAMENT: Json = {
 const MIRE_MINES: Json = {
   name: 'Spore Mine', energyCost: 8, speed: 0, inheritVelocity: true, inheritFraction: 0.8, muzzles: [{ x: -36, y: 0 }], damage: 6, lifetime: 0, radius: 7, mass: 2.4, gravity: true,
   drift: { acceleration: 200, maxSpeed: 150 }, look: 'mine', shootable: true, triggerRadius: 80, maxActive: 5,
+};
+
+/** The quest of migration 32. */
+const GHOST_SIGNAL: Json = {
+  id: 'ghost-signal', name: 'Ghost signal', turns: 8,
+  text: '"There it is again. One voice, very old, counting down and never getting there. It comes from nowhere on our charts. Can you find it?"',
+  steps: [{ text: 'Find the hex that the signal comes from, and go there. A reading tells how many hexes away it is, and takes the ark\'s work for a turn. It comes from where all your readings agree.', track: { distance: [5, 8] } }],
+  gives: { rareImprovements: 1 },
+  failed: 'The voice has got to zero.',
 };
 
 /** The keys both players had until they could pick them. */

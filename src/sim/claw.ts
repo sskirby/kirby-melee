@@ -134,7 +134,7 @@ export function clawsCatch(world: World, ships: Ship[]): void {
   const claws = world.projectiles.filter((p) => p.tether && isLoose(p) && !p.whirl && !p.spun);
   if (!claws.length) return;
   for (const p of claws) {
-    if (p.returning || !arena.touching(p, world.centralBody)) continue;
+    if (p.returning || world.clearOfBodies(p, p.r)) continue;
     p.returning = true;
     world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   }

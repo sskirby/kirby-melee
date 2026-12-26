@@ -2,9 +2,9 @@
 // and spends all it has on ships. For the tests, and to see how hard a campaign is.
 import { AIPilot } from '../src/ai.ts';
 import { crewCallsFor, sendHelp } from '../src/ark-help.ts';
-import { crewLeft, flewIn, rebelsLeft, type Campaign, type CampaignBattle } from '../src/campaign.ts';
+import { howItWent, type Campaign, type CampaignBattle } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
-import { choose, giveFor, hasSpot, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
+import { canHear, choose, giveFor, hasSpot, lend, lookAt, questsHere, questsOf, stepOf, takeReading } from '../src/quests.ts';
 import { battleTheme } from '../src/terrain.ts';
 import { World } from '../src/sim.ts';
 import type { GameConfig } from '../src/types.ts';
@@ -13,8 +13,8 @@ import type { GameConfig } from '../src/types.ts';
 const MAX_SECONDS = 300;
 
 /** The world a battle is flown in. */
-export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms, mines, convoy, ambush, holdOut, arrivals, joins, spareSeat }: CampaignBattle): World =>
-  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, mines, convoy, ambush, holdOut, arrivals, joins, spareSeat, theme: battleTheme(game, hazards, seed, setting) });
+export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms, mines, convoy, ambush, tug, holdOut, arrivals, joins, spareSeat }: CampaignBattle): World =>
+  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, mines, convoy, ambush, tug, holdOut, arrivals, joins, spareSeat, theme: battleTheme(game, hazards, seed, setting) });
 
 /** Fly a battle with computers on both sides, and return the crew that is left, and how many of the first side came in. */
 export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
@@ -25,10 +25,10 @@ export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
     if (kind && sendHelp(world, kind, help!)) help = undefined;
     world.step(pilots.map((p) => p.update()));
   }
-  return [[crewLeft(world, 0), crewLeft(world, 1)], flewIn(world, 0), world.held, world.convoys[0]?.caught, rebelsLeft(world)];
+  return howItWent(world);
 }
 
-type Battle = [crew: [number[], number[]], flew: number, held: boolean, stopped: number | undefined, rebels: string[]];
+type Battle = ReturnType<typeof howItWent>;
 type Fly = (battle: CampaignBattle) => Battle;
 
 /** How far each hex is from a goal, as far as a player can see: around stars and black holes, and better not through rocks. */
@@ -69,6 +69,7 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
   const crew = state.fleet.reduce((sum, s) => sum + s.crew, 0);
   const goals: Hex[] = state.fleet.length >= bold ? [state.flagship] : state.places.filter((p) => !p.held && !c.kindOf(p).gate /* which bring nothing */ && c.isNoticed(p) && (crew > 25 || !p.guards[0].length));
   goals.push(...questsOf(c).filter((q) => hasSpot(q) && (stepOf(c, q).go || crew > 25)).map((q) => q.at));
+  goals.push(...questsOf(c).filter((q) => q.signal).map((q) => lookAt(c, q)));
   const goal = goals.sort((a, b) => hexDistance(state.ark, a) - hexDistance(state.ark, b))[0] ?? { row: state.ark.row, col: Math.min(c.rules.map.width - 1, state.ark.col + 2) };
   for (let far = wayFrom(c, goal), i = 0; i < 2; i++) { // (a second time, past a star)
     const step = hexesOf(c.rules.map).filter((h) => c.canMove(h)).sort((a, b) => far(a) - far(b))[0];
@@ -76,6 +77,8 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
   }
   const [job] = questsHere(c);
   if (job) { choose(c, job, 0); giveFor(c, job); lend(c, job, state.fleet.at(-1)?.id ?? ''); while (c.fightFor(job)) { fight(); if (!job.entered) break; } }
+  const [signal] = canHear(c);
+  if (signal && !c.placeAt(state.ark)) takeReading(c, signal);
   if (c.options.length) { c.act(c.options.length - 1); fight(); }
   refit();
   c.endTurn();
