@@ -592,6 +592,16 @@ test('Fighter screen: those called back from behind the central body go round it
   assert.ok(w.drones.every((d) => w.arena.distance(d, s) < 350));
 });
 
+test('Fighter screen: guards of a carrier close to the central body circle it without flying into that', () => {
+  for (const [away, angle] of [[180, 0], [230, 2], [300, 4]]) {
+    const { w, s } = launched(), { centralBody: body } = w, at = { x: body.x + Math.cos(angle) * away, y: body.y + Math.sin(angle) * away, vx: 0, vy: 0 };
+    s.recalled = true;
+    w.drones.forEach((d, i) => Object.assign(d, { x: at.x + Math.cos(angle + i - 1.5) * 80, y: at.y + Math.sin(angle + i - 1.5) * 80, life: 15 }));
+    for (let i = 0; i < 10 / w.dt; i++) { Object.assign(s, at); w.step(); }
+    assert.equal(w.drones.length, 4, `${away} away`);
+  }
+});
+
 /** The first shot that a fighter called back fires at what is there, if any. */
 const firstShot = (set: (at: ReturnType<typeof launched>) => void) => {
   const at = launched(), { w, s } = at;

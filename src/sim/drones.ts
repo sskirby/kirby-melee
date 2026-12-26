@@ -15,6 +15,8 @@ import type { Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 const FIGHTER_BOLT_SPEED = 600;
 /** How long that bolt lasts, in seconds. */
 const FIGHTER_BOLT_LIFETIME = 0.6;
+/** Room that a fighter on guard leaves between itself and the central body as it turns away from it. */
+const TURN_AWAY_ROOM = 12;
 /** A fighter shoots at a target nearer than this, if the bolt can reach it. */
 const FIGHTER_RANGE = 320;
 /** What flies home to its mothership, or round it, does this many times its speed, if that is faster than its own. */
@@ -201,16 +203,28 @@ function shootAt(world: World, d: Drone, target: Target | Projectile, lead = fal
   });
 }
 
+/** The way to turn, away from the central body, if this is the last moment at which that keeps the drone clear of it. Null if there is no hurry yet. */
+function clearOfBody(world: World, d: Drone, speed: number): Radians | null {
+  const { arena, centralBody: body } = world, course = courseOf(d), turnRate = toRadians(d.ab.turnRate);
+  const bx = arena.dx(d, body), by = arena.dy(d, body), circle = speed / Math.max(1e-6, turnRate);
+  // The circle that it flies as it turns away as hard as it can: does that pass the body?
+  const away = cos(course) * by - sin(course) * bx > 0 ? -1 : 1;
+  const cx = -sin(course) * circle * away, cy = cos(course) * circle * away;
+  if (hypot(bx - cx, by - cy) > circle + body.r + d.r + TURN_AWAY_ROOM) return null;
+  return turned(course, times(turnIn(d.ab.turnRate, world.dt), away));
+}
+
 /** A fighter called back circles its mothership, and shoots at what comes near: missiles and drones before ships. */
 function guard(world: World, d: Drone): void {
   const { arena } = world, home = d.owner;
   d.fireCd -= world.dt;
   const [tx, ty] = circling(d, home, arena.dx(d, home), arena.dy(d, home));
-  const heading = turnToward(courseOf(d), roundCentralBody(world, d, tx, ty), turnIn(d.ab.turnRate, world.dt));
+  // (Fast enough to keep up with its mothership.)
+  const speed = Math.max(d.ab.speed, speedOf(home) * HOME_SPEED), turn = turnIn(d.ab.turnRate, world.dt);
+  const heading = clearOfBody(world, d, speed) ?? turnToward(courseOf(d), roundCentralBody(world, d, tx, ty), turn);
   const threat = nearestThreat(world, d) ?? quarryOf(world, home, d);
   if (threat && !isCloaked(threat)) shootAt(world, d, threat, true);
-  // (Fast enough to keep up with its mothership.)
-  setCourse(d, heading, Math.max(d.ab.speed, speedOf(home) * HOME_SPEED));
+  setCourse(d, heading, speed);
   d.angle = heading;
   world.integrate(d, false);
 }
