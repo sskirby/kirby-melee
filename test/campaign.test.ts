@@ -821,6 +821,12 @@ test('the flagship looks elsewhere once it stands beside the place where the ark
   assert.ok(!sameHex(c.hunter!.goal, mine));
 });
 
+test('a patrol waits at the edge of a storm that lies over where it last saw the ark', () => {
+  const storm = { ...shipped.terrain.find((t) => t.keepsOut)!, drifts: 0 }, trail = { row: 4, col: 5 }, hexes = hexesOf(shipped.map).filter((h) => hexDistance(h, trail) <= 1);
+  const c = galaxy([{ row: 4, col: 8, goal: trail }], { ark: { row: 8, col: 0 }, alarm: 13, trail, terrain: [{ kind: storm.id, hexes }] }, { terrain: [storm] }), [p] = c.patrols;
+  for (let i = 0; i < 4; i++) { c.endTurn(); assert.deepEqual([spot(p), p.goal], [[4, 7], trail]); }
+});
+
 test('patrols still hunt after the alarm has fallen, once the flagship is out', () => {
   const trail = { row: 4, col: 2 }, c = galaxy([{ row: 0, col: 9, goal: { row: 0, col: 12 } }], { ark: { row: 8, col: 0 }, alarm: 2, trail, hunt: { goal: trail } });
   c.endTurn();

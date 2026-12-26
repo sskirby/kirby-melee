@@ -1319,7 +1319,7 @@ export class Campaign {
       const next = this.wayOf(this.hunter)[0], meets = [state.flagship, next].some((h) => h && sameHex(h, state.ark));
       if (meets && !hidden) {
         if (state.battle) return null; // (it waits its turn)
-        const quests = state.fleet.length ? [] : questsOf(this).filter((q) => q.entered || q.lent).map((q) => fail(this, q, 'left'));
+        const quests = state.fleet.length ? [] : questsOf(this).filter((q) => q.entered || q.lent).map((q) => fail(this, q, 'off'));
         if (state.fleet.length) this.begin('flagship'); else state.over = 'lost';
         return quests.length ? { ...nothing(), quests } : null;
       }
@@ -1395,8 +1395,8 @@ export class Campaign {
     if (!state.hunt || this.isTaken(state.hunt.goal) || !this.wayOf(this.hunter!).length) state.hunt = { goal: this.somewhere(state.flagship) };
   }
 
-  /** Is there a way for these ships to this hex? (Places and stars can shut one in, where only the ark gets to.) */
-  private canReach(ships: Mover, goal: Hex): boolean { return sameHex(ships, goal) || this.wayOf({ ...ships, goal }).length > 0; }
+  /** Is there a way for these ships to this hex? (Places and stars can shut one in, where only the ark gets to. At a storm they wait.) */
+  private canReach(ships: Mover, goal: Hex): boolean { return sameHex(ships, goal) || this.wayOf({ ...ships, goal, raid: true }).length > 0; }
 
   /** A free hex, not too near, for ships that have nowhere to go. */
   private somewhere(from: Hex, not: (h: Hex) => boolean = () => false): Hex {

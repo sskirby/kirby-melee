@@ -1072,7 +1072,7 @@ test('the flagship catches an ark with no ship left: it is lost without a battle
   p.game.renderer.reset = () => { cleared = true; };
   p.press('Enter');
   assert.ok(cleared, 'the ships of the last battle are gone from behind the result');
-  assert.match(p.text('over'), /^The ark is lost/);
+  assert.match(p.text('over'), /^The ark is lost ?The flagship finished it on turn 2\./);
   assert.doesNotMatch(p.text('over'), /Your fleet|Watch replay/);
   assert.deepEqual([p.game.world, cues.at(-1)], [null, 'over.loss']);
   assert.match(p.html('id="hud"'), /hidden/);

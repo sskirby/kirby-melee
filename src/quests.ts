@@ -55,8 +55,8 @@ export interface Reading extends Hex { away: number }
 /** What became of a quest, for the player to read. */
 export interface QuestNews {
   id: string;
-  /** `taken` on, on to its `next` step, or over: `done`, `failed`, or `left` by the player. */
-  how: 'taken' | 'next' | 'done' | 'failed' | 'left';
+  /** `taken` on, on to its `next` step, or over: `done`, `failed`, `left` by the player, or `off` as its ship is needed against the flagship. */
+  how: 'taken' | 'next' | 'done' | 'failed' | 'left' | 'off';
   /** The ship (id) that is back from it. */
   back?: string;
   /** The ship (id) that it was about. */
@@ -253,10 +253,10 @@ function end(c: Campaign, q: QuestState): void {
 }
 
 /** A quest is over without its end. A ship that is lent comes back. */
-export function fail(c: Campaign, q: QuestState, how: 'failed' | 'left' = 'failed'): QuestNews {
+export function fail(c: Campaign, q: QuestState, how: 'failed' | 'left' | 'off' = 'failed'): QuestNews {
   const place = q.target && c.placeAt(q.target)?.name;
   end(c, q);
-  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q, how === 'left') };
+  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q, how !== 'failed') };
 }
 
 /** `first`: a ship that was between two rounds leads the fleet again. Otherwise the player may have made another the first since. */

@@ -366,7 +366,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     ...quests.flatMap(({ id, how, back, ship, place, rounds, heard }) => {
       const card = questsAll.find((q) => q.id === id);
       if (!card) return [];
-      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : heard ? `it is ${hexesText(heard.away)} away, and could come from ${heard.left === 1 ? 'only one hex' : hexesText(heard.left)}.` : '', left: 'you walked away.', done: 'done.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
+      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : heard ? `it is ${hexesText(heard.away)} away, and could come from ${heard.left === 1 ? 'only one hex' : hexesText(heard.left)}.` : '', left: 'you walked away.', off: 'called off, as the flagship is here.', done: 'done.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
       return [said && `${card.name}: ${said}`, back && `The ${names([back])} is back.`];
     }),
     ...afterArk(chasers),

@@ -6,6 +6,7 @@ import { hexDistance, hexesOf, sameHex } from '../src/hex.ts';
 import { loadConfig } from '../src/config.ts';
 import { arrive, both, canHear, choose, couldBe, giveFor, hasSpot, lend, lookAt, nothing, oddityOf, questsHere, stepOf, takeReading, walkAway, type Call, type QuestState, sendChasers, takeOn } from '../src/quests.ts';
 import { readJson, shipById } from './helpers.ts';
+import { outcomeText } from '../src/campaign-words.ts';
 import type { CampaignQuest } from '../src/types.ts';
 
 const { ships, campaign: shipped, gauntlet: { upgrades } } = await loadConfig(readJson);
@@ -750,7 +751,8 @@ test('the last ship is back from a quest when the flagship catches the ark, and 
   assert.deepEqual(c.state.fleet, []);
   near(c);
   const news = c.endTurn() as { caught: unknown; came?: Outcome };
-  assert.deepEqual([news.caught, news.came!.quests, crews(c)], ['flagship', [{ id: 'tournament', how: 'left', back: 'iron_swarm' }], [5]]);
+  assert.deepEqual([news.caught, news.came!.quests, crews(c)], ['flagship', [{ id: 'tournament', how: 'off', back: 'iron_swarm' }], [5]]);
+  assert.match(outcomeText(news.came!, (id) => ships.find((s) => s.id === id), shipped.quests.list), /: called off, as the flagship is here\. The Iron Swarm is back\.$/);
   assert.ok(at.parse());
   const { c: d, q } = on('trojan-freighter');
   lend(d, q, 'chrome_raider');
