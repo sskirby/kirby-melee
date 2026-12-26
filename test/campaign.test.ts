@@ -1226,6 +1226,8 @@ test('a graft gives a blueprint the special of another, in place of its own, and
   const kept = parseCampaign(JSON.stringify(c.state), rules(), ships, upgrades)!;
   assert.equal(kept.builtOf('chrome_raider').secondary!.name, klaw.name, 'after a reload too');
   assert.equal(raider.secondary!.name, 'Jump Drive', 'the ship of others is as it was');
+  const nameless = Campaign.start(rules(), [swarm, { ...raider, secondary: { ...raider.secondary!, name: '' } }], 1, upgrades);
+  assert.equal(nameless.improvements.find((i) => i.id === 'graft:chrome_raider')!.name, 'Special of the Chrome Raider');
 });
 
 test('a blueprint takes one graft, none too big for its battery, and none in place of a special that its signature needs', () => {
@@ -1253,8 +1255,8 @@ test('a blueprint takes one graft, none too big for its battery, and none in pla
 });
 
 test('now and then one of the improvements to choose from is a graft, of a ship that the ark can build', () => {
-  const learn = (grafts: { chance: number; room: number; does: Record<string, string> }, turn: number, gives: Record<string, number> = { improvements: 1 }, over = {}) => {
-    const c = Campaign.start(rules({ blueprints: { ...shipped.blueprints, grafts, ...over }, places: [place({ options: [{ name: 'Learn', gives }] })] }), ships, 1, upgrades), { row, col } = c.state.places[0];
+  const learn = (grafts: { chance: number; room: number; does: Record<string, string> }, turn: number, gives: Record<string, number> = { improvements: 1 }, over: Partial<CampaignConfig> = {}) => {
+    const c = Campaign.start(rules({ ...over, blueprints: { ...shipped.blueprints, ...over.blueprints, grafts }, places: [place({ options: [{ name: 'Learn', gives }] })] }), ships, 1, upgrades), { row, col } = c.state.places[0];
     Object.assign(c.state, { ark: { row, col }, turn });
     c.act(0);
     return c.choices.filter((i) => i.graft).map((i) => i.graft!.from.id);
@@ -1266,7 +1268,7 @@ test('now and then one of the improvements to choose from is a graft, of a ship 
   assert.ok(some > 6 && some < 28, `${some} of 40`);
   assert.deepEqual([often(0).flat(), often(1, { rareImprovements: 1 }).flat()], [[], []]);
   // (With no rare ones left, a vault gives ordinary ones.)
-  assert.deepEqual(turns.flatMap((turn) => learn({ ...shipped.blueprints.grafts, chance: 1 }, turn, { rareImprovements: 1 }, { rare: [] })), []);
+  assert.deepEqual(turns.flatMap((turn) => learn({ ...shipped.blueprints.grafts, chance: 1 }, turn, { rareImprovements: 1 }, { signatures: [], blueprints: { ...shipped.blueprints, rare: [] } })), []);
 });
 
 test('a graft that no blueprint can take waits for one that can, and one whose ship is gone is kept in the save, with its room', () => {

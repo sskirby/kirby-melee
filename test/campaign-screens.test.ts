@@ -635,6 +635,12 @@ test('a graft says whose special it is, what it takes the place of, and why a bl
   assert.match(list, /Iron Swarm.*Its battery is too small for that/);
   assert.match(list, /Chrome Raider.*In place of Jump Drive/);
   assert.doesNotMatch(list, /Nova Ascendant/);
+  // (A mod need not name a special.)
+  const own = p.game.shipById('chrome_raider')!.secondary!, { name } = own;
+  own.name = '';
+  p.game.showImprovements('graft:nova_ascendant');
+  assert.match(p.text('improve-ships'), /Chrome Raider.*In place of its own special/);
+  own.name = name;
   c.state.offers = [['graft:chrome_raider', 'engine']];
   p.game.showImprovements('graft:chrome_raider');
   assert.match(p.text('improve-ships'), /Starwing Brawler.*Has a graft already/);
