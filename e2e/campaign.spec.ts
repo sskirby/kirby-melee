@@ -6,12 +6,15 @@ import { mapSize, placeOf } from '../src/campaign-map.ts';
 import type { Page } from '@playwright/test';
 
 const tick = (page: Page, n = 1) => page.evaluate((n) => { for (let i = 0; i < n; i++) window.kirbyMelee.tick(1 / 60); }, n);
-/** Let the time pass in which a click would be the second of a double one, or too soon to be meant: the page's clock and the dates of its events go on that much. */
-const pastDouble = (page: Page) => page.evaluate(() => {
-  const now = performance.now.bind(performance), { get } = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')!;
-  performance.now = () => now() + 550;
-  Object.defineProperty(Event.prototype, 'timeStamp', { configurable: true, get(this: Event) { return get!.call(this) + 550; } });
-});
+/**
+ * Stop the page's clock, `ms` later than it was, for the dates of its events too: long enough, unless told otherwise, that a click
+ * is no longer the second of a double one, or too soon to be meant. It only goes on by this, so a slow machine changes nothing.
+ */
+const later = (page: Page, ms = 550) => page.evaluate((ms) => {
+  const at = performance.now() + ms;
+  performance.now = () => at;
+  Object.defineProperty(Event.prototype, 'timeStamp', { configurable: true, get: () => at });
+}, ms);
 /** Where a hex is on the page. */
 const spot = async (page: Page, h: { row: number; col: number }) => {
   const box = (await page.locator('#map').boundingBox())!, map = await page.evaluate(() => window.kirbyMelee.campaign!.rules.map);
@@ -37,7 +40,7 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#map-aim-off').click();
   await page.locator('#map-move').click();
   expect(await ark()).toEqual(to);
-  await pastDouble(page); // (sooner, it would be the second click of a double one)
+  await page.waitForTimeout(550); // (sooner, it would be the second click of a double one)
   await page.locator('#map-end').click();
   // The button that was clicked doesn't take the Space that is meant for the map, and nothing scrolls by it: not the map either,
   // which Tab goes to where it is larger than its room.
@@ -353,19 +356,19 @@ test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }
     while (!document.getElementById('trade-ship-0')) await new Promise(requestAnimationFrame);
     document.getElementById('trade-ship-0')!.click();
   });
-  await pastDouble(page);
+  await later(page);
   expect(await fleet()).toEqual(['iron_swarm', 'chrome_raider', 'starwing_brawler']);
   await page.locator('#map-trade-off').click();
-  await pastDouble(page);
+  await later(page);
   // By keyboard the focus goes in and comes back.
   await page.locator('#map-trade-ships').press('Enter');
   await expect(page.locator('#map-trade-off')).toBeFocused();
-  await pastDouble(page);
+  await later(page);
   await page.keyboard.press('Enter');
   await expect(page.locator('#map-trade-ships')).toBeFocused();
-  await pastDouble(page);
+  await later(page);
   await page.locator('#map-trade-ships').click();
-  await pastDouble(page);
+  await later(page);
   // Nor does it send crew to the fleet, which comes up where the list was.
   const crew = await page.evaluate(async () => {
     const c = window.kirbyMelee.campaign!;
@@ -459,7 +462,7 @@ test('the second click of a double one is not for what the first has brought und
   await openGame(page);
   /** The ark in the middle of an open galaxy without a place in it, or with a mine beside the ark. */
   const start = async (mine = false) => {
-    await pastDouble(page); // (what is clicked now is no second click of one before)
+    await later(page); // (what is clicked now is no second click of one before)
     await page.evaluate((mine) => {
       const g = window.kirbyMelee;
       g.setMode('campaign');
@@ -479,13 +482,13 @@ test('the second click of a double one is not for what the first has brought und
     expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
   }
   // Once there has been time to read what the button under the mouse is now, it works.
-  await pastDouble(page);
+  await later(page);
   await page.getByRole('button', { name: '(Space)' }).click();
   expect(await now()).not.toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
   /** Clicks at the middle of a button, `every` so many milliseconds. */
   const press = async (id: string, times: number, every: number) => {
     const { x, y, width, height } = (await page.locator(id).boundingBox())!;
-    for (let i = 0; i < times; i++) { if (i) await page.waitForTimeout(every); await page.mouse.click(x + width / 2, y + height / 2); }
+    for (let i = 0; i < times; i++) { if (i) await later(page, every); await page.mouse.click(x + width / 2, y + height / 2); }
   };
   // Nor do a slow double click, by the system's idea of one too, or three quick ones, or a double tap beside a finger that rests on the screen, which browsers send no click for.
   await start();
@@ -493,7 +496,7 @@ test('the second click of a double one is not for what the first has brought und
   expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
   await start();
   await page.locator('#map-move').click();
-  await pastDouble(page);
+  await later(page);
   await page.mouse.down({ clickCount: 2 });
   await page.mouse.up({ clickCount: 2 });
   expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
@@ -552,7 +555,7 @@ test('the second click of a double one is not for what the first has brought und
   const panel = page.locator('#map-panel'), down = () => panel.evaluate((p) => p.scrollTop);
   await panel.evaluate((p) => { p.scrollTop = 9999; });
   expect(await down()).toBeGreaterThan(50);
-  await pastDouble(page);
+  await later(page);
   const other = await spot(page, { row: 4, col: 5 });
   await page.mouse.click(other.x, other.y);
   await expect(page.locator('#map-move')).toBeInViewport({ ratio: 1 });
