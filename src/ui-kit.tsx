@@ -117,7 +117,7 @@ function useTapBesideFinger() {
       if (!from || !(from.beside || e.touches.length || from.crowdings !== crowdings) || strayed(t, from) || !endedOn(e)) return;
       taps.current.clear(); // another finger on this button was part of the same press
       e.preventDefault(); // no second click from the browser
-      e.currentTarget.click();
+      e.currentTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: t.clientX, clientY: t.clientY })); // (as a browser's own: `click()` looks like a key's)
     },
   };
 }
