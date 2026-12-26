@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Campaign, parseCampaign, type Outcome } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex } from '../src/hex.ts';
 import { loadConfig } from '../src/config.ts';
-import { both, choose, lend, nothing, questsHere, stepOf, type Call, type QuestState } from '../src/quests.ts';
+import { both, choose, lend, nothing, oddityOf, questsHere, stepOf, type Call, type QuestState } from '../src/quests.ts';
 import { readJson, shipById } from './helpers.ts';
 import type { CampaignQuest } from '../src/types.ts';
 
@@ -441,6 +441,46 @@ test('every quest that ends in a turn is told, however it ends', () => {
   const cloud = withEgg([...HOLES, { kind: 'nebula', hexes: [{ row: 4, col: 2 }] }], { egg: { steps: [{ text: '', go: { distance: [0, 8], terrain: 'nebula' } }] } });
   const came = ended(cloud.c)!;
   assert.deepEqual([came.quests, came.joined], [[{ id: 'egg', how: 'done' }], ['hive_kraken']]);
+});
+
+// ---------------------------------------------------------------- improbable cargo
+
+test('improbable cargo: every battle has an odd rule for both sides, a different one each time, until 3 turns are over', () => {
+  const { c, q } = on('improbable-cargo', { ship: 'golden_improbability' }), { oddities } = shipped.quests, seen: string[] = [];
+  const mine = c.state.places.find((p) => p.kind === 'mine')!, plain = (id: string) => shipById(ships, id);
+  c.state.ark = { row: mine.row, col: mine.col };
+  for (let i = 0; i < oddities.length; i++) {
+    const next = oddityOf(c)!, { multiply = {}, setting } = next;
+    seen.push(next.name);
+    Object.assign(c.state, { acted: false });
+    assert.equal(c.act(0), 'battle');
+    assert.equal(oddityOf(c), next, 'the one that was foretold');
+    for (const fleet of c.battle!.teamFleets) for (const s of fleet) {
+      assert.deepEqual([s.thrust, s.energy.regenPerSecond, s.crew], [plain(s.id).thrust * (multiply.thrust ?? 1), plain(s.id).energy.regenPerSecond * (multiply.regen ?? 1), plain(s.id).crew], next.name);
+    }
+    if (setting) assert.deepEqual({ ...c.battle!.setting, ...setting }, c.battle!.setting);
+    assert.ok(parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades), 'it can be kept');
+    c.state.battle = null;
+  }
+  assert.deepEqual(seen.sort(), oddities.map((o) => o.name).sort());
+  assert.deepEqual(questsHere(c), []);
+  c.state.places = [];
+  ended(c); ended(c);
+  assert.equal(q.held, c.state.turn + 1);
+  assert.deepEqual(ended(c), { ...nothing(), blueprints: ['golden_improbability'], quests: [{ id: 'improbable-cargo', how: 'done' }] });
+  assert.equal(oddityOf(c), null);
+});
+
+test('what is held on to can come before another step, which has its own time', () => {
+  const { c, q, parse } = onCard({ turns: 2, steps: [{ ...step, hold: 4 }, { ...step, choose: [{ name: 'Yes', text: '', gives: { metal: 1 } }] }] });
+  assert.equal(oddityOf(c), null, 'only cards that say so are odd');
+  c.state.places = [];
+  for (let i = 0; i < 3; i++) assert.equal(ended(c), undefined);
+  assert.deepEqual(ended(c), { ...nothing(), quests: [{ id: 'own', how: 'next' }] });
+  assert.ok(parse());
+  assert.deepEqual([q.held, questsHere(c)], [undefined, [q]]);
+  q.held = 3;
+  assert.equal(parse(), null);
 });
 
 test('a kept campaign with nonsense for quests is refused', () => {

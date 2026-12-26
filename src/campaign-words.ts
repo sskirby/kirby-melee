@@ -5,7 +5,7 @@ import { underWay } from './sim/convoy.ts';
 import { secondsToHold } from './sim/hold-out.ts';
 import type { World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
-import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
+import { choose, cardOf, handsFull, hasFoes, hasSpot, lend, mayFight, mayLend, oddityOf, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
 import { listed } from './util.ts';
 import { guardsOwner, surelyGuarded, type Campaign, type DominionNews, type Outcome, type Place, type Scanned } from './campaign.ts';
 import type { CampaignGift, CampaignOption, CampaignQuest, ConvoyGift, ShipConfig } from './types.ts';
@@ -142,7 +142,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
       ships: [flagship, ...named(state.escorts)] as ShipConfig[],
     };
   }
-  const quest = questsOf(c).find((q) => !q.lent && sameHex(q.at, at));
+  const quest = questsOf(c).find((q) => hasSpot(q) && sameHex(q.at, at));
   // (Ships that are on its hex come first from afar, and once the ark is there what there is to do.)
   if (quest && (!(place && seen) || sameHex(at, state.ark))) {
     const { fight, choose: endings } = stepOf(c, quest), there = place && seen ? place : null;
@@ -292,6 +292,12 @@ export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held =
   if (went === 'won') return { title: held ? 'You held out' : 'Battle won', sub: `${shipsText(fleet.length)} left.` };
   if (went === 'drawn' && fleet.length && !convoy && !questLost) return { title: 'Neither came home', sub: `${shipsText(fleet.length)} left.` }; // (a duel for a place: nobody guards it any more)
   return { title: went === 'drawn' ? 'Nobody is left' : 'Battle lost', sub: fleet.length ? 'The ark falls back.' : 'The ark falls back, without a ship left. Build more.' };
+}
+
+/** The odd rule of the next battle, in words, for a quest that has them. */
+export function oddText(c: Campaign): string {
+  const odd = oddityOf(c);
+  return odd ? `Next battle: ${odd.name}. ${odd.text}` : '';
 }
 
 /** What stands over a battle that is about more than beating the others: how long to last, or how a convoy fares. '' in any other, or once it is decided. */

@@ -243,7 +243,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
       if (terrain !== undefined && !lies) say(`steps[${n}].go.terrain`, `is "${terrain}", which is not in terrain, so the quest never comes up`);
       if (lies?.blocks) say(`steps[${n}].go.terrain`, `is "${terrain}", which the ark can't enter`);
       if (lies?.drifts) say(`steps[${n}].go.terrain`, `is "${terrain}", which drifts away from where the map marks it`);
-      if ([step.go, step.fight, step.lend, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, fight, lend and choose, so the quest never comes up');
+      if ([step.go, step.fight, step.lend, step.hold, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, fight, lend, hold and choose, so the quest never comes up');
       if (step.choose && n < steps.length - 1) say(`steps[${n}].choose`, 'ends the quest, so the steps after it are never played');
     });
   });

@@ -292,7 +292,7 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said(quests({ ...duel, ship: 'raft' }), 'quests.list[0].ship is "raft", which is not a ship in the ship list, so the quest never comes up');
   await said(quests({ ...boat, gives: { ship: true } }), 'quests.list[0].ship is missing, but the quest speaks of one, so it never comes up');
   await said(quests({ ...duel, steps: [{ ...go, lend: 2 }, end, go] }),
-    'quests.list[0].steps[0] needs one of go, fight, lend and choose, so the quest never comes up',
+    'quests.list[0].steps[0] needs one of go, fight, lend, hold and choose, so the quest never comes up',
     'quests.list[0].steps[1].choose ends the quest, so the steps after it are never played');
   const egg = campaign.quests.list.find((q) => q.id === 'egg')!, to = (terrain: string) => quests({ ...egg, steps: [{ ...egg.steps[0], go: { distance: [2, 8], terrain } }] });
   await said(quests({ ...egg, chased: { by: 'mine', every: 2 } }), 'quests.list[0].chased.by is "mine", which is not a place with moves and guards, so nobody comes');

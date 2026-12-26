@@ -16,7 +16,7 @@ import type { AmbushPlan } from './sim/ambush.ts';
 import type { ConvoyPlan } from './sim/convoy.ts';
 import type { HoldOut } from './sim/hold-out.ts';
 import { clamp, makeRng, shuffled, type Rng } from './util.ts';
-import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsHere, questsOf, type QuestState, sendChasers, stepOf, stillCalled, takeOn } from './quests.ts';
+import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, oddityOf, type QuestNews, questsFit, questsHere, questsOf, type QuestState, sendChasers, stepOf, stillCalled, takeOn } from './quests.ts';
 import type { Minefield } from './sim/mines.ts';
 import type { PlatformGuard } from './sim/platforms.ts';
 import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Terrain } from './terrain.ts';
@@ -773,9 +773,10 @@ export class Campaign {
       if (duel) mine = mine.slice(0, 1);
       theirs = this.shipsOf(at.place.guards[at.option]).map((s): FittedShip => (multiply ? upgraded(s, multiply) : s)).map((s) => (weak ? { ...s, aboard: Math.ceil(s.crew * weak) } : s));
     } else theirs = [this.flagship, ...this.shipsOf(escorts)];
+    const odd = oddityOf(this) ?? { multiply: undefined, setting: undefined };
     // (The battle for a planet is round a planet, not whatever is in the middle elsewhere, unless there is a star beside it.)
-    const { regen = 1, hazards: level = hazards, ambush: inWait = false, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...arena, ...this.setting };
-    const teamFleets = [mine, theirs].map((ships) => (regen === 1 ? ships : ships.map((s) => upgraded(s, { regen }))));
+    const { regen = 1, hazards: level = hazards, ambush: inWait = false, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...arena, ...this.setting, ...odd.setting };
+    const changes = [...(regen === 1 ? [] : [{ regen }]), ...(odd.multiply ? [odd.multiply] : [])], teamFleets = [mine, theirs].map((ships) => ships.map((s) => changes.reduce<FittedShip>(upgraded, s)));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
     // (One twist at a time: what the place itself has comes before the ambush that the terrain makes of a battle.)
     const waits = ambush ?? (inWait && !!at && !duel && !platforms && !mines), { ambushes } = this.rules;

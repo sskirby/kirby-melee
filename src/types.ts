@@ -848,13 +848,23 @@ export type CampaignGift = PlaceGift & {
   alarm?: NonNegative;
 };
 
-/** One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts). */
+/** An odd rule that battles have while a quest is on: what it does to every ship on both sides, and to the arena. */
+export interface CampaignOddity {
+  name: string;
+  text: string;
+  multiply?: Omit<UpgradeStats, 'crew'>;
+  setting?: { body?: CentralBodyKind; shower?: boolean; asteroids?: Positive };
+}
+
+/** One step of a quest: exactly one of `go`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
   go?: { distance: CountRange; terrain?: string };
   fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
   /** @asType integer @minimum 1 */
   lend?: number;
+  /** @asType integer @minimum 1 */
+  hold?: number;
   /**
    * @minItems 2
    * @maxItems 3
@@ -877,6 +887,8 @@ export interface CampaignQuest {
   /** @asType integer @minimum 1 */
   turns: number;
   hunted?: boolean;
+  /** Battles have one of `quests.oddities` while it is on. */
+  odd?: boolean;
   /** Which kind of place (id) comes after the ark, and after how many turns another one does. */
   chased?: {
     by: string;
@@ -990,7 +1002,7 @@ export interface CampaignConfig {
     /** @uniqueItems true */
     perks: string[];
   };
-  quests: { carried: Count; list: CampaignQuest[] };
+  quests: { carried: Count; oddities: CampaignOddity[]; list: CampaignQuest[] };
   dominion: ShipId[];
   flagship: {
     ship: ShipId;

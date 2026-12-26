@@ -4,7 +4,7 @@ import { AIPilot } from '../src/ai.ts';
 import { crewCallsFor, sendHelp } from '../src/ark-help.ts';
 import { crewLeft, flewIn, type Campaign, type CampaignBattle } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
-import { choose, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
+import { choose, hasSpot, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
 import { battleTheme } from '../src/terrain.ts';
 import { World } from '../src/sim.ts';
 import type { GameConfig } from '../src/types.ts';
@@ -68,7 +68,7 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
   if (c.canAttackFlagship && (c.hunted || state.fleet.length >= bold)) { c.attackFlagship(); fight(); return; }
   const crew = state.fleet.reduce((sum, s) => sum + s.crew, 0);
   const goals: Hex[] = state.fleet.length >= bold ? [state.flagship] : state.places.filter((p) => !p.held && !c.kindOf(p).gate /* which bring nothing */ && c.isNoticed(p) && (crew > 25 || !p.guards[0].length));
-  goals.push(...questsOf(c).filter((q) => !q.lent && (stepOf(c, q).go || crew > 25)).map((q) => q.at));
+  goals.push(...questsOf(c).filter((q) => hasSpot(q) && (stepOf(c, q).go || crew > 25)).map((q) => q.at));
   const goal = goals.sort((a, b) => hexDistance(state.ark, a) - hexDistance(state.ark, b))[0] ?? { row: state.ark.row, col: Math.min(c.rules.map.width - 1, state.ark.col + 2) };
   for (let far = wayFrom(c, goal), i = 0; i < 2; i++) { // (a second time, past a star)
     const step = hexesOf(c.rules.map).filter((h) => c.canMove(h)).sort((a, b) => far(a) - far(b))[0];

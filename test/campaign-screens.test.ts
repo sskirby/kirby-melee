@@ -8,6 +8,7 @@ import { factOf, guardsOf, optionText, outcomeText, placesWithFact } from '../sr
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { CampaignOption, Config } from '../src/types.ts';
+import { oddityOf } from '../src/quests.ts';
 import type { NetLink } from '../src/net.ts';
 import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
@@ -687,6 +688,15 @@ test('the news names a Kraken that comes for the egg, and the panel says where i
   Object.assign(c.state, structuredClone(away), { places: [], turn: away.turn + 1 });
   p.game.onMap((x) => x.endTurn());
   assert.match(p.text('map-news'), /^The \w+ Kraken is after the ark!$/);
+});
+
+test('the odd rule of the next battle stands with the quest that brings it', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  call.quest = { id: 'improbable-cargo', ship: 'golden_improbability' };
+  p.game.render();
+  p.press('Space');
+  assert.match(p.text('quests'), new RegExp(`3 turns left ?Keep the cargo aboard.*Next battle: ${oddityOf(c)!.name}\\.`));
+  assert.match(p.text('hex-info'), /^Empty space/, 'there is nothing to do for it anywhere');
 });
 
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {
