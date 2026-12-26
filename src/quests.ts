@@ -70,10 +70,16 @@ export const questsHere = (c: Campaign): QuestState[] => questsOf(c).filter((q) 
 /** Is there a hex on the map where it goes on? Not while a ship is away for it, or while it is only a matter of time. */
 export const hasSpot = (q: QuestState): boolean => !q.lent && q.held === undefined;
 
+/** What to look at on the map for a quest: the hex where it goes on, also while a ship is away for it, or the ark, for what is aboard. */
+export const lookAt = (c: Campaign, q: QuestState): Hex => (q.held === undefined ? q.at : c.state.ark);
+
+/** Does one of the quests make battles odd? */
+export const hasOdd = (c: Campaign): boolean => questsOf(c).some((q) => cardOf(c, q.id).odd);
+
 /** The odd rule of the battle that is on, or of the next one. Null if there is no quest that makes them odd. They take turns, in an order that is this campaign's own. */
 export function oddityOf(c: Campaign): CampaignOddity | null {
-  const { seed, battle, battles } = c.state, { oddities } = c.rules.quests;
-  if (!oddities.length || !questsOf(c).some((q) => cardOf(c, q.id).odd)) return null;
+  const { seed, battle, battles, odd } = c.state, { oddities } = c.rules.quests;
+  if (!oddities.length || !(hasOdd(c) || (battle && odd))) return null;
   return shuffled(oddities, makeRng((seed ^ ODD_SEED) >>> 0))[(battle ? battles - 1 : battles) % oddities.length];
 }
 
@@ -141,7 +147,7 @@ function begin(c: Campaign, q: QuestState): void {
   const { go, fight, hold } = stepOf(c, q);
   if (hold) {
     q.held = c.state.turn + hold;
-    q.until = Math.max(q.until, q.held); // (that takes as long as it takes)
+    q.until += hold; // (the steps after it have the time that was left)
   }
   if (go) {
     const [least, most] = go.distance, off = (h: Hex) => { const n = hexDistance(h, c.state.ark); return Math.max(0, least - n, n - most); };

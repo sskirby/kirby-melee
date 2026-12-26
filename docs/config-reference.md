@@ -102,8 +102,8 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `alternateMuzzles` |  | Fire from one muzzle at a time, in turn. |
 | `spawnOffset` |  | With spawnAt "enemy": how far outside the enemy's hull the shot appears. |
 | `range` |  | With spawnAt "enemy": how close the enemy must be. |
-| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. |
-| `stoppedByShots` |  | Enemy shots can shoot it down, as with `shootable`, but beams go through it unless they aim at shots themselves (`autoAim`), and solar flares and ion jets don't burn it up. |
+| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. (Beams destroy every shot, with or without this.) |
+| `stoppedByShots` |  | Enemy shots can shoot it down, as with `shootable`, but solar flares and ion jets don't burn it up. |
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
 | `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
 | `maxActive` |  | Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
@@ -112,7 +112,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 
 ### `beam`
 
-An instant beam along the ship's nose that hits the first thing in its way (or everything, if it pierces).
+An instant beam along the ship's nose that hits the first thing in its way (or everything, if it pierces). An enemy shot or drone that it hits is destroyed.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -226,7 +226,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder or decoy. |
 | `count` | `1` | Drones per launch. |
 | `maxActive` | `4` | Most drones out at once. A launch sends only as many as there is room for, at full price, and none when all are out. 0 for no limit. Drones it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
-| `droneCrew` | `2` | Crew on each drone: the hits it takes to destroy. |
+| `droneCrew` | `2` | Crew on each drone: the damage it takes to destroy. (A beam destroys it at a touch, whatever its crew.) |
 | `damage` | `1` | A fighter's shot damage, or a swarmer's ramming damage. |
 | `droneLifetime` | `15` | Seconds a drone lasts. |
 | `crewFromShip` | `false` | The drones' crew comes off the ship, and comes back if a drone docks again. The ship won't launch its last hands. |
@@ -869,7 +869,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].text` | What the player reads before taking it on. In all of a quest's texts and buttons (not in its name) {ship} is the ship it is about, and {place} the place that it weakens. |
 | `quests.list[].ship` | The ship it is about: the `id` of one, "new" for any that can't be built yet, or "lost" for the last one the fleet has lost. Without such a ship the quest doesn't come up, nor if a ship named here can be built already. None, if left out. |
 | `quests.list[].score` | [min, max] balance score of a "new" ship. Any, if left out. |
-| `quests.list[].turns` | How many turns there are for it. A ship that is lent has as long as it takes. |
+| `quests.list[].turns` | How many turns there are for it. A ship that is lent, or something to hold on to, has as long as it takes. |
 | `quests.list[].hunted` | Every patrol knows where the ark is until the quest is over. |
 | `quests.list[].odd` | Every battle has one of the `oddities` until the quest is over. |
 | `quests.list[].chased` | Others come up near the ark as the quest is taken on and while it lasts, and go after it wherever it hides. If they beat it, or find it without a ship, the quest is over. |
@@ -974,7 +974,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `flagship.escorts.hazards` | How many hazards the last battle has: "low", "normal" or "high". |
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
-| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol", "convoy", "gate", "shipyard", "listeningPost", "refugees" or "nest". |
+| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol", "convoy", "gate", "shipyard", "listeningPost", "refugees", "nest" or "market". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
@@ -1024,6 +1024,26 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].slows.turns` | How many turns, after the one in which it is done. |
 | `places[].options[].holds` | The place is yours from then on, and brings `eachTurn`. Otherwise it is gone. |
 | `places[].options[].quest` | Take on one of the `quests`, a different one each time. It has no guards then, and takes none of the ark's time. |
+| `places[].options[].market` | Trade there, as often as the player likes: it is always open, takes none of the ark's time and uses nothing up. It has no guards then. |
+| `places[].options[].market.swaps` | What can be swapped, any number of times. |
+| `places[].options[].market.swaps[].takes` | What the ark gives. |
+| `places[].options[].market.swaps[].takes.*` | So much `metal` or `crew`. |
+| `places[].options[].market.swaps[].gives` | What it gets for that. |
+| `places[].options[].market.swaps[].gives.*` | So much `metal` or `crew`. |
+| `places[].options[].market.table` | How many blueprints are on the table, each to be had for any one of the ark's. New ones come with the goods of the shop. |
+| `places[].options[].market.shop` | What it sells, one of each. |
+| `places[].options[].market.shop.stock` | How many of the `goods` it has at a time. |
+| `places[].options[].market.shop.every` | After how many turns it has new ones. |
+| `places[].options[].market.shop.goods` | What it may have. |
+| `places[].options[].market.shop.goods[].takes` | The price. |
+| `places[].options[].market.shop.goods[].takes.*` | So much `metal` or `crew`. |
+| `places[].options[].market.shop.goods[].gives` | What it is. |
+| `places[].options[].market.shop.goods[].gives.*` | `metal`, `crew` and `probes`, as many as it says; with `blueprint` that of a ship that can't be built yet, and with `refit` a rare part of the ark, fitted. |
+| `places[].options[].market.deals` | What may be the deal of a turn. Each turn has one of them. |
+| `places[].options[].market.deals[].takes` | What the ark gives. |
+| `places[].options[].market.deals[].takes.*` | So much `metal` or `crew`. |
+| `places[].options[].market.deals[].gives` | What it gets for that. |
+| `places[].options[].market.deals[].gives.*` | As `gives` of the shop's goods. |
 | `places[].eachTurn` | What the place brings every turn while you hold it. |
 | `places[].eachTurn.metal` | Metal. |
 | `places[].eachTurn.crew` | People who come aboard the ark. |

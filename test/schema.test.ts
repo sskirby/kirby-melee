@@ -300,6 +300,8 @@ test('campaign settings that can not go together are pointed out, but can be pla
   const from = (id: string) => ({ ...option, guards: { ...option.guards, from: ['hive_kraken', id] } });
   await said({ places: [{ ...a, options: [from('krakn')] }, ...campaign.places.slice(1)] }, 'places[0].options[0].guards.from[1] is "krakn", which is not a ship in the ship list');
   await said(quests({ ...duel, steps: [{ text: '', fight: { name: '', guards: from('krakn').guards } }] }), 'quests.list[0].steps[0].fight.guards.from[1] is "krakn", which is not a ship in the ship list');
+  const cargo = campaign.quests.list.find((q) => q.id === 'improbable-cargo')!;
+  await said({ quests: { list: [cargo], oddities: [] } }, 'quests.list[0].odd does nothing without quests.oddities');
   await said(to('swamp'), 'quests.list[0].steps[0].go.terrain is "swamp", which is not in terrain, so the quest never comes up');
   await said(to('star'), 'quests.list[0].steps[0].go.terrain is "star", which the ark can\'t enter');
   await said(to('storm'), 'quests.list[0].steps[0].go.terrain is "storm", which drifts away from where the map marks it');

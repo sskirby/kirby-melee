@@ -211,6 +211,12 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   const lies = campaign.terrain.map((t) => t.id), gates = campaign.places.filter((p) => p.gate).reduce((sum, p) => sum + p.count, 0);
   problems.push(...lies.flatMap((id, i): Problem[] => (lies.indexOf(id) < i
     ? [{ where: `config/campaign.json: terrain[${i}].id`, message: `is the same as terrain[${lies.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
+  campaign.places.forEach((p, i) => p.options.forEach((option, k) => {
+    if (!option.market) return;
+    const say = (field: string, message: string) => problems.push({ where: `config/campaign.json: places[${i}].options[${k}].${field}`, message, harmless: true });
+    for (const field of ['guards', 'gives', 'uncovers', 'slows', 'holds', 'quest'] as const) if (option[field]) say(field, 'does nothing beside a market, which is always open');
+    if (p.options.findIndex((o) => o.market) < k) say('market', 'does nothing, as the place has a market already');
+  }));
   campaign.places.forEach((p, i) => p.options.forEach(({ guards }, k) => {
     if (guards?.convoy && guards.holdOut) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.holdOut`, message: 'does nothing with a convoy, which is what the battle is about', harmless: true });
     if (guards?.ambush && (guards.convoy || guards.holdOut)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.ambush`, message: `does nothing with ${guards.convoy ? 'a convoy' : 'holdOut'}: a battle has one twist at a time`, harmless: true });
@@ -235,6 +241,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     if (first < i) say('id', `is the same as quests.list[${first}].id, which is then used for both`);
     if (ship !== undefined && ship !== 'new' && ship !== 'lost' && !ships.some((s) => s.id === ship)) say('ship', `is "${ship}", which is not a ship in the ship list, so the quest never comes up`);
     if (ship === undefined && speaksOfShip(card)) say('ship', 'is missing, but the quest speaks of one, so it never comes up');
+    if (card.odd && !campaign.quests.oddities.length) say('odd', 'does nothing without quests.oddities');
     const chasers = campaign.places.find((p) => p.id === chased?.by);
     if (chasers?.peaceful) say('chased.by', `is "${chased!.by}", which is peaceful, so it never attacks the ark`);
     if (chased && (!chasers?.moves || !chasers.options.some((o) => o.guards))) say('chased.by', `is "${chased.by}", which is not a place with moves and guards, so nobody comes`);

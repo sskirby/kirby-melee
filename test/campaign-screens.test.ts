@@ -697,6 +697,22 @@ test('the odd rule of the next battle stands with the quest that brings it', asy
   p.press('Space');
   assert.match(p.text('quests'), new RegExp(`3 turns left ?Keep the cargo aboard.*Next battle: ${oddityOf(c)!.name}\\.`));
   assert.match(p.text('hex-info'), /^Empty space/, 'there is nothing to do for it anywhere');
+  // Other quests say nothing of the rule.
+  const [cargo] = c.state.quests!, patrol = c.state.places.find((x) => c.kindOf(x).id === 'patrol')!;
+  c.state.quests!.push({ id: 'smugglers-run', step: 0, at: { row: 0, col: 0 }, until: 9 });
+  p.game.render();
+  assert.equal(p.text('quests').match(/Next battle/g)!.length, 1);
+  // The last turn is no reason to hurry.
+  cargo.held = c.state.turn + 1;
+  c.state.quests = [cargo];
+  p.game.render();
+  assert.match(p.text('quests'), /1 turn left/);
+  assert.ok(!p.html('id="quests"').includes('text-error'));
+  // Whoever is caught reads the rule before the fight.
+  const { row, col } = c.state.ark, rule = oddityOf(c)!;
+  c.state.places = [{ ...patrol, row, col: col + 1, goal: { row, col } }];
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('hex-info'), new RegExp(`^Caught!.*Odd rule ?${rule.name}\\. ${rule.text}`));
 });
 
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {

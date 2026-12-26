@@ -423,6 +423,7 @@ export class MapPainter {
     else if (kind.look === 'convoy') convoy(g, x, y, s * 0.8);
     else if (kind.look === 'listeningPost') listeningPost(g, x, y, s * 0.68);
     else if (kind.look === 'refugees') refugees(g, x, y, s * 0.74);
+    else if (kind.look === 'market') market(g, x, y, s * 0.72);
     else if (kind.look === 'nest') { eggs(g, x, y, s * 0.8); guardsOf(c, place).slice(0, 1).forEach((id) => picture(g, ship(id), x, y - s * 0.12, s * 1.15, -QUARTER_TURN * 0.6)); }
     else if (kind.look === 'call') beacon(g, x, y, s * 0.6);
     else if (kind.look === 'derelict') { g.globalAlpha *= 0.6; picture(g, ship(wreck), x, y, s * 1.2, own); }
@@ -549,6 +550,35 @@ function refugees(g: CanvasRenderingContext2D, x: number, y: number, r: number):
     g.fillStyle = '#ffe7b0';
     for (let at = -long * 0.32; at < long * 0.36; at += 0.085) g.fillRect(at * r, r * wide * 0.1, r * 0.045, r * 0.05);
     g.restore();
+  }
+  g.restore();
+}
+
+/** The smugglers' market: old freighters tied up side by side at a crooked walkway, under strings of lamps of all colors. `r`: half its width. */
+function market(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  const line = (x0: number, y0: number, x1: number, y1: number, color: string, width: number) => { g.beginPath(); g.moveTo(x0 * r, y0 * r); g.lineTo(x1 * r, y1 * r); g.strokeStyle = color; g.lineWidth = width * r; g.stroke(); };
+  g.save();
+  g.translate(x, y);
+  glow(g, r * 1.15, 'rgba(255,150,70,0.28)');
+  line(-0.92, 0.2, 0.92, 0.06, '#4b586e', 0.16);
+  // The freighters: boxes with a lit upper edge, a nose and a hatch with light in it.
+  for (const [dx, dy, long, color, lit, turn] of [[-0.6, -0.12, 0.82, '#7a5a44', '#b58a64', -0.08], [-0.02, 0.16, 1.02, '#4f6472', '#8fa8b8', 0.04], [0.58, -0.08, 0.8, '#6c5474', '#a688b0', 0.1]] as const) {
+    g.save();
+    g.translate(dx * r, dy * r);
+    g.rotate(turn);
+    g.fillStyle = color; g.fillRect(-r * 0.21, -r * long * 0.5, r * 0.42, r * long);
+    g.fillStyle = lit; g.fillRect(-r * 0.21, -r * long * 0.5, r * 0.13, r * long);
+    g.beginPath(); g.moveTo(-r * 0.21, -r * long * 0.5); g.lineTo(0, -r * (long * 0.5 + 0.2)); g.lineTo(r * 0.21, -r * long * 0.5); g.closePath(); g.fillStyle = lit; g.fill();
+    g.fillStyle = '#ffd98a'; g.fillRect(-r * 0.02, r * long * 0.12, r * 0.15, r * 0.17);
+    g.restore();
+  }
+  // Two strings of lamps that hang between them.
+  for (const [from, to, at, sag] of [[-0.95, 0.05, -0.42, 0.24], [-0.05, 0.95, -0.4, 0.24], [-0.8, 0.8, 0.46, 0.22]] as const) {
+    g.beginPath(); g.moveTo(from * r, at * r); g.quadraticCurveTo(((from + to) / 2) * r, (at + sag * 2) * r, to * r, at * r); g.strokeStyle = '#aeb9ca'; g.lineWidth = r * 0.025; g.stroke();
+    for (let k = 0; k < 5; k++) {
+      const t = (k + 0.5) / 5;
+      g.beginPath(); g.arc((from + (to - from) * t) * r, (at + 4 * sag * t * (1 - t)) * r, r * 0.065, 0, FULL_TURN); g.fillStyle = ['#ff7a6b', '#ffd98a', '#7fe0a0', '#7fc4ff', '#ff9ae0'][k]; g.fill();
+    }
   }
   g.restore();
 }
