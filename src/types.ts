@@ -946,10 +946,11 @@ export interface CampaignOddity {
   setting?: { body?: CentralBodyKind; shower?: boolean; asteroids?: Positive };
 }
 
-/** One step of a quest: exactly one of `go`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
+/** One step of a quest: exactly one of `go`, `track`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
   go?: { distance: CountRange; terrain?: string };
+  track?: { distance: CountRange };
   give?: { name: string; metal: NonNegative; crew: NonNegative };
   fight?: {
     name: string;

@@ -217,6 +217,15 @@
         ],
         "gives": { "refits": 1 },
         "failed": "You are out. The crowd is already looking at the next ship."
+      },
+      {
+        "id": "ghost-signal", "name": "Ghost signal", "turns": 8,
+        "text": "\"There it is again. One voice, very old, counting down and never getting there. It comes from nowhere on our charts. Can you find it?\"",
+        "steps": [
+          { "text": "Find the hex that the signal comes from, and go there. A reading tells how many hexes away it is, and takes the ark's work for a turn. It comes from where all your readings agree.", "track": { "distance": [5, 8] } }
+        ],
+        "gives": { "rareImprovements": 1 },
+        "failed": "The voice has got to zero."
       }
     ]
   },
