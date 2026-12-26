@@ -133,16 +133,23 @@ function terrainInfo(c: Campaign, at: Hex): HexInfo {
 const workFacts = (c: Campaign, place: Place): [string, string][] =>
   [...headedFacts(c, place), ...c.kindOf(place).options.flatMap((o, i): [string, string][] => (o.quest || o.market ? [] : [[o.name, optionText(c, place, o, i)]]))];
 
+/** What the odd rule of a battle stands under. */
+export const ODD = 'Odd rule';
 /** The odd rule of the battle that is on. */
 function oddFacts(c: Campaign): [string, string][] {
   const odd = oddityOf(c);
-  return odd ? [['Odd rule', `${odd.name}. ${odd.text}`]] : [];
+  return odd ? [[ODD, `${odd.name}. ${odd.text}`]] : [];
 }
 
-/** What the player knows of a hex. */
+/** What the player knows of a hex. If a battle is on there, its odd rule comes first. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
+  const info = knownOf(c, at, shipById);
+  return c.state.battle && sameHex(at, c.state.ark) ? { ...info, facts: [...oddFacts(c), ...info.facts] } : info;
+}
+
+function knownOf(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
   const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), lies = terrainFacts(c, at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
-  if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: [...oddFacts(c), ...lies], ships: named(c.battle!.teamFleets[1].map((s) => s.id)) };
+  if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: lies, ships: named(c.battle!.teamFleets[1].map((s) => s.id)) };
   if (sameHex(at, state.flagship)) {
     const { flagship } = c, weak = state.places.filter((p) => c.kindOf(p).weakens), held = weak.filter((p) => p.held).length;
     return {

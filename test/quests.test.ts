@@ -548,6 +548,13 @@ test('on the map, a quest is where it goes on, also while a ship is away for it,
   assert.notDeepEqual(q.at, c.state.ark);
 });
 
+test('more rocks than anywhere come with the rules that promise them', () => {
+  const most = Math.max(...JSON.stringify([shipped.terrain, shipped.places, shipped.quests.list]).match(/(?<="asteroids":)[\d.]+/g)!.map(Number));
+  const rocky = shipped.quests.oddities.filter((o) => /rocks/i.test(o.name));
+  assert.equal(rocky.length, 2);
+  for (const { name, setting } of rocky) assert.ok(setting!.asteroids! > most, name);
+});
+
 test('odd rules come in another order in another campaign, and patrols are after what is odd', () => {
   const order = (seed: number) => { const { c } = oddly('Slippery space', seed); return shipped.quests.oddities.map((_, i) => { c.state.battles = i; return oddityOf(c)!.name; }).join(); };
   assert.ok(new Set([1, 2, 3, 4].map(order)).size > 1);

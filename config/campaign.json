@@ -75,7 +75,7 @@
       { "name": "Free samples", "text": "Everything that ships do takes half the energy.", "multiply": { "abilityCost": 0.5} },
       { "name": "Three times the rocks", "text": "Somebody has been multiplying asteroids.", "setting": { "asteroids": 3} },
       { "name": "Wrong planet", "text": "There is a black hole where the planet should be.", "setting": { "body": "blackHole"} },
-      { "name": "Raining rocks", "text": "A meteor shower, out of a clear sky, and twice as thick as any.", "setting": { "shower": true, "asteroids": 2} }
+      { "name": "Raining rocks", "text": "A meteor shower, out of a clear sky, and three times as thick as any.", "setting": { "shower": true, "asteroids": 3} }
     ],
     "list": [
       {

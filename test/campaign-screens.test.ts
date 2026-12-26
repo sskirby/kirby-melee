@@ -713,6 +713,13 @@ test('the odd rule of the next battle stands with the quest that brings it', asy
   c.state.places = [{ ...patrol, row, col: col + 1, goal: { row, col } }];
   p.game.onMap((x) => x.endTurn());
   assert.match(p.text('hex-info'), new RegExp(`^Caught!.*Odd rule ?${rule.name}\\. ${rule.text}`));
+  assert.ok(p.text('announcer').includes(`Odd rule: ${rule.name}.`), 'for screen readers too');
+  // The same for who runs into somebody unseen.
+  c.settle([c.state.fleet.map((s) => s.crew), [1]]);
+  Object.assign(c.state, { quests: [{ ...cargo, held: c.state.turn + 2 }], seen: [], noticed: [], moved: 0, acted: false, ark: { row, col }, places: [{ ...patrol, row, col: col + 1 }] });
+  p.game.onMap((x) => x.move({ row, col: col + 1 }));
+  assert.ok(c.state.battle && !c.caughtBy);
+  assert.match(p.text('hex-info'), new RegExp(`^Patrol.*Odd rule ?${oddityOf(c)!.name}`));
 });
 
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {
