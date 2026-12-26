@@ -7,13 +7,13 @@ import type { ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, ODD, oddText, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, enteredText, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, ODD, oddText, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
 import { buy, canBuy, canPay, isOfUse, marketOf, onTheTable, swapGoods, swapPlans, type Lot } from './market.ts';
 import { shipTrade } from './rival.ts';
 import { listed } from './util.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
-import { cardOf, lookAt, questsOf, questText, stepOf } from './quests.ts';
+import { cardOf, lookAt, questsOf, questText, roundsOf, stepOf } from './quests.ts';
 import type { Improvement } from './improvements.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, ListHeading, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
@@ -238,11 +238,12 @@ function QuestList({ g, c }: MapProps) {
     <section id="quests" className="flex flex-col gap-1.5">
       <ListHeading>Your quests, {quests.length} of {c.rules.quests.carried}</ListHeading>
       {quests.map((q) => {
-        const left = (q.lent?.back ?? q.held ?? q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name;
+        const left = (q.lent?.back ?? q.held ?? q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name, rounds = roundsOf(c, q);
         return (
           <Button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(lookAt(c, q))} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
             <span className="flex items-baseline justify-between gap-2"><b>{cardOf(c, q.id).name}</b><span className={cx('text-xs whitespace-nowrap phone:text-2xs', !lent && q.held === undefined && left < 2 ? 'text-error' : 'text-gold')}>{lent ? `Back in ${turnsText(left)}` : left > 0 ? `${turnsText(left)} left` : 'Last turn'}</span></span>
             <Detail>{lent ? `The ${lent} is away.` : questText(c, q, stepOf(c, q).text)}</Detail>
+            {!!q.won && <Detail>{`Round ${q.won + 1} of ${rounds} is next${q.entered ? `, for ${enteredText(c, q.entered)}` : ''}.`}</Detail>}
             {cardOf(c, q.id).odd && <Detail>{oddText(c)}</Detail>}
           </Button>);
       })}

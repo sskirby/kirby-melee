@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
 import { frameTime, headingTo, hexAt, mapSize, placeOf } from '../src/campaign-map.ts';
-import { factOf, guardsOf, optionText, outcomeText, placesWithFact } from '../src/campaign-words.ts';
+import { battleResult, factOf, guardsOf, optionText, outcomeText, placesWithFact } from '../src/campaign-words.ts';
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { CampaignOption, Config } from '../src/types.ts';
-import { oddityOf } from '../src/quests.ts';
+import { nothing, oddityOf, walkAway } from '../src/quests.ts';
 import type { NetLink } from '../src/net.ts';
 import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
@@ -722,6 +722,34 @@ test('the odd rule of the next battle stands with the quest that brings it', asy
   assert.match(p.text('hex-info'), new RegExp(`^Patrol.*Odd rule ?${oddityOf(c)!.name}`));
 });
 
+test('the tournament on the panel: what it costs, who is next, how the ship is, and the way out', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  call.quest = { id: 'tournament' };
+  p.game.render();
+  assert.doesNotMatch(p.text('hex-info'), /rare|part|ark/i, 'the prize is not told');
+  p.press('Space');
+  const [q] = c.state.quests!;
+  c.state.metal = 3;
+  p.game.render();
+  assert.match(p.text('map-panel'), /You need 15 metal for this\./);
+  c.state.metal = 20;
+  p.game.render();
+  assert.equal(p.text('map-quest-tournament').replace(/ ?\(Space\)/, ''), 'Enter the tournament (15 metal)');
+  p.press('Space');
+  assert.match(p.text('hex-info'), /Round ?1 of 3 ?You enter ?the Iron Swarm, 8 of 8 crew/);
+  assert.doesNotMatch(p.text('map-panel'), /Walk away/);
+  assert.equal(c.fightFor(q), true);
+  p.game.campaignNews = c.settle([[3], [0]], 1);
+  p.game.render();
+  assert.match(p.text('hex-info'), /Round ?2 of 3 ?Your ship ?the Iron Swarm, 3 of 8 crew/);
+  assert.match(p.text('quests'), /Round 2 of 3 is next, for the Iron Swarm, 3 of 8 crew\./);
+  assert.match(p.text('map-leave-tournament'), /Walk away with your ship/);
+  assert.match(outcomeText({ ...nothing(), quests: [{ id: q.id, how: 'next', rounds: { won: 1, of: 3 } }] }, () => undefined, c.rules.quests.list), /The tournament: round 1 of 3 is won\./);
+  assert.equal(battleResult(c, 'won').sub, '3 ships left.');
+  p.game.onMap((x) => walkAway(x, x.state.quests![0]));
+  assert.match(p.text('map-news'), /The tournament: you walked away\. The Iron Swarm is back\./);
+});
+
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {
   const { p, c } = await campaign(), call = arkAt(p, c, 'call'), planet = c.state.places.find((x) => c.kindOf(x).look === 'planet')!;
   call.quest = { id: 'trojan-freighter', target: { row: planet.row, col: planet.col } };
@@ -1245,6 +1273,7 @@ test('a new ace: its perks are shown after the battle, one is picked, and its ca
 test('nothing is said of rare parts where none can be found, and the list of ships to build is read out', async () => {
   const { p, c } = await campaign();
   c.state.places = c.state.places.filter((x) => !['shipyard', 'market'].includes(c.kindOf(x).look));
+  c.state.called = ['tournament'];
   p.game.showList('ark');
   assert.doesNotMatch(p.text('map-panel'), /Rare parts/);
   p.game.showList('ships');

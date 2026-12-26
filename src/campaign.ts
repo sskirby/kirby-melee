@@ -17,7 +17,7 @@ import type { AmbushPlan } from './sim/ambush.ts';
 import type { ConvoyPlan } from './sim/convoy.ts';
 import type { HoldOut } from './sim/hold-out.ts';
 import { clamp, makeRng, shuffled, type Rng } from './util.ts';
-import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, hasOdd, mayFight, nextTurn, nothing, oddityOf, type QuestNews, questsFit, questsHere, questsOf, type QuestState, sendChasers, stepOf, stillCalled, takeOn } from './quests.ts';
+import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, guardsNow, handsFull, hasFoes, hasOdd, mayFight, nextRound, nextTurn, nothing, oddityOf, type QuestNews, questsFit, questsHere, questsOf, type QuestState, roundsOf, sendChasers, stepOf, stillCalled, takeOn } from './quests.ts';
 import { openStalls, stallsFit, type Stalls } from './market.ts';
 import { captainsShip, duelOf, placesToTell, type RivalNews, settleDuel } from './rival.ts';
 import type { Minefield } from './sim/mines.ts';
@@ -337,10 +337,12 @@ export class Campaign {
   private get parts(): CampaignRefit[] { return this.rules.refits.filter(({ id }, i, all) => all.findIndex((r) => r.id === id) === i); }
   /** What the ark has that makes it better. */
   get refits(): CampaignRefit[] { return this.parts.filter((r) => this.state.refits?.includes(r.id)); }
+  /** Is there a rare part that the ark doesn't have? */
+  get hasPartsToFind(): boolean { return this.parts.some((r) => r.rare && !this.refits.includes(r)); }
   /** What the player can see in the list: all but rare ones that nobody has found. */
   get knownRefits(): CampaignRefit[] { return this.parts.filter((r) => !r.rare || this.refits.includes(r) || this.state.plans?.includes(r.id)); }
-  /** Is there a place on the map, or a quest, that has rare parts? */
-  get hasRareParts(): boolean { return this.parts.some((r) => !this.knownRefits.includes(r)) && [...this.state.places.filter((p) => !p.held).flatMap((p) => this.kindOf(p).options), ...this.rules.quests.list.flatMap((q) => [q, ...q.steps.flatMap((s) => s.choose ?? [])])]
+  /** Is there a place on the map, or a quest that isn't over, that has rare parts? */
+  get hasRareParts(): boolean { return this.parts.some((r) => !this.knownRefits.includes(r)) && [...this.state.places.filter((p) => !p.held).flatMap((p) => this.kindOf(p).options), ...this.rules.quests.list.filter(({ id }) => !this.state.called?.includes(id) || questsOf(this).some((q) => q.id === id)).flatMap((q) => [q, ...q.steps.flatMap((s) => s.choose ?? [])])]
       .some((from) => [from.gives, 'guards' in from ? from.guards?.convoy?.all : undefined].some((g) => g?.refits || g?.plans) || ('market' in from && [...from.market!.shop.goods, ...from.market!.deals].some((lot) => lot.gives.refit)));
   }
   canRefit(id: string): boolean {
@@ -512,8 +514,8 @@ export class Campaign {
 
   /** Who the battle that is on is with, if they aren't the Dominion's: the name. True if they are. */
   get foeName(): string | true {
-    const { battle } = this.state, at = battle && this.foughtAt(battle);
-    return at && (at.place.after || this.captainFought(at)) ? at.place.name : true;
+    const { battle } = this.state, at = battle && this.foughtAt(battle), quest = battle && this.questOf(battle);
+    return quest ? stepOf(this, quest).fight!.foe ?? true : at && (at.place.after || this.captainFought(at)) ? at.place.name : true;
   }
 
   /** The ark comes to a hex. Returns what came of that. */
@@ -647,7 +649,10 @@ export class Campaign {
   fightFor(q: QuestState): boolean | Outcome {
     if (!mayFight(this, q)) return false;
     this.state.acted = true;
-    if (!hasFoes(this, q)) return advance(this, q) ?? true;
+    // (The ship that is in it flies again: it is the first of the fleet for as long as the battle lasts.)
+    if (q.entered) this.state.fleet.unshift(q.entered);
+    delete q.entered;
+    if (!hasFoes(this, q)) return this.winQuest(q) ?? true;
     this.begin({ quest: q.id });
     return true;
   }
@@ -833,7 +838,7 @@ export class Campaign {
     const { battle, fleet, seed, battles } = this.state;
     if (!battle) return null;
     const at = this.foughtAt(battle), quest = this.questOf(battle), fight = quest && stepOf(this, quest).fight!, { convoy, multiply = undefined } = at ? this.kindOf(at.place).options[at.option].guards! : {}, duel = !!at && this.isDuel(at.place, at.option);
-    const { skill, hazards, platforms = 0, mines = 0, holdOut, ambush, setting: arena }: Pick<CampaignGuards, 'skill' | 'hazards' | 'platforms' | 'mines' | 'holdOut' | 'ambush' | 'setting'> = fight ? fight.guards : at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
+    const { skill, hazards, platforms = 0, mines = 0, holdOut, ambush, setting: arena }: Pick<CampaignGuards, 'skill' | 'hazards' | 'platforms' | 'mines' | 'holdOut' | 'ambush' | 'setting'> = fight ? guardsNow(this, quest) : at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
     const flown = (ships: readonly FleetShip[]): FittedShip[] => ships.map((s) => ({ ...this.builtAs(s), aboard: s.crew }));
     let mine = flown(fleet), theirs: FittedShip[];
     if (fight) {
@@ -957,8 +962,8 @@ export class Campaign {
     return { lost, rescued, ...(saved ? { saved } : {}), ...(aces.length ? { aces } : {}), ...(gone.length ? { gone } : {}) };
   }
 
-  /** Every ship there is of the ark's: the fleet, and those that are lent. */
-  get allShips(): FleetShip[] { return [...this.state.fleet, ...questsOf(this).flatMap((q) => q.lent ?? [])]; }
+  /** Every ship there is of the ark's: the fleet, and those that are away for a quest. */
+  get allShips(): FleetShip[] { return [...this.state.fleet, ...questsOf(this).flatMap((q) => q.lent ?? q.entered ?? [])]; }
 
   /** How many battles a ship has to win to be an ace. */
   get winsForAce(): number { return Math.max(1, this.refits.reduce((n, r) => n - (r.soonerAces ?? 0), this.rules.aces.wins)); }
@@ -1001,17 +1006,20 @@ export class Campaign {
   }
   perkOf({ perk }: FleetShip): GauntletUpgrade | undefined { return this.perks.find((p) => p.id === perk); }
 
-  /** The battle of a quest is over. It is won once all others are gone, if a ship that is borrowed for it is still there. Otherwise that was the quest. */
+  /** The battle of a quest is over. It is won once all others are gone, if a ship that is borrowed for it, or that has more rounds to fly, is still there. Otherwise that was the quest. */
   private settleQuest(q: QuestState, ours: readonly number[], theirs: readonly number[], flew: number, held: boolean): Outcome {
-    const { state } = this, { fly, ship, guards } = stepOf(this, q).fight!, borrowed = fly === 'ship';
+    const { state } = this, { fly, ship, guards, rounds } = stepOf(this, q).fight!, borrowed = fly === 'ship';
     const beaten = [...(ship ? [q.ship!] : []), ...q.guards!].filter((_, i) => !(theirs[i] > 0));
     state.battle = null;
     if (borrowed && ours[0] > 0) q.crew = Math.min(this.builtOf(q.ship!).crew, ours[0]);
-    const learnt = this.scan(beaten), won = (held || (!guards.holdOut?.toTheEnd && beaten.length === theirs.length)) && (!borrowed || ours[0] > 0);
+    const learnt = this.scan(beaten), won = (held || (!guards.holdOut?.toTheEnd && beaten.length === theirs.length)) && (!(borrowed || rounds) || ours[0] > 0);
     const { lost, rescued, ...home } = borrowed ? { lost: [], rescued: 0 } : this.comeHome(ours, flew, won);
-    const came = won ? advance(this, q) : both({ ...nothing(), quests: [fail(this, q)] }, this.fallBack());
+    const came = won ? this.winQuest(q) : both({ ...nothing(), quests: [fail(this, q)] }, this.fallBack());
     return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...(won ? { won } : {}), ...this.scanned(beaten) }, came)!;
   }
+
+  /** A battle of a quest is won: on to its next round, or that step is done. */
+  private winQuest(q: QuestState): Outcome | null { return (q.won ?? 0) + 1 < roundsOf(this, q) ? nextRound(this, q) : advance(this, q); }
 
   /** Whoever was after the ark for a quest has caught it: that was the quest. */
   private loseTo({ after }: Place): Outcome | null {
@@ -1448,7 +1456,7 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
   return s.version === 1 && s.width === width && [s.seed, s.turn, s.moved, s.battles].every(count) && [s.metal, s.crew, s.alarm].every(amount)
     && typeof s.acted === 'boolean' && [undefined, true].includes(s.busy) && [undefined, true].includes(s.odd) && [s.ark, s.from, s.flagship].every(onMap)
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)
-    && [...s.fleet, ...quests.flatMap((q) => q.lent ?? [])].every(aceFits) && partIds([...s.refits ?? [], ...s.plans ?? []])
+    && [...s.fleet, ...quests.flatMap((q) => q.lent ?? q.entered ?? [])].every(aceFits) && partIds([...s.refits ?? [], ...s.plans ?? []])
     && shipIds(s.blueprints) && shipIds(s.escorts) && shipIds(s.rebels ?? [])
     && shipIds(Object.keys(s.scans ?? {})) && Object.values(s.scans ?? {}).every(count)
     && shipIds(Object.keys(s.improved ?? {})) && Object.values(s.improved ?? {}).every(known) && (s.offers ?? []).every((ids) => ids.length > 0 && known(ids))

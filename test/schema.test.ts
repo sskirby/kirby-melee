@@ -291,10 +291,13 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said(quests({ ...wings, score: [28, 18] }), 'quests.list[0].score[0] (28) must not be more than quests.list[0].score[1] (18)');
   await said(quests({ ...wings, steps: [{ ...go, go: { distance: [5, 2] } }] }), 'quests.list[0].steps[0].go.distance[0] (5) must not be more than quests.list[0].steps[0].go.distance[1] (2)');
   await said(quests({ ...wings, steps: [{ ...fly, fight: { ...fly.fight!, guards: { ...fly.fight!.guards, score: [9, 8] } } }] }), 'quests.list[0].steps[0].fight.guards.score[0] (9) must not be more than quests.list[0].steps[0].fight.guards.score[1] (8)');
+  const several = (fly: string | undefined, score: number[]) => quests({ ...wings, steps: [{ text: '', fight: { name: '', guards: wings.steps[0].fight!.guards, ...(fly ? { fly } : {}), rounds: [{ score, skill: 'easy' }] } }] });
+  await said(several('first', [9, 8]), 'quests.list[0].steps[0].fight.rounds[0].score[0] (9) must not be more than quests.list[0].steps[0].fight.rounds[0].score[1] (8)');
+  await said(several(undefined, [8, 9]), 'quests.list[0].steps[0].fight.rounds needs fly to be "first", so the quest never comes up');
   await said(quests({ ...duel, ship: 'raft' }), 'quests.list[0].ship is "raft", which is not a ship in the ship list, so the quest never comes up');
   await said(quests({ ...boat, gives: { ship: true } }), 'quests.list[0].ship is missing, but the quest speaks of one, so it never comes up');
   await said(quests({ ...duel, steps: [{ ...go, lend: 2 }, end, go] }),
-    'quests.list[0].steps[0] needs one of go, fight, lend, hold and choose, so the quest never comes up',
+    'quests.list[0].steps[0] needs one of go, give, fight, lend, hold and choose, so the quest never comes up',
     'quests.list[0].steps[1].choose ends the quest, so the steps after it are never played');
   const egg = campaign.quests.list.find((q) => q.id === 'egg')!, to = (terrain: string) => quests({ ...egg, steps: [{ ...egg.steps[0], go: { distance: [2, 8], terrain } }] });
   await said(quests({ ...egg, chased: { by: 'mine', every: 2 } }), 'quests.list[0].chased.by is "mine", which is not a place with moves and guards, so nobody comes');

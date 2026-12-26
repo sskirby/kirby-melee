@@ -1145,10 +1145,34 @@
       "^_": {}
      }
     },
+    "give": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "metal": {
+       "$ref": "#/definitions/Positive"
+      },
+      "crew": {
+       "$ref": "#/definitions/Positive"
+      }
+     },
+     "required": [
+      "name"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "fight": {
      "type": "object",
      "properties": {
       "name": {
+       "type": "string"
+      },
+      "foe": {
        "type": "string"
       },
       "guards": {
@@ -1163,6 +1187,30 @@
         "first",
         "ship"
        ]
+      },
+      "rounds": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "score": {
+          "$ref": "#/definitions/NonNegativeRange"
+         },
+         "skill": {
+          "$ref": "#/definitions/Skill"
+         }
+        },
+        "required": [
+         "score",
+         "skill"
+        ],
+        "additionalProperties": false,
+        "patternProperties": {
+         "^_": {}
+        }
+       },
+       "description": "What is different about the guards of each battle after the first.",
+       "minItems": 1
       }
      },
      "required": [
@@ -1215,7 +1263,7 @@
     "text"
    ],
    "additionalProperties": false,
-   "description": "One step of a quest: exactly one of `go`, `fight`, `lend`, `hold` and `choose` (src/quests.ts).",
+   "description": "One step of a quest: exactly one of `go`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts).",
    "patternProperties": {
     "^_": {}
    }
