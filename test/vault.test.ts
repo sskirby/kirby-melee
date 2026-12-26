@@ -107,6 +107,16 @@ test('the scan of the ship that was beaten is in the news, and what it makes a b
 test('another option at the same place is as dangerous as ever', () => {
   const c = campaign(false, (_, k) => { k.options.push({ name: 'Rob it', guards: { ships: [2, 2], score: [10, 20], skill: 'normal', hazards: 'low' }, gives: { metal: 20 } }); });
   assert.equal(factOf(c, vault(c))!.text, '2 ships');
+  const two = campaign(false, (_, k) => { k.options.push({ ...structuredClone(k.options[0]), name: 'Another' }); });
+  assert.equal(factOf(two, vault(two)), null, 'and two trials are not');
+});
+
+test('whoever weakens the guards of the place leaves the trial as it was', () => {
+  const c = campaign(true);
+  vault(c).weak = 0.5;
+  c.act(0);
+  const { teamFleets: [ours, theirs] } = c.battle!;
+  assert.deepEqual(ours, theirs);
 });
 
 test('several rare improvements are counted', () => assert.equal(goodsText({ rareImprovements: 2 }), '2 rare improvements of a blueprint'));

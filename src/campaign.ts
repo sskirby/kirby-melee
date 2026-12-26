@@ -847,8 +847,8 @@ export class Campaign {
       if (fight.fly) mine = fight.fly === 'ship' ? [this.borrowed(quest)] : mine.slice(0, 1);
       theirs = [...(fight.ship ? [this.builtOf(quest.ship!)] : []), ...this.shipsOf(quest.guards!)];
     } else if (at) {
-      const { weak } = at.place;
-      if (this.isTrial(at.place, at.option)) mine = this.shipsOf(at.place.guards[at.option]);
+      const trial = this.isTrial(at.place, at.option), weak = trial ? undefined : at.place.weak;
+      if (trial) mine = this.shipsOf(at.place.guards[at.option]);
       else if (duel) mine = mine.slice(0, 1);
       const captain = this.captainFought(at);
       theirs = (captain ? [captain] : this.shipsOf(at.place.guards[at.option])).map((s): FittedShip => (multiply ? upgraded(s, multiply) : s)).map((s) => (weak ? { ...s, aboard: Math.ceil(s.crew * weak) } : s));
