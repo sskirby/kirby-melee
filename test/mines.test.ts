@@ -8,6 +8,7 @@ import { hexInfo } from '../src/campaign-words.ts';
 import { loadConfig } from '../src/config.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { bodiesIn, World } from '../src/sim.ts';
+import { updateMines } from '../src/sim/mines.ts';
 import type { Count, MineConfig } from '../src/types.ts';
 import { byId, run, weightless } from './arena.ts';
 import { worldOf } from './campaign-player.ts';
@@ -118,6 +119,20 @@ test('a rock that hits one sets it off at once, and the blast hurts the rock and
   run(w, 0.1);
   assert.deepEqual([w.mines.length, rock.hp], [0, hp - spec.damage]);
   assert.deepEqual([me.crew, foe.crew], [me.cfg.crew - spec.damage, foe.cfg.crew]);
+});
+
+test('a rock that is still growing in sets none off, and one that has just broken no second one', () => {
+  const w = field(2), [a, b] = w.mines, r = spec.radius + 10;
+  b.out = a.out; b.orbit = radians(a.orbit + (spec.radius * 2 + 4) / a.out);
+  run(w, w.dt);
+  const rock = w.spawnAsteroid({ r, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: 0, vy: 0 });
+  rock.hp = 1;
+  rock.presence = 0.5;
+  updateMines(w);
+  assert.deepEqual([a.alive, b.alive], [true, true], 'growing in');
+  rock.presence = undefined;
+  updateMines(w);
+  assert.deepEqual([a.alive, b.alive, b.fuse], [false, true, spec.fuseSeconds - w.dt], 'the second only by the blast');
 });
 
 test('none is laid on a rock', () => {

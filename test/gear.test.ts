@@ -13,7 +13,7 @@ import { collide } from '../src/sim/collisions.ts';
 import { scorch } from '../src/sim/fields.ts';
 import { layMine } from '../src/sim/gear.ts';
 import { ricochet, spawnProjectile } from '../src/sim/projectiles.ts';
-import type { SimEvent } from '../src/entities.ts';
+import type { Asteroid, Projectile, SimEvent } from '../src/entities.ts';
 import type { Ability, FittedShip, Gear, ShipConfig } from '../src/types.ts';
 
 const { gauntlet } = await loadConfig(readJson);
@@ -532,6 +532,24 @@ test('mine layer: a rock in its own ship\'s claw does not set a mine off, one in
     collide(w);
     assert.equal(mine.alive, side === 0);
   }
+});
+
+test('mines: which rocks set off one that a ship laid, and when', () => {
+  const setOff = (change: (w: World, mine: Projectile, rock: Asteroid) => void) => {
+    const { w } = pair('tomb_scythe', ['mines'], 'kharr_raptor');
+    w.step([{ secondary: true }]);
+    const [mine] = w.projectiles, rock = w.spawnAsteroid({ r: 20, x: mine.x, y: mine.y, vx: 0, vy: 0 });
+    w.ships.forEach((ship, i) => w.arena.place(ship, i ? 2300 : -2300, 1250));
+    mine.age = 1;
+    change(w, mine, rock);
+    collide(w);
+    return !mine.alive;
+  };
+  assert.equal(setOff(() => {}), true);
+  assert.equal(setOff((_, __, rock) => { rock.presence = 0.5; }), false, 'a rock that is still growing in');
+  assert.equal(setOff((w) => { w.endTimer = 1; }), false, 'once the fight is decided');
+  assert.equal(setOff((_, mine) => { mine.piercesRocks = true; }), false, 'a mine that flies through rocks');
+  assert.equal(setOff((_, mine) => { mine.orbit = { radius: 90, degPerSecond: 90, strikeRange: 0, strikeTime: 1 } as unknown as Projectile['orbit']; mine.launched = false; }), false, 'a mine that still circles its ship');
 });
 
 test('mine layer: a mine can be shot down', () => {

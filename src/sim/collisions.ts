@@ -268,7 +268,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[], solid: SolidBody[]
     stopShot(world, p);
     return;
   }
-  if (isArmedMine(world, p)) {
+  if (isArmedMine(world, p) && !p.piercesRocks && !(p.orbit && !p.launched) && world.endTimer === null) {
     const a = world.solidAsteroids().find((a) => a.held?.side !== p.owner.side && world.arena.touching(p, a));
     if (a) { setOffMine(world, p); damageAsteroid(world, a, p.damage); return; }
   }
