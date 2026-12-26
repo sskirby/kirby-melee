@@ -46,7 +46,7 @@ export const summon = defineAbility<SummonAbility>({
     droneCrew: { doc: 'Crew on each drone: the damage it takes to destroy. (A beam destroys it at a touch, whatever its crew.)', label: 'Drone health' },
     damage: { doc: 'A fighter\'s shot damage, or a swarmer\'s ramming damage.', card: (n, ab) => (n > 0 && (ab.drone === 'fighter' || ab.drone === 'swarmer') ? [['Damage', n]] : []) },
     droneLifetime: { doc: 'Seconds a drone lasts.', label: 'Lifetime', unit: 's' },
-    crewFromShip: { doc: 'The drones\' crew comes off the ship, and comes back if a drone docks again. The ship won\'t launch its last hands.', card: (on, ab) => (on ? [['Crew cost', `${ab.droneCrew} a drone`]] : []) },
+    crewFromShip: { doc: 'The drones\' crew comes off the ship, and comes back if a drone docks again. The ship won\'t launch its last hands.', card: (on, ab) => (on ? [['Crew cost each', ab.droneCrew]] : []) },
     crewPerSecond: {
       doc: 'Boarders: crew killed per second while latched on.',
       card: (n, ab) => (ab.drone === 'boarder' ? [['Boarders kill', n, '/s']] : []),

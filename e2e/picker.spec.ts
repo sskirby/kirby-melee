@@ -55,7 +55,7 @@ test('each picked ship\'s card stands beside its own column, follows the keys, a
 
 test('every ship\'s card fits beside the columns, over nothing else', async ({ page }) => {
   await openGame(page);
-  for (const [width, height] of [[960, 768], [1024, 768], [1100, 768], [1280, 720], [1340, 650], [1366, 650], [1440, 900], [1920, 1080]]) {
+  for (const [width, height] of [[960, 768], [1024, 768], [1100, 768], [1280, 720], [1340, 650], [1358, 768], [1366, 650], [1440, 900], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     const wrong = await page.evaluate(() => {
       const k = window.kirbyMelee, wrong: string[] = [];
@@ -75,6 +75,7 @@ test('every ship\'s card fits beside the columns, over nothing else', async ({ p
             const lines = document.createRange();
             lines.selectNodeContents(r.children[1]);
             if (value.width < 30 && lines.getClientRects().length > 1) wrong.push(`${s.id} ${i}: broken up: ${r.textContent}`);
+            if (r.textContent!.startsWith('Crew cost') && r.getBoundingClientRect().height > 25) wrong.push(`${s.id} ${i}: on two lines: ${r.textContent}`);
             if (value.top < label.bottom && value.left - label.right < 7) wrong.push(`${s.id} ${i}: ${r.textContent}`);
           }
         }

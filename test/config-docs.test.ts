@@ -159,9 +159,9 @@ test('an ability\'s energy cost is written short for the HUD', () => {
 
 test("a ship's card shows a crew cost only for drones that take crew off the ship", () => {
   const drones = (id: string) => cardRows(ability(byId(id), 'secondary', 'summon'));
-  const cost = (id: string) => drones(id).find(([label]) => label === 'Crew cost')?.[1];
-  assert.equal(cost('bastion_carrier'), '2 a drone');
-  assert.equal(cost('ravager_hulk'), '3 a drone');
+  const cost = (id: string) => drones(id).find(([label]) => label === 'Crew cost each')?.[1];
+  assert.equal(cost('bastion_carrier'), 2);
+  assert.equal(cost('ravager_hulk'), 3);
   assert.equal(cost('hive_kraken'), undefined);
   // What it takes to destroy one is not to be mistaken for that.
   assert.deepEqual(drones('hive_kraken').filter(([label]) => /crew/i.test(label)), []);
