@@ -289,8 +289,9 @@ test('the keel railgun reaches an enemy nearly half the arena away', () => {
 });
 
 test('a railgun slug that flies all the way round the arena spares the ship that fired it', () => {
-  for (const angle of [Math.PI / 2, -Math.PI / 2]) {
-    const { w, s, t } = duel('torch_corvette', 'iron_swarm', { rules: weightless });
+  const forEver = withAbility('torch_corvette', 'secondary', { lifetime: 0 });
+  for (const [angle, aCfg] of [[Math.PI / 2, byId('torch_corvette')], [-Math.PI / 2, byId('torch_corvette')], [Math.PI / 2, forEver]] as const) {
+    const { w, s, t } = duel('torch_corvette', 'iron_swarm', { aCfg, rules: weightless });
     s.x = 1200; s.y = -300; s.angle = radians(angle);
     t.x = -1200;
     w.step([{ secondary: true }]);
