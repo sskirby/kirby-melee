@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Box3, Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
 import type { BufferGeometry, Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
-import { duel } from './arena.ts';
+import { byId, duel } from './arena.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
 import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
@@ -35,6 +35,8 @@ async function fighting(ships?: [string, string], seed?: number) {
   return { k, w, r: k.renderer };
 }
 function play(k: Game, frames: number, fps = 60): void { for (let i = 0; i < frames; i++) k.tick(1 / fps); }
+/** Have a ship lay mines, as none of the game's does. */
+function layMines(s: Ship): void { s.cfg = { ...s.cfg, secondary: byId('mine_layer').secondary }; }
 /** Use an ability on a full battery. */
 function use(w: NonNullable<Game['world']>, s: Ship, slot: 'primary' | 'secondary'): void {
   s.energy = s.cfg.energy.max;
@@ -584,7 +586,7 @@ test('every light of a drone, and the exhaust of every shot that has one, takes 
     assert.ok(owned.every((m) => m.blending === NormalBlending), 'not added to what is behind it');
     return owned.length;
   };
-  const drones = { fighter: 4, leech: 4, swarmer: 2, boarder: 1 };
+  const drones = { fighter: 4, leech: 4, swarmer: 2, boarder: 1, limpet: 2 };
   assert.deepEqual(Object.fromEntries(DRONE_TYPES.map((type) => [type, lights((owner) => buildDrone(type, owner))])), drones);
   const shots = { missile: 2, slug: 1, shell: 1, spit: 1, plasma: 1, knife: 1, needle: 1, caustic: 1, flame: 1, mine: 1, crystal: 0 };
   assert.deepEqual(Object.fromEntries(Object.keys(shots).map((look) => [look, lights((owner) => buildProjectile(look, '#0000ff', undefined, owner)!)])), shots);
@@ -593,11 +595,42 @@ test('every light of a drone, and the exhaust of every shot that has one, takes 
 test('a mine of a player the config has no colour for has a white ring, like their ship', async () => {
   const { k, w, r } = await fighting(['mire_leech', 'mire_leech'], 5);
   k.config.game.render.playerColors.length = 1;
-  for (const s of w.ships) use(w, s, 'secondary');
+  for (const s of w.ships) { layMines(s); use(w, s, 'secondary'); }
   r.sync(w, 0);
   const [first, second] = w.projectiles.map((p) => parts(r.views.get(p.id)!.obj, (m) => (m.material as MeshBasicMaterial | undefined)?.color));
   assert.equal(second.length, first.length, 'a ring too');
   assert.equal(second.at(-1)!.getHexString(), 'ffffff');
+});
+
+test('limpets sit on the hull of the ship they hold, apart from each other, turn with it and go with its cloak', async () => {
+  const { w, r } = await fighting(['mire_leech', 'kharr_raptor'], 5), { LIMPET, EXHAUST } = await import('../src/props.ts'), [s, t] = w.ships;
+  w.asteroids.length = 0;
+  for (let i = 0; i < 3; i++) {
+    use(w, s, 'secondary');
+    Object.assign(w.drones.at(-1)!, { x: t.x + t.r / 2, y: t.y }); // all from one side
+    w.step([NO_KEYS, NO_KEYS]);
+  }
+  assert.equal(t.limpets?.length, 3);
+  r.render(w, 0);
+  const { model } = r.shipView(t.id)!, on = model.body.children.filter((o) => o.name === LIMPET);
+  assert.equal(on.length, 3);
+  const at = on.map((o) => o.getWorldPosition(new Vector3()));
+  at.forEach((a, i) => {
+    assert.ok(Math.hypot(a.x - t.x, a.y - t.y) < t.r * 2, 'on the ship');
+    for (const b of at.slice(0, i)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 3, 'not in a heap');
+  });
+  assert.ok(!on.some((o) => o.getObjectByName(EXHAUST)), 'its engine is off');
+  t.angle = (t.angle + Math.PI / 2) as Radians;
+  r.render(w, 0);
+  const now = on[0].getWorldPosition(new Vector3());
+  near(now.x - t.x, -(at[0].y - t.y), 3);
+  near(now.y - t.y, at[0].x - t.x, 3);
+  t.cloak = 5;
+  r.render(w, 0);
+  assert.equal(model.body.visible, false);
+  delete t.limpets; // as when a snapshot replaces the world
+  r.render(w, 0);
+  assert.equal(model.body.children.filter((o) => o.name === LIMPET).length, 0);
 });
 
 test('a quick shot keeps its weapon\'s colour whoever fires it, and shows no owner', async () => {
@@ -1093,6 +1126,7 @@ test('a klaw goes out on its chain with its jaws open, shuts them on what it cat
 
 test('a mine turns slowly, and a rock that another claw catches does not snap round to it', async () => {
   const { k, w, r } = await fighting(['scrap_krusha', 'mire_leech']);
+  layMines(w.ships[1]);
   use(w, w.ships[1], 'secondary');
   const [mine] = w.projectiles;
   r.render(w, 0);

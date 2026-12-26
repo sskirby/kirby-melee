@@ -131,7 +131,7 @@ test('a bomb with a proximity trigger is not set off by a mine', () => {
 });
 
 test('nor is the mine that a ship lays', () => {
-  const w = field(1, { a: byId('mire_leech'), change: { trigger: 1 as MineConfig['trigger'] } }), [m] = w.mines, [me, foe] = w.ships;
+  const w = field(1, { a: byId('mine_layer'), change: { trigger: 1 as MineConfig['trigger'] } }), [m] = w.mines, [me, foe] = w.ships;
   w.useAbility(me, 'secondary');
   const [laid] = w.projectiles;
   assert.ok(laid.triggerRadius);

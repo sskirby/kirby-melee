@@ -180,7 +180,7 @@ test('bank shot: a shot bounces twice, off the central body too, and then no mor
 });
 
 test('bank shot: mines, storms, gravity wells and bombs that appear at the enemy do not bank', () => {
-  for (const id of ['mire_leech', 'psion_arbiter', 'singularity_frigate', 'ragnarok_ark']) {
+  for (const id of ['mine_layer', 'psion_arbiter', 'singularity_frigate', 'ragnarok_ark']) {
     const { w, s } = pair(id, ['bank']);
     w.useAbility(s, 'secondary');
     assert.equal(w.projectiles[0].banks, undefined, id);

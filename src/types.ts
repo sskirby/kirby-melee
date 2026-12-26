@@ -106,7 +106,7 @@ export type { ShieldAbility } from './abilities/shield.ts';
 export type { BlinkAbility } from './abilities/blink.ts';
 export type { TeleportAbility } from './abilities/teleport.ts';
 export type { RewindAbility } from './abilities/rewind.ts';
-export type { SummonAbility, DroneType } from './abilities/summon.ts';
+export type { SummonAbility, DroneType, LimpetConfig } from './abilities/summon.ts';
 export type { BuffAbility, StatMultipliers } from './abilities/buff.ts';
 export type { AreaAbility, PulseLook } from './abilities/area.ts';
 export type { CloakAbility } from './abilities/cloak.ts';

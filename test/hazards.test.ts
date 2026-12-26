@@ -407,7 +407,7 @@ function release(w: World, owner: Ship, x: number, y: number): Drone {
 for (const kind of ['star', 'blackHole'] as const) {
   const name = kind === 'star' ? 'a solar flare' : 'an ion jet';
   test(`${name} burns up missiles and mines in its path, whoever's they are, and leaves other shots and what is beside it`, () => {
-    const { w, s, t } = firing(kind, 'mire_leech', 'talon_interceptor');
+    const { w, s, t } = firing(kind, 'mine_layer', 'talon_interceptor');
     const mine = leave(w, s, 'secondary', 500, 0), missile = leave(w, t, 'secondary', 450, 20);
     const bolt = leave(w, t, 'primary', 550, 0), beside = leave(w, s, 'secondary', -20, 400);
     const needle = spawnProjectile(w, t, { x: 600, y: 0, angle: radians(0), speed: 0, ab: ability(byId('teardrop_probe'), 'primary', 'projectile') });
@@ -453,7 +453,7 @@ for (const kind of ['star', 'blackHole'] as const) {
 }
 
 test('nothing burns up during the warning, nor where a flare\'s front is still to come or has passed', () => {
-  const { w, h, s } = firing('star', 'mire_leech');
+  const { w, h, s } = firing('star', 'mine_layer');
   const near = leave(w, s, 'secondary', 300, 0), far = leave(w, s, 'secondary', 800, 0);
   Object.assign(h, { phase: 'warning', t: 1, duration: 1 });
   steps(w, 0.5);
@@ -466,7 +466,7 @@ test('nothing burns up during the warning, nor where a flare\'s front is still t
 });
 
 test('a jet burns nothing until it fires, and then whatever touches its edge', () => {
-  const { w, h, s } = firing('blackHole', 'mire_leech');
+  const { w, h, s } = firing('blackHole', 'mine_layer');
   const inside = leave(w, s, 'secondary', 500, 0);
   const touching = leave(w, s, 'secondary', 600, jets.width / 2 + inside.r - 1), beside = leave(w, s, 'secondary', 700, jets.width / 2 + inside.r + 1);
   // (The mines drift toward an enemy: nobody is near enough to matter in a step.)
@@ -490,7 +490,7 @@ test('a flare with a front of no depth still skips nothing it rolls over', () =>
 });
 
 test('the computer pilot launches no drones, knives or mines into a firing jet from inside it or right beside it', () => {
-  for (const [ship, slot] of [['bastion_carrier', 'secondary'], ['polite_disagreement', 'primary'], ['mire_leech', 'secondary']] as const) {
+  for (const [ship, slot] of [['bastion_carrier', 'secondary'], ['polite_disagreement', 'primary'], ['mine_layer', 'secondary']] as const) {
     const { w, h, s, t } = firing('blackHole', ship);
     Object.assign(t, { x: 500, y: 250 });
     // Its hull clear of the jet, but not the circle its knives fly on or the place behind it where a mine is laid.

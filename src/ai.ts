@@ -350,7 +350,7 @@ class Situation {
 export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying' | 'gunFirst'>;
 
 /** Does this do nothing to a transport of a convoy, which has no crew to board, can't be held or switched off, and shoots at nobody? */
-const onlyForShips = (ab: Ability): boolean => (ab.type === 'summon' && (ab.drone === 'boarder' || ab.drone === 'leech'))
+const onlyForShips = (ab: Ability): boolean => (ab.type === 'summon' && ['boarder', 'leech', 'limpet'].includes(ab.drone))
   || (ab.type === 'channel' && !(ab.damagePerSecond > 0) && !ab.trail) || (ab.type === 'area' && !!ab.status)
   || (ab.type === 'teleport' && ab.destination === 'behindEnemy') || (ab.type === 'projectile' && (!!ab.tether || ab.spawnAt === 'enemy'));
 
@@ -817,6 +817,7 @@ export class AIPilot {
         return affordable && this.wantTeleport(ab, sit, other);
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
+        if (ab.limpet && (enemy?.limpets?.length ?? 0) >= ab.limpet.most) return false;
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
@@ -873,7 +874,7 @@ export class AIPilot {
         return ab.damagePerSecond > 0 && !ab.trail && aimed && !trackedTarget(w, s, ab); // (see wantChannel for one that tracks somebody)
       case 'summon':
         if (ab.drone === 'decoy' || ab.drone === 'leech') return false;
-        return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (boarders are no use against a decoy)
+        return (aimed || ab.drone === 'boarder' || ab.drone === 'limpet') && guard > gap / Math.max(1, ab.speed); // (boarders and limpets are no use against a decoy)
       case 'buff':
         return !!ab.ramDamage && s.buff?.ab !== ab && guard > gap / Math.max(1, s.cfg.maxSpeed * ab.maxSpeedMultiplier);
       case 'area':

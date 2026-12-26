@@ -394,7 +394,24 @@ export const MIGRATIONS: Migration[] = [
     note: 'some maps of the campaign have a smugglers\' market',
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'market') ? places : [...places, MARKET])),
   },
+  {
+    note: 'the Mire Leech launches limpets (a summon) in place of its mines (a projectile)',
+    run: (m) => {
+      const file = 'config/ships/mire_leech.json', special = getAt(m.files[file], ['secondary']);
+      if (!isObj(special)) return;
+      if ('type' in special) {
+        // One of another type is the player's own: it keeps what it had from the mines, and gets nothing from the limpets.
+        const now = ['drone', 'count', 'maxActive', 'droneCrew', 'droneRadius', 'droneLifetime', 'turnRate', 'limpet'];
+        m.files[file].secondary = { ...MIRE_MINES, ...Object.fromEntries(now.filter((field) => !(field in MIRE_MINES)).map((field) => [field, null])), ...special };
+        return;
+      }
+      const both = ['name', 'color', 'energyCost', 'sound']; // what the two types share
+      for (const field of Object.keys(special)) if (!both.includes(field)) m.drop(file, `secondary.${field}`, 'it launches limpets now, not mines: tweak secondary.limpet instead');
+    },
+  },
 ];
+
+
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
 
@@ -601,6 +618,12 @@ const KRAKEN: Json = {
   fromAfar: 'A Hive Kraken. It smells the egg, wherever the ark hides.', description: 'A Hive Kraken. It smells the egg, wherever the ark hides.',
   options: [{ name: 'Fight it off', guards: { from: ['hive_kraken'], ships: [1, 1], score: [0, 99], skill: 'normal', hazards: 'low' } }],
   alarm: 0, moves: 2,
+};
+
+/** What the Mire Leech's special was until it launched limpets, but for what it still has in common with them. */
+const MIRE_MINES: Json = {
+  energyCost: 8, speed: 0, inheritVelocity: true, inheritFraction: 0.8, muzzles: [{ x: -36, y: 0 }], damage: 6, lifetime: 0, radius: 7, mass: 2.4, gravity: true,
+  drift: { acceleration: 200, maxSpeed: 150 }, look: 'mine', shootable: true, triggerRadius: 80, maxActive: 5,
 };
 
 /** The keys both players had until they could pick them. */

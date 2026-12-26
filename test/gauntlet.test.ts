@@ -5,6 +5,7 @@ import { BEST_RUNS, combined, GauntletRun, parseRuns, suits, upgraded, withRun, 
 import { parseLocalChoices } from '../src/choices.ts';
 import { loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
+import { byId } from './arena.ts';
 import { ability, readJson, shipById } from './helpers.ts';
 import type { ChannelAbility, FittedShip, GauntletConfig, GauntletUpgrade, ShipConfig, UpgradeStats } from '../src/types.ts';
 
@@ -230,7 +231,7 @@ test('upgrades that change how a ship plays are built into it side by side, and 
 test('every shipped upgrade suits every ship, but for a gun with no aim to swing or a beam that is held on, and none is offered that would do nothing', () => {
   const without: Record<string, string[]> = { swing: ['polite_disagreement', 'concord_explorer'] };
   for (const u of gauntlet.upgrades) for (const ship of ships) assert.equal(suits(ship, u), !without[u.id]?.includes(ship.id), `${u.id} on ${ship.id}`);
-  const layer = ability(shipById(ships, 'mire_leech'), 'secondary', 'projectile');
+  const layer = ability(byId('mine_layer'), 'secondary', 'projectile');
   const bare: ShipConfig = { ...talon, primary: layer, secondary: undefined }; // its only weapon lays mines
   const useless = gauntlet.upgrades.filter((u) => !suits(bare, u)).map((u) => u.id);
   assert.deepEqual(useless, ['bank', 'mines']);

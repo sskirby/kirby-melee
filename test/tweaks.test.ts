@@ -605,6 +605,26 @@ test('migration 12: a gun of another type that a player gave the Concord Explore
   assert.equal((await load({ type: 'blink', damage: null, duration: null, range: null, width: null, look: null })).energyCost, 4);
 });
 
+test('migration 25: tweaks to the Mire Leech\'s mines are dropped, and what they share with its limpets is kept', async () => {
+  const file = 'config/ships/mire_leech.json';
+  const { files, warnings } = migrateTweaks({ [file]: { crew: 30, secondary: { energyCost: 3, damage: 9, drift: { maxSpeed: 300 } } } }, 25);
+  assert.deepEqual([files, warnings.length], [{ [file]: { crew: 30, secondary: { energyCost: 3 } } }, 2]);
+  assert.match(warnings[0], /secondary\.limpet/);
+  assert.deepEqual(migrateTweaks({ [file]: { secondary: { damage: 5 } } }, 25).files, {});
+
+  // A special of another type that a player gave it stays as it was.
+  const load = async (secondary: Record<string, Json>) => {
+    const moved = migrateTweaks({ [file]: { secondary } }, 25), problems: string[] = [];
+    const { ships } = await loadConfig(tweakedReadJson(fsRead, moved.files), (found) => problems.push(...found.map((p) => p.where)));
+    assert.deepEqual([moved.warnings, problems], [[], []]);
+    return ships.find((s) => s.id === 'mire_leech')!.secondary as unknown as Record<string, Json>;
+  };
+  const mines = await load({ type: 'projectile', damage: 9 });
+  assert.deepEqual([mines.damage, mines.energyCost, mines.triggerRadius, mines.maxActive, 'limpet' in mines, 'drone' in mines], [9, 8, 80, 5, false, false]);
+  const gone = Object.fromEntries(['speed', 'inheritVelocity', 'inheritFraction', 'muzzles', 'damage', 'lifetime', 'radius', 'mass', 'gravity', 'drift', 'look', 'shootable', 'triggerRadius', 'maxActive'].map((field) => [field, null]));
+  assert.equal((await load({ ...gone, type: 'shield' })).energyCost, 8);
+});
+
 test('a migration that throws removes the tweaks with a warning', () => {
   const r = migrateTweaks({ x: 1 }, 1, [{ note: 'broken', run: () => { throw new Error('boom'); } }]);
   assert.deepEqual(r.files, {});
