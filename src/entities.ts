@@ -510,7 +510,7 @@ export type SimEvent =
   | ({ type: 'zone' | 'well' | 'flak'; radius: number } & At)
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number; /** The asteroids that a broken one leaves. */ pieces?: number[]; /** How an asteroid was going, for its splinters. */ vx?: number; vy?: number } & At)
-  | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
+  | ({ type: 'fizzle'; /** A shot, or a drone that is flung at a hull like one, whose time ran out with nothing to show for it: seen, but not heard. */ spent?: boolean; size?: number; debris?: boolean; what?: ExplosionKind } & At)
   | ({ type: 'beam'; color: Color; width: number; duration: number; owner: number; arc?: boolean; /** With `arc`: there is a gun at its start, though no ship. */ flash?: boolean; look?: string } & BeamLine)
   | { type: 'decloak' | 'tether' | 'snap' | 'ram'; id: number; x: number; y: number }
   | { type: 'deflect'; id: number; x: number; y: number; by?: HitBy }

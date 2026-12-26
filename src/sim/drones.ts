@@ -72,7 +72,7 @@ export function updateDrone(world: World, d: Drone): void {
   if (!d.owner.alive) { killDrone(world, d, false); return; }
   if (d.life <= 0) {
     // Crewed drones fly home when their time is up; the rest just expire.
-    if (!d.ab.crewFromShip) { killDrone(world, d, false); return; }
+    if (!d.ab.crewFromShip) { killDrone(world, d, false, LATCHING.has(d.type) && !d.attached && !d.returning); return; }
     if (d.attached) goHome(world, d, d.attached);
     d.returning = true;
   }
@@ -260,8 +260,9 @@ export function dock(world: World, d: Drone): void {
   world.emit({ type: 'dock', id: s.id, x: d.x, y: d.y, crew, color: d.color });
 }
 
-export function killDrone(world: World, d: Drone, violent: boolean): void {
+/** `spent`: its time ran out before it got to do anything. */
+export function killDrone(world: World, d: Drone, violent: boolean, spent = false): void {
   d.alive = false;
   if (violent) world.turns?.wrecks.add(d);
-  world.emit({ type: violent ? 'explosion' : 'fizzle', x: d.x, y: d.y, size: 20, color: d.color, debris: true, what: 'drone' });
+  world.emit({ type: violent ? 'explosion' : 'fizzle', x: d.x, y: d.y, size: 20, color: d.color, debris: true, what: 'drone', ...(spent && { spent }) });
 }
