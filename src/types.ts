@@ -467,6 +467,7 @@ export interface ControlsConfig {
   mode?: KeyCode;
   replay?: KeyCode;
   ark?: KeyCode;
+  retreat?: KeyCode;
   settings?: KeyCode;
 }
 
@@ -820,6 +821,13 @@ export interface AmbushConfig {
   away: Positive;
 }
 
+/** The gate that a side leaves a fight through (src/sim/way-out.ts). */
+export interface WayOutConfig {
+  away: Positive;
+  openSeconds: Positive;
+  radius: Positive;
+}
+
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
 export interface CampaignHelp {
   crate: { name: string; crewShare: NonNegative; seconds: Positive; color: Color };
@@ -1045,6 +1053,7 @@ export interface CampaignConfig {
   /** @asType integer @minimum 1 @maximum 3 */
   wing: number;
   countdown: NonNegative;
+  retreat: WayOutConfig;
   alarm: { max: Positive; eachTurn: NonNegative };
   patrols: { sight: Count; huntFrom: NonNegative };
   raids: {

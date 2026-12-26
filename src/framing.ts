@@ -26,13 +26,13 @@ export function maxViewHeight(arena: Arena, aspect: number): number {
 }
 
 /**
- * What the camera keeps in view: the ships, and a gate that one is about to come through. A ship that explodes too, where it died,
+ * What the camera keeps in view: the ships, and a gate that one is about to come through, or that a side may leave through. A ship that explodes too, where it died,
  * so that the explosion stays on screen: until the result shows if that ended the fight, or else for WRECK_SECONDS.
  */
 export function framed(world: FramedWorld): Framed[] {
   const { over, endTimer, game } = world, ending = endTimer === null ? 0 : game.match.endDelay - endTimer;
   const things: Framed[] = world.ships.filter((s) => s.alive || (!over && !s.onCall && s.lostFor - ending < WRECK_SECONDS));
-  for (const g of world.gates) if (g.t > 0 && endTimer === null) things.push({ id: g.id, x: g.x, y: g.y, r: g.r, alive: true });
+  for (const g of world.gates) if ((g.t > 0 || g.exit) && endTimer === null) things.push({ id: g.id, x: g.x, y: g.y, r: g.r, alive: true });
   return things;
 }
 type FramedWorld = Pick<World, 'ships' | 'gates' | 'over' | 'endTimer' | 'game'>;
@@ -256,7 +256,7 @@ export const isCrowd = (world: Pick<World, 'ships'>): boolean => world.ships.len
 
 /** What the camera of whoever flies for `seat` stays with: their ship while the camera has it in view (framed), or the gate their next one comes through. */
 export function heldBy(world: FramedWorld, seat: number): Framed | undefined {
-  const ship = world.ships.find((s) => s.player === seat), gate = world.gates.find((g) => g.player === seat && g.t > 0);
+  const ship = world.ships.find((s) => s.player === seat), gate = world.gates.find((g) => g.player === seat && g.t > 0 && !g.exit);
   return framed(world).find((f) => f.id === ship?.id || f.id === gate?.id);
 }
 

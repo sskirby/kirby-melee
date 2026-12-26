@@ -4,6 +4,7 @@
   "start": { "metal": 40, "crew": 60, "ships": ["iron_swarm", "chrome_raider", "starwing_brawler"] },
   "wing": 3,
   "countdown": 3,
+  "retreat": { "away": 1100, "openSeconds": 3, "radius": 70 },
   "alarm": { "max": 20, "eachTurn": 0.5 },
   "patrols": { "sight": 3, "huntFrom": 12 },
   "raids": { "from": 6, "every": 4, "by": "raiders" },
@@ -95,7 +96,7 @@
         "id": "borrowed-wings", "name": "Borrowed wings", "ship": "new", "score": [18, 28], "turns": 5,
         "text": "\"Our pilot is hurt, and they are coming for our {ship}. Can any of you fly one? Save it, and it is yours.\"",
         "steps": [
-          { "text": "Fly the {ship}, alone. If it lives, it joins your fleet.", "fight": { "name": "Fly it", "fly": "ship", "guards": { "chance": 1, "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "low" } } }
+          { "text": "Fly the {ship}, alone. If it wins, it joins your fleet.", "fight": { "name": "Fly it", "fly": "ship", "guards": { "chance": 1, "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "low" } } }
         ],
         "gives": { "ship": true },
         "failed": "The {ship} is gone."
