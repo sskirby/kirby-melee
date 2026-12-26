@@ -343,6 +343,7 @@ async function flown(crewFlies = false, tweak: object = {}) {
   p.game.setMode('campaign');
   p.game.newCampaign(7);
   const c = p.game.campaign!, y = c.state.places.find((x) => x.kind === 'mine')!;
+  c.state.terrain = []; // (no ambush)
   c.state.ark = { row: y.row, col: y.col };
   y.guards = [[A.id, B.id]];
   p.game.onMap((x) => x.act(0), crewFlies);
