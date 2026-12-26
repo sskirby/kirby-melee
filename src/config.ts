@@ -165,6 +165,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ['config/game.json', 'asteroids.minRadius', 'asteroids.maxRadius', [asteroids.minRadius, asteroids.maxRadius]],
     ['config/game.json', 'match.gate.openSeconds', 'match.gate.waitSeconds', [game.match.gate.openSeconds, game.match.gate.waitSeconds]],
     ['config/game.json', 'render.camera.minViewHeight', 'render.camera.maxViewHeight', [game.render.camera.minViewHeight, game.render.camera.maxViewHeight]],
+    ['config/campaign.json', 'ambushes.warning', 'ambushes.after', [campaign.ambushes.warning, campaign.ambushes.after]],
     ['config/teams.json', 'minBudget', 'maxBudget', [teams.minBudget, teams.maxBudget]],
     ['config/teams.json', 'minBudget', 'defaultBudget', [teams.minBudget, teams.defaultBudget]],
     ['config/teams.json', 'defaultBudget', 'maxBudget', [teams.defaultBudget, teams.maxBudget]],
@@ -212,6 +213,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ? [{ where: `config/campaign.json: terrain[${i}].id`, message: `is the same as terrain[${lies.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
   campaign.places.forEach((p, i) => p.options.forEach(({ guards }, k) => {
     if (guards?.convoy && guards.holdOut) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.holdOut`, message: 'does nothing with a convoy, which is what the battle is about', harmless: true });
+    if (guards?.ambush && (guards.convoy || guards.holdOut)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.ambush`, message: `does nothing with ${guards.convoy ? 'a convoy' : 'holdOut'}: a battle has one twist at a time`, harmless: true });
     if (guards?.same && !p.options[k - 1]?.guards) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.same`, message: 'does nothing, as there is no option with guards before it', harmless: true });
   }));
   campaign.terrain.forEach((t, i) => {

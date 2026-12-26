@@ -9,7 +9,7 @@ import { glowsBurn } from './beams.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
 import { banks, builtInRam } from './gear.ts';
-import { structures } from './platforms.ts';
+import { solidStructures, structures } from './platforms.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
@@ -150,7 +150,7 @@ function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
 
 /** Ships and rocks bounce off a platform or a transport, which nothing moves. Only an enemy's ram hurts it. */
 function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
-  for (const p of structures(world)) {
+  for (const p of solidStructures(world)) {
     for (const a of rocks) if (a.alive) bounce(world, a, p, world.game.collisions.restitution);
     for (const s of ships) {
       if (!s.alive || !p.alive) continue;
@@ -171,7 +171,7 @@ function dronesBump(world: World, rocks: Asteroid[]): void {
     // (A swarmer goes off on a transport, as on a ship.)
     const at = d.type === 'swarmer' && !d.returning && world.transports.find((t) => t.alive && t.side !== d.owner.side && world.arena.touching(d, t));
     if (at) { killDrone(world, d, true); damage(world, at, d.ab.damage, d.x, d.y, d.owner); continue; }
-    for (const a of [...rocks, ...structures(world)]) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
+    for (const a of [...rocks, ...solidStructures(world)]) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
   }
 }
 

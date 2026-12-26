@@ -78,7 +78,7 @@ export function updateProjectile(world: World, p: Projectile): void {
   // Proximity mines.
   if (p.triggerRadius && p.age > world.game.combat.projectileArmTime * 2) {
     for (const t of world.hostileTargets(p.owner)) {
-      if (world.arena.distance(p, t) < p.triggerRadius + t.r) {
+      if (t.kind !== 'mine' && world.arena.distance(p, t) < p.triggerRadius + t.r) {
         p.alive = false;
         world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.triggerRadius, color: p.color, debris: true, what: 'mine' });
         for (const u of world.hostileTargets(p.owner)) {
@@ -96,7 +96,7 @@ export function updateProjectile(world: World, p: Projectile): void {
 function proximityTripped(world: World, p: Projectile): boolean {
   const reach = proximityOf(p);
   if (!reach || p.age <= world.game.combat.projectileArmTime || sparesOwnerYet(world, p)) return false;
-  return world.hostileTargets(p.owner).some((t) => world.arena.distance(p, t) < reach + t.r);
+  return world.hostileTargets(p.owner).some((t) => t.kind !== 'mine' && world.arena.distance(p, t) < reach + t.r);
 }
 
 /** Does this bomb's proximity trigger still wait, because its blast would catch the ship that threw it? */

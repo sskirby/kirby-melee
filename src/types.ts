@@ -650,8 +650,11 @@ export interface CampaignGuards {
   hazards: HazardLevel;
   /** @maximum 6 */
   platforms?: Count;
+  /** @maximum 60 */
+  mines?: Count;
   holdOut?: { seconds: Positive; first: NonNegative; every: NonNegative; toTheEnd?: boolean };
-  setting?: { shower?: boolean; asteroids?: Positive };
+  ambush?: boolean;
+  setting?: { shower?: boolean; asteroids?: Positive; powerUps?: Positive };
 }
 
 /** What something at a place brings. */
@@ -722,6 +725,27 @@ export interface ConvoyConfig {
   every: Positive;
   aside: NonNegative;
   color: Color;
+}
+
+/** The mines of a minefield (src/sim/mines.ts). */
+export interface MineConfig {
+  radius: Positive;
+  hp: Positive;
+  height: NonNegative;
+  width: NonNegative;
+  orbitSpeed: Degrees;
+  trigger: Positive;
+  fuseSeconds: Positive;
+  blast: Positive;
+  damage: NonNegative;
+  color: Color;
+}
+
+/** How ships that lie in wait come in (src/sim/ambush.ts). */
+export interface AmbushConfig {
+  after: Positive;
+  warning: Positive;
+  away: Positive;
 }
 
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
@@ -810,6 +834,7 @@ export interface CampaignTerrain {
     asteroids?: Positive;
     regen?: Positive;
     hazards?: HazardLevel;
+    ambush?: boolean;
   };
 }
 
@@ -951,7 +976,9 @@ export interface CampaignConfig {
   improvements: CampaignImprovement[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
+  mines: MineConfig;
   convoys: ConvoyConfig;
+  ambushes: AmbushConfig;
   help: CampaignHelp;
   aces: {
     /** @asType integer @minimum 1 */

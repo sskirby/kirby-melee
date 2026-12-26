@@ -9,7 +9,7 @@ import { cos, sin } from '../trig.ts';
 import { shootAlong } from './beams.ts';
 import { isCloaked } from './common.ts';
 import type { World } from '../sim.ts';
-import type { Platform, Transport } from '../entities.ts';
+import type { Mine, Platform, Transport } from '../entities.ts';
 import type { PlatformConfig } from '../types.ts';
 
 /** Platforms for one side of a fight. */
@@ -65,7 +65,9 @@ export function updatePlatforms(world: World): void {
 }
 
 /** All that has armour and a way of its own, which nothing moves it off: platforms, and the transports of a convoy (src/sim/convoy.ts). */
-export const structures = (world: World): (Platform | Transport)[] => (world.transports.length ? [...world.platforms, ...world.transports] : world.platforms);
+export const solidStructures = (world: World): (Platform | Transport)[] => (world.transports.length ? [...world.platforms, ...world.transports] : world.platforms);
+/** Those, and the mines of a minefield (src/sim/mines.ts), which can be shot too but that nothing bounces off. */
+export const structures = (world: World): (Platform | Transport | Mine)[] => (world.mines.length ? [...solidStructures(world), ...world.mines] : solidStructures(world));
 
 export function damagePlatform(world: World, p: Platform, amount: number): void {
   if (!p.alive) return;

@@ -39,10 +39,11 @@ function convoyFacts(c: Campaign, place: Place): [string, string][] {
   return transports ? [['Convoy', `${transports} unarmed transport${transports === 1 ? '' : 's'}. Beating the escort doesn't stop ${transports === 1 ? 'it' : 'them'}: shoot out the engines.`]] : [];
 }
 
-/** The platforms that circle a place, as a fact for the panel. */
+/** The platforms and mines that circle a place, as facts for the panel. */
 function platformFacts(c: Campaign, place: Place): [string, string][] {
-  const n = Math.max(0, ...c.kindOf(place).options.map((o, i, all) => (place.guards[i].length && surelyGuarded(all, i) ? o.guards?.platforms ?? 0 : 0)));
-  return n ? [['Defenses', `${n} beam platform${n === 1 ? '' : 's'}. ${n === 1 ? 'It aims' : 'They aim'} before ${n === 1 ? 'it fires' : 'they fire'}: get out of the line.`]] : [];
+  const most = (what: 'platforms' | 'mines') => Math.max(0, ...c.kindOf(place).options.map((o, i, all) => (place.guards[i].length && surelyGuarded(all, i) ? o.guards?.[what] ?? 0 : 0))), n = most('platforms');
+  const mines: [string, string][] = most('mines') ? [['Minefield', 'Mines circle the planet, and blow up on anyone who comes close, the Dominion too. Shoot them from afar.']] : [];
+  return n ? [...mines, ['Defenses', `${n} beam platform${n === 1 ? '' : 's'}. ${n === 1 ? 'It aims' : 'They aim'} before ${n === 1 ? 'it fires' : 'they fire'}: get out of the line.`]] : mines;
 }
 
 /** What there is to know about the battle for a place besides who is there. */

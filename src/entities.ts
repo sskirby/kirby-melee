@@ -5,7 +5,7 @@
 import type { Radians } from './angles.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig, MineConfig,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -15,7 +15,7 @@ export interface Moving extends Point { vx: number; vy: number }
 /** A round body that collides. */
 export interface Body extends Moving {
   id: number;
-  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport';
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport' | 'mine';
   r: number;
   mass: number;
   alive: boolean;
@@ -56,6 +56,19 @@ export interface Platform extends Body {
   aim: number;
   /** Seconds until it may aim again. */
   rest: number;
+}
+
+/** A mine of a field that circles the central body (src/sim/mines.ts). Its `side` is nobody's, and its `mass` 0: nothing moves it. */
+export interface Mine extends Body {
+  kind: 'mine';
+  side: number;
+  spec: MineConfig;
+  /** Where on its way round it is, and how far from the middle of the central body. */
+  orbit: Radians;
+  out: number;
+  hp: number;
+  /** Seconds until it blows up, once it is set off. 0 until then. */
+  fuse: number;
 }
 
 /** An unarmed ship of a convoy, which nobody flies (src/sim/convoy.ts). Its `mass` is 0: nothing moves it off its way. */
@@ -394,10 +407,12 @@ export interface Gate {
   r: number;
   /** Seconds until the ship comes through: below 0, since it did. */
   t: number;
+  /** How long it is open before that, if not as long as the rules say (match.gate). */
+  open?: number;
 }
 
 /** What an enemy weapon can hurt. */
-export type Target = Ship | Drone | Platform | Transport;
+export type Target = Ship | Drone | Platform | Transport | Mine;
 export type Entity = Ship | Drone | Projectile | Asteroid;
 
 // ---------------------------------------------------------------- events
