@@ -544,7 +544,8 @@ test('boarders and leeches fly past a transport, at the ship that escorts it', (
     s.energy = 99;
     assert.ok(w.useAbility(s, 'secondary'));
     const [d] = w.drones, [t] = w.transports;
-    Object.assign(t, { x: -200, y: 900 }); Object.assign(escort, { x: 500, y: 900 }); Object.assign(d, { x: 0, y: 900, vx: 0, vy: 100 });
+    w.arena.place(d, t.x + 300, t.y); w.arena.place(escort, t.x + 800, t.y); Object.assign(d, { vx: 0, vy: 100 });
+    assert.equal(w.lureOf(s, d), t, 'the transport is nearer');
     run(w, 0.3);
     assert.ok(d.vx > 0, id);
   }
