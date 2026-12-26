@@ -8,5 +8,6 @@
   "mode": "KeyT",
   "replay": "KeyR",
   "ark": "KeyE",
+  "retreat": "KeyQ",
   "settings": "F10"
 }

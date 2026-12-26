@@ -458,7 +458,7 @@ export function campaignResult(g: Game): Result | null {
   if (!c) return null;
   const [winner] = g.world?.winners() ?? [], news = g.campaignNews, quest = !!news && 'won' in news, questLost = !!news && 'quests' in news && !!news.quests?.some((q) => q.how === 'failed');
   const went = quest || winner === 0 ? 'won' : winner ? 'lost' : 'drawn', good = (c.state.over ?? went) === 'won';
-  return { ...battleResult(c, went, !!g.world?.held, !!g.world?.convoys.length, questLost), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
+  return { ...battleResult(c, went, !!g.world?.held, !!g.world?.convoys.length, questLost, g.world?.retreated === 0), color: good ? 'var(--color-crew)' : 'var(--color-muted)' };
 }
 
 /** What the battle brought and cost. */
@@ -466,21 +466,25 @@ export const CampaignOver = ({ g }: GameProps) => <p id="battle-news" className=
 
 // ---------------------------------------------------------------- in a battle
 
-/** Calls the ark for help, once in a battle that the player flies: then what it can do, to pick from while the fight goes on. */
+/**
+ * Calls the ark for help, once in a battle that the player flies: then what it can do, to pick from while the fight goes on.
+ * And leaves the battle, if held for a while.
+ */
 export function ArkBar({ g }: GameProps) {
-  const { world, arkKey } = g, help = g.setup?.help, look = 'bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
-  if (!world || !help) return null;
+  const { world, arkKey, retreatKey } = g, help = g.mayAskArk ? g.setup?.help : undefined, look = 'bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
+  if (!world) return null;
   const next = nextInReserve(world);
-  const names: Record<HelpKind, string> = { crate: help.crate.name, volley: 'Volley', reserve: next ? `Send in ${next.name}` : 'No reserve left' };
+  const leaving = g.hold?.action === 'retreat' && g.hold.letGo === undefined, names: Record<HelpKind, string> | undefined = help && { crate: help.crate.name, volley: 'Volley', reserve: next ? `Send in ${next.name}` : 'No reserve left' };
   const letter = (code: string | undefined) => !g.touchUi && code && <small> ({keyLabel(code)})</small>;
   return (
-    <div id="ark-bar" data-keep-clear role="group" aria-label="The ark's help" className={cx('absolute left-1/2 z-11 flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap phone:gap-1.5',
+    <div id="ark-bar" data-keep-clear role="group" aria-label="The ark" className={cx('absolute left-1/2 z-11 flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap phone:gap-1.5',
                                                                                              // (Clear of the ships' boxes, or of the sound button.)
                                                                                              g.touchUi ? 'top-26 max-w-[calc(100vw-35rem)] phone:top-16 phone:max-w-[calc(100vw-21rem)]' : 'bottom-3 max-w-[calc(100vw-9rem)]')}
          // (A click leaves no focus on them, or Space and Enter would press them in the fight.)
          onMouseDown={(e) => e.preventDefault()}>
-      {g.help === 'asked' && HELP_KINDS.map((kind, i) => <Button key={kind} id={`btn-help-${kind}`} className={look} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{kind === 'reserve' && next && g.touchUi ? 'Reserve' /* (there is no room for its name) */ : names[kind]}{letter(g.helpKey(i))}</Button>)}
-      <Button id="btn-ark" className={look} aria-expanded={g.help === 'asked'} onClick={() => g.askArk()}>{g.help === 'asked' ? 'Not now' : 'Call the ark'}{letter(arkKey)}</Button>
+      {names && g.help === 'asked' && HELP_KINDS.map((kind, i) => <Button key={kind} id={`btn-help-${kind}`} className={look} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{kind === 'reserve' && next && g.touchUi ? 'Reserve' /* (there is no room for its name) */ : names[kind]}{letter(g.helpKey(i))}</Button>)}
+      {names && <Button id="btn-ark" className={look} aria-expanded={g.help === 'asked'} onClick={() => g.askArk()}>{g.help === 'asked' ? 'Not now' : 'Call the ark'}{letter(arkKey)}</Button>}
+      {!(names && g.help === 'asked') && g.mayRetreat && <HoldButton g={g} action="retreat" hotkey={retreatKey && keyLabel(retreatKey)} id="btn-retreat" className={cx(look, 'tabular-nums')}>{leaving ? `Leaving in ${Math.ceil(g.holdSeconds('retreat') - g.hold!.seconds)}` : 'Retreat'}</HoldButton>}
     </div>);
 }
 

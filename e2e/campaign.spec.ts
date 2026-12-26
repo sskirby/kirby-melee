@@ -219,7 +219,7 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.setViewportSize(size);
   await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { holdOut: undefined }); g.render(); });
   await page.getByRole('button', { name: /^Send in / }).click();
-  await expect(page.locator('#ark-bar')).toHaveCount(0);
+  await expect(page.locator('#btn-ark')).toHaveCount(0);
   expect(await page.evaluate(() => [window.kirbyMelee.help, document.activeElement === document.body])).toEqual(['used', true]);
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!;

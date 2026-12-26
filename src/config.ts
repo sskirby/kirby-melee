@@ -116,10 +116,10 @@ export async function fromTweaks(problems: Problem[], readJson: ReadJson): Promi
 }
 
 /** Keys that do nothing, as no key has that name, or that are given two things to do. */
-function uselessKeys({ players, pause, mute, mode, replay, ark, settings }: Config['controls']): Problem[] {
+function uselessKeys({ players, pause, mute, mode, replay, ark, retreat, settings }: Config['controls']): Problem[] {
   const keys = [
     ...players.flatMap((keys, i) => boundKeys(keys).map(([use, key]) => [`players[${i}].${use}`, key] as const)),
-    ...Object.entries({ pause, mute, mode, replay, ark, settings }),
+    ...Object.entries({ pause, mute, mode, replay, ark, retreat, settings }),
   ];
   const usedBy = new Map<string, string>();
   return keys.flatMap(([use, key]) => {
@@ -127,7 +127,7 @@ function uselessKeys({ players, pause, mute, mode, replay, ark, settings }: Conf
     const problem = (message: string) => [{ where: `config/controls.json: ${use}`, message, harmless: true }];
     if (!isKeyName(key)) return problem(`is "${key}", which is not the name of a key${suggestKey(key)}`);
     const other = usedBy.get(key);
-    if (other !== undefined && use === 'ark') return []; // (it goes without one, and says so in the fight: whoever has given its key to something else may not even know it)
+    if (other !== undefined && (use === 'ark' || use === 'retreat')) return []; // (it goes without one, and says so in the fight: whoever has given its key to something else may not even know it)
     if (other !== undefined) return problem(`is "${key}", the same key as ${other}`);
     if (key === 'Escape' && use !== 'pause') return problem('is "Escape", which always pauses too'); // (Game.pausePressed)
     usedBy.set(key, use);

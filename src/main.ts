@@ -252,6 +252,11 @@ export class Game extends MatchFlow {
     const { ark, pause, mute, mode } = this.config.controls;
     return [pause, mute, mode].includes(ark) ? undefined : this.unlessFlown(ark);
   }
+  /** The key that is held to leave a battle of the campaign: none if a player flies with it, or it does something else. */
+  get retreatKey(): string | undefined {
+    const { ark, retreat, pause, mute, mode } = this.config.controls;
+    return [ark, pause, mute, mode].includes(retreat) ? undefined : this.unlessFlown(retreat);
+  }
   /** The key for what the ark can do at this place in the list, while it is up. */
   helpKey(i: number): string | undefined {
     const { ark, pause, mute, mode } = this.config.controls, key = `Digit${i + 1}`;
@@ -260,9 +265,9 @@ export class Game extends MatchFlow {
 
   /** The key that does what the gear in the corner does: none if a player flies with it, or it does something else, if only on this screen. */
   get settingsKey(): string | undefined {
-    const { settings: key, pause, mute, mode, replay, ark } = this.config.controls;
+    const { settings: key, pause, mute, mode, replay, ark, retreat } = this.config.controls;
     const here = this.replay ? ['Space', 'KeyH'] : this.campaign && this.choosing ? ['Space'] : []; // (see tick and campaignKeys)
-    return [pause, mute, mode, replay, ark, ...here].includes(key) ? undefined : this.unlessFlown(key);
+    return [pause, mute, mode, replay, ark, retreat, ...here].includes(key) ? undefined : this.unlessFlown(key);
   }
 
   /** The key, unless a player has it for one of their own uses, `except` these. */
@@ -338,8 +343,8 @@ export class Game extends MatchFlow {
 
   /** The keys that move the highlight on a screen that has one: every player's, and those of the arrows that have no other use. */
   get steering(): Partial<PlayerKeys>[] {
-    const { players, pause, mute, mode, replay, ark, settings: settingsKey } = this.config.controls;
-    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ark, settingsKey, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
+    const { players, pause, mute, mode, replay, ark, retreat, settings: settingsKey } = this.config.controls;
+    const taken = new Set<KeyCode | undefined>([pause, mute, mode, replay, ark, retreat, settingsKey, ...players.flatMap((k) => boundKeys(k).map(([, key]) => key))]);
     return [...players, Object.fromEntries(Object.entries(ARROWS).filter(([, key]) => !taken.has(key)))];
   }
 
@@ -614,7 +619,9 @@ export class Game extends MatchFlow {
   }
 
   /** How far Esc, Enter or a button has been held towards this, 0 to 1. */
-  holdProgress(action: HeldAction): number { return this.hold?.action === action ? rampUp(this.hold.seconds, HOLD_SECONDS) : 0; }
+  holdProgress(action: HeldAction): number { return this.hold?.action === action ? rampUp(this.hold.seconds, this.holdSeconds(action)) : 0; }
+  /** How long this has to be held. */
+  holdSeconds(action: HeldAction): number { return action === 'retreat' ? this.campaign?.rules.retreat.seconds ?? 0 : HOLD_SECONDS; }
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
   playersShips(): ReadonlySet<number> {
@@ -1088,6 +1095,7 @@ export class Game extends MatchFlow {
       case 'leave': return this.state === 'between' || this.state === 'playing';
       case 'newCampaign': return this.overlay === 'menu' && this.mode === 'campaign';
       case 'deleteRuns': return this.overlay === 'menu' && this.mode === 'gauntlet'; // (its button is still there)
+      case 'retreat': return this.mayRetreat;
       case 'endTurn': return this.choosing && !this.sidePage && !this.list && this.improving === null && !this.probing && !!this.campaign && hasWorkLeft(this.campaign);
     }
   }
@@ -1125,7 +1133,7 @@ export class Game extends MatchFlow {
       return;
     }
     const keys = [this.config.controls.pause, 'Escape'];
-    if (by === 'button' || (by === 'Enter' ? this.keys.enterHeld : keys.some((k) => this.keys.isDown(k)))) {
+    if (by === 'button' || (by === 'Enter' ? this.keys.enterHeld : by === 'key' ? this.keys.isDown(this.retreatKey) : keys.some((k) => this.keys.isDown(k)))) {
       hold.seconds += dt;
       if (this.holdProgress(action) < 1) return;
       this.hold = null;
@@ -1135,11 +1143,12 @@ export class Game extends MatchFlow {
         case 'leave': this.quitMatch(); break;
         case 'deleteRuns': this.deleteRuns(); break;
         case 'newCampaign': this.newCampaign(); break;
+        case 'retreat': this.retreat(); break;
         case 'endTurn': this.onMap(END_TURN.run); break;
       }
       return;
     }
-    if (by === 'Enter') { this.letGo(hold); return; }
+    if (by === 'Enter' || by === 'key') { this.letGo(hold); return; }
     this.hold = null;
     if (this.choosing) return; // no countdown to stop
     if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
@@ -1208,6 +1217,7 @@ export class Game extends MatchFlow {
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
     if (this.practice) this.practiceKeys();
     if (this.help && this.state === 'playing') this.helpKeys();
+    if (this.mayRetreat && this.keys.consume(this.retreatKey)) this.hold = { action: 'retreat', by: 'key', seconds: 0 };
     if (this.state === 'menu' && this.mode === 'gauntlet' && this.today) this.daily.keepUp();
     this.holdOn(dt);
     this.countDown(dt);
@@ -1263,7 +1273,7 @@ export class Game extends MatchFlow {
     }
     this.updateHud();
     // Redraw the UI when something that changes on its own does: which ship each player has, the countdown to a fight, what is held (Esc, Enter or a button), the countdown between duels, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
-    const live = [this.world?.ships.map((s) => s.id), this.countdown, this.onlinePaused, this.hold && this.holdProgress(this.hold.action), this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled]].join('|');
+    const live = [this.world?.ships.map((s) => s.id), this.mayRetreat, this.countdown, this.onlinePaused, this.hold && this.holdProgress(this.hold.action), this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 

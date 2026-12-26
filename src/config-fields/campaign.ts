@@ -24,6 +24,8 @@ export const CAMPAIGN_DOCS: FileDocs = {
     'start.crew': 'People aboard the ark, who crew new ships and take the place of those lost.',
     'start.ships': 'The ships of the fleet. Their blueprints are known too, so more of them can be built.',
     wing: 'The most ships of each side that fight at the same time. The others wait in reserve.',
+    retreat: 'Leaving a battle: whoever is left gets away, and the ark falls back.',
+    'retreat.seconds': 'How long its key or button has to be held.',
     countdown: 'How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. In the other modes, every fight of two people at one keyboard has it too.',
     alarm: 'How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark.',
     'alarm.max': 'When it is full.',

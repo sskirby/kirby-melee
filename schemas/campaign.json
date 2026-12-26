@@ -118,6 +118,21 @@
   "countdown": {
    "$ref": "#/definitions/NonNegative"
   },
+  "retreat": {
+   "type": "object",
+   "properties": {
+    "seconds": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "seconds"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "alarm": {
    "type": "object",
    "properties": {
@@ -370,6 +385,7 @@
   "start",
   "wing",
   "countdown",
+  "retreat",
   "alarm",
   "patrols",
   "raids",

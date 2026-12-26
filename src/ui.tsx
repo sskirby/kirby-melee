@@ -127,7 +127,7 @@ export function App({ g }: GameProps) {
         <Hud g={g} hidden={!hud} low={paused} />
         {g.practice && ov === null && <PracticeBar g={g} />}
         {hud && ov === null && (g.shown?.holdOut || !!g.shown?.convoys.length) && <HoldClock g={g} />}
-        {g.mayAskArk && ov === null && <ArkBar g={g} />}
+        {(g.mayAskArk || g.mayRetreat) && ov === null && <ArkBar g={g} />}
         {/* (They would lie over the pause menu, the result and the settings.) */}
         {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
         {ov === null && g.countdown && <StartCountdown g={g} />}

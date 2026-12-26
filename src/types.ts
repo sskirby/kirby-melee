@@ -465,6 +465,7 @@ export interface ControlsConfig {
   mode?: KeyCode;
   replay?: KeyCode;
   ark?: KeyCode;
+  retreat?: KeyCode;
   settings?: KeyCode;
 }
 
@@ -941,6 +942,7 @@ export interface CampaignConfig {
   /** @asType integer @minimum 1 @maximum 3 */
   wing: number;
   countdown: NonNegative;
+  retreat: { seconds: NonNegative };
   alarm: { max: Positive; eachTurn: NonNegative };
   patrols: { sight: Count; huntFrom: NonNegative };
   raids: {

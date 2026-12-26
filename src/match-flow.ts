@@ -52,7 +52,7 @@ import type { CampaignHelp, Config, FittedShip, Input, PlayerKeys, ShipConfig, T
  * duels, give up on a silent opponent, as the host of a match that stands still, delete this browser's runs from the leaderboard, give up a campaign for a new one, or end a
  * campaign's turn while the ark could still do something where it is.
  */
-export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns' | 'newCampaign' | 'endTurn' | `build ${string}`;
+export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns' | 'newCampaign' | 'endTurn' | 'retreat' | `build ${string}`;
 export const isBuild = (action: HeldAction): action is `build ${string}` => action.startsWith('build ');
 export const shipToBuild = (action: `build ${string}`): string => action.slice('build '.length);
 
@@ -237,7 +237,7 @@ export abstract class MatchFlow {
   /** Seconds counted down so far before the fight on screen. */
   waited = 0;
   /** What Esc, Enter or a button is being held for, and for how many seconds so far. `letGo`: Enter or a button was let go too early, so many seconds ago. */
-  hold: { action: HeldAction; by: 'Esc' | 'Enter' | 'button'; seconds: number; letGo?: number } | null = null;
+  hold: { action: HeldAction; by: 'Esc' | 'Enter' | 'key' | 'button'; seconds: number; letGo?: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
   leaveHint = false;
   /** How smoothly the match being played draws, reported when it ends (src/telemetry.ts). Null in the menu's demo. */
@@ -1374,6 +1374,16 @@ export abstract class MatchFlow {
   callArk(kind: HelpKind): void {
     if (this.state !== 'playing' || !this.help || this.help === 'used' || !this.recording?.call(kind)) return;
     this.help = 'used';
+    this.render();
+  }
+
+  /** Can the player's ships still leave the battle that is on? Also while the crew flies them. */
+  get mayRetreat(): boolean { return !!this.campaign && this.state === 'playing' && !(this.startsIn > 0) && this.world?.endTimer === null; }
+
+  /** Give up the battle: whoever is left of the player's ships gets away, and the ark falls back. */
+  retreat(): void {
+    if (!this.mayRetreat || !this.recording?.retreat()) return;
+    countEvent('campaign/retreat');
     this.render();
   }
 

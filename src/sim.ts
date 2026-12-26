@@ -126,6 +126,8 @@ export class World {
   readonly ambush?: AmbushPlan;
   /** The side that had something else to do than beat the others (`tasked`) has done so. */
   held = false;
+  /** The side that has given up the fight and flown away (`retreat`, src/sim/hold-out.ts). */
+  retreated: number | null = null;
   /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
   readonly teamed: boolean;
   /** Which side each player fights for. */
@@ -490,7 +492,7 @@ export class World {
       this.endTimer -= this.dt;
       if (this.endTimer <= 0) {
         this.over = true;
-        this.winner = this.held ? this.doneBy() : this.sidesLeft()[0] ?? -1;
+        this.winner = this.held ? this.doneBy() : this.sidesLeft().find((side) => side !== this.retreated) ?? -1;
         this.emit({ type: 'over', winner: this.winner });
       }
     }
