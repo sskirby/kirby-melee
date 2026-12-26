@@ -989,7 +989,7 @@ test('an improvement with the id of an upgrade is offered once', () => {
   const [own] = shipped.improvements, { improvements } = Campaign.start(rules({ improvements: [{ ...own, id: 'engine' }] }), ships, 1, upgrades);
   assert.deepEqual(improvements.filter((i) => i.id === 'engine').map((i) => i.name), ['Bigger engine']);
   const missing = Campaign.start(rules({ blueprints: { ...shipped.blueprints, upgrades: [own.id], rare: [] }, improvements: [own, { ...own, name: 'Twin' }], signatures: [] }), ships, 1, upgrades);
-  assert.deepEqual(missing.improvements.map((i) => i.name), [own.name], 'one that no upgrade has is the campaign\'s own');
+  assert.deepEqual(missing.improvements.filter((i) => !i.graft).map((i) => i.name), [own.name], 'one that no upgrade has is the campaign\'s own');
 });
 
 test('a ship that is cheaper to build is as strong, and mass production takes the room of two', () => {
@@ -1120,4 +1120,63 @@ test('a campaign goes on without the signature of a ship that a tweak has left w
   assert.deepEqual(parseCampaign(JSON.stringify(tweaked.state), rules(), ships, upgrades)!.improvementsOf('chrome_raider').map((i) => i.id), ['signature:chrome_raider', 'engine', 'gyros']);
   assert.deepEqual(parseCampaign(JSON.stringify(tweaked.state), rules(), ships, upgrades)!.choices.map((i) => i.id), ['signature:iron_swarm', 'gyros'], 'so are the choices');
   assert.equal(parseCampaign(saved.replaceAll('signature:iron_swarm', 'signature:raft'), rules(), ships, upgrades), null, 'nonsense is still refused');
+});
+
+// ---------------------------------------------------------------- grafts
+
+const nova = shipById(ships, 'nova_ascendant'), KLAW = 'graft:scrap_krusha';
+
+test('a graft gives a blueprint the special of another, in place of its own, and what else it has makes that better', () => {
+  const c = offered(KLAW), klaw = shipById(ships, 'scrap_krusha').secondary!;
+  c.state.blueprints.push('scrap_krusha');
+  c.state.improved = { chrome_raider: ['focus'] };
+  assert.deepEqual(['chrome_raider', 'scrap_krusha'].map((id) => c.canImprove(id, KLAW)), [true, false], 'not to itself');
+  assert.ok(c.improve('chrome_raider', KLAW));
+  assert.deepEqual([c.builtOf('chrome_raider'), c.roomLeft('chrome_raider')], [improved({ ...raider, secondary: klaw }, [c.improvements.find((i) => i.id === 'focus')!]), 0]);
+  assert.equal(c.builtOf('chrome_raider').secondary!.energyCost, klaw.energyCost! * 0.85);
+  const kept = parseCampaign(JSON.stringify(c.state), rules(), ships, upgrades)!;
+  assert.equal(kept.builtOf('chrome_raider').secondary!.name, klaw.name, 'after a reload too');
+  assert.equal(raider.secondary!.name, 'Jump Drive', 'the ship of others is as it was');
+});
+
+test('a blueprint takes one graft, none too big for its battery, and none in place of a special that its signature needs', () => {
+  const c = Campaign.start(rules({ signatures: shipped.signatures, blueprints: { ...shipped.blueprints, room: 9 } }), ships, 1, upgrades), may = (ship: string, graft: string, improvements: string[] = []) => {
+    c.state.blueprints = ships.map((s) => s.id);
+    Object.assign(c.state, { offers: [[graft]], improved: { [ship]: improvements } });
+    return c.canImprove(ship, graft);
+  };
+  assert.ok(nova.secondary!.energyCost! > swarm.energy.max);
+  assert.deepEqual([may(swarm.id, 'graft:nova_ascendant'), may(raider.id, 'graft:nova_ascendant'), may(raider.id, KLAW, ['graft:nova_ascendant'])], [false, true, false]);
+  // The Talon Interceptor's signature is about its special, the Chrome Raider's about its guns.
+  assert.deepEqual([may('talon_interceptor', KLAW), may('talon_interceptor', KLAW, ['signature:talon_interceptor']), may('chrome_raider', KLAW, ['signature:chrome_raider'])], [true, false, true]);
+  assert.deepEqual([may('talon_interceptor', 'signature:talon_interceptor', [KLAW]), may('chrome_raider', 'signature:chrome_raider', [KLAW])], [false, true]);
+  const both = improved(raider, ['signature:chrome_raider', KLAW].map((id) => c.improvements.find((i) => i.id === id)!));
+  assert.deepEqual([both.primary, both.secondary!.name], [improved(raider, [signatureOf(c, raider.id)]).primary, 'Grabba Klaw']);
+});
+
+test('now and then one of the improvements to choose from is a graft, of a ship that the ark can build', () => {
+  const learn = (grafts: { chance: number; room: number }, turn: number, gives: Record<string, number> = { improvements: 1 }) => {
+    const c = Campaign.start(rules({ blueprints: { ...shipped.blueprints, grafts }, places: [place({ options: [{ name: 'Learn', gives }] })] }), ships, 1, upgrades), { row, col } = c.state.places[0];
+    Object.assign(c.state, { ark: { row, col }, turn });
+    c.act(0);
+    return c.choices.filter((i) => i.graft).map((i) => i.graft!.from.id);
+  };
+  const turns = Array.from({ length: 40 }, (_, i) => i + 1), often = (chance: number, gives?: Record<string, number>) => turns.map((turn) => learn({ chance, room: 2 }, turn, gives));
+  assert.deepEqual([...new Set(often(1).map((ids) => ids.length))], [1]);
+  assert.deepEqual([...new Set(often(1).flat())].sort(), ['chrome_raider', 'iron_swarm']);
+  const some = often(0.4).flat().length;
+  assert.ok(some > 6 && some < 28, `${some} of 40`);
+  assert.deepEqual([often(0).flat(), often(1, { rareImprovements: 1 }).flat()], [[], []]);
+});
+
+test('a graft that no blueprint can take any more drops out of the lists that wait, and one whose ship a tweak left without a special is kept in the save', () => {
+  const c = offered('engine');
+  c.state.improved = { iron_swarm: ['armor'], chrome_raider: ['engine', 'gyros'] };
+  c.state.offers!.push(['graft:chrome_raider', 'armor']);
+  assert.ok(c.improve('iron_swarm', 'engine'));
+  assert.deepEqual(c.state.offers, [['armor']]);
+  c.state.improved = { iron_swarm: ['graft:chrome_raider'] };
+  const bare = parseCampaign(JSON.stringify(c.state), rules(), ships.map((s) => (s === raider ? { ...s, secondary: undefined } : s)), upgrades)!;
+  assert.equal(bare.builtOf('iron_swarm').secondary!.name, swarm.secondary!.name);
+  assert.equal(parseCampaign(JSON.stringify(bare.state), rules(), ships, upgrades)!.builtOf('iron_swarm').secondary!.name, 'Jump Drive');
 });

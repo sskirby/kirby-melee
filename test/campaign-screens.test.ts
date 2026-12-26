@@ -627,6 +627,27 @@ test('a signature says whose it is, and is offered to no other blueprint', async
   assert.match(p.text('fleet'), /Proximity fuses/);
 });
 
+test('a graft says whose special it is, what it takes the place of, and why a blueprint can\'t have it', async () => {
+  const { p, c } = await campaign();
+  c.state.blueprints.push('nova_ascendant', 'talon_interceptor');
+  c.state.improved = { talon_interceptor: ['signature:talon_interceptor'], starwing_brawler: ['graft:chrome_raider'] };
+  c.state.offers = [['graft:nova_ascendant', 'engine']];
+  p.game.showImprovements('graft:nova_ascendant');
+  assert.match(p.text('campaign'), /Graft: Nova Bomb from the Nova Ascendant.*the room of 2/);
+  assert.match(p.html('id="improve-graft:nova_ascendant"'), /data-tip-ship="nova_ascendant"/, 'the card says what it does');
+  assert.match(p.text('announcer'), /Nova Bomb, a graft from the Nova Ascendant/);
+  const list = p.text('improve-ships');
+  assert.match(list, /Iron Swarm.*Its battery is too small for that/);
+  assert.match(list, /Chrome Raider.*In place of Jump Drive/);
+  assert.doesNotMatch(list, /Nova Ascendant/);
+  c.state.offers = [['graft:chrome_raider', 'engine']];
+  p.game.showImprovements('graft:chrome_raider');
+  assert.match(p.text('improve-ships'), /Starwing Brawler.*Has a graft already/);
+  assert.match(p.text('improve-ships'), /Talon Interceptor.*Its Rock drill needs its own special/);
+  p.game.improve('iron_swarm');
+  assert.match(p.text('fleet'), /Jump Drive/);
+});
+
 test('what a station gives, once the ark has been there', async () => {
   const { p, c } = await campaign(), station = arkAt(p, c, 'station');
   station.guards = [[]];

@@ -231,6 +231,28 @@
     "signatures": {
      "$ref": "#/definitions/Count"
     },
+    "grafts": {
+     "type": "object",
+     "properties": {
+      "chance": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      },
+      "room": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     "required": [
+      "chance",
+      "room"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "upgrades": {
      "type": "array",
      "items": {
@@ -251,6 +273,7 @@
     "room",
     "choices",
     "signatures",
+    "grafts",
     "upgrades",
     "rare"
    ],
