@@ -358,6 +358,23 @@ test('whatever hits an area, pierces or arcs hurts the hull once, at the nearest
   }
 });
 
+test('a disc that comes back hits the hull once, whichever of it comes first', () => {
+  const once = ability(byId('grid_lightjet'), 'primary', 'projectile').damage, tough = { hp: { nose: 1000, battery: 1000, hangar: 1000, engines: 1000 } };
+  let hits = 0;
+  for (let deg = -140; deg <= -60; deg += 4) {
+    const { w, s, b } = facing({ mine: byId('grid_lightjet'), change: tough });
+    still(w, 0.1);
+    quiet(w);
+    Object.assign(s, { x: b.x - 150, y: b.y + 150, angle: radians((deg * Math.PI) / 180) });
+    w.useAbility(s, 'primary');
+    hold(w, 5, [{}], ...w.ships);
+    const lost = b.cfg.crew - b.crew + w.parts.reduce((sum, p) => sum + p.maxHp - p.hp, 0);
+    assert.ok(lost <= once, `${lost} at ${deg}`);
+    if (lost) hits++;
+  }
+  assert.ok(hits > 5);
+});
+
 test('a storm that covers the hull hurts it once a tick, and a light wall as often as any ship', () => {
   const { w, s, b } = facing({ change: { hp: { nose: 1000, battery: 1000, hangar: 1000, engines: 1000 } } }), left = () => b.crew + w.parts.reduce((sum, p) => sum + p.hp, 0);
   still(w, 0.1);

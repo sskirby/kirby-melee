@@ -266,7 +266,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       damageShip(world, s, p.damage, p.x, p.y, null, shotBy(p));
       if (s !== p.owner) afflict(world, s, p);
       if (p.pierces) { p.hits!.add(s.id); continue; }
-      if (p.returns) { p.returning = true; p.hitId = s.id; break; }
+      if (p.returns) { p.returning = true; p.hitId = s.id; if (s.flagship) (p.hits ??= new Set()).add(s.id); /* (nor does it hit its parts on the way back) */ break; }
       endShot(world, p);
       break;
     }
