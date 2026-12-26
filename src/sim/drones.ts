@@ -72,7 +72,7 @@ export function updateDrone(world: World, d: Drone): void {
   if (!d.owner.alive) { killDrone(world, d, false); return; }
   if (d.life <= 0) {
     // Crewed drones fly home when their time is up; the rest just expire.
-    if (!d.ab.crewFromShip) { killDrone(world, d, false, LATCHING.has(d.type) && !d.attached); return; }
+    if (!d.ab.crewFromShip) { killDrone(world, d, false, LATCHING.has(d.type) && !d.attached && !d.returning); return; }
     if (d.attached) goHome(world, d, d.attached);
     d.returning = true;
   }

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeSound } from './fakes/synth.ts';
 import { readJson } from './helpers.ts';
-import { byId, duel, ships } from './arena.ts';
+import { byId, duel, ships, withAbility } from './arena.ts';
 import { loadConfig } from '../src/config.ts';
 import { Synth } from '../src/audio.ts';
 import { degrees, toRadians } from '../src/angles.ts';
@@ -13,7 +13,7 @@ import { summon } from '../src/sim/abilities.ts';
 import { updateDrone } from '../src/sim/drones.ts';
 import { spawnProjectile, updateProjectile } from '../src/sim/projectiles.ts';
 import type { SimEvent } from '../src/sim.ts';
-import type { Hazard } from '../src/entities.ts';
+import type { Drone, Hazard } from '../src/entities.ts';
 import type { BeamAbility, ProjectileAbility, SummonAbility, TeleportAbility } from '../src/types.ts';
 
 const { sound: shipped } = await loadConfig(readJson);
@@ -134,12 +134,12 @@ test('a shot whose time runs out is silent, unless something comes of it', () =>
 
 test('a drone that is flung at a hull is silent as its time runs out too, unless it got there', () => {
   const { w, s, t, sound, names } = listening();
-  const end = (id: string, attached: typeof t | null = null) => {
-    s.cfg = byId(id);
+  const end = (id: string, on: Partial<Drone> = {}, change: object = {}) => {
+    s.cfg = withAbility(id, 'secondary', change);
     w.drones.length = 0;
     summon(w, s, s.cfg.secondary as SummonAbility);
     const d = w.drones[0];
-    Object.assign(d, { x: 0, y: 1000, life: w.dt / 2, attached, offX: 0, offY: 0 });
+    Object.assign(d, { x: 0, y: 1000, life: w.dt / 2, offX: 0, offY: 0, ...on });
     w.events.length = 0;
     updateDrone(w, d);
     assert.equal(d.alive, false);
@@ -148,7 +148,8 @@ test('a drone that is flung at a hull is silent as its time runs out too, unless
     return names.splice(0);
   };
   for (const id of ['hive_kraken', 'mire_leech', 'shard_lattice']) assert.deepEqual(end(id), [], id);
-  assert.deepEqual(end('shard_lattice', t), ['fizzle'], 'a leech that lets go of its ship');
+  assert.deepEqual(end('shard_lattice', { attached: t }), ['fizzle'], 'a leech that lets go of its ship');
+  assert.deepEqual(end('ravager_hulk', { returning: true }, { crewFromShip: false }), ['fizzle'], 'a mod\'s boarders, without crew, on their way back from a ship');
   assert.deepEqual(end('red_marlin'), ['fizzle'], 'a decoy that has gone');
 });
 
