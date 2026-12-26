@@ -130,6 +130,7 @@ export function App({ g }: GameProps) {
         {(g.mayAskArk || g.mayRetreat) && ov === null && <ArkBar g={g} />}
         {/* (They would lie over the pause menu, the result and the settings.) */}
         {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
+        {ov === null && g.takeOvers.length > 0 && <TakingOver g={g} />}
         {ov === null && g.countdown && <StartCountdown g={g} />}
         {g.sidePage ? <SidePages g={g} wait={paused && g.netWaiting() && <NetWait g={g} row className="bottom-0" />} /> : <Screen g={g} paused={paused} />}
         {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
@@ -156,6 +157,16 @@ export function App({ g }: GameProps) {
     </>
   );
 }
+
+/** Says which ship a player who lost theirs gets, and then that they fly it. (Below the clock and the frame rate.) */
+const TakingOver = ({ g }: GameProps) => (
+  <div id="taking-over" role="status" className="pointer-events-none absolute top-24 left-1/2 z-10 flex -translate-x-1/2 flex-col gap-1.5">
+    {g.takeOvers.map(({ player, seat, until }) => (
+      <div key={player} data-keep-clear className="w-max max-w-[calc(100vw-2rem)] self-center rounded-md border border-(--pc) bg-space/80 px-3.5 py-1.5 text-center font-semibold phone:text-sm" style={playerColor(g.colors[seat])}>
+        {takeOverText(g.playersHere().length > 1 ? `Player ${player + 1}` : null, g.world!.ships[seat].cfg.name, until !== null)}
+      </div>))}
+  </div>);
+const takeOverText = (who: string | null, ship: string, flies: boolean) => (flies ? `${who ?? 'You'} ${who ? 'flies' : 'fly'} the ${ship} now` : `Get ready: ${who ? `${who} takes` : 'you take'} over the ${ship}`);
 
 /** How a number of the countdown looks. */
 const LAUNCHED_NUMBER = 'absolute -translate-1/2 bg-linear-to-b from-white from-20% via-[color-mix(in_srgb,var(--pc),white_45%)] via-55% to-(--pc) to-85% bg-clip-text font-black whitespace-nowrap text-transparent phone:top-[40%]';
@@ -895,7 +906,7 @@ function PauseMenu({ g }: GameProps) {
 /** The labels of the keys that do `action` for player i's ship. Online, either set of keys flies your own ship; offline, each player has their own. */
 function keysFor(g: Game, i: number, action: keyof PlayerKeys): string[] {
   const { players } = g.config.controls;
-  const codes = (g.online ? players : [players[i]]).map((k) => k[action]).filter((c): c is string => !!c);
+  const codes = (g.online ? players : [players[g.playerAt(i)]]).map((k) => k[action]).filter((c): c is string => !!c);
   return [...new Set(codes)].map(keyLabel);
 }
 
@@ -1333,7 +1344,7 @@ function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; l
     return (
       <HudPanel key={i} i={i} color={g.colors[i]} right={onRight} small={small} spare={!!g.world!.joins?.[i]}>
         <div className="flex items-baseline gap-x-1.5 phone:text-2xs">
-          <span className={cx('min-w-0 flex-1 truncate', onRight && 'order-2')}><span className="font-bold text-(--pc)">{othersName(g, i) || `P${i + 1}`}{small && playerTag(g, i)}</span> <span className={cx('ship', small && 'text-2xs phone:[display:none]')}>{ship.cfg.name}</span>{!small && <span className="phone:[display:none]">{playerTag(g, i)}</span>}</span>
+          <span className={cx('min-w-0 flex-1 truncate', onRight && 'order-2')}><span className="font-bold text-(--pc)">{othersName(g, i) || `P${g.playerAt(i) + 1}`}{small && playerTag(g, i)}</span> <span className={cx('ship', small && 'text-2xs phone:[display:none]')}>{ship.cfg.name}</span>{!small && <span className="phone:[display:none]">{playerTag(g, i)}</span>}</span>
           {(!teamed || first) && <ShipsLeft g={g} i={i} />}
         </div>
         <HudBar kind="crew" right={onRight} small={small} />

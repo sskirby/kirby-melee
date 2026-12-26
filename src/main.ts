@@ -490,6 +490,13 @@ export class Game extends MatchFlow {
     this.sound.newFight(this.renderer.ownSeats);
   }
 
+  /** (The ship that this player lost stays theirs as well: that is how a replay shows it.) */
+  pointOut(seat: number): void {
+    const { renderer } = this, own = renderer.ownSeats = this.sound.ownSeats = new Set([...renderer.ownSeats, seat]);
+    renderer.people = new Set([...renderer.people, seat]);
+    renderer.pointedOut = own;
+  }
+
   /** Have the renderer show this world, with the camera on its ships. */
   private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
@@ -511,7 +518,7 @@ export class Game extends MatchFlow {
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
-    const humans = this.inCoop ? 2 : isAgainstComputer(this.mode) ? Number(!this.campaign || !this.crewFlies) : this.picks.filter((p) => p.human).length;
+    const humans = this.inCoop ? 2 : isAgainstComputer(this.mode) ? (!this.campaign ? 1 : this.crewFlies ? 0 : this.twoFly ? 2 : 1) : this.picks.filter((p) => p.human).length;
     const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
     countEvent(`match/${this.mode}${this.inTeams ? '-teams' : ''}/${who}`);
@@ -595,7 +602,7 @@ export class Game extends MatchFlow {
 
   playerName(p: number): string {
     if (p === this.you) return 'You';
-    return this.fightNames[p] || (this.you === null || this.fightCrowd ? `Player ${p + 1}` : this.online ? 'Your opponent' : 'The computer');
+    return this.fightNames[p] || (this.you === null || this.fightCrowd ? `Player ${this.playerAt(p) + 1}` : this.online ? 'Your opponent' : 'The computer');
   }
 
   togglePause(): void {
@@ -991,7 +998,7 @@ export class Game extends MatchFlow {
   }
 
   /** What to call player i in the little room there is at the edge of the screen. */
-  pointerName(i: number): string { return i === this.you ? 'You' : this.fightNames[i] || `P${i + 1}`; }
+  pointerName(i: number): string { return i === this.you ? 'You' : this.fightNames[i] || `P${this.playerAt(i) + 1}`; }
 
   /** Dim the HUD's label of each ability there isn't the energy for (AbilityLabel in ui.tsx). */
   updateAbilityLabels() {

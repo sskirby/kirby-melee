@@ -352,6 +352,27 @@ test('in a battle of a campaign only the ship that the player flies has a start 
   assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'and both in a duel of two people after it');
 });
 
+test('a ship that the player takes over from the crew gets their rings, and the one that closes in as the countdown begins', async () => {
+  const p = await openGame({ countdown: true }), { game: k } = p;
+  k.setMode('campaign');
+  k.newCampaign(7);
+  k.campaign!.state.ark = { ...k.campaign!.state.flagship };
+  k.onMap((c) => c.attackFlagship(), false);
+  k.setRendering(true);
+  k.startsIn = 0;
+  const { ships } = k.world!, view = (i: number) => k.renderer.shipView(ships[i].id)!;
+  for (const s of ships) s.invuln = 999;
+  play(k, 2);
+  assert.deepEqual([1, 2].flatMap((i) => [view(i).highlight, view(i).ownRing, view(i).arrow]), Array(6).fill(undefined));
+  p.strike(0);
+  for (let i = 0; i < 600 && !(k.startsIn > 0); i++) play(k, 1);
+  play(k, 6);
+  const [mine] = k.playersHere();
+  assert.ok(mine > 0 && k.world!.ships[mine].side === 0);
+  assert.ok(view(mine).highlight!.mesh.visible && view(mine).ownRing && view(mine).arrow);
+  assert.ok(!view(3 - mine).ownRing, 'and the other of the crew\'s has none');
+});
+
 test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
   const p = await openGame({ countdown: true }), { game: k } = p;
   k.setMode('campaign');

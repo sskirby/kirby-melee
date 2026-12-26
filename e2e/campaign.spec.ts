@@ -66,6 +66,16 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
       return animate.call(this, frames, how);
     };
   });
+  // A second player at the keyboard picks a ship too, and no button sticks out.
+  await page.getByRole('button', { name: 'Two fly' }).click();
+  const third = await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet[2].id);
+  const give = page.getByRole('button', { name: 'Player 2 flies this ship' }).nth(2);
+  await give.click();
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet[1].id)).toBe(third);
+  await page.waitForTimeout(550); // (or it would be the second click of a double one)
+  await give.click(); // back again, as the two have swapped
+  expect(await page.locator('#fleet li button, #who-flies button').evaluateAll((all) => all.filter((b) => b.getBoundingClientRect().right > (b.closest('li') ?? document.querySelector('#fleet li')!).getBoundingClientRect().right + 0.5).length)).toBe(0);
+  await page.getByRole('button', { name: 'One flies' }).click();
   await page.locator('#map-build').click();
   const build = page.getByRole('button', { name: 'Build the Iron Swarm' });
   await build.dblclick(); // not enough
