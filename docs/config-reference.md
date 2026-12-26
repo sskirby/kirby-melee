@@ -729,7 +729,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `start.crew` | People aboard the ark, who crew new ships and take the place of those lost. |
 | `start.ships` | The ships of the fleet. Their blueprints are known too, so more of them can be built. |
 | `wing` | The most ships of each side that fight at the same time. The others wait in reserve. |
-| `retreat` | Leaving a battle, once in each: a gate opens some way off, and the ships that reach it get away. The reserve stays at home, and the ark falls back. Not in a duel with a captain (`joins`). |
+| `retreat` | Leaving a battle, once in each: a gate opens some way off, and the ships that reach it get away. The reserve stays at home, and the ark falls back. Not in a duel with a captain (`joins`) or a trial (`lends`). |
 | `retreat.away` | How far from the ark's first ship the gate is. |
 | `retreat.openSeconds` | How long it takes to open. Then it stands open until the battle is over. |
 | `retreat.radius` | How big it is. |

@@ -876,8 +876,8 @@ export class Campaign {
       ...(convoy ? { convoy: { side: 1, count: convoy.transports, spec: this.rules.convoys } } : {}),
       ...(holdOut && !convoy ? { holdOut: { side: 0, seconds: holdOut.seconds, ...(holdOut.toTheEnd ? { toTheEnd: true } : {}) }, arrivals: sides.map((side, i) => (side ? holdOut.first + holdOut.every * placesInTeam(sides)[i] : 0)) } : {}),
       ...(waits && !convoy && !holdOut ? { ambush: { side: 1, spec: ambushes }, arrivals: sides.map((side) => (side ? ambushes.after : 0)) } : {}),
-      // (Nobody leaves a duel with a captain: its loser goes over to the winner.)
-      ...(at && this.captainFought(at) ? {} : { wayOut: this.rules.retreat }), ...(fight?.fly || duel ? {} : { help: this.rules.help }), ...(spareSeat ? { spareSeat } : {}),
+      // (Nobody leaves a duel with a captain, as its loser goes over to the winner, nor a trial, where nothing is at stake.)
+      ...(at && (this.captainFought(at) || this.isTrial(at.place, at.option)) ? {} : { wayOut: this.rules.retreat }), ...(fight?.fly || duel ? {} : { help: this.rules.help }), ...(spareSeat ? { spareSeat } : {}),
       skills: sides.map((side, i) => (side ? skill : joins[i] ? this.changes.find((c) => c.rebels)!.rebels!.skill : 'normal')),
     };
   }
