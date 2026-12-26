@@ -1092,9 +1092,11 @@ test('a campaign goes on without the signature of a ship that a tweak has left w
   c.state.offers!.push(['signature:iron_swarm', 'gyros']);
   const saved = JSON.stringify(c.state), tweaked = parseCampaign(saved, without, ships, upgrades)!;
   assert.deepEqual([tweaked.choices.map((i) => i.id), tweaked.builtOf('chrome_raider')], [['engine'], improved(raider, [])]);
+  assert.equal(tweaked.roomLeft('chrome_raider'), 2);
   assert.ok(tweaked.improve('chrome_raider', 'engine'));
   tweaked.state.improved!.chrome_raider.push('gyros');
   assert.ok(!tweaked.canImprove('chrome_raider', 'gyros'), 'its room is kept');
+  assert.equal(tweaked.roomLeft('chrome_raider'), 0);
   assert.deepEqual(parseCampaign(JSON.stringify(tweaked.state), rules(), ships, upgrades)!.improvementsOf('chrome_raider').map((i) => i.id), ['signature:chrome_raider', 'engine', 'gyros']);
   assert.deepEqual(parseCampaign(JSON.stringify(tweaked.state), rules(), ships, upgrades)!.choices.map((i) => i.id), ['signature:iron_swarm', 'gyros'], 'so are the choices');
   assert.equal(parseCampaign(saved.replaceAll('signature:iron_swarm', 'signature:raft'), rules(), ships, upgrades), null, 'nonsense is still refused');

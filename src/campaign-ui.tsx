@@ -420,7 +420,7 @@ const whyNotImproved = (one: Improvement, has: readonly Improvement[], room: num
 
 /** The improvements there are to choose from, and the blueprints that can get the one that is picked. */
 function ImproveList({ g, c }: MapProps) {
-  const { choices } = c, { room } = c.rules.blueprints, picked = choices.find((one) => one.id === g.improving);
+  const { choices } = c, picked = choices.find((one) => one.id === g.improving);
   const ships = c.state.blueprints.filter((id) => !picked?.signature || picked.signature.ship === id).flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
   return (
     <>
@@ -439,11 +439,11 @@ function ImproveList({ g, c }: MapProps) {
       {picked && (
         <div id="improve-ships"><CardList className="m-0 flex-none list-none overflow-visible p-0">
           {ships.map((s) => {
-            const may = c.canImprove(s.id, picked.id), used = c.improvementsOf(s.id).reduce((sum, one) => sum + one.room, 0);
+            const may = c.canImprove(s.id, picked.id), left = c.roomLeft(s.id);
             return (
               <Card key={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
                 <ShipPicture g={g} s={s} className="size-9 phone:size-7" />
-                <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Improvements c={c} id={s.id} /></div><Detail>{may ? `Room for ${room - used} more` : whyNotImproved(picked, c.improvementsOf(s.id), room - used)}</Detail></div>
+                <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Improvements c={c} id={s.id} /></div><Detail>{may ? `Room for ${left} more` : whyNotImproved(picked, c.improvementsOf(s.id), left)}</Detail></div>
                 <span data-no-tip><Button disabled={!may} className="px-2.5 py-1 disabled:opacity-45" aria-label={`Give the ${s.name} ${picked.name}`} onClick={() => g.improve(s.id)}>Give</Button></span>
               </Card>);
           })}

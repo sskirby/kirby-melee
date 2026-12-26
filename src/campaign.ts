@@ -994,7 +994,11 @@ export class Campaign {
   }
 
   private anyTakes(one: Improvement): boolean { return this.state.blueprints.some((id) => this.takes(id, one)); }
-  private takes(id: string, one: Improvement): boolean { const has = this.improvementsOf(id); return takes(this.shipOf(id)!, has, one, this.rules.blueprints.room - ((this.state.improved?.[id]?.length ?? 0) - has.length)); } // (what a tweak has taken away for now keeps its room)
+  private takes(id: string, one: Improvement): boolean { return takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room - this.keptRoom(id)); }
+  /** The room of a blueprint that is kept for what a tweak has taken away for now. */
+  private keptRoom(id: string): number { return (this.state.improved?.[id]?.length ?? 0) - this.improvementsOf(id).length; }
+  /** How much room a blueprint has left for improvements. */
+  roomLeft(id: string): number { return this.rules.blueprints.room - this.keptRoom(id) - this.improvementsOf(id).reduce((sum, one) => sum + one.room, 0); }
 
   /** The improvements that the player may choose one of now. None if there is no such choice. */
   get choices(): Improvement[] { return (this.state.offers?.[0] ?? []).flatMap((id) => this.improvement(id) ?? []); }
