@@ -450,6 +450,22 @@ test('a fighter holds its fire while its bolt would fall short', () => {
   assert.equal(fires(550, 150, 0), false, 'a fast fighter');
 });
 
+test('drones set off the way they leave the ship, whichever way it faces', () => {
+  for (const id of ['mire_leech', 'bastion_carrier', 'ravager_hulk', 'shard_lattice', 'hive_kraken']) for (const facing of [0, 90, 180, 270]) {
+    const { w, s, t } = duel(id, 'talon_interceptor', { rules: weightless });
+    s.angle = fromDegrees(facing);
+    w.arena.placeFrom(t, s, s.angle, 600);
+    s.energy = 99;
+    assert.ok(w.useAbility(s, 'secondary'));
+    const out = w.drones.map((d) => ({ d, x: w.arena.dx(s, d), y: w.arena.dy(s, d) }));
+    run(w, 0.1);
+    for (const { d, x, y } of out) {
+      const moved = (w.arena.dx(s, d) - x) * Math.cos(s.angle) + (w.arena.dy(s, d) - y) * Math.sin(s.angle);
+      assert.ok(moved > d.ab.speed * 0.05, `${id} facing ${facing}: ${moved} ahead`);
+    }
+  }
+});
+
 /** A Leech whose limpets are put right beside the enemy, `n` of them one after another, and where they are on it then. */
 function clamp(n: number, setup: (t: Ship) => void = () => {}) {
   const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });

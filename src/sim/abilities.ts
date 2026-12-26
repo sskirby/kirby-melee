@@ -2,7 +2,7 @@
 // ability type. What the abilities are and their settings: src/abilities/.
 
 import { degrees, HALF_TURN, normAngle, radians, toRadians, turned, type Radians } from '../angles.ts';
-import { courseOf, kick } from '../motion.ts';
+import { courseOf, kick, setCourse } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
@@ -595,6 +595,7 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
       crew: ab.droneCrew, life: ab.droneLifetime ?? 30, fireCd: 0.5 + i * 0.2, acc: 0,
       drain: ab.drainTime ?? 0, attached: null, alive: true, color: ab.color, returning: false,
     };
+    setCourse(d, a, ab.speed); // the way it points: from a standstill it would set off to the right of the arena, whichever way the ship faces
     if (ab.crewFromShip) s.crew -= ab.droneCrew;
     if (ab.drone === 'decoy') {
       // A decoy looks just like the ship and flies off ahead of it.
