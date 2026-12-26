@@ -459,6 +459,16 @@ export const MIGRATIONS: Migration[] = [
       m.transform('config/campaign.json', 'signatures', (list) => (!Array.isArray(list) ? list : list.map(newSignature)));
     },
   },
+  {
+    note: 'four ships launch their drones from their sides or back (secondary.sides)',
+    run: (m) => {
+      for (const id of ['ravager_hulk', 'bastion_carrier', 'mire_leech', 'hive_kraken']) {
+        const special = getAt(m.files[`config/ships/${id}.json`], ['secondary']);
+        // A special of another type that a player gave it has nothing to do with that: a gun would fire that way.
+        if (isObj(special) && 'type' in special && special.type !== 'summon' && !('sides' in special)) special.sides = null;
+      }
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

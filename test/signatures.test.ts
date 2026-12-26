@@ -579,7 +579,7 @@ test('Fighter screen: guards of a carrier close to the central body circle it wi
   for (const [away, angle] of [[180, 0], [230, 2], [300, 4], ...[200, 220, 240, 260, 280].flatMap((r) => [0, 1, 3, 5].map((a) => [r, a]))]) {
     const { w, s } = launched(), { centralBody: body } = w, at = { x: body.x + Math.cos(angle) * away, y: body.y + Math.sin(angle) * away, vx: 0, vy: 0 };
     s.recalled = true;
-    w.drones.forEach((d, i) => Object.assign(d, { x: at.x + Math.cos(angle + i - 1.5) * 80, y: at.y + Math.sin(angle + i - 1.5) * 80, life: 15 }));
+    w.drones.forEach((d, i) => Object.assign(d, { x: at.x + Math.cos(angle + i - 1.5) * 80, y: at.y + Math.sin(angle + i - 1.5) * 80, vx: 0, vy: 0, life: 15 }));
     for (let i = 0; i < 10 / w.dt; i++) { Object.assign(s, at); w.step(); }
     assert.equal(w.drones.length, 4, `${away} away`);
     const { crew } = s;
@@ -593,7 +593,7 @@ const firstShot = (set: (at: ReturnType<typeof launched>) => void) => {
   const at = launched(), { w, s } = at;
   s.recalled = true;
   w.drones.length = 1;
-  Object.assign(w.drones[0], { x: s.x + 150, y: s.y, fireCd: 0 });
+  Object.assign(w.drones[0], { x: s.x + 150, y: s.y, vx: 0, vy: 0, fireCd: 0 });
   set(at);
   const before = new Set(w.projectiles);
   updateDrone(w, w.drones[0]);
@@ -702,10 +702,12 @@ test('Kidnappers: captives fill only the room there is, are lost with their dron
 
 test('Kidnappers: nobody is taken who wasn\'t there, or from behind a shield', () => {
   const taken = (them: Partial<Ship>) => {
-    const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: signed('ravager_hulk'), rules: weightless });
-    t.x = s.r + t.r + 30;
+    const { w, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: signed('ravager_hulk'), rules: weightless });
+    t.x = 600;
     run(w, 0.02, [{ secondary: true }]);
+    for (const d of w.drones) Object.assign(d, { x: t.x - t.r - 20, y: t.y, vx: 330, vy: 0 });
     run(w, 0.5);
+    assert.ok(w.drones.every((d) => d.attached === t), 'both are aboard');
     Object.assign(t, them);
     for (const d of w.drones) d.acc = 2.999;
     run(w, 0.05);
