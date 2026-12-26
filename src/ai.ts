@@ -69,6 +69,10 @@ const LAUNCH_ROOM = 12;
 const FLARE_SHIELD_DISTANCE = 220;
 /** How far ahead to look for an asteroid in the way. */
 const ASTEROID_LOOK_AHEAD = 0.6;
+/** ...and a mine, which is set off from further away. */
+const MINE_LOOK_AHEAD = 3;
+/** Turn to a mine and shoot it only if we are this many seconds from it; otherwise there is just time to go round it. */
+const MINE_SHOOT_TIME = 1.2;
 /** Count it as a hit if we'd pass this close to an asteroid's surface. */
 const ASTEROID_CLEARANCE = 8;
 /** Shoot an asteroid in the way if it is this close to dead ahead. */
@@ -594,7 +598,7 @@ export class AIPilot {
   }
 
   /**
-   * Priority 3: turn aside from an asteroid or a platform we would hit within the look-ahead
+   * Priority 3: turn aside from an asteroid, a platform or a transport we would hit, or a mine that we would set off, within the look-ahead
    * time. Returns whether to fire the main weapon at it.
    */
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
@@ -604,13 +608,21 @@ export class AIPilot {
       const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
       const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
-      if (t < 0 || t > ASTEROID_LOOK_AHEAD) continue;
-      if (!(separationAfter(dx, dy, rvx, rvy, t) < a.r + s.r + ASTEROID_CLEARANCE)) continue;
+      if (t < 0 || t > (a.kind === 'mine' ? MINE_LOOK_AHEAD : ASTEROID_LOOK_AHEAD)) continue;
+      const reach = a.kind !== 'mine' ? a.r : a.fuse > 0 ? a.spec.blast : a.spec.trigger;
+      if (!(separationAfter(dx, dy, rvx, rvy, t) < reach + s.r + ASTEROID_CLEARANCE)) continue;
       sit.danger = sit.asteroid = true;
-      const toAsteroid = angleOf(dx, dy);
+      const toAsteroid = angleOf(dx, dy), ahead = within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE);
+      if (a.kind === 'mine') {
+        // Shoot it from outside its blast if there is time. Otherwise go round it, on the side that we would pass it on already.
+        const shoot = isWeapon(s.cfg.primary) && s.energy >= s.cfg.primary.energyCost && hypot(dx, dy) > a.spec.blast + s.r && t > MINE_SHOOT_TIME;
+        steer.heading = shoot ? toAsteroid : turned(toAsteroid, dx * rvy - dy * rvx > 0 ? times(QUARTER_TURN, -1) : QUARTER_TURN);
+        steer.thrust = !shoot;
+        return shoot && ahead;
+      }
       steer.heading = turned(toAsteroid, QUARTER_TURN);
       steer.thrust = true;
-      return !(a.kind !== 'asteroid' && a.side === s.side) && within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE) && isWeapon(s.cfg.primary);
+      return !(a.kind !== 'asteroid' && a.side === s.side) && ahead && isWeapon(s.cfg.primary);
     }
     return false;
   }

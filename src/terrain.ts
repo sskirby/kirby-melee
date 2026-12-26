@@ -81,14 +81,15 @@ export function drifted(t: Terrain, kind: CampaignTerrain, { width, height }: { 
 }
 
 /** What the terrain around a battle makes of its arena. */
-export type BattleSetting = Pick<NonNullable<CampaignTerrain['battle']>, 'body' | 'asteroids'> & { /** The rocks fly in from outside, all one way. */ shower?: boolean };
+export type BattleSetting = Pick<NonNullable<CampaignTerrain['battle']>, 'body' | 'asteroids'> & { /** The rocks fly in from outside, all one way. */ shower?: boolean; /** Power-ups come this many times as often. */ powerUps?: number };
 
-/** The arena of a battle in terrain: the same as anywhere (rollTheme), but around a star or a black hole, or with more asteroids. Undefined if there is nothing special about it. */
-export function battleTheme(game: GameConfig, hazards: HazardLevel, seed: number, { body, asteroids = 1, shower }: BattleSetting = {}): Theme | undefined {
-  if (!body && asteroids === 1 && !shower) return undefined;
+/** The arena of a battle in terrain: the same as anywhere (rollTheme), but around a star or a black hole, or with more asteroids or power-ups. Undefined if there is nothing special about it. */
+export function battleTheme(game: GameConfig, hazards: HazardLevel, seed: number, { body, asteroids = 1, shower, powerUps = 1 }: BattleSetting = {}): Theme | undefined {
+  if (!body && asteroids === 1 && !shower && powerUps === 1) return undefined;
   const { variety, asteroids: rocks, ...rest } = withHazardLevel(game, hazards), kinds = variety.centralBodyTypes.filter((t) => !body || (t.kind ?? 'planet') === body);
   const count = rocks.count.map((n) => Math.min(MOST_ASTEROIDS, Math.round(n * asteroids))) as typeof rocks.count;
-  return rollTheme({ ...rest, variety: { ...variety, centralBodyTypes: kinds.length ? kinds : variety.centralBodyTypes }, asteroids: { ...rocks, count, ...(shower ? { layout: 'shower' as const } : {}) } }, seed);
+  const theme = rollTheme({ ...rest, variety: { ...variety, centralBodyTypes: kinds.length ? kinds : variety.centralBodyTypes }, asteroids: { ...rocks, count, ...(shower ? { layout: 'shower' as const } : {}) } }, seed);
+  return powerUps === 1 ? theme : { ...theme, powerUps };
 }
 
 /** Is this terrain that these rules could have laid? May throw if it is nothing like it. */

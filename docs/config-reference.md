@@ -761,6 +761,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `terrain[].battle.body` | What they are fought around: a "star", a "blackHole" or a "planet". |
 | `terrain[].battle.asteroids` | Multiplies how many asteroids there are. |
 | `terrain[].battle.regen` | Multiplies how fast energy comes back, for every ship. |
+| `terrain[].battle.ambush` | Every battle for a place is an ambush (`ambushes`), unless it has platforms, mines, a convoy or a time to hold out. |
 | `terrain[].battle.hazards` | How many hazards there are, in place of what the guards say: "low", "normal" or "high". |
 | `blueprints` | How the ark learns to build ships, and builds them better. |
 | `blueprints.scans` | How many ships of a kind have to be beaten before the ark can build it: each gives one scan. |
@@ -807,6 +808,17 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `platforms.damage` | Crew that the beam costs. |
 | `platforms.width` | How wide the beam is. |
 | `platforms.color` | Colour of the beam and the lights. |
+| `mines` | The mines of a minefield (places[].options[].guards.mines). They circle the planet, are nobody's, and blow up on any ship that comes close, or when they are shot. |
+| `mines.radius` | How big one is. |
+| `mines.hp` | How much damage it takes before it blows up. |
+| `mines.height` | How far above the surface the belt begins. |
+| `mines.width` | How wide the belt is from there. |
+| `mines.orbitSpeed` | Degrees a second that they go round. Below 0 is the other way. |
+| `mines.trigger` | How close a ship has to come to set one off. |
+| `mines.fuseSeconds` | How long after that it blows up. |
+| `mines.blast` | How far the blast reaches. It sets off other mines, too. |
+| `mines.damage` | Crew that it costs each ship in the blast. |
+| `mines.color` | Colour of its lights. |
 | `convoys` | The transports of a convoy (places[].options[].guards.convoy): unarmed, they fly straight across the arena from one gate to another. Whoever shoots one's engines out has it. |
 | `convoys.radius` | How big one is. |
 | `convoys.hp` | How much damage it takes. |
@@ -815,6 +827,10 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `convoys.every` | How many seconds later each of the others comes. |
 | `convoys.aside` | How far from the surface of the central body they pass it, if the arena has the room. |
 | `convoys.color` | Colour of their load, their way and their gates. |
+| `ambushes` | How ships that lie in wait come in (places[].options[].guards.ambush, terrain[].battle.ambush). |
+| `ambushes.after` | After how many seconds they come. |
+| `ambushes.warning` | How many of those their gates are open for everyone to see before that. |
+| `ambushes.away` | How far from the ark's first ship the gates are, at least. |
 | `help` | What the ark can do for your ships, once in each battle: a repair crate, a volley, or the next ship of the reserve early. |
 | `help.crate` | A crate that appears by your ship. Whoever touches it first has it. |
 | `help.crate.name` | What it is called. |
@@ -863,9 +879,11 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].steps[].fight.guards.holdOut.first` | After how many seconds the first of them comes. 0: it is there from the start. |
 | `quests.list[].steps[].fight.guards.holdOut.every` | How many seconds later each of the others of the wing comes. The rest take the places of those that are destroyed. |
 | `quests.list[].steps[].fight.guards.holdOut.toTheEnd` | It goes on until the time is up, even with none of them left. Otherwise beating them all wins it. |
+| `quests.list[].steps[].fight.guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut` or a convoy. |
 | `quests.list[].steps[].fight.guards.setting` | What is special about the arena. |
 | `quests.list[].steps[].fight.guards.setting.shower` | The rocks fly in from outside, all one way. |
 | `quests.list[].steps[].fight.guards.setting.asteroids` | How many times as many rocks there are. |
+| `quests.list[].steps[].fight.guards.setting.powerUps` | How many times as often power-ups come. |
 | `quests.list[].steps[].fight.ship` | The ship that the quest is about is one of those to beat. |
 | `quests.list[].steps[].fight.fly` | Who fights for the ark: only the "first" ship of the fleet, or only the "ship" that the quest is about. All of the fleet, if left out. |
 | `quests.list[].steps[].lend` | Lend a ship for this many turns. |
@@ -912,6 +930,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].guards.skill` | How well computers fly them: "easy", "normal" or "hard". |
 | `places[].options[].guards.hazards` | How many hazards and rocks the battle has: "low", "normal" or "high". |
 | `places[].options[].guards.platforms` | How many armed platforms circle the planet and fight on their side (`platforms`). None, if left out. |
+| `places[].options[].guards.mines` | How many mines circle the planet (`mines`). None, if left out. |
 | `places[].options[].guards.holdOut` | The battle is won by lasting for a while: the guards come in one after another, and those who are left fly off when the time is up. Beating them all wins too. An ordinary battle, if left out. |
 | `places[].options[].guards.holdOut.seconds` | How long to last. |
 | `places[].options[].guards.holdOut.first` | After how many seconds the first of them comes. 0: it is there from the start. |
@@ -921,9 +940,11 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].guards.convoy.transports` | How many transports. |
 | `places[].options[].guards.convoy.all` | What there is on top for stopping them all, as in `gives`. Nothing, if left out. |
 | `places[].options[].guards.convoy.all.aces` | Ace pilots: each takes over a ship of the fleet that has none. |
+| `places[].options[].guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut` or a convoy. |
 | `places[].options[].guards.setting` | What is special about the arena. |
 | `places[].options[].guards.setting.shower` | The rocks fly in from outside, all one way. |
 | `places[].options[].guards.setting.asteroids` | How many times as many rocks there are. |
+| `places[].options[].guards.setting.powerUps` | How many times as often power-ups come. |
 | `places[].options[].gives` | What it brings, at once. |
 | `places[].options[].gives.metal` | Metal. |
 | `places[].options[].gives.crew` | People who come aboard the ark. |

@@ -256,6 +256,11 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'places[0].where[0] (1) must not be more than places[0].where[1] (0)',
     'places[0].options[0].guards.score[0] (20) must not be more than places[0].options[0].guards.score[1] (10)',
     'places[1].id is the same as places[0].id, which is then used for both');
+  const twist = (id: string) => { const p = campaign.places.find((x) => x.id === id)!, [o] = p.options; return { ...p, options: [{ ...o, guards: { ...o.guards, ambush: true } }] }; };
+  await said({ places: [twist('station'), twist('convoy'), raiders] },
+    'places[0].options[0].guards.ambush does nothing with holdOut: a battle has one twist at a time',
+    'places[1].options[0].guards.ambush does nothing with a convoy: a battle has one twist at a time');
+  await said({ ambushes: { warning: 9 } }, `ambushes.warning (9) must not be more than ambushes.after (${campaign.ambushes.after})`);
   await said({ flagship: { escorts: { score: [9, 8] } } }, 'flagship.escorts.score[0] (9) must not be more than flagship.escorts.score[1] (8)');
   await said({ dominion: ['nobody'], start: { ships: ['somebody'] }, flagship: { ship: 'ghost' } },
     'start.ships[0] is "somebody", which is not a ship in the ship list',

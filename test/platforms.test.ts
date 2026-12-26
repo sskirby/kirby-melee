@@ -355,7 +355,7 @@ test('no gate opens on a platform', () => {
   assert.deepEqual(close, []);
 });
 
-test('battles for the Dominion\'s planets have platforms on its side, and others have none', () => {
+test('battles for the Dominion\'s barracks and reactor worlds have platforms on its side, and others have none', () => {
   let planets = 0;
   for (const kind of campaign.places) kind.options.forEach((o, option) => {
     if (!o.guards) return;
@@ -378,5 +378,5 @@ test('battles for the Dominion\'s planets have platforms on its side, and others
     c.state.places[at].guards[option] = [];
     assert.equal(hexInfo(c, c.state.ark, () => undefined).facts?.some(([name]) => name === 'Defenses'), false, 'nobody is left who fires them');
   });
-  assert.equal(planets, 3);
+  assert.equal(planets, 2);
 });

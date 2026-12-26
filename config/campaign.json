@@ -21,8 +21,8 @@
     },
     {
       "id": "nebula", "look": "nebula", "name": "Nebula", "count": 2, "hexes": 6, "where": [0.15, 0.95],
-      "description": "Nobody sees the ark in here, and it sees only 1 hex itself. Lie low for a whole turn and the alarm falls by 1, but nothing comes in.",
-      "hides": true, "sight": 1, "calms": 1
+      "description": "Nobody sees the ark in here, and it sees only 1 hex itself. Lie low for a whole turn and the alarm falls by 1, but nothing comes in. Ships can lie in wait in it, too.",
+      "hides": true, "sight": 1, "calms": 1, "battle": { "ambush": true }
     },
     {
       "id": "belt", "look": "belt", "name": "Asteroid belt", "count": 2, "hexes": 5, "where": [0.1, 0.95],
@@ -55,7 +55,9 @@
     "radius": 44, "hp": 26, "height": 330, "orbitSpeed": 6, "turnRate": 90, "aimTurnRate": 14,
     "aimSeconds": 1, "restSeconds": 4, "range": 900, "damage": 4, "width": 14, "color": "#ff6a3c"
   },
+  "mines": { "radius": 16, "hp": 1, "height": 330, "width": 160, "orbitSpeed": 6, "trigger": 70, "fuseSeconds": 0.5, "blast": 110, "damage": 3, "color": "#ff9b3d" },
   "convoys": { "radius": 30, "hp": 20, "speed": 110, "first": 2, "every": 7, "aside": 400, "color": "#ffb84d" },
+  "ambushes": { "after": 5, "warning": 3, "away": 900 },
   "help": {
     "crate": { "name": "Repair crate", "crewShare": 0.5, "seconds": 20, "color": "#5fd68a" },
     "volley": { "rows": 2, "shells": 11, "spacing": 90, "behind": 500, "damage": 4, "speed": 700, "seconds": 5, "radius": 7, "color": "#8fd8ff" }
@@ -138,7 +140,7 @@
         "text": "\"We came down in the middle of a meteor shower. We can't get out alone, and nothing that flies wants to come in.\"",
         "steps": [
           { "text": "Find the stranded crew, where the meteors come from.", "go": { "distance": [2, 4] } },
-          { "text": "Keep a ship alive in the shower for 60 seconds, until everyone is aboard. Somebody else has heard the call too.", "fight": { "name": "Fly into the shower", "guards": { "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "normal", "holdOut": { "seconds": 60, "first": 20, "every": 15, "toTheEnd": true }, "setting": { "shower": true, "asteroids": 2 } } } }
+          { "text": "Keep a ship alive in the shower for 60 seconds, until everyone is aboard. Somebody else has heard the call too.", "fight": { "name": "Fly into the shower", "guards": { "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "normal", "holdOut": { "seconds": 60, "first": 20, "every": 15, "toTheEnd": true }, "ambush": false, "setting": { "shower": true, "asteroids": 2, "powerUps": 1 } } } }
         ],
         "gives": { "crew": 30 },
         "failed": "Nobody answers from the shower any more."
@@ -184,7 +186,7 @@
       "id": "colony", "look": "planet", "names": ["Verdance", "New Halcyon", "Rime", "Thalassa"], "count": 2, "where": [0.2, 0.7],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A colony that the Dominion holds down. Its people will join your crews.",
-      "options": [{ "name": "Free the planet", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "easy", "hazards": "low", "platforms": 2 }, "gives": { "crew": 20 }, "holds": true }],
+      "options": [{ "name": "Free the planet", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "easy", "hazards": "low", "mines": 16 }, "gives": { "crew": 20 }, "holds": true }],
       "eachTurn": { "crew": 10 }, "alarm": 2
     },
     {
@@ -200,7 +202,7 @@
       "description": "A dead ship with its lights still on. Its plans may still be in there, and so may something else.",
       "options": [
         { "name": "Strip it for metal", "gives": { "metal": 20 } },
-        { "name": "Board it for its plans", "guards": { "chance": 0.5, "ships": [1, 1], "score": [14, 22], "skill": "normal", "hazards": "low" }, "gives": { "blueprints": 1 } }
+        { "name": "Board it for its plans", "guards": { "chance": 0.5, "ambush": true, "ships": [2, 2], "score": [14, 18], "skill": "normal", "hazards": "low" }, "gives": { "blueprints": 1 } }
       ],
       "alarm": 0
     },
@@ -215,16 +217,16 @@
       "id": "station", "look": "station", "names": ["Halden Station", "The Lyceum", "Far Meridian", "Station Nine"], "count": 3, "where": [0.15, 0.9],
       "fromAfar": "A research station, with ships of the Dominion all around it. What are they after?",
       "description": "The Dominion wants the scientists of this station. Hold its ships off while they pack, and they will improve one of your blueprints.",
-      "options": [{ "name": "Save the scientists", "guards": { "ships": [3, 3], "score": [14, 20], "skill": "normal", "hazards": "low", "holdOut": { "seconds": 60, "first": 0, "every": 12, "toTheEnd": false }, "setting": { "shower": false, "asteroids": 1 } }, "gives": { "improvements": 1 } }],
+      "options": [{ "name": "Save the scientists", "guards": { "ships": [3, 3], "score": [14, 20], "skill": "normal", "hazards": "low", "holdOut": { "seconds": 60, "first": 0, "every": 12, "toTheEnd": false }, "setting": { "shower": false, "asteroids": 1, "powerUps": 1 } }, "gives": { "improvements": 1 } }],
       "alarm": 1
     },
     {
       "id": "shipyard", "look": "shipyard", "names": ["Old Anchor Yard", "The Slipway", "Tarrow Docks"], "count": 2, "where": [0.25, 0.85],
       "fromAfar": "An old shipyard, from before the Dominion. Its ships are parked all around it.",
-      "description": "They built arks like yours here once. Copy the plans of a rare part and be gone, or beat the guards and have one fitted.",
+      "description": "They built arks like yours here once. Copy the plans of a rare part and be gone, or beat the guards and have one fitted. Crates drift out of its stores all the time.",
       "options": [
         { "name": "Copy the plans", "gives": { "plans": 1 } },
-        { "name": "Take the yard", "guards": { "ships": [2, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "refits": 1 } }
+        { "name": "Take the yard", "guards": { "ships": [2, 3], "score": [14, 22], "skill": "normal", "hazards": "normal", "setting": { "powerUps": 2 } }, "gives": { "refits": 1 } }
       ],
       "alarm": 1
     },
