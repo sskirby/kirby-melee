@@ -1,0 +1,43 @@
+// The models that write pilots, what they cost, and the terms that are the same for them all.
+
+export interface Contestant {
+  /** Its name in the results and in the names of files. */
+  id: string;
+  /** Whom we ask, and what the model is called there. */
+  via: 'claude' | 'openrouter';
+  model: string;
+  /** Dollars for a million tokens. `cached` is for what it has read before (left out: as much as the first time). */
+  price: Price;
+  /** The price of a request that has more than this many tokens to read. */
+  long?: { over: number; price: Price };
+}
+export interface Price { read: number; written: number; cached?: number }
+
+/** Prices looked up on 2026-12-26. */
+export const CONTESTANTS: readonly Contestant[] = [
+  { id: 'claude-opus-5.6', via: 'claude', model: 'claude-opus-5-6', price: { read: 4, written: 20, cached: 0.2 } },
+  { id: 'claude-sonnet-5.6', via: 'claude', model: 'claude-sonnet-5-6', price: { read: 2, written: 10, cached: 0.1 } },
+  { id: 'claude-haiku-5.5', via: 'claude', model: 'claude-haiku-5-5', price: { read: 0.1, written: 0.5 }, long: { over: 100_000, price: { read: 0.5, written: 2.5 } } },
+  { id: 'gpt-6.3-astra', via: 'openrouter', model: 'openai/gpt-6.3-astra', price: { read: 8, written: 40 } },
+  { id: 'gpt-6.2-sol', via: 'openrouter', model: 'openai/gpt-6.2-sol', price: { read: 2, written: 10 } },
+  { id: 'gemini-4-carbon', via: 'openrouter', model: 'google/gemini-4-carbon', price: { read: 4, written: 20 } },
+  { id: 'gemini-helium', via: 'openrouter', model: 'google/gemini-helium', price: { read: 1.5, written: 7.5 } },
+];
+
+/** How often each author answers: a first version, and then improvements after seeing how the last one fought. */
+export const ROUNDS = 5;
+/** How hard they are asked to think, and the most tokens they may write in an answer, their thinking included. */
+export const EFFORT = 'high';
+export const MOST_WRITTEN = 64_000;
+/** The arenas that a version is tried out in, against each of the computer pilots. Each is flown from both places. */
+export const PRACTICE_ARENAS = 12;
+
+/** What a request costs, in dollars. Writing something to the cache costs a quarter more than reading it. */
+export function costOf(c: Contestant, tokens: { read: number; stored?: number; cached?: number; written: number }): number {
+  const { read, stored = 0, cached = 0, written } = tokens;
+  const price = c.long && read + stored + cached > c.long.over ? c.long.price : c.price;
+  return (read * price.read + stored * price.read * 1.25 + cached * (price.cached ?? price.read) + written * price.written) / 1e6;
+}
+
+/** The most that this request can cost. (There are fewer tokens than one for every two characters.) */
+export const mostItCosts = (c: Contestant, messages: unknown): number => costOf(c, { read: 0, stored: JSON.stringify(messages).length / 2, written: MOST_WRITTEN });
