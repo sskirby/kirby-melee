@@ -6,6 +6,7 @@ import { secondsToHold } from './sim/hold-out.ts';
 import type { World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
+import { isOfUse, marketOf, onTheTable, type Lot } from './market.ts';
 import { listed } from './util.ts';
 import { guardsOwner, surelyGuarded, type Campaign, type DominionNews, type Outcome, type Place, type Scanned } from './campaign.ts';
 import type { CampaignGift, CampaignOption, CampaignQuest, ConvoyGift, ShipConfig } from './types.ts';
@@ -13,6 +14,7 @@ import type { CampaignGift, CampaignOption, CampaignQuest, ConvoyGift, ShipConfi
 export const turnsText = (n: number): string => `${n} turn${n === 1 ? '' : 's'}`;
 const shipsText = (n: number): string => `${n} ship${n === 1 ? '' : 's'}`;
 const hexesText = (n: number): string => `${n} hex${n === 1 ? '' : 'es'}`;
+const probesText = (n: number): string => `${n} more probe${n === 1 ? '' : 's'}`;
 const slowText = (moves: number, turns: number): string => `goes ${moves ? `only ${hexesText(moves)} a turn` : 'nowhere'} for ${turnsText(turns)}`;
 
 /** "1 of 2" scans. */
@@ -127,7 +129,7 @@ function terrainInfo(c: Campaign, at: Hex): HexInfo {
 
 /** Where what is at a place is headed, and what there is to do there. */
 const workFacts = (c: Campaign, place: Place): [string, string][] =>
-  [...headedFacts(c, place), ...c.kindOf(place).options.flatMap((o, i): [string, string][] => (o.quest ? [] : [[o.name, optionText(c, place, o, i)]]))];
+  [...headedFacts(c, place), ...c.kindOf(place).options.flatMap((o, i): [string, string][] => (o.quest || o.market ? [] : [[o.name, optionText(c, place, o, i)]]))];
 
 /** What the player knows of a hex. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
@@ -177,7 +179,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
 }
 
 /** A button of the map: `run` is what it does to the campaign (MatchFlow.onMap). */
-export interface MapAction { id: string; label: string; /** Leads to a battle, at once. */ fights?: boolean; run: (c: Campaign) => unknown }
+export interface MapAction { id: string; label: string; /** Leads to a battle, at once. */ fights?: boolean; /** Opens this list, and does nothing to the campaign (Game.doOnMap). */ opens?: 'market'; run: (c: Campaign) => unknown }
 
 /** What can be done about this hex now. The first is what Space does. `probing`: the player is picking a way for a probe. */
 export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
@@ -192,7 +194,8 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
   return [
     ...questsHere(c).flatMap((q) => questActions(c, q)),
     ...(c.canAttackFlagship && state.fleet.length ? [attack] : []),
-    ...c.options.flatMap((o, i): MapAction[] => (c.needsShips(i) || (o.quest && (!c.here!.quest || handsFull(c))) ? [] : [{ id: `option-${i}`, label: o.name, fights: surelyGuarded(c.options, i) && c.here!.guards[i].length > 0, run: (x) => x.act(i) }])),
+    ...c.options.flatMap((o, i): MapAction[] => (c.needsShips(i) || o.market || (o.quest && (!c.here!.quest || handsFull(c))) ? [] : [{ id: `option-${i}`, label: o.name, fights: surelyGuarded(c.options, i) && c.here!.guards[i].length > 0, run: (x) => x.act(i) }])),
+    ...(marketOf(c) ? [{ id: 'trade', label: c.kindOf(c.here!).options.find((o) => o.market)!.name, opens: 'market' as const, run: () => null }] : []),
     ...(c.exit ? [{ id: 'through', label: c.exit.through === 'gate' ? 'Go through the gate' : 'Go back through', run: (x: Campaign) => x.goThrough() }] : []),
   ];
 }
@@ -205,10 +208,33 @@ function questActions(c: Campaign, q: QuestState): MapAction[] {
   return (endings ?? []).map((e, i) => ({ id: `quest-${q.id}-${i}`, label: questText(c, q, e.name), run: (x) => choose(x, q, i) }));
 }
 
+/** What something at the market is called, and what it is. */
+export function lotText(c: Campaign, { gives: { blueprint, refit, probes, ...goods } }: Lot): { name: string; detail: string } {
+  const part = refit && c.rules.refits.find((r) => r.id === refit);
+  if (blueprint) return { name: c.ships.find((s) => s.id === blueprint)!.name, detail: 'its blueprint' };
+  if (part) return { name: part.name, detail: `a rare part: ${part.description.charAt(0).toLowerCase()}${part.description.slice(1)}` };
+  const all = listed([goodsText(goods), probes ? probesText(probes) : ''].filter(Boolean));
+  return { name: all.charAt(0).toUpperCase() + all.slice(1), detail: '' };
+}
+
+/** What the player reads over all there is to trade, and in the shop once it has nothing left. */
+export const marketText = (c: Campaign): string => `Always open, and it takes none of your turn. You have ${goodsText({ metal: c.state.metal, crew: c.state.crew }) || 'nothing left'}.`;
+export const newGoodsText = (c: Campaign, next: number): string => `new in ${turnsText(next - c.state.turn)}`;
+
+/** All there is to trade in the ark's market, for a screen reader. */
+export function marketNews(c: Campaign): string {
+  const { stalls: { deal, shop }, rules: { swaps } } = marketOf(c)!, one = (lot: Lot) => `${lotText(c, lot).name} for ${goodsText(lot.takes) || 'nothing'}`, open = (lot: Lot) => !lot.sold && isOfUse(c, lot);
+  const table = onTheTable(c).map((id) => c.ships.find((s) => s.id === id)!.name), wares = shop.filter(open).map(one);
+  return [
+    marketText(c), deal && open(deal) && `Today's deal: ${one(deal)}.`, swaps.length > 0 && `Swaps: ${listed(swaps.map(({ gives, takes }) => `${goodsText(gives)} for ${goodsText(takes)}`))}.`,
+    table.length > 0 && `Blueprints to swap one of yours for: ${listed(table)}.`, wares.length > 0 && `For sale: ${wares.join(', ')}.`,
+  ].filter(Boolean).join(' ');
+}
+
 export const END_TURN: MapAction = { id: 'end', label: 'End turn', run: (c) => c.endTurn() };
 export const mayEndTurn = (c: Campaign): boolean => !c.hunted && !c.state.battle && !c.state.over;
-/** Could the ark still do something where it is this turn, other than go on? Then ending the turn takes holding the button, so that nobody skips it by mistake. */
-export const hasWorkLeft = (c: Campaign): boolean => mayEndTurn(c) && actionsAt(c, c.state.ark).some((a) => a.id !== 'through');
+/** Could the ark still do something where it is this turn, other than go on or trade? Then ending the turn takes holding the button, so that nobody skips it by mistake. */
+export const hasWorkLeft = (c: Campaign): boolean => mayEndTurn(c) && actionsAt(c, c.state.ark).some((a) => a.id !== 'through' && !a.opens);
 
 /** The six ways of a probe, as `Campaign.probeWay` counts them. */
 const WAY_NAMES = ['to the right', 'down and to the right', 'down and to the left', 'to the left', 'up and to the left', 'up and to the right'];
@@ -244,7 +270,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed, probes, swapped } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
@@ -263,6 +289,8 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     weakened && `Those who guard ${weakened} are short of crew now.`,
     convoy && (convoy.stopped ? `You stopped ${convoy.stopped >= convoy.of ? 'every transport' : `${convoy.stopped} of ${convoy.of} transports`}.` : 'Every transport got away.'),
     goods && `You got ${goods}.`,
+    probes && `You got ${probesText(probes)}.`,
+    swapped && `The blueprint of the ${names([swapped])} is theirs now.`,
     uncovered && 'What lies around here is on the map now.',
     slowed && `The ark ${slowText(slowed.moves, slowed.turns)}.`,
     blueprints.length > 0 && `You can now build the ${names(blueprints)}.`,

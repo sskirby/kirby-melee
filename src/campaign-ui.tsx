@@ -7,7 +7,8 @@ import type { ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
+import { buy, canBuy, canPay, isOfUse, marketOf, onTheTable, swapGoods, swapPlans, type Lot } from './market.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
 import { cardOf, questsOf, questText, stepOf } from './quests.ts';
@@ -74,6 +75,7 @@ export function campaignNews(g: Game): string {
   if (g.list === 'ace' && c.newAce) return [g.improvedNow, news(g), aceText(c.newAce.ship.name!), ...c.newAce.perks.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
   if (g.list === 'ships') return `Build ships. ${buildText(c)}`;
   if (g.list === 'ark') return [g.improvedNow, news(g), arkText(c), ...c.knownRefits.filter((one) => !c.refits.includes(one)).map((one) => `${one.name}, ${one.metal} metal: ${one.description}.`)].filter(Boolean).join(' ');
+  if (g.list === 'market' && marketOf(c)) return [news(g), marketNews(c)].filter(Boolean).join(' ');
   if (g.improving !== null) return [g.improvedNow, news(g), 'Improve a blueprint.', ...c.choices.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
   if (g.probing) return ['Send a probe.', PROBE_TEXT, probeWayText(c, g.cursor)].filter(Boolean).join(' ');
   const { title, text, facts, ships, quest } = hexInfo(c, g.cursor, (id) => g.shipById(id));
@@ -91,7 +93,7 @@ export function CampaignScreen({ g }: GameProps) {
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
         <aside id="map-panel" className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
-          {g.list === 'ships' ? <BuildList g={g} c={c} /> : g.list === 'ark' ? <ArkList g={g} c={c} /> : g.list === 'ace' && c.newAce ? <AcePanel g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
+          {g.list === 'ships' ? <BuildList g={g} c={c} /> : g.list === 'ark' ? <ArkList g={g} c={c} /> : g.list === 'ace' && c.newAce ? <AcePanel g={g} c={c} /> : g.list === 'market' && marketOf(c) ? <MarketPanel g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
     </div>);
@@ -155,7 +157,7 @@ function GalaxyMap({ g, c }: MapProps) {
 
 /** `hotkey`: the key that does it too (Game.campaignKeys). */
 const ActionButton = ({ g, a, main, hotkey }: GameProps & { a: MapAction; main: boolean; hotkey?: 'Space' | 'Enter' }) => (
-  <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.onMap(a.run)}>{a.label}{hotkey && !g.touchUi && <small> ({hotkey})</small>}</Button>);
+  <Button id={`map-${a.id}`} big={main} className={cx(main && 'px-4! text-md!')} onClick={() => g.doOnMap(a)}>{a.label}{hotkey && !g.touchUi && <small> ({hotkey})</small>}</Button>);
 
 const EndTurn = ({ g, c, main }: MapProps & { main: boolean }) => {
   const work = hasWorkLeft(c), big = main && !work;
@@ -375,6 +377,59 @@ function ArkList({ g, c }: MapProps) {
               : <Button id={`refit-${one.id}`} disabled={!c.canRefit(one.id)} className="px-2.5 py-1 whitespace-nowrap disabled:opacity-45" aria-label={`${one.name}, for ${one.metal} metal`} onClick={() => g.buyPart(one.id)}>{one.metal} metal</Button>}
           </Card>))}
       </CardList>
+    </>);
+}
+
+const Heading = ({ children }: { children: ReactNode }) => <h3 className="m-0 text-sm font-normal opacity-75 phone:text-2xs">{children}</h3>;
+const Wares = ({ children }: { children: ReactNode }) => <CardList className="m-0 flex-none list-none overflow-visible p-0">{children}</CardList>;
+
+/** The smugglers' market: today's deal, swaps, and the shop. What is sold stays in its place, so that nothing moves under the finger. */
+function MarketPanel({ g, c }: MapProps) {
+  const { place, rules: { swaps }, stalls: { deal, shop, next } } = marketOf(c)!, table = onTheTable(c), said = news(g), mine = c.state.blueprints.flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
+  const row = (lot: Lot, id: string) => {
+    const { name, detail } = lotText(c, lot), { blueprint, refit } = lot.gives, ship = blueprint && g.shipById(blueprint), part = c.rules.refits.find((r) => r.id === refit), deals = id === 'deal', price = goodsText(lot.takes) || 'Free';
+    return (
+      <Card key={id} data-tip-ship={blueprint} className={cx('flex items-center gap-2 px-2! py-1!', deals && 'border-gold!')}>
+        {ship ? <ShipPicture g={g} s={ship} className="size-11 flex-none phone:size-8" /> : part && <Icon d={part.icon} className="size-6 flex-none text-gold phone:size-5" />}
+        <div className="min-w-0 flex-1"><div className="font-semibold">{name}</div>{(detail || deals) && <Detail>{deals ? `${detail && `${detail}, `}for ${price}` : detail}</Detail>}</div>
+        <span data-no-tip><Button id={`market-${id}`} aria-disabled={!canBuy(c, lot)} className="px-2.5 py-1 aria-disabled:opacity-45" aria-label={`${name}, for ${price}`} onClick={() => g.onMap((x) => buy(x, lot))}>{lot.sold ? 'Sold' : !isOfUse(c, lot) ? 'You have it' : deals ? 'Take it' : price}</Button></span>
+      </Card>);
+  };
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">{place.name}</h2><Button id="map-market-done" onClick={() => g.showList(null)}>Done</Button></div>
+      <p className="m-0 text-sm opacity-75 phone:text-2xs">{marketText(c)}</p>
+      {/* (Room for two lines whether it says something or not, for the same reason.) */}
+      <p id="market-said" className="m-0 min-h-[2.8em] text-sm text-gold phone:text-2xs">{said || 'One deal a turn, friend. This is today\'s.'}</p>
+      {deal && <><Heading>Today's deal</Heading><Wares>{row(deal, 'deal')}</Wares></>}
+      {swaps.length > 0 && (
+        <><Heading>Swap</Heading><Wares>
+          {swaps.map(({ takes, gives }, i) => (
+            <Card key={i} className="flex items-center gap-2 px-2! py-1!">
+              <div className="min-w-0 flex-1"><span className="font-semibold">{goodsText(gives)}</span> <span className="text-sm opacity-75 phone:text-2xs">for {goodsText(takes)}</span></div>
+              <Button id={`market-swap-${i}`} aria-disabled={!canPay(c, takes)} className="px-2.5 py-1 aria-disabled:opacity-45" aria-label={`Swap ${goodsText(takes)} for ${goodsText(gives)}`} onClick={() => g.onMap((x) => swapGoods(x, i))}>Swap</Button>
+            </Card>))}
+        </Wares></>)}
+      {table.length > 0 && (
+        <><Heading>Blueprints for one of yours, {newGoodsText(c, next)}</Heading><Wares>
+          {table.map((id) => {
+            const s = g.shipById(id)!, picked = id === g.wanted;
+            return (
+              <Card key={id} data-tip-ship={id} className={cx('px-2! py-1!', picked && 'border-gold!')}>
+                <div className="flex items-center gap-2">
+                  <ShipPicture g={g} s={s} className="size-11 flex-none phone:size-8" />
+                  <div className="min-w-0 flex-1"><div className="font-semibold">{s.name}</div><Detail>for a blueprint you can spare</Detail></div>
+                  <span data-no-tip><Button id={`market-plans-${id}`} aria-expanded={picked} className="px-2.5 py-1" aria-label={`Swap a blueprint for the ${s.name}`} onClick={() => g.wantPlans(picked ? null : id)}>{picked ? 'Keep mine' : 'Swap'}</Button></span>
+                </div>
+                {picked && (
+                  <div data-no-tip className="mt-1.5 flex flex-col gap-1.5">
+                    <Detail>Which one do you give? You can't build it any more, but the ships you have stay.</Detail>
+                    <div className="flex flex-wrap gap-1.5">{mine.map((m) => <Button key={m.id} id={`market-give-${m.id}`} className={SMALL} onClick={() => g.onMap((x) => swapPlans(x, id, m.id))}>{m.name} <Improvements c={c} id={m.id} /></Button>)}</div>
+                  </div>)}
+              </Card>);
+          })}
+        </Wares></>)}
+      {shop.length > 0 && <><Heading>For sale, {newGoodsText(c, next)}</Heading><Wares>{shop.map((lot, i) => row(lot, `buy-${i}`))}</Wares></>}
     </>);
 }
 

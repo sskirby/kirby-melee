@@ -676,6 +676,25 @@ export type PlaceGuards = CampaignGuards & {
   same?: boolean;
 };
 
+/** What there is for sale at a market, and what it costs. */
+export interface MarketLot {
+  takes: CampaignGoods;
+  gives: CampaignGoods & { probes?: Count; blueprint?: boolean; refit?: boolean };
+}
+
+/** The smugglers' market (src/market.ts). */
+export interface CampaignMarket {
+  swaps: { takes: CampaignGoods; gives: CampaignGoods }[];
+  table: Count;
+  shop: {
+    stock: Count;
+    /** @asType integer @minimum 1 */
+    every: number;
+    goods: MarketLot[];
+  };
+  deals: MarketLot[];
+}
+
 /** Something to do at a place of the campaign. */
 export interface CampaignOption {
   name: string;
@@ -690,6 +709,7 @@ export interface CampaignOption {
   };
   holds?: boolean;
   quest?: boolean;
+  market?: CampaignMarket;
 }
 
 /** An orbital defense platform (src/sim/platforms.ts). */
@@ -740,7 +760,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
