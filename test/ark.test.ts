@@ -352,13 +352,16 @@ test('two parts with one id: only the first is one', () => {
   assert.deepEqual([c.knownRefits, c.canRefit(one.id)], [[], false]);
 });
 
-test('rare parts are said to be out there only while a place on the map has some', () => {
+test('rare parts are said to be out there only while a place on the map or a quest has some', () => {
   const yard = shipped.places.find((p) => p.id === 'shipyard')!;
   assert.equal(at([{ ...yard, count: 1, where: [0, 1] }]).hasRareParts, true);
   assert.equal(at().hasRareParts, false);
   const convoy = shipped.places.find((p) => p.id === 'convoy')!, guards = { ...convoy.options[0].guards!, convoy: { transports: 2, all: { refits: 1 } } };
   assert.equal(at([{ ...convoy, count: 1, options: [{ ...convoy.options[0], guards }] }]).hasRareParts, true, 'for all the transports of a convoy');
   assert.equal(at([{ ...yard, count: 1, where: [0, 1] }], { refits: shipped.refits.filter((r) => !r.rare) }).hasRareParts, false);
+  const [card] = shipped.quests.list, quest = (over: object) => at(undefined, { quests: { ...shipped.quests, list: [{ ...card, ...over }] } }).hasRareParts;
+  const ending = (gives: object) => quest({ steps: [{ text: '', choose: [{ name: 'No', text: '', gives: {} }, { name: 'Yes', text: '', gives }] }] });
+  assert.deepEqual([quest({}), quest({ gives: { refits: 1 } }), quest({ gives: { plans: 1 } }), ending({ plans: 1 }), ending({ metal: 1 })], [false, true, true, true, false]);
 });
 
 test('the button to lend a ship says so when it is an ace that goes', () => {
