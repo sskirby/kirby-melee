@@ -12,7 +12,7 @@ import { fireBeam } from './beams.ts';
 import { flagshipMultiplier } from './flagship.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
-import type { Ability, Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
+import type { Ability, Color, Input, ProjectileAbility, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
 import type { Moving, Ship, Target, Turns } from '../entities.ts';
 import { rampUp } from '../curves.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -219,6 +219,11 @@ export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
   if (s.flagship) m *= flagshipMultiplier(s, key);
   if (key === 'thrustMultiplier' || key === 'turnMultiplier') m *= s.helm;
   return m;
+}
+
+/** How long a shot of this ability lasts if the ship fires it now (0 = until something destroys it): a transformed mode can change that. */
+export function shotLifetime(s: Ship, ab: ProjectileAbility): number {
+  return s.mode && s.modeAb ? ab.lifetime * s.modeAb.lifetimeMultiplier : ab.lifetime;
 }
 
 /** What the boarders on a ship leave of its thrust and turn rate. */

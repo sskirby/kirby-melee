@@ -1013,6 +1013,18 @@ test('the computer pilot breaks off a ram to get clear of the central body', () 
   assert.deepEqual([left, thrust], [true, true]);
 });
 
+test('a Kestrel on its way in fires only what its full battery would waste, and reaches less far as a Guardian', () => {
+  const fires = (distance: number, spent: number, ...setups: Setup[]) => {
+    const at = scene(byId('variable_kestrel'));
+    both(enemyAt(distance), ...setups)(at);
+    at.s.energy = at.s.cfg.energy.max - spent;
+    return think(at).primary;
+  };
+  assert.deepEqual([fires(600, 0), fires(600, 1), fires(900, 0)], [true, false, false]);
+  assert.deepEqual([fires(300, 1), fires(300, 1, asGuardian)], [true, true], 'close in it needs no full battery');
+  assert.equal(fires(600, 0, asGuardian), false, 'a Guardian\'s shots end before that');
+});
+
 test('the forecast of a fall knows how fast the ship turns now, and when a buff that ignores gravity runs out', () => {
   // The same slow fall, seen in time by a ship that turns slowly and left for later by one that turns fast.
   const kestrel = scene(byId('variable_kestrel'));

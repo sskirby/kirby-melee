@@ -10,7 +10,7 @@ import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUA
 import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, SummonAbility, TeleportAbility } from './types.ts';
 import type { FlagshipState, Moving } from './entities.ts';
-import { SLOTS } from './abilities/index.ts';
+import { abilityOfType, SLOTS } from './abilities/index.ts';
 import { goesAllRound, proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
@@ -29,7 +29,7 @@ import { Ray } from './ray.ts';
 import { isGuarded } from './sim/damage.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
 import { inHazardPath } from './sim/hazards.ts';
-import { burnEngine, flyOn, statMultiplier } from './sim/ships.ts';
+import { burnEngine, flyOn, shotLifetime, statMultiplier } from './sim/ships.ts';
 import { cos, hypot, sin } from './trig.ts';
 
 // Distances are in arena units, times in seconds.
@@ -684,7 +684,7 @@ export class AIPilot {
       const throwAt = this.leadFor(storm, target);
       sit.stormOff = normAngle(throwAt - s.angle);
       // Beyond the reach of its main gun, it aims the storm instead, when it can throw one.
-      if (!s.charging && distance > abilityRange(weapon) + target.r && this.canThrow(storm)) { aim = throwAt; gunAngle = radians(0); }
+      if (!s.charging && distance > abilityRange(s, weapon) + target.r && this.canThrow(storm)) { aim = throwAt; gunAngle = radians(0); }
     }
     sit.target = target;
     sit.distance = distance;
@@ -708,7 +708,7 @@ export class AIPilot {
     }
     // A broadside burns along its nose, across the line to them, which is a dodge in range but no way to get there: beyond the reach of its guns it leans in.
     // (Not from where it stops firing, a hull's radius nearer: it wins fewer fights that way.)
-    else if (gunAngle !== 0 && distance > abilityRange(weapon) + target.r) {
+    else if (gunAngle !== 0 && distance > abilityRange(s, weapon) + target.r) {
       const lean = normAngle(sit.noseOff - sit.aimOff); // how much nearer the enemy than broadside-on our nose could point
       steer.heading = turned(aim, radians(clamp(lean, -BROADSIDE_LEAN, BROADSIDE_LEAN)));
       linedUp = within(normAngle(steer.heading - s.angle), CLOSE_IN_AIM);
@@ -723,7 +723,7 @@ export class AIPilot {
     if (weapon?.type === 'projectile' && weapon.speed > 0) {
       const rvx = target.vx - (weapon.inheritVelocity ? s.vx : 0);
       const rvy = target.vy - (weapon.inheritVelocity ? s.vy : 0);
-      const flightTime = Math.min(hypot(aimX, aimY) / weapon.speed, weapon.lifetime);
+      const flightTime = Math.min(hypot(aimX, aimY) / weapon.speed, shotLifetime(s, weapon));
       aimX += rvx * flightTime;
       aimY += rvy * flightTime;
     }
@@ -837,7 +837,7 @@ export class AIPilot {
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
-        const want = enemy && !danger && distance < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * DOGFIGHT_RANGES ? 1 : 0;
+        const want = enemy && !danger && distance < dogfightDistance(s) ? 1 : 0;
         return affordable && s.mode !== want;
       }
       case 'improbability':
@@ -877,9 +877,9 @@ export class AIPilot {
       case 'projectile': {
         if (s.heldShot[slot] || s.holdCharge?.slot === slot) return false; // it is in flight, or charging: see wantShot
         // A burst all round is also for shots and drones.
-        if (goesAllRound(ab) && this.hostileWithin(abilityRange(ab) + WIDE_SHOT_MARGIN)) return false;
+        if (goesAllRound(ab) && this.hostileWithin(abilityRange(s, ab) + WIDE_SHOT_MARGIN)) return false;
         // Knives circle us until an enemy is near.
-        if (ab.orbit && gap >= ab.orbit.strikeRange && guard <= (ab.lifetime || Infinity)) return false;
+        if (ab.orbit && gap >= ab.orbit.strikeRange && guard <= (shotLifetime(s, ab) || Infinity)) return false;
         // One that we charge is worth letting go of a while after we start.
         return this.stoppedByShield(ab, sit, ab.holdCharge ? ab.holdCharge.maxTime * CHARGED_ENOUGH : 0);
       }
@@ -908,7 +908,7 @@ export class AIPilot {
     const { enemy, target } = sit;
     if (!enemy || ab.tether || ab.well) return false;
     // A bomb on a timer goes off at the end of it, whatever it meets.
-    if (ab.fuse || ab.spawnAt === 'enemy') return (target === enemy || ab.spawnAt === 'enemy') && guardLeft(enemy) > wait + (ab.lifetime || Infinity);
+    if (ab.fuse || ab.spawnAt === 'enemy') return (target === enemy || ab.spawnAt === 'enemy') && guardLeft(enemy) > wait + (shotLifetime(this.ship, ab) || Infinity);
     return target === enemy && guardLeft(enemy) > wait + this.flightTime(ab, enemy);
   }
 
@@ -1087,7 +1087,7 @@ export class AIPilot {
   wantShot(slot: Slot, ab: ProjectileAbility, sit: Situation, affordable: boolean): boolean {
     const w = this.world, s = this.ship;
     const { enemy, distance } = sit;
-    const range = abilityRange(ab);
+    const range = abilityRange(s, ab);
     if (ab.holdCharge) {
       const charge = s.holdCharge;
       if (charge?.slot === slot) {
@@ -1105,7 +1105,7 @@ export class AIPilot {
     if (ab.burstOnRelease) {
       // Hold while our crystal or storm flies; let go when it is next to the enemy.
       const mine = w.projectiles.find((p) => isOwn(p, s, ab));
-      if (mine) return mine.age < ab.lifetime - BURST_BEFORE_END && !this.reached(mine, ab, enemy);
+      if (mine) return mine.age < mine.lifetime - BURST_BEFORE_END && !this.reached(mine, ab, enemy);
       // Our shot is gone but the key is still down: let go so the next press fires.
       if (s.heldShot[slot]) return false;
     }
@@ -1120,7 +1120,14 @@ export class AIPilot {
     // A storm needn't hit: it is enough that it opens over the target.
     const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r, off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, size) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
+    if (this.hitsHarderSoon(distance) && s.energy < s.cfg.energy.max) return false; // the energy is worth more there, unless the battery is full
     return distance < range && (within(off, tolerance) || this.willTrip(ab, enemy)) && !this.bombsUs(ab, enemy);
+  }
+
+  /** Are we on our way in, to change there to a mode that hits harder? */
+  hitsHarderSoon(distance: number): boolean {
+    const s = this.ship, change = abilityOfType(s.cfg, 'transform');
+    return !!change && !s.mode && change.damageMultiplier > 1 && distance >= dogfightDistance(s);
   }
 
   /** Would a rock that our claw whirls round us hit the enemy, let go now? */
@@ -1141,7 +1148,7 @@ export class AIPilot {
     if (!near || ab.homing || ab.drift) return false;
     const w = this.world, s = this.ship, { arena } = w, step = BOMB_FORECAST_STEP;
     const bomb = this.thrownNow(ab), us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy }, them = { x: enemy.x, y: enemy.y, vx: enemy.vx, vy: enemy.vy }, falls = !this.isTransport(enemy);
-    for (let t = step; t < Math.min(ab.lifetime || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
+    for (let t = step; t < Math.min(shotLifetime(s, ab) || Infinity, BOMB_LOOK_AHEAD_MAX); t += step) {
       w.integrate(bomb, ab.gravity, step);
       flyOn(w, us, true, step);
       flyOn(w, them, falls, step);
@@ -1191,7 +1198,7 @@ export class AIPilot {
       const dx = arena.dx(bomb, b), dy = arena.dy(bomb, b), rvx = b.vx - bomb.vx, rvy = b.vy - bomb.vy;
       return separationAfter(dx, dy, rvx, rvy, clamp(timeOfClosestApproach(dx, dy, rvx, rvy), 0, step)) < b.reach;
     };
-    const lookAhead = Math.min(ab.lifetime, BOMB_LOOK_AHEAD_MAX);
+    const lookAhead = Math.min(shotLifetime(s, ab), BOMB_LOOK_AHEAD_MAX);
     for (let t = 0, stopped = false; t < lookAhead && !stopped; t += step) {
       stopped = inTheWay.some((b) => meets(b, t)) || walls.some((wall) => t <= wall.t && wallDist(w, wall, bomb) < ab.radius + SHOT_TOUCH_ROOM);
       w.integrate(bomb, ab.gravity, step);
@@ -1207,7 +1214,7 @@ export class AIPilot {
     const bears = (side: Degrees) => within(normAngle(offNose - toRadians(side)), GUNS_AWAY);
     return ([enemy.cfg.primary, enemy.cfg.secondary]).some((ab) => {
       if (beamsOnly && !isBeam(ab) && !burns(ab)) return false;
-      if (distance !== undefined && (ab?.type === 'area' ? ab.radius : abilityRange(ab) || -Infinity) < distance) return false;
+      if (distance !== undefined && (ab?.type === 'area' ? ab.radius : abilityRange(enemy, ab) || -Infinity) < distance) return false;
       if (ab?.type === 'beam' && ab.autoAim) return true;
       if (ab?.type === 'area' && ab.subvert) return true; // it turns the bomb round
       if (ab?.type === 'projectile' && goesAllRound(ab)) return true;
@@ -1255,7 +1262,7 @@ export class AIPilot {
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
     const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, sit.enemy!.r + reach);
     const hidden = ab.sweepArc ? behindBody(w, s, ab.range, target) : stopsOnBody(w, s, ab.range, s.angle, target);
-    return distance < abilityRange(ab) + sit.enemy!.r && sit.aimedWithin(tolerance) && !hidden;
+    return distance < abilityRange(this.ship, ab) + sit.enemy!.r && sit.aimedWithin(tolerance) && !hidden;
   }
 
   /** Is there the energy to start holding this ability, or are we holding it already? */
@@ -1494,13 +1501,17 @@ function isBeam(ab: Ability | undefined): ab is BeamAbility {
   return ab?.type === 'beam';
 }
 
-function abilityRange(ab: Ability | undefined): number {
+/** Within this, a ship that can change its mode changes to the one for dogfights. */
+const dogfightDistance = (s: Ship): number => (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * DOGFIGHT_RANGES;
+
+/** How far this ship, in the mode it is in, reaches with an ability. */
+function abilityRange(s: Ship, ab: Ability | undefined): number {
   if (!ab) return 0;
   if (ab.type === 'beam' || ab.type === 'channel') return ab.range;
   if (ab.type === 'projectile') {
     if (ab.returns) return ab.speed * ab.returns.after * LONG_SHOT_RANGES;
     // A flak shell's cloud reaches past where the shell bursts.
-    const reach = ab.speed * ab.lifetime;
+    const reach = ab.speed * shotLifetime(s, ab);
     return (ab.homing ? reach * LONG_SHOT_RANGES : Math.min(reach * SHOT_RANGE_SHARE, PLAIN_SHOT_REACH)) + (ab.flak?.radius ?? 0);
   }
   return 0;

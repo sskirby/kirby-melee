@@ -156,6 +156,22 @@ test('a transformation flips once per press and changes how the ship flies and h
   assert.equal(s.mode, 0);
 });
 
+test('the gunpod reaches twice as far in fighter mode as in Guardian mode', () => {
+  const lasts = (mode: 0 | 1) => {
+    const { w, s, t } = duel('variable_kestrel', 'dominion_wedge', { aCfg: withAbility('variable_kestrel', 'primary', { jitter: degrees(0) }), rules: weightless });
+    const gun = ability(s.cfg, 'primary', 'projectile');
+    s.y = t.y = 900; // clear of the central body
+    t.x = s.x + 700;
+    if (mode) { w.step([{ secondary: true }]); w.step([{}]); }
+    w.step([{ primary: true }]);
+    const { lifetime } = w.projectiles[0];
+    hold(w, 1.5, [{}], s, t);
+    assert.equal(t.crew, t.cfg.crew - (mode ? 0 : gun.damage * gun.salvo!.count), `mode ${mode}`);
+    return lifetime;
+  };
+  assert.equal(lasts(0), 2 * lasts(1));
+});
+
 for (const kind of ['swap', 'petunias', 'whale', 'tea', 'spin', 'jump']) {
   test(`the improbability drive can ${kind}`, () => {
     const cfg = withAbility('golden_improbability', 'secondary', { effects: [{ kind, weight: 1 }] });

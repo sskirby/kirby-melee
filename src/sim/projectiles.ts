@@ -4,7 +4,7 @@
 import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Radians } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { afterTurns, isCloaked, isLoose, type ShotLaunch } from './common.ts';
-import { applyStatus } from './ships.ts';
+import { applyStatus, shotLifetime } from './ships.ts';
 import { hullId, oncePerHull } from './flagship.ts';
 import { quarryOf } from './drones.ts';
 import { bankOff, banks, canBank, swing } from './gear.ts';
@@ -143,17 +143,17 @@ export function orbitProjectile(world: World, p: Projectile): void {
 }
 
 /** Can this shot fly all the way round the arena? Then it would come back at the ship that fired it, from behind. (One with a lifetime of 0 flies on for ever.) */
-const goesRound = ({ arena }: World, { speed = 0, lifetime = 0 }: ShotLaunch['ab']): boolean => speed > 0 && (!lifetime || speed * lifetime >= Math.min(arena.width, arena.height));
+const goesRound = ({ arena }: World, speed = 0, lifetime = 0): boolean => speed > 0 && (!lifetime || speed * lifetime >= Math.min(arena.width, arena.height));
 
 export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Projectile {
-  const ab = o.ab;
+  const ab = o.ab, lifetime = o.ability ? shotLifetime(owner, o.ability) : ab.lifetime;
   const p: Projectile = {
     id: world.nextId++, kind: 'projectile', owner, ability: o.ability ?? null,
     x: world.arena.wrapX(o.x), y: world.arena.wrapY(o.y),
     vx: cos(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vx ?? 0),
     vy: sin(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vy ?? 0),
     angle: o.angle, r: ab.radius * (o.size ?? 1), mass: ab.mass ?? 0, damage: (o.damage ?? ab.damage) * (o.mult ?? 1),
-    age: 0, lifetime: ab.lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null, drift: ab.drift ?? null,
+    age: 0, lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null, drift: ab.drift ?? null,
     shootable: !!ab.shootable, stoppedByShots: !!ab.stoppedByShots, destroysProjectiles: !!ab.destroysProjectiles,
     triggerRadius: ab.triggerRadius ?? 0, burst: ab.burst ?? null,
     tether: ab.tether ?? null, well: ab.well ?? null,
@@ -163,7 +163,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     pierces: !!ab.pierces, piercesRocks: !!ab.piercesRocks, hitPoints: ab.hitPoints ?? 1, hits: ab.pierces || ab.piercesRocks || ab.tether ? new Set() : null,
     orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? radians(0),
     returns: ab.returns ?? null, returning: false, bounces: ab.bounces ?? 0,
-    noFriendly: !!(o.noFriendly || ab.orbit || ab.returns || ab.salvo?.turn) || goesRound(world, ab),
+    noFriendly: !!(o.noFriendly || ab.orbit || ab.returns || ab.salvo?.turn) || goesRound(world, ab.speed, lifetime),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
   const { bankShot } = owner.cfg.gear ?? {};

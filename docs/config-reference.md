@@ -310,7 +310,7 @@ An instant turn, such as a 180° flip, or an instant reversal of course.
 
 ### `transform`
 
-Flips between two modes on each press. The second mode multiplies thrust, top speed, turning and the other ability's damage.
+Flips between two modes on each press. The second mode multiplies thrust, top speed, turning, and the other ability's damage and how long its shots last.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -322,6 +322,7 @@ Flips between two modes on each press. The second mode multiplies thrust, top sp
 | `thrustMultiplier` | `1` | Multiplies the ship's thrust. |
 | `maxSpeedMultiplier` | `1` | Multiplies the ship's top speed (under thrust). |
 | `damageMultiplier` | `1` | Multiplies the damage of the ship's abilities. |
+| `lifetimeMultiplier` | `1` | Multiplies the `lifetime` of the shots the ship fires in the second mode, and so how far they fly. |
 | `modes` | `["Fighter","Guardian"]` | The names of the two modes: [first, second]. |
 
 ### `improbability`
