@@ -3,6 +3,7 @@
 
 import { speaksOfShip } from './quests.ts';
 import { captainsOption } from './rival.ts';
+import { isTrial } from './vault.ts';
 import { deepMerge } from './util.ts';
 import { ABILITY_DEFAULTS, BURST_DEFAULTS, SHIP_DEFAULTS } from './config-defaults.ts';
 import { checkFile, ConfigError, describeProblems, fillIn, problemText, solidColors, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
@@ -227,6 +228,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
       if (guards?.joins && duel !== k) say(k, 'guards.joins', duel < 0 ? 'needs a place without `moves`, `duel` and one ship ([1, 1]), and no `chance`, `same`, `holdOut` or `convoy`, or it does nothing' : 'does nothing, as the place has a captain already');
       if ((trades || duel === k) && (tells || holds || gives || uncovers || slows || quest)) say(k, trades ? 'trades' : 'guards.joins', 'leaves no room for anything else that the option does');
       if (trades && (guards || duel < 0)) say(k, 'trades', guards ? 'does nothing with guards' : 'does nothing without a captain: a duel with `joins` among the options');
+      if (guards?.lends && !isTrial(p, k)) say(k, 'guards.lends', 'needs a place without `moves`, `duel` and one ship ([1, 1]), and no `holds`, `chance`, `same`, `joins`, `multiply`, `platforms`, `ambush`, `holdOut` or `convoy`, or it does nothing');
       if (tells && quest) say(k, 'tells', 'does nothing beside a quest');
     });
   });
