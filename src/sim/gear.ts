@@ -9,7 +9,7 @@ import { lureOf } from './drones.ts';
 import { spawnProjectile } from './projectiles.ts';
 import type { World } from '../sim.ts';
 import type { Ability } from '../types.ts';
-import type { Asteroid, Body, CentralBody, Point, Projectile, Ship } from '../entities.ts';
+import type { Asteroid, Body, Point, Projectile, Ship, SolidBody } from '../entities.ts';
 
 const MINE_COLOR = '#ffb347';
 const MINE_RADIUS = 9;
@@ -40,7 +40,7 @@ export function layMine(world: World, s: Ship): void {
   const mine = s.cfg.gear?.mineLayer;
   if (!mine || s.gear!.mine > 0) return;
   const at = behind(world, s, MINE_RADIUS);
-  if (world.arena.touching({ ...at, r: MINE_RADIUS }, world.centralBody)) return; // (no room between the two)
+  if (!world.clearOfBodies(at, MINE_RADIUS)) return; // (no room between the two)
   s.gear!.mine = mine.every;
   const ab: ShotLaunch['ab'] = { damage: mine.damage, radius: MINE_RADIUS, lifetime: mine.lifetime, triggerRadius: mine.triggerRadius, color: MINE_COLOR, look: 'mine', gravity: false, mass: 0, shootable: true };
   spawnProjectile(world, s, { ...at, angle: turned(s.angle, HALF_TURN), speed: 0, ab, noFriendly: true });
@@ -68,13 +68,13 @@ export const canBank = (ab: Ability): boolean => ab.type === 'beam' || (ab.type 
 
 /**
  * Whether a shot banks off this body. What goes through rocks still does, as does breaking them with a bomb made for that:
- * only the central body turns those back. A knife on its circle isn't flying anywhere yet.
+ * only the central body and a singularity turn those back. A knife on its circle isn't flying anywhere yet.
  */
-export const banks = (p: Projectile, body: Body | CentralBody): boolean =>
-  !!p.banks && !(p.orbit && !p.launched) && (body.kind === 'centralBody' || !(p.pierces || p.piercesRocks || p.explode?.chain));
+export const banks = (p: Projectile, body: Body | SolidBody): boolean =>
+  !!p.banks && !(p.orbit && !p.launched) && (body.kind === 'centralBody' || body.kind === 'well' || !(p.pierces || p.piercesRocks || p.explode?.chain));
 
 /** The way from `at`, on the surface of `body`, to the enemy (or a decoy). Null if that is cloaked or behind the body. */
-export function bankCourse(world: World, owner: Ship, at: Point, body: Asteroid | CentralBody): Radians | null {
+export function bankCourse(world: World, owner: Ship, at: Point, body: Asteroid | SolidBody): Radians | null {
   const target = lureOf(world, owner, at);
   if (!target || isCloaked(target)) return null;
   const way = world.arena.bearing(at, target);
@@ -82,8 +82,8 @@ export function bankCourse(world: World, owner: Ship, at: Point, body: Asteroid 
 }
 
 /** A shot has bounced off a body: it turns on the enemy, if that is on this side of it, and has all its time again (but a knife only what is left of its strike). It can't hurt its own ship any more. */
-export function bankOff(world: World, p: Projectile, body: Body | CentralBody): void {
-  const way = bankCourse(world, p.owner, p, body as Asteroid | CentralBody);
+export function bankOff(world: World, p: Projectile, body: Body | SolidBody): void {
+  const way = bankCourse(world, p.owner, p, body as Asteroid | SolidBody);
   if (way !== null) setCourse(p, way, speedOf(p));
   if (!p.fuse && !p.orbit) p.age = 0;
   p.noFriendly = true;

@@ -51,7 +51,7 @@ export interface ProjectileAbility extends AbilityBase {
   burstOnRelease?: boolean;
   burst?: BurstConfig;
   tether?: TetherConfig;
-  well?: { strength: number; radius: Positive; duration: NonNegative; softening?: NonNegative };
+  well?: { strength: number; radius: Positive; duration: NonNegative; softening?: NonNegative; coreRadius?: NonNegative };
   explode?: { radius: Positive; damage: number; push?: number; hurtsOwner?: boolean; proximity?: NonNegative; chain?: { radiusPerSize: NonNegative } };
   fuse?: boolean;
   spawnAt?: 'enemy';
@@ -128,14 +128,14 @@ export const projectile = defineAbility<ProjectileAbility>({
     gravity: { doc: 'The central body\'s and wells\' gravity pulls the shot.', label: 'Falls in gravity' },
     pierces: { doc: 'Passes through everything it hits, hitting each thing once.', label: 'Pierces' },
     piercesRocks: { doc: 'Passes through asteroids, hitting each once.', label: 'Flies through asteroids' },
-    bounces: { doc: 'Ricochets off the central body and asteroids this many times.', label: 'Bounces' },
+    bounces: { doc: 'Ricochets off the central body, singularities and asteroids this many times.', label: 'Bounces' },
     sides: { doc: 'Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards.', card: (s) => [['Fires', sidesWords(s)]] },
     burst: {
       doc: 'Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }.',
       card: (b) => [['Bursts into', `${b.count} × ${b.damage} dmg`]],
     },
     well: {
-      doc: 'Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening }.',
+      doc: 'Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening, coreRadius }. In its middle is a black hole of coreRadius, which ships, shots, beams, rocks and drones hit as they do the central body (none if left out: everything flies through).',
       card: (w) => [['Gravity well', `${w.radius} wide for ${w.duration}s`]],
     },
     tether: {

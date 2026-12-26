@@ -125,7 +125,7 @@ function clearSpot(world: World, lost: Ship, ambush?: AmbushPlan): Point {
   let best = world.arena.pointAt(0, 0), room = -1;
   for (let i = 0; i < TRIES; i++) {
     const at = (ambush && flank(world, ambush, lost, rng)) ?? (lead && world.arena.pointFrom(lead, radians(rng() * FULL_TURN), FROM_SHIPS + rng() * BESIDE)) ?? world.arena.pointAt(rng(), rng());
-    if (world.arena.distance(at, world.centralBody) < world.centralBody.r + FROM_BODY) continue;
+    if (!world.clearOfBodies(at, FROM_BODY)) continue;
     const alone = nearestShip(world, at);
     if (alone > FROM_SHIPS && [...world.asteroids, ...structures(world)].every((a) => world.arena.distance(at, a) > a.r + FROM_ROCKS)) return at;
     if (alone > room) { room = alone; best = at; }

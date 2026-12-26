@@ -17,7 +17,7 @@ import { cos, hypot, sin } from '../trig.ts';
 import { proximityOf, volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
-import type { Blast, Body, CentralBody, ChainReaction, Projectile, Ship, Turns, Zone } from '../entities.ts';
+import type { Blast, Body, ChainReaction, Projectile, Ship, SolidBody, Turns, Zone } from '../entities.ts';
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
@@ -419,15 +419,15 @@ export function burstFlak(world: World, p: Projectile): void {
   flakHits(world, cloud);
 }
 
-/** A singularity: a short-lived pocket of gravity where the charge stopped. */
+/** A singularity: a short-lived pocket of gravity where the charge stopped, round a small black hole. (It is there once all shots have had their go, or it would pull only at those that come after.) */
 export function openWell(world: World, p: Projectile): void {
   const w = p.well!;
   p.alive = false;
-  world.add(world.wells, {
+  afterTurns(world, () => world.add(world.wells, {
     id: world.nextId++, kind: 'well', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
-    GM: w.strength, radius: w.radius, softening: w.softening ?? 40, t: w.duration, duration: w.duration,
+    r: w.coreRadius ?? 0, GM: w.strength, radius: w.radius, softening: w.softening ?? 40, t: w.duration, duration: w.duration,
     color: p.color, alive: true,
-  });
+  }));
   world.emit({ type: 'well', x: p.x, y: p.y, radius: w.radius, color: p.color });
 }
 
@@ -438,7 +438,7 @@ export function afflict(world: World, s: Ship, p: Projectile): void {
   applyStatus(world, s, p.status, p.color);
 }
 
-/** A shot that stops against the central body: bombs blow, storms open, flak bursts, the rest just stop. */
+/** A shot that stops against the central body or a singularity: bombs blow, storms open, flak bursts, the rest just stop. */
 export function stopShot(world: World, p: Projectile): void {
   if (p.explode || p.flak) { goOff(world, p); return; }
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
@@ -462,8 +462,8 @@ export function spendOnShot(world: World, p: Projectile, on: Projectile): void {
   else endShot(world, p);
 }
 
-/** Bounce a shot off a round body (central body or rock), mirror-like. */
-export function ricochet(world: World, p: Projectile, body: Body | CentralBody): void {
+/** Bounce a shot off a round body (central body, singularity or rock), mirror-like. */
+export function ricochet(world: World, p: Projectile, body: Body | SolidBody): void {
   const dx = world.arena.dx(body, p), dy = world.arena.dy(body, p);
   const d = hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
   const away = speedAlong(p, body, nx, ny); // negative while it is still heading in

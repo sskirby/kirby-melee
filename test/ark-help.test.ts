@@ -14,8 +14,9 @@ import { loadConfig } from '../src/config.ts';
 import { framed } from '../src/framing.ts';
 import { controlsFor } from '../src/key-layouts.ts';
 import { byId, calm, config, hold, run, weightless } from './arena.ts';
+import { openWell, spawnProjectile } from '../src/sim/projectiles.ts';
 import { openGame } from './bare-game.ts';
-import { readJson } from './helpers.ts';
+import { ability, readJson } from './helpers.ts';
 
 const { campaign, ships } = await loadConfig(readJson), { help } = campaign;
 const A = byId('iron_swarm'), B = byId('chrome_raider'), C = byId('talon_interceptor');
@@ -386,4 +387,17 @@ test('keys saved before the ark had one: E stays what it was, and the ark goes w
   const problems: unknown[] = [];
   await loadConfig(async (file) => { const json = await readJson(file); return file.endsWith('controls.json') ? { ...json as object, players } : json; }, (found) => { problems.push(...found); });
   assert.deepEqual(problems, []);
+});
+
+test('a repair crate doesn\'t appear on a singularity', () => {
+  const sent = (hole?: { x: number; y: number }) => {
+    const w = battle(), [s] = w.ships;
+    Object.assign(s, { x: 0, y: 700, crew: 1, vx: 0, vy: 0 });
+    if (hole) openWell(w, spawnProjectile(w, s, { ...hole, angle: s.angle, speed: 0, ab: ability(byId('singularity_frigate'), 'secondary', 'projectile') }));
+    assert.ok(sendHelp(w, 'crate', help));
+    const { x, y, r } = w.powerUps[0];
+    return { w, x, y, r };
+  };
+  const { x, y } = sent(), other = sent({ x, y });
+  assert.ok(other.w.clearOfBodies(other, other.r));
 });
