@@ -610,7 +610,7 @@ const firstShot = (set: (at: ReturnType<typeof launched>) => void) => {
   const at = launched(), { w, s } = at;
   s.recalled = true;
   w.drones.length = 1;
-  Object.assign(w.drones[0], { x: s.x + 150, y: s.y, fireCd: 0 });
+  Object.assign(w.drones[0], { x: s.x + 150, y: s.y, vx: 0, vy: 0, fireCd: 0 });
   set(at);
   const before = new Set(w.projectiles);
   updateDrone(w, w.drones[0]);
