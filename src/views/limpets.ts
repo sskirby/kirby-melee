@@ -8,7 +8,7 @@ import type { ShipModel } from '../models.ts';
 import type { ViewHost } from './view.ts';
 
 /** How far out from the middle it makes for, as a share of how far out it hit: hulls aren't round, and their tips are thin. */
-const INWARD = 0.75;
+const INWARD = 0.4;
 /** How near two may sit, as a share of their size: limpets that come from one side would sit in a heap. */
 const ELBOW_ROOM = 1.5;
 /** How far round where it sits it looks for the top of the hull, as a share of its size. */
