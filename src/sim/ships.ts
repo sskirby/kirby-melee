@@ -9,6 +9,7 @@ import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
 import { continueSalvo, endBursts, chargeBeam, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
 import { updateGear } from './gear.ts';
 import { fireBeam } from './beams.ts';
+import { flagshipMultiplier } from './flagship.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Ability, Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
@@ -205,11 +206,12 @@ export function flyOn(world: World, body: Moving, gravity: boolean, dt = world.d
   world.integrate(body, gravity, dt);
 }
 
-/** Buffs, a transformed mode and power-ups multiply a ship's thrust, top speed, turning and damage. */
+/** Buffs, a transformed mode, power-ups and the state of a flagship multiply a ship's thrust, top speed, turning and damage. */
 export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
   let m = s.buff?.ab[key] ?? 1;
   if (s.mode) m *= s.modeAb?.[key] ?? 1;
   if (s.boost) m *= s.boost.what[key] ?? 1;
+  if (s.flagship) m *= flagshipMultiplier(s, key);
   return m;
 }
 
@@ -229,7 +231,8 @@ export function updateDots(world: World, s: Ship): void {
 }
 
 /** Put a status effect ({ kind, duration }) on a ship that a hit got through to. */
-export function applyStatus(world: World, t: Target, st: StatusConfig | null | undefined, color: Color): void {
+export function applyStatus(world: World, at: Target, st: StatusConfig | null | undefined, color: Color): void {
+  const t = at.kind === 'part' ? at.owner : at; // (what hits a part of the flagship works on all of it)
   if (!st || t.kind !== 'ship' || !t.alive || isGuarded(t)) return;
   t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
   if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; endBursts(t); t.spool = null; }
