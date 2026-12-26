@@ -7,6 +7,7 @@ import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import { beamReach } from '../src/beam-shape.ts';
 import { attachTether } from '../src/sim/ships.ts';
+import { together } from '../src/sim/damage.ts';
 import { spawnProjectile } from '../src/sim/projectiles.ts';
 import { arcsOnTo, trackedTarget } from '../src/sim/beams.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
@@ -346,6 +347,47 @@ test('lightning arcs on from a missile that it shoots down', () => {
   w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
   assert.equal(torp.alive, false);
   assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'primary', 'beam').damage);
+});
+
+test('lightning arcs on from the ship or rock it ends on, not from a shot it burned up on the way, as arcsOnTo foresees', () => {
+  for (const bolt of [false, true]) {
+    const { w, s, t } = duel('psion_arbiter', 'talon_interceptor', { rules: weightless });
+    Object.assign(w.spawnAsteroid({ x: 340, y: 400, r: 20, vx: 0, vy: 0 }), { hp: 99 });
+    Object.assign(t, { x: 340, y: 480 });
+    if (bolt) spawnProjectile(w, t, { x: s.r + 20, y: 400, angle: radians(0), speed: 0, ab: ability(t.cfg, 'primary', 'projectile') });
+    const beam = ability(s.cfg, 'primary', 'beam');
+    assert.ok(arcsOnTo(w, s, beam, s.angle, beam.width, t));
+    w.fireBeam(s, beam, s.angle);
+    assert.equal(t.crew, t.cfg.crew - beam.damage, bolt ? 'past a bolt' : 'nothing in the way');
+  }
+});
+
+test('arcsOnTo passes over what the beams before it hit', () => {
+  const { w, s, t } = duel('psion_arbiter', 'talon_interceptor', { rules: weightless });
+  const ab = { ...ability(s.cfg, 'primary', 'beam'), chain: { jumps: 1, range: 100 } };
+  const [near] = [100, 300].map((x) => spawnProjectile(w, t, { x, y: 400, angle: radians(0), speed: 0, ab: ability(t.cfg, 'primary', 'projectile') }));
+  Object.assign(t, { x: 300, y: 480 });
+  assert.equal(arcsOnTo(w, s, ab, s.angle, ab.width, t), false, 'it arcs from the nearer bolt');
+  assert.equal(arcsOnTo(w, s, ab, s.angle, ab.width, t, new Set([near.id])), true, 'gone by then, so from the further one');
+  w.fireBeam(s, ab, s.angle, { hitSet: new Set([near.id]) });
+  assert.ok(t.crew < t.cfg.crew);
+});
+
+test('a drone that two beams hit in one step blows up once, and so does one that two arcs reach', () => {
+  for (const arc of [false, true]) {
+    const { w, s, t } = duel('psion_arbiter', 'bastion_carrier', { rules: weightless });
+    t.energy = 99;
+    w.useAbility(t, 'secondary');
+    const [drone] = w.drones;
+    w.drones = [drone];
+    Object.assign(t, { x: 900, y: 900 });
+    Object.assign(drone, { x: 200, y: arc ? 460 : 400 });
+    if (arc) Object.assign(w.spawnAsteroid({ x: 200, y: 400, r: 20, vx: 0, vy: 0 }), { hp: 99 });
+    w.drainEvents();
+    together(w, () => { for (let i = 0; i < 2; i++) w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle); });
+    assert.equal(drone.alive, false);
+    assert.equal(w.drainEvents().filter((e) => e.type === 'explosion' && e.what === 'drone').length, 1);
+  }
 });
 
 test('lightning arcs on to any shot, and destroys any drone it arcs to', () => {

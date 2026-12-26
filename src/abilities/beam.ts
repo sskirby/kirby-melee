@@ -43,7 +43,7 @@ export const beam = defineAbility<BeamAbility>({
     autoAim: { doc: 'Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces.', label: 'Aims itself' },
     everyShot: { doc: 'With autoAim: fires a beam at every enemy shot in range at once, all for one energyCost, and together they hurt a ship in the way only once. With no shots in range it fires one beam, at a drone or ship.', label: 'A beam for every shot' },
     status: STATUS_FIELD,
-    chain: { doc: 'Arcs on from the first thing it hits, whatever that is, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far).', card: (c) => [['Arcs on', `${c.jumps} times`]] },
+    chain: { doc: 'Arcs on from the first ship, rock or central body it hits, or without one from the first shot or drone it destroys, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far).', card: (c) => [['Arcs on', `${c.jumps} times`]] },
     duration: { doc: 'Seconds the beam stays on screen (it hits only once).' },
     width: { doc: 'How thick the beam is drawn. Most beams hit only along their centre line; a "tendril" look hits anything its whole writhing band touches, which is much wider.' },
     sweepTime: { doc: 'With sweepArc: seconds the sweep takes.' },

@@ -119,8 +119,9 @@ test('bank shot: a ship that dodges a laser that bounced is passed by the others
 });
 
 test('bank shot: lightning that aims itself and bounces goes on through a shot that it arced to', () => {
-  const { w, t, bolts } = novaAtBody({ x: 40, y: 300 }, [{ x: 160, y: 0 }, { x: 89, y: 150 }], { everyShot: false, chain: { jumps: 1, range: 300 } });
-  w.step(FIRE); // (its arc and its bounce land together, once both are worked out)
+  const { w, t, bolts } = novaAtBody({ x: 40, y: 300 }, [{ x: 160, y: 0 }, { x: 89, y: 150 }], { everyShot: false, chain: { jumps: 2, range: 300 } });
+  w.step(FIRE); // (its arcs and its bounce land together, once all are worked out)
+  assert.equal(w.drainEvents().filter((e) => e.type === 'beam').length, 4, 'the laser, an arc to each bolt and the bounce');
   assert.equal(bolts[1].alive, false);
   assert.equal(t.crew, t.cfg.crew - 1);
 });

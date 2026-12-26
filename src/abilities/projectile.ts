@@ -178,7 +178,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     alternateMuzzles: { doc: 'Fire from one muzzle at a time, in turn.' },
     spawnOffset: { doc: 'With spawnAt "enemy": how far outside the enemy\'s hull the shot appears.' },
     range: { doc: 'With spawnAt "enemy": how close the enemy must be.' },
-    shootable: { doc: 'Enemy shots can shoot it down, not only beams (which destroy every shot), and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever\'s it is.' },
+    shootable: { doc: 'Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever\'s it is. (Beams destroy every shot, with or without this.)' },
     stoppedByShots: { doc: 'Enemy shots can shoot it down, as with `shootable`, but solar flares and ion jets don\'t burn it up.' },
     destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
     triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },

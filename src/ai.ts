@@ -16,7 +16,7 @@ import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isLoose, isOwn } from './sim/common.ts';
-import { arcGap, arcsOnTo, behindBody, stopsOnBody, trackedTarget } from './sim/beams.ts';
+import { arcGap, arcsOnTo, behindBody, burnsUp, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { isAimedAt } from './sim/platforms.ts';
@@ -1078,7 +1078,7 @@ export class AIPilot {
     const canBeShot = ab.shootable || ab.stoppedByShots;
     const shots = w.projectiles.filter((p) => isLoose(p) && theirs(p) && (canBeShot || p.destroysProjectiles || (!ab.fuse && (p.shootable || p.stoppedByShots))));
     // A shot that steers comes for us, so it crosses the bomb's path.
-    if (shots.some(steers) || (canBeShot && this.visibleEnemies().some((e) => this.gunsBear(e, e === enemy ? undefined : arena.distance(s, e) - ab.explode!.radius)))) return true;
+    if (shots.some(steers) || this.visibleEnemies().some((e) => this.gunsBear(e, e === enemy ? undefined : arena.distance(s, e) - ab.explode!.radius, !canBeShot))) return true;
 
     const bomb = this.thrownNow(ab);
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
@@ -1109,11 +1109,12 @@ export class AIPilot {
     return arena.distance(bomb, us) < ab.explode.radius + s.r + OWN_BLAST_ROOM;
   }
 
-  /** Can the enemy hit something coming from us without turning far? It can turn its guns that far (or its nose) in the time a bomb takes to get clear of us. With `distance`, only what reaches that far counts. */
-  gunsBear(enemy: Ship, distance?: number): boolean {
+  /** Can the enemy hit something coming from us without turning far? It can turn its guns that far (or its nose) in the time a bomb takes to get clear of us. With `distance`, only what reaches that far counts, and with `beamsOnly`, only beams, which destroy any shot. */
+  gunsBear(enemy: Ship, distance?: number, beamsOnly = false): boolean {
     const offNose = normAngle(this.world.arena.bearing(enemy, this.ship) - enemy.angle);
     const bears = (side: Degrees) => within(normAngle(offNose - toRadians(side)), GUNS_AWAY);
     return ([enemy.cfg.primary, enemy.cfg.secondary]).some((ab) => {
+      if (beamsOnly && !isBeam(ab) && !burns(ab)) return false;
       if (distance !== undefined && (ab?.type === 'area' ? ab.radius : abilityRange(ab) || -Infinity) < distance) return false;
       if (ab?.type === 'beam' && ab.autoAim) return true;
       if (ab?.type === 'area' && ab.subvert) return true; // it turns the bomb round
@@ -1258,7 +1259,8 @@ export class AIPilot {
   lightningFinds(enemy: Ship, beam: BeamAbility): boolean {
     const w = this.world;
     if (beam.autoAim && !beam.sweepArc && beam.chargeTime <= 0) {
-      return w.autoTargets(enemy, beam).some((target) => arcsOnTo(w, enemy, beam, w.arena.bearing(enemy, target), beam.width, this.ship));
+      const targets = w.autoTargets(enemy, beam);
+      return targets.some((target, i) => arcsOnTo(w, enemy, beam, w.arena.bearing(enemy, target), beam.width, this.ship, new Set(targets.slice(0, i).map((t) => t.id)))); // (it passes the shots that those before it hit)
     }
     return arcsOnTo(w, enemy, beam, enemy.angle, beam.width, this.ship);
   }
@@ -1276,7 +1278,7 @@ export class AIPilot {
     const hull = angularRadius(touch, Math.sqrt(Math.max(0, distance * distance - touch * touch))); // to the line that just touches us
     const instant = isBeam(beam) && beam.chargeTime <= 0 ? beam : null;
     if (instant?.autoAim && !instant.sweepArc) {
-      return this.world.autoTargets(enemy, instant).some((target) => target === s || (arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull)));
+      return this.world.autoTargets(enemy, instant).some((target) => target === s || ((burnsUp(target) || arena.distance(enemy, target) > distance) && within(normAngle(arena.bearing(enemy, target) - toUs), hull)));
     }
     const tracked = beam.type === 'channel' ? trackedTarget(this.world, enemy, beam) : null;
     if (tracked) return tracked.target === s || within(normAngle(toUs - enemy.angle - tracked.aim), hull);
