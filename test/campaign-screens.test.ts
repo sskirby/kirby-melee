@@ -628,7 +628,7 @@ test('a graft says whose special it is, what it takes the place of, and why a bl
   c.state.improved = { talon_interceptor: ['signature:talon_interceptor'], starwing_brawler: ['graft:chrome_raider'] };
   c.state.offers = [['graft:nova_ascendant', 'engine']];
   p.game.showImprovements('graft:nova_ascendant');
-  assert.match(p.text('campaign'), /Graft: Nova Bomb from the Nova Ascendant.*the room of 2/);
+  assert.match(p.text('campaign'), /Graft: Nova Bomb from the Nova Ascendant.*A bomb that goes off near an enemy.*the room of 2/);
   assert.match(p.html('id="improve-graft:nova_ascendant"'), /data-tip-ship="nova_ascendant"/, 'the card says what it does');
   assert.match(p.text('announcer'), /Nova Bomb, a graft from the Nova Ascendant/);
   const list = p.text('improve-ships');
@@ -641,6 +641,8 @@ test('a graft says whose special it is, what it takes the place of, and why a bl
   assert.match(p.text('improve-ships'), /Talon Interceptor.*Its Rock drill needs its own special/);
   p.game.improve('iron_swarm');
   assert.match(p.text('fleet'), /Jump Drive/);
+  assert.match(p.html('id="fleet"'), /title="Jump Drive, a graft from the Chrome Raider: In place of its own special"/);
+  assert.match(c.builtOf('iron_swarm').description!, /special of the Chrome Raider/);
 });
 
 test('what a station gives, once the ark has been there', async () => {

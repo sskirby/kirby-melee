@@ -7,7 +7,7 @@
 //
 // Pure TypeScript with no DOM, so the tests and tools run it in Node.
 
-import { graftId, improved, improvementsOf, perksOf, signatureId, takes, type Improvement } from './improvements.ts';
+import { improved, improvementsOf, isGraft, perksOf, signatureId, takes, type Improvement } from './improvements.ts';
 import { suits, upgraded, withUpgrade } from './gauntlet.ts';
 import { hexDistance, hexesOf, hexToward, wayTo, sameHex, type Hex } from './hex.ts';
 import { placesInTeam, starters } from './sides.ts';
@@ -787,9 +787,9 @@ export class Campaign {
     state.blueprints.push(...learnt);
     for (const id of state.blueprints) delete scans[id];
     this.hear();
-    // (A signature that its ship can't take now never can, nor a graft that no blueprint can. One that a tweak has taken away stays, as the player may undo that.)
+    // (A signature that its ship can't take now never can. One that a tweak has taken away stays, as the player may undo that.)
     const may = (id: string) => { const one = this.improvement(id); return !!one && this.anyTakes(one); };
-    if (state.offers) state.offers = state.offers.map((ids) => ids.filter((id) => { const one = this.improvement(id); return may(id) || !(one?.signature || one?.graft); })).filter((ids) => ids.some(may));
+    if (state.offers) state.offers = state.offers.map((ids) => ids.filter((id) => may(id) || !this.improvement(id)?.signature)).filter((ids) => ids.some(may));
     return learnt;
   }
 
@@ -1176,9 +1176,9 @@ export class Campaign {
   /** Has any blueprint room for another improvement? */
   get hasRoomToImprove(): boolean { return this.improvements.some((one) => this.anyTakes(one)); }
   private anyTakes(one: Improvement): boolean { return (!one.graft || this.state.blueprints.includes(one.graft.from.id)) && this.state.blueprints.some((id) => this.takes(id, one)); }
-  private takes(id: string, one: Improvement): boolean { return takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room - this.keptRoom(id)); }
+  private takes(id: string, one: Improvement): boolean { return !(one.graft && this.state.improved?.[id]?.some(isGraft)) && takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room - this.keptRoom(id)); }
   /** The room of a blueprint that is kept for what a tweak has taken away for now. */
-  private keptRoom(id: string): number { return (this.state.improved?.[id]?.length ?? 0) - this.improvementsOf(id).length; }
+  private keptRoom(id: string): number { return (this.state.improved?.[id] ?? []).reduce((sum, has) => sum + (this.improvement(has) ? 0 : isGraft(has) ? this.rules.blueprints.grafts.room : 1), 0); }
   /** How much room a blueprint has left for improvements. */
   roomLeft(id: string): number { return this.rules.blueprints.room - this.keptRoom(id) - this.improvementsOf(id).reduce((sum, one) => sum + one.room, 0); }
 
@@ -1551,7 +1551,7 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
   const shipIds = (ids: string[]) => ids.every((id) => ships.some((ship) => ship.id === id));
   const partIds = (ids: string[]) => ids.every((id) => rules.refits.some((r) => r.id === id));
   const kind = (p: Place) => rules.places.find((k) => k.id === p.kind);
-  const here = s.places.find((p) => sameHex(p, s.ark)), offered = [...improvementsOf(rules, upgrades, ships).map((i) => i.id), ...ships.flatMap(({ id }) => [signatureId(id), graftId(id)]) /* (a tweak may have left a ship without its own, or without a special: the game does without) */], known = (ids: string[]) => ids.every((id) => offered.includes(id));
+  const here = s.places.find((p) => sameHex(p, s.ark)), offered = [...improvementsOf(rules, upgrades, ships).map((i) => i.id), ...ships.map((ship) => signatureId(ship.id)) /* (a tweak may have left a ship without its own: the game does without) */], known = (ids: string[]) => ids.every((id) => offered.includes(id) || isGraft(id) /* (nor need the ship that it is from be there any more) */);
   const perks = perksOf(rules, upgrades).map((p) => p.id);
   const aceFits = (f: FleetShip) => (f.wins === undefined || count(f.wins)) && (f.name === undefined || typeof f.name === 'string') && (f.perk === undefined || perks.includes(f.perk)) && (f.perks === undefined || (f.perks.length > 0 && f.perks.every((id) => perks.includes(id))));
   const { quests = [] } = s, fleet = s.fleet.length > 0;

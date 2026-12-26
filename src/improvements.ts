@@ -21,6 +21,8 @@ const GRAFT_ICON = 'M3 9h6V6h2v3h2V6h2v3h6v6h-6v3h-2v-3h-2v3H9v-3H3z';
 
 /** The id of the graft that puts this ship's special on another. */
 export const graftId = (from: string): string => `graft:${from}`;
+/** Is that the id of a graft, if only one from a ship that is not there now? */
+export const isGraft = (id: string): boolean => id.startsWith('graft:');
 
 /** All that the campaign can offer. */
 export function improvementsOf({ blueprints, improvements, signatures }: CampaignConfig, upgrades: readonly GauntletUpgrade[], ships: readonly ShipConfig[]): Improvement[] {
@@ -30,7 +32,7 @@ export function improvementsOf({ blueprints, improvements, signatures }: Campaig
     ...improvements.filter(({ id }, i) => !found.some((u) => u.id === id) && improvements.findIndex((one) => one.id === id) === i).map((own) => ({ ...own, limit: 1 })),
     // (No other id has a colon.)
     ...signatures.map((signature) => ({ id: signatureId(signature.ship), name: signature.name, icon: SIGNATURE_ICON, description: signature.description, limit: 1, room: 1, signature })),
-    ...ships.flatMap((from) => (from.secondary ? [{ id: graftId(from.id), name: from.secondary.name || `Special of the ${from.name}`, icon: GRAFT_ICON, description: `Takes the place of a ship's own special${blueprints.grafts.room > 1 ? `, and the room of ${blueprints.grafts.room} improvements` : ''}`, limit: 1, room: blueprints.grafts.room, graft: { from, special: from.secondary } }] : [])),
+    ...ships.flatMap((from) => (from.secondary ? [{ id: graftId(from.id), name: specialOf(from), icon: GRAFT_ICON, description: `${blueprints.grafts.does[from.id] ? `${blueprints.grafts.does[from.id]}. ` : ''}Takes the place of a ship's own special${blueprints.grafts.room > 1 ? `, and the room of ${blueprints.grafts.room} improvements` : ''}`, limit: 1, room: blueprints.grafts.room, graft: { from, special: from.secondary } }] : [])),
   ];
 }
 
@@ -41,16 +43,23 @@ export const perksOf = ({ aces }: CampaignConfig, upgrades: readonly GauntletUpg
 export function takes(ship: ShipConfig, has: readonly Improvement[], one: Improvement, most: number): boolean {
   if (has.reduce((sum, i) => sum + i.room, one.room) > most || has.filter((i) => i.id === one.id).length >= one.limit) return false;
   const graft = has.find((i) => i.graft);
-  if (one.graft) return !graft && canGraft(ship, one.graft) && !has.some((i) => i.signature?.change.secondary);
+  if (one.graft) return !graft && canGraft(ship, has, one) && !has.some((i) => i.signature?.change.secondary);
   if (one.signature) return one.signature.ship === ship.id && !(graft && one.signature.change.secondary);
   return !!one.build || suits(graft ? grafted(ship, graft.graft!) : ship, one);
 }
 
-/** Is there any use in that special for this ship: is it another's, and is its battery big enough for it? */
-export const canGraft = (ship: ShipConfig, { from, special }: NonNullable<Improvement['graft']>): boolean =>
-  !!ship.secondary && from.id !== ship.id && (special.energyCost ?? 0) <= ship.energy.max;
+/** Is there any use in that special for a ship that has these improvements: is it another's, and does its battery hold the energy for it? */
+export function canGraft(ship: ShipConfig, has: readonly Improvement[], one: Improvement): boolean {
+  if (!ship.secondary || one.graft?.from.id === ship.id) return false;
+  const { secondary, energy } = improved(ship, [...has, one]);
+  return (secondary!.energyCost ?? 0) <= energy.max;
+}
 
-const grafted = <S extends ShipConfig>(ship: S, { special }: NonNullable<Improvement['graft']>): S => ({ ...ship, secondary: special });
+/** What a ship's special is called. */
+export const specialOf = (ship: ShipConfig): string => ship.secondary?.name || `Special of the ${ship.name}`;
+
+const grafted = <S extends ShipConfig>(ship: S, { from, special }: NonNullable<Improvement['graft']>): S =>
+  ({ ...ship, secondary: special, description: `Flies with the special of the ${from.name}, in place of its own.` });
 
 /** The ship with these changes to its abilities. */
 export const withChange = (ship: ShipConfig, change: CampaignSignature['change']): FittedShip => deepMerge<FittedShip>(ship, change);

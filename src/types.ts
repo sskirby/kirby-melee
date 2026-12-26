@@ -1138,6 +1138,7 @@ export interface CampaignConfig {
       chance: number;
       /** @asType integer @minimum 1 */
       room: number;
+      does: Record<string, string>;
     };
     /** @uniqueItems true */
     upgrades: string[];

@@ -242,11 +242,21 @@
       "room": {
        "type": "integer",
        "minimum": 1
+      },
+      "does": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string"
+       },
+       "patternProperties": {
+        "^_": {}
+       }
       }
      },
      "required": [
       "chance",
-      "room"
+      "room",
+      "does"
      ],
      "additionalProperties": false,
      "patternProperties": {
