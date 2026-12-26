@@ -9,16 +9,26 @@ import { hexDistance } from './hex.ts';
 import { both, nothing } from './quests.ts';
 import { makeRng, shuffled } from './util.ts';
 import type { Campaign, FleetShip, Outcome, Place } from './campaign.ts';
-import type { FittedShip } from './types.ts';
+import type { CampaignPlace, FittedShip } from './types.ts';
 
 /** Sets the draw of their perk apart from the campaign's other draws. */
 const PERK_SEED = 0x71a1;
 
-/** What came of meeting them: `gave` is the ship (id) that they have now, and `marked` how many places they put on the map. */
-export interface RivalNews { name: string; how: 'joined' | 'won' | 'lost' | 'neither' | 'told'; gave?: string; marked?: number }
+/** What came of meeting them: `gave` is the ship (id) that they have now. */
+export interface RivalNews { name: string; how: 'joined' | 'won' | 'lost' | 'neither'; gave?: string }
+
+/**
+ * The option of this kind of place that is the duel with a captain: the first that has `joins` with `duel` and one ship, who is
+ * sure to be there, waits for the ark and is met in no other option. -1 if there is none, and then `joins` does nothing.
+ */
+export const captainsOption = ({ options, moves }: Pick<CampaignPlace, 'options' | 'moves'>): number => (moves ? -1 : options.findIndex(({ guards: g }, i) =>
+  g?.joins && g.duel && g.ships.every((n) => n === 1) && (g.chance ?? 1) >= 1 && !g.holdOut && !g.convoy && !g.same && !options[i + 1]?.guards?.same));
 
 /** The option of a place that is a duel with the captain who waits there. -1 if nobody does. */
-const duelOf = (c: Campaign, place: Place): number => c.kindOf(place).options.findIndex((o, i) => o.guards?.joins && c.isDuel(place, i));
+export function duelOf(c: Campaign, place: Place): number {
+  const at = captainsOption(c.kindOf(place));
+  return at >= 0 && c.isDuel(place, at) ? at : -1;
+}
 
 /** The captain who waits at a place, with their ship as it would be in the ark's fleet. */
 export function captainOf(c: Campaign, place: Place): FleetShip | null {

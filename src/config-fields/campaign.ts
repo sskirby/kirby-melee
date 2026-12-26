@@ -279,7 +279,7 @@ export const CAMPAIGN_DOCS: FileDocs = {
     'places[].options[].guards.multiply': 'What their stats are multiplied by. As they are, if left out.',
     'places[].options[].guards.multiply.*': 'Multiplies this stat of theirs.',
     'places[].options[].guards.duel': 'The first ship of your fleet fights alone, without help from the ark, if there is one of them. If more have come there since, such as raiders, the whole fleet does.',
-    'places[].options[].guards.joins': 'They are no enemies, but one captain with a ship of their own, an ace by the name of the place. Whoever loses the duel joins the winner. Only with `duel` and one ship.',
+    'places[].options[].guards.joins': 'They are no enemies, but one captain with a ship of their own, an ace by the name of the place. Whoever loses the duel joins the winner. Only with `duel` and one ship that is sure to be there, at a place that doesn\'t move, and without `same`, `holdOut` or `convoy`.',
     'places[].options[].guards.same': 'They are the very ships that guard the option before this one: beating them for one is beating them for both. Their number, `score`, `from` and `chance` are that option\'s.',
     'places[].options[].guards.skill': 'How well computers fly them: "easy", "normal" or "hard".',
     'places[].options[].guards.hazards': 'How many hazards and rocks the battle has: "low", "normal" or "high".',

@@ -2,13 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame } from './bare-game.ts';
-import { Campaign, parseCampaign } from '../src/campaign.ts';
+import { Campaign, type Outcome, parseCampaign } from '../src/campaign.ts';
 import { actionsAt, factOf, hasWorkLeft, hexInfo, outcomeText } from '../src/campaign-words.ts';
 import { loadConfig } from '../src/config.ts';
 import { hexDistance } from '../src/hex.ts';
 import { captainOf, placesToTell, shipTrade, tradeShip } from '../src/rival.ts';
 import { tweakedReadJson } from '../src/tweaks.ts';
 import { readJson } from './helpers.ts';
+import type { CampaignPlace } from '../src/types.ts';
 
 const { ships, campaign: shipped, gauntlet: { upgrades } } = await loadConfig(readJson);
 const TALK = 0, DUEL = 2;
@@ -33,7 +34,9 @@ const text = (c: Campaign, came: Parameters<typeof outcomeText>[0]) => outcomeTe
 
 test('a captain is an ace with a ship of their own, the same however often one looks', () => {
   const c = met(), captain = captainOf(c, rival(c))!;
-  assert.deepEqual([captain.name, captain.id], [rival(c).name, rival(c).guards[DUEL][0]]);
+  assert.deepEqual([captain.name, captain.id, captain.wins], [rival(c).name, rival(c).guards[DUEL][0], c.winsForAce]);
+  assert.ok(captain.wins);
+  assert.ok(!hexInfo(c, c.state.ark, shipById).facts.some(([what]) => what === 'Its crew'), 'the duel says how much crew they have');
   assert.ok(c.perkOf(captain));
   assert.deepEqual(captainOf(c, rival(c)), captain);
   assert.deepEqual(captainOf(parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades)!, rival(c)), captain);
@@ -116,6 +119,8 @@ test('a captain who loses the duel joins the fleet', () => {
 test('a captain who wins keeps the ship and flies on, and the ark falls back', () => {
   const { c, came, name, first, there } = duel(0, 5);
   assert.deepEqual([c.state.fleet.includes(first), c.state.fleet.length, rival(c), there], [false, 2, undefined, false]);
+  assert.deepEqual(c.state.wrecked, [], 'it is theirs, so nobody else can have found it');
+  assert.deepEqual(duel(0, 0).c.state.wrecked, [first.id]);
   assert.match(text(c, came), new RegExp(`^${name} won, and flew on with what is left of your ship\\..*You lost the `));
 });
 
@@ -136,13 +141,88 @@ test('from afar one sees the ship, and not that anything can be done there', () 
 
 test('what makes no sense for a captain is pointed out', async () => {
   const kind = structuredClone(shipped.places.find((p) => p.id === 'rival')!), said: string[] = [];
-  const over = async (options: unknown[]) => { said.length = 0; await loadConfig(tweakedReadJson(readJson, { 'config/campaign.json': { places: [...shipped.places.filter((p) => p.id !== 'rival'), { ...kind, options }] } } as never), (ps) => said.push(...ps.map((p) => `${p.where.replace(/.*options/, '')} ${p.message}`))); return said.join('\n'); };
+  const over = async (options: unknown[], more = {}) => { said.length = 0; await loadConfig(tweakedReadJson(readJson, { 'config/campaign.json': { places: [...shipped.places.filter((p) => p.id !== 'rival'), { ...kind, options, ...more }] } } as never), (ps) => said.push(...ps.map((p) => `${p.where.replace(/.*options/, '')} ${p.message}`))); return said.join('\n'); };
   const [talk, trade, fight] = kind.options;
   assert.equal(await over([talk, trade, fight]), '');
   assert.match(await over([talk, trade]), /\[1\]\.trades does nothing without a captain/);
-  assert.match(await over([{ ...fight, guards: { ...fight.guards!, duel: false } }]), /\[0\]\.guards\.joins does nothing without `duel`/);
+  assert.match(await over([{ ...fight, guards: { ...fight.guards!, duel: false } }]), /\[0\]\.guards\.joins needs a place without `moves`, `duel`/);
+  for (const odd of [{ chance: 0.5 }, { ships: [0, 1] }, { ships: [1, 2] }, { holdOut: { seconds: 30, first: 5, every: 5 } }, { convoy: { transports: 2 } }]) assert.match(await over([{ ...fight, guards: { ...fight.guards!, ...odd } }]), /\[0\]\.guards\.joins needs/, JSON.stringify(odd));
+  assert.match(await over([talk, trade, fight], { moves: 1 }), /\[2\]\.guards\.joins needs/);
+  assert.match(await over([fight, { name: 'Rob', gives: { metal: 9 }, guards: { ...fight.guards!, joins: false, same: true } }]), /\[0\]\.guards\.joins needs/);
   assert.match(await over([fight, fight]), /\[1\]\.guards\.joins does nothing, as the place has a captain already/);
   assert.match(await over([{ ...trade, uncovers: 2 }, fight]), /\[0\]\.trades leaves no room/);
+  assert.match(await over([{ ...trade, quest: true }, fight]), /\[0\]\.trades leaves no room/);
+  assert.match(await over([{ ...fight, gives: { metal: 9 } }]), /\[0\]\.guards\.joins leaves no room/);
+  assert.match(await over([{ ...trade, guards: { ...fight.guards!, joins: false } }, fight]), /\[0\]\.trades does nothing with guards/);
+  assert.match(await over([{ ...talk, quest: true }]), /\[0\]\.tells does nothing beside a quest/);
+  const { market } = shipped.places.find((p) => p.id === 'market')!.options.find((o) => o.market)!;
+  assert.equal(await over([{ name: 'Market', market, tells: 3, trades: true }]).then((s) => s.match(/does nothing beside a market/g)?.length), 2);
+});
+
+/** The same as `met`, with the place changed first. */
+function metWith(change: (kind: CampaignPlace) => void): Campaign {
+  const c = met();
+  change(c.kindOf(rival(c)));
+  return c;
+}
+
+test('where the duel is not one with a captain, it is a battle like any other', () => {
+  const odd = metWith((k) => { k.options[DUEL].guards!.holdOut = { seconds: 30, first: 5, every: 5 }; });
+  assert.deepEqual([captainOf(odd, rival(odd)), odd.act(DUEL), odd.foeName], [null, 'battle', true]);
+  assert.equal(odd.settle([[9], [5]], 1, true).rival, undefined);
+  const two = met();
+  rival(two).guards[DUEL].push('kharr_raptor');
+  assert.equal(captainOf(two, rival(two)), null, 'two of them are no captain');
+});
+
+test('another option with `joins` is fought against its own guards', () => {
+  const c = metWith((k) => { k.options.push({ ...structuredClone(k.options[DUEL]), name: 'Raid' }); }), three = ['torch_corvette', 'torch_corvette', 'torch_corvette'];
+  rival(c).guards.push(three);
+  assert.equal(c.act(3), 'battle');
+  assert.deepEqual([c.battle!.teamFleets[1].map((s) => s.id), c.foeName], [three, true]);
+});
+
+test('an option that tells of places can bring more, and says so', () => {
+  const c = metWith((k) => { Object.assign(k.options[TALK], { gives: { metal: 20 } }); }), fact = () => hexInfo(c, c.state.ark, shipById).facts.find(([what]) => what === 'Talk')![1];
+  assert.equal(fact(), '20 metal and 3 places marked on your map');
+  for (const p of c.state.places) c.uncover(p);
+  assert.equal(fact(), '20 metal');
+  assert.equal(actionsAt(c, c.state.ark)[0].id, 'option-0');
+});
+
+test('of a convoy that got away nobody tells anything', () => {
+  const c = metWith((k) => { Object.assign(k.options[TALK], { guards: { ships: [1, 1], score: [10, 20], skill: 'normal', hazards: 'low', convoy: { transports: 3 } } }); });
+  rival(c).guards[TALK] = ['torch_corvette'];
+  c.act(TALK);
+  const seen = c.state.seen.length, came = c.settle([[9, 9, 9], [5]], 3, true, 0);
+  assert.deepEqual([came.told, c.state.seen.length], [undefined, seen]);
+});
+
+test('whichever of the three it is, the alarm rises if they raise it, and the Dominion knows where', () => {
+  for (const what of ['talk', 'trade', 'duel']) {
+    const c = metWith((k) => { k.alarm = 3; }), { alarm, ark } = c.state;
+    if (what === 'talk') c.act(TALK);
+    else if (what === 'trade') tradeShip(c, c.state.fleet[0]);
+    else { c.act(DUEL); c.settle([[4], [0]], 1); }
+    assert.deepEqual([c.state.alarm, c.state.trail], [alarm + 3, ark], what);
+  }
+});
+
+test('the captain does not tell of those who move about', () => {
+  const c = met(), [near] = placesToTell(c, 1);
+  c.kindOf(near).moves = 1; // (every mine then does)
+  assert.deepEqual(placesToTell(c, 3), []);
+});
+
+test('the perk goes with where they are, too', () => {
+  const c = met(), at = rival(c), perks = c.freeHexes.map(({ row, col }) => captainOf(c, { ...at, row, col })!.perk);
+  assert.ok(new Set(perks).size > 1);
+});
+
+test('one place that is left to tell of is one place', () => {
+  const c = met(), [, ...rest] = placesToTell(c, 99);
+  for (const p of rest) c.uncover(p);
+  assert.match(text(c, c.act(TALK) as Outcome), /marked a place on your map/);
 });
 
 /** The real game with the ark at a captain: any place will do, as not every map has one. */

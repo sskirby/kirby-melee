@@ -158,6 +158,7 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   // Letting go of it once it has done its work is no click, if by then a click would be enough.
   for (const [press, letGo] of [[() => page.mouse.down(), () => page.mouse.up()], [() => page.keyboard.down('Space'), () => page.keyboard.up('Space')]]) {
     const was = await turn();
+    await end2.hover(); // (it moves with what is said above it)
     await end2.focus();
     await press();
     await tick(page, 70);
@@ -318,9 +319,20 @@ test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }
   await page.waitForTimeout(450);
   expect(await fleet()).toEqual(['iron_swarm', 'chrome_raider', 'starwing_brawler']);
   await page.locator('#map-trade-off').click();
+  await page.waitForTimeout(450);
   await page.locator('#map-trade-ships').click();
   await page.waitForTimeout(450);
-  await page.locator('#trade-ship-0').click();
+  // Nor does it send crew to the fleet, which comes up where the list was.
+  const crew = await page.evaluate(async () => {
+    const c = window.kirbyMelee.campaign!;
+    for (const f of c.state.fleet) f.crew = 1;
+    document.getElementById('trade-ship-0')!.click();
+    while (!document.getElementById('map-crew-all')) await new Promise(requestAnimationFrame);
+    const before = c.state.crew;
+    document.getElementById('map-crew-all')!.click();
+    return [before, c.state.crew];
+  });
+  expect(crew[1]).toBe(crew[0]);
   expect(await fleet()).toEqual(['Magpie', 'chrome_raider', 'starwing_brawler']);
   await expect(page.locator('#map-news')).toContainText('Magpie flies for you now');
 });

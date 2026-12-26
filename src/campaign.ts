@@ -18,7 +18,7 @@ import type { HoldOut } from './sim/hold-out.ts';
 import { clamp, makeRng, shuffled, type Rng } from './util.ts';
 import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsHere, questsOf, type QuestState, sendChasers, stepOf, stillCalled, takeOn } from './quests.ts';
 import { openStalls, stallsFit, type Stalls } from './market.ts';
-import { captainsShip, placesToTell, type RivalNews, settleDuel } from './rival.ts';
+import { captainsShip, duelOf, placesToTell, type RivalNews, settleDuel } from './rival.ts';
 import type { Minefield } from './sim/mines.ts';
 import type { PlatformGuard } from './sim/platforms.ts';
 import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Terrain } from './terrain.ts';
@@ -202,6 +202,8 @@ export interface Outcome {
   swapped?: string;
   /** What came of meeting a rival captain. */
   rival?: RivalNews;
+  /** Who told of places nobody had seen, and of how many. `gone`: they are there no more. */
+  told?: { name: string; marked: number; gone: boolean };
   /** It had to stop short of something unexplored: its name. */
   blocked?: string;
   /** Ships of the Dominion are where it went, and there is more to tell than that: a battle is on. With their name, if they aren't the Dominion's. */
@@ -667,14 +669,14 @@ export class Campaign {
 
   /** What an option brings, once nobody is in the way. `beaten`: the ships that were. `stopped`: how many transports were, if it is a convoy, each of which brings that. */
   private gain(place: Place, option: number, beaten: string[], stopped?: number): Outcome {
-    const { state } = this, kind = this.kindOf(place), { gives = {}, holds, guards, uncovers = 0, slows, tells = 0 } = kind.options[option], told = placesToTell(this, tells), { transports, all = {} } = guards?.convoy ?? {};
+    const { state } = this, kind = this.kindOf(place), { gives = {}, holds, guards, uncovers = 0, slows, tells = 0 } = kind.options[option], { transports, all = {} } = guards?.convoy ?? {};
     const each = Object.fromEntries(Object.entries(gives).map(([what, n]) => [what, n * (transports ? stopped ?? transports : 1)])) as ConvoyGift;
     const got = transports && (stopped ?? transports) >= transports ? sum(each, all) : each;
-    const nothingStopped = !!transports && stopped === 0, around = nothingStopped ? 0 : uncovers, slow = nothingStopped ? undefined : slows;
+    const nothingStopped = !!transports && stopped === 0, around = nothingStopped ? 0 : uncovers, slow = nothingStopped ? undefined : slows, told = nothingStopped ? [] : placesToTell(this, tells);
     if (around) for (const h of this.hexes) if (hexDistance(h, place) <= around) this.explore(h);
     for (const p of told) this.explore(p);
     if (slow) state.slowed = { moves: slow.moves, until: state.turn + slow.turns };
-    const came = { ...this.give({ ...got, alarm: kind.alarm }, beaten), ...(around ? { uncovered: true } : {}), ...(told.length ? { rival: { name: place.name, how: 'told' as const, marked: told.length } } : {}), ...(slow && slow.moves < this.ark.moves ? { slowed: { ...slow } } : {}), ...(transports ? { convoy: { stopped: stopped ?? transports, of: transports } } : {}) };
+    const came = { ...this.give({ ...got, alarm: kind.alarm }, beaten), ...(around ? { uncovered: true } : {}), ...(told.length ? { told: { name: place.name, marked: told.length, gone: !holds } } : {}), ...(slow && slow.moves < this.ark.moves ? { slowed: { ...slow } } : {}), ...(transports ? { convoy: { stopped: stopped ?? transports, of: transports } } : {}) };
     if (kind.alarm) state.trail = state.ark;
     if (holds && !nothingStopped) place.held = true; else this.remove(place);
     return came;
@@ -695,8 +697,10 @@ export class Campaign {
 
   /** Whoever was at a place flies on, and the alarm rises by what it does there. */
   leave(place: Place): Outcome {
+    const { alarm } = this.kindOf(place);
     this.remove(place);
-    return { ...nothing(), ...this.alert(this.kindOf(place).alarm) };
+    if (alarm) this.state.trail = this.state.ark;
+    return { ...nothing(), ...this.alert(alarm) };
   }
 
   /** Those who were after the ark for a quest are gone. */
@@ -786,7 +790,7 @@ export class Campaign {
   isDuel(place: Place, option: number): boolean { return !!this.kindOf(place).options[option].guards?.duel && place.guards[option].length === 1; }
 
   /** The ship of the rival captain whom a battle is with, if it is with one. */
-  private captainFought({ place, option }: { place: Place; option: number }): FittedShip | null { return this.kindOf(place).options[option].guards?.joins ? captainsShip(this, place) : null; }
+  private captainFought({ place, option }: { place: Place; option: number }): FittedShip | null { return duelOf(this, place) === option ? captainsShip(this, place) : null; }
 
   /** The ships that have caught the ark and have to be fought now. */
   get caughtBy(): Place | null {
@@ -872,6 +876,7 @@ export class Campaign {
     const { place, option } = at!, guards = place.guards[option];
     if (this.captainFought(at!)) {
       const came = settleDuel(this, place, ours[0], theirs[0]);
+      if (came.rival!.how === 'lost') state.wrecked!.pop(); // (their ship now: nobody else finds the wreck)
       return both(none(), both(came, came.rival!.how === 'lost' || !state.fleet.length ? this.fallBack() : null))!;
     }
     place.guards[option] = held || (convoy && stopped) ? [] : left(guards, theirs); // (a convoy that lost transports is off, with its escort)

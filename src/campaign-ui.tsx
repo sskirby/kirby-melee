@@ -88,14 +88,16 @@ export function campaignNews(g: Game): string {
 const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id), g.config.campaign.quests.list) : '');
 
 export function CampaignScreen({ g }: GameProps) {
-  const c = g.campaign;
+  const c = g.campaign, trading = g.list === 'rival', last = useRef({ trading, at: -Infinity });
+  // (The panel moves as the list to trade a ship from opens or closes: the second click of a double one is not for what comes up under it.)
+  useLayoutEffect(() => { if (last.current.trading !== trading) last.current = { trading, at: performance.now() }; }, [trading]);
   if (!c) return null;
   return (
     <div id="campaign" className="absolute inset-0 flex flex-col bg-space">
       <TopBar g={g} c={c} />
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
-        <aside id="map-panel" className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
+        <aside id="map-panel" onClickCapture={(e) => { if (performance.now() - last.current.at < TOO_SOON) e.stopPropagation(); }} className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
           {g.list === 'ships' ? <BuildList g={g} c={c} /> : g.list === 'ark' ? <ArkList g={g} c={c} /> : g.list === 'ace' && c.newAce ? <AcePanel g={g} c={c} /> : g.list === 'market' && marketOf(c) ? <MarketPanel g={g} c={c} /> : g.list === 'rival' && shipTrade(c) ? <TradePanel g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
@@ -445,9 +447,6 @@ const tradeText = (c: Campaign): string => { const { captain } = shipTrade(c)!; 
 
 /** The player picks a ship of the fleet to give a rival captain for theirs. */
 function TradePanel({ g, c }: MapProps) {
-  const opened = useRef(0);
-  // (The second click of a double one on the button that opened this is not for a ship.)
-  useLayoutEffect(() => { opened.current = performance.now(); }, []);
   return (
     <>
       <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Trade ships</h2><Button id="map-trade-off" onClick={() => g.showList(null)}>Keep mine</Button></div>
@@ -459,7 +458,7 @@ function TradePanel({ g, c }: MapProps) {
             <Card key={i} data-tip-ship={f.id} data-tip-own={i} className="flex items-center gap-2 px-2! py-1!">
               <ShipPicture g={g} s={g.shipById(f.id)!} className="size-11 flex-none phone:size-8" />
               <div className="min-w-0 flex-1"><div className="font-semibold">{f.name && <span className="text-gold" title="An ace">★ </span>}{s.name} <Improvements c={c} id={f.id} own={perk} /></div><Detail>{f.crew} of {s.crew} crew</Detail></div>
-              <span data-no-tip><Button id={`trade-ship-${i}`} className="px-2.5 py-1" aria-label={`Give the ${s.name}`} onClick={() => { if (performance.now() - opened.current > TOO_SOON) g.tradeShip(f); }}>Give</Button></span>
+              <span data-no-tip><Button id={`trade-ship-${i}`} className="px-2.5 py-1" aria-label={`Give the ${s.name}`} onClick={() => g.tradeShip(f)}>Give</Button></span>
             </Card>);
         })}
       </CardList>
