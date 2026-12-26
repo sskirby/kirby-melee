@@ -11,7 +11,7 @@ import type { CampaignQuest } from '../src/types.ts';
 const { ships, campaign: shipped, gauntlet: { upgrades } } = await loadConfig(readJson);
 const places = (...ids: string[]) => shipped.places.filter((p) => ids.includes(p.id)).map((p) => ({ ...p, count: 1 }));
 const start = (list: CampaignQuest[] = shipped.quests.list, seed = 1) =>
-  Campaign.start({ ...shipped, terrain: [], places: places('call', 'barracks', 'mine'), quests: { ...shipped.quests, list } }, ships, seed, upgrades);
+  Campaign.start({ ...shipped, terrain: shipped.terrain.map((one) => ({ ...one, count: 0 })), places: places('call', 'barracks', 'mine'), quests: { ...shipped.quests, list } }, ships, seed, upgrades);
 const callOf = (c: Campaign) => c.state.places.find((p) => p.kind === 'call')!;
 
 /** A campaign that has taken on this quest. */
@@ -35,6 +35,7 @@ const crews = (c: Campaign) => c.state.fleet.map((s) => s.crew);
 test('a call has a quest once the ark is there, and never the same one twice', () => {
   const c = start(), call = callOf(c), ids: string[] = [];
   assert.equal(call.quest, undefined);
+  c.state.terrain = [{ kind: 'black-hole', hexes: [{ row: call.row, col: call.col > 6 ? call.col - 5 : call.col + 5 }] }]; // (for the egg)
   for (let i = 0; i < shipped.quests.list.length; i++) {
     c.state.ark = { row: call.row, col: call.col - 1 };
     Object.assign(c.state, { moved: 0, wrecked: ['mire_leech'], quests: [], turn: i + 1 });
@@ -270,6 +271,92 @@ test('a quest that ends with going somewhere gives what it has on arrival', () =
     return { came: d.settle([crews(d).map(() => 0), [5]]), to: d.state.ark };
   };
   assert.equal(flee([{ ...kept.quests![0], at: flee([]).to }]).came.metal, 9);
+});
+
+// ---------------------------------------------------------------- the egg
+
+/** A campaign with the egg aboard, with a pair of black holes 6 hexes ahead and in a far corner. */
+function withEgg(terrain = [{ kind: 'black-hole', hexes: [{ row: 4, col: 8 }, { row: 8, col: 12 }] }]) {
+  const rules = { ...shipped, places: [...places('call'), ...shipped.places.filter((p) => p.id === 'kraken')] }, c = Campaign.start(rules, ships, 1, upgrades), call = callOf(c);
+  Object.assign(c.state, { ark: { row: 4, col: 2 }, from: { row: 4, col: 2 }, flagship: { row: 0, col: 11 }, terrain, seen: [] });
+  Object.assign(call, { row: 4, col: 2 });
+  call.quest = { id: 'egg', ship: 'hive_kraken' };
+  c.act(0);
+  return { c, q: c.state.quests![0], krakens: () => c.state.places.filter((p) => p.after === 'egg') };
+}
+
+test('the egg: a black hole hatches it, by whichever end, and the Krakens after it are gone', () => {
+  const { c, q, krakens } = withEgg();
+  assert.deepEqual([q.at, c.isSeen(q.at)], [{ row: 4, col: 8 }, true], 'the nearest is on the map');
+  assert.equal(krakens().length, 1);
+  for (const at of c.state.terrain![0].hexes) {
+    const d = new Campaign(c.rules, ships, structuredClone(c.state), upgrades);
+    Object.assign(d.state, { ark: { row: at.row, col: at.col - 1 }, places: d.state.places.map((p) => ({ ...p, row: 0, col: 0 })) });
+    const came = d.move(at) as Outcome;
+    assert.deepEqual([came.through, came.joined, came.quests], ['hole', ['hive_kraken'], [{ id: 'egg', how: 'done' }]]);
+    assert.deepEqual([d.state.places, d.state.quests, d.state.fleet.at(-1)], [[], [], { id: 'hive_kraken', crew: shipById(ships, 'hive_kraken').crew }]);
+  }
+});
+
+test('Krakens come up 3 hexes away, at once and every second turn, and go for the ark even where nobody else sees it', () => {
+  const { c, krakens } = withEgg([{ kind: 'black-hole', hexes: [{ row: 4, col: 8 }, { row: 8, col: 12 }] }, { kind: 'nebula', hexes: [{ row: 4, col: 2 }] }]);
+  assert.ok(c.hidden);
+  const [first] = krakens();
+  assert.deepEqual([hexDistance(first, c.state.ark), first.guards, first.goal, c.isSeen(first)], [3, [['hive_kraken']], c.state.ark, true]);
+  assert.ok(hexDistance(first, { row: 4, col: 8 }) <= 3, 'on the way to the black hole');
+  assert.ok(parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades), 'it can be kept');
+  let news = c.endTurn();
+  assert.deepEqual([news && news.chasers, news && news.caught, krakens().length, hexDistance(first, c.state.ark), c.isSeen(first)], [undefined, false, 1, 1, true]);
+  Object.assign(first, { row: 0, col: 12 });
+  news = c.endTurn();
+  assert.ok(news && news.chasers?.length === 1 && news.chasers[0] !== first.name);
+  assert.equal(krakens().length, 2);
+  Object.assign(first, { row: 4, col: 4 });
+  news = c.endTurn();
+  assert.deepEqual([news && news.caught, c.caughtBy], [first.name, first]);
+  assert.deepEqual(c.battle!.teamFleets[1].map((s) => s.id), ['hive_kraken']);
+});
+
+test('a Kraken goes for where the ark is, not where it was', () => {
+  const { c, krakens } = withEgg(), [k] = krakens();
+  Object.assign(k, { row: 0, col: 2 });
+  assert.equal(c.move({ row: 6, col: 2 }), true);
+  assert.deepEqual(k.goal, c.state.ark);
+});
+
+test('a Kraken that is beaten is gone and the quest goes on; one that wins, or finds no ship, takes the egg', () => {
+  const caught = () => { const at = withEgg(), [k] = at.krakens(); Object.assign(k, { row: 4, col: 3 }); assert.ok(at.c.endTurn()); return at; };
+  const won = caught();
+  won.c.settle([crews(won.c), [0]]);
+  assert.deepEqual([won.krakens().length, won.c.state.quests!.length, won.c.scansOf('hive_kraken')!.has], [0, 1, 1]);
+  const lost = caught(), came = lost.c.settle([crews(lost.c).map(() => 0), [5]]);
+  assert.deepEqual([came.quests, lost.c.state.quests, lost.krakens()], [[{ id: 'egg', how: 'failed', ship: 'hive_kraken' }], [], []]);
+  // Nobody is left on either side: the egg is still there.
+  const drawn = caught(), even = drawn.c.settle([crews(drawn.c).map(() => 0), [0]]);
+  assert.deepEqual([even.quests, drawn.c.state.quests!.length, drawn.krakens()], [undefined, 1, []]);
+  // Two of them reach an ark without ships at once.
+  const empty = withEgg(), [k] = empty.krakens();
+  Object.assign(k, { row: 4, col: 3 });
+  empty.c.state.places.push({ ...structuredClone(k), row: 4, col: 1 });
+  empty.c.state.fleet = [];
+  const news = empty.c.endTurn();
+  assert.ok(news && !news.caught);
+  assert.deepEqual([news.came!.quests, empty.krakens()], [[{ id: 'egg', how: 'failed', ship: 'hive_kraken' }], []]);
+});
+
+test('the egg comes up only with a black hole near enough, and a Kraken that isn\'t after anything is refused', () => {
+  const egg = shipped.quests.list.find((q) => q.id === 'egg')!;
+  const comes = (col: number, kind = 'black-hole') => {
+    const c = Campaign.start({ ...shipped, places: places('call'), quests: { ...shipped.quests, list: [egg] } }, ships, 1, upgrades), call = callOf(c);
+    Object.assign(c.state, { ark: { row: 4, col: 1 }, terrain: [{ kind, hexes: [{ row: 4, col }, { row: 4, col: 12 }] }] });
+    Object.assign(call, { row: 4, col: 2 });
+    c.move(call);
+    return call.quest?.id;
+  };
+  assert.deepEqual([comes(10), comes(4), comes(11), comes(5, 'star')], ['egg', undefined, undefined, undefined]);
+  const { c } = withEgg(), parse = (quests: unknown) => parseCampaign(JSON.stringify({ ...c.state, quests }), c.rules, ships, upgrades);
+  assert.ok(parse(c.state.quests));
+  assert.equal(parse([]), null);
 });
 
 test('a kept campaign with nonsense for quests is refused', () => {

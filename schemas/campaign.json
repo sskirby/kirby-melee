@@ -889,6 +889,27 @@
     "hunted": {
      "type": "boolean"
     },
+    "chased": {
+     "type": "object",
+     "properties": {
+      "by": {
+       "type": "string"
+      },
+      "every": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     "required": [
+      "by",
+      "every"
+     ],
+     "additionalProperties": false,
+     "description": "Which kind of place (id) comes after the ark, and after how many turns another one does.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "steps": {
      "type": "array",
      "items": {
@@ -929,6 +950,9 @@
      "properties": {
       "distance": {
        "$ref": "#/definitions/CountRange"
+      },
+      "terrain": {
+       "type": "string"
       }
      },
      "required": [
@@ -1034,6 +1058,14 @@
     "score": {
      "$ref": "#/definitions/NonNegativeRange",
      "description": "The balance scores they may have."
+    },
+    "from": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/ShipId"
+     },
+     "description": "The ships they are drawn from, in place of the Dominion's.",
+     "minItems": 1
     },
     "skill": {
      "$ref": "#/definitions/Skill"
@@ -1304,6 +1336,14 @@
       "score": {
        "$ref": "#/definitions/NonNegativeRange",
        "description": "The balance scores they may have."
+      },
+      "from": {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/ShipId"
+       },
+       "description": "The ships they are drawn from, in place of the Dominion's.",
+       "minItems": 1
       },
       "skill": {
        "$ref": "#/definitions/Skill"

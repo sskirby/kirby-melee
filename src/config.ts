@@ -226,13 +226,19 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     if ((campaign.blueprints.upgrades.includes(id) && ids.includes(id)) || campaign.improvements.findIndex((one) => one.id === id) < i) problems.push({ where: `config/campaign.json: improvements[${i}].id`, message: `is "${id}", which another improvement has, and that one is then used for both`, harmless: true });
   });
   list.forEach((card, i) => {
-    const { id, ship, steps } = card;
+    const { id, ship, steps, chased } = card;
     const say = (where: string, message: string) => problems.push({ where: `config/campaign.json: quests.list[${i}].${where}`, message, harmless: true });
     const first = list.findIndex((q) => q.id === id);
     if (first < i) say('id', `is the same as quests.list[${first}].id, which is then used for both`);
     if (ship !== undefined && ship !== 'new' && ship !== 'lost' && !ships.some((s) => s.id === ship)) say('ship', `is "${ship}", which is not a ship in the ship list, so the quest never comes up`);
     if (ship === undefined && speaksOfShip(card)) say('ship', 'is missing, but the quest speaks of one, so it never comes up');
+    const chasers = campaign.places.find((p) => p.id === chased?.by);
+    if (chased && (!chasers?.moves || !chasers.options.some((o) => o.guards))) say('chased.by', `is "${chased.by}", which is not a place with moves and guards, so nobody comes`);
     steps.forEach((step, n) => {
+      const { terrain } = step.go ?? {}, lies = campaign.terrain.find((t) => t.id === terrain);
+      if (terrain !== undefined && !lies) say(`steps[${n}].go.terrain`, `is "${terrain}", which is not in terrain, so the quest never comes up`);
+      if (lies?.blocks) say(`steps[${n}].go.terrain`, `is "${terrain}", which the ark can't enter`);
+      if (lies?.drifts) say(`steps[${n}].go.terrain`, `is "${terrain}", which drifts away from where the map marks it`);
       if ([step.go, step.fight, step.lend, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, fight, lend and choose, so the quest never comes up');
       if (step.choose && n < steps.length - 1) say(`steps[${n}].choose`, 'ends the quest, so the steps after it are never played');
     });

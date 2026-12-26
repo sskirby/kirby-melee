@@ -9,7 +9,7 @@ import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { Config } from '../src/types.ts';
 import type { NetLink } from '../src/net.ts';
-import type { Campaign, Place } from '../src/campaign.ts';
+import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
 const KEPT = 'kirbyMelee.campaign';
 
@@ -649,6 +649,34 @@ test('a quest from the call to its end: the panel says what to do next, where, a
   assert.deepEqual([c.state.metal, c.state.quests], [metal + 45, []]);
   assert.equal(p.text('map-news'), 'Smuggler\'s run: done. You got 45 metal.');
   assert.ok(!p.html('id="campaign"').includes('id="quests"'));
+});
+
+test('the news names a Kraken that comes for the egg, and the panel says where it is headed', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  c.state.places = [call];
+  Object.assign(c.state, { alarm: 0, noticed: [] });
+  c.state.terrain = [{ kind: 'black-hole', hexes: [{ row: call.row, col: call.col > 6 ? call.col - 5 : call.col + 5 }] }];
+  call.quest = { id: 'egg', ship: 'hive_kraken' };
+  p.game.render();
+  p.press('Space');
+  const [kraken] = c.state.places;
+  assert.equal(p.text('map-news'), `The egg: taken on. The ${kraken.name} is after the ark!`);
+  p.game.pointAt(kraken);
+  assert.match(p.text('hex-info'), new RegExp(`^${kraken.name}.*Headed for ?the ark, 2 turns away`));
+  // The ark goes for it: seen, that needs no words.
+  Object.assign(kraken, { row: c.state.ark.row, col: c.state.ark.col + 1 });
+  const at = { row: kraken.row, col: kraken.col }, away = structuredClone(c.state);
+  assert.equal(c.move(at), true);
+  // Unseen, or as it comes to the ark, it has its name in the news.
+  Object.assign(c.state, structuredClone(away), { seen: [] });
+  assert.match(outcomeText(c.move(at) as Outcome, (id) => p.game.shipById(id), c.rules.quests.list), new RegExp(`The ${kraken.name} is in the ark's way!`));
+  Object.assign(c.state, away);
+  p.game.onMap((x) => x.endTurn());
+  assert.equal(p.text('map-news'), `The ${kraken.name} has caught the ark!`);
+  // Later ones are told as the turn begins.
+  Object.assign(c.state, structuredClone(away), { places: [], turn: away.turn + 1 });
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('map-news'), /^The \w+ Kraken is after the ark!$/);
 });
 
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {
