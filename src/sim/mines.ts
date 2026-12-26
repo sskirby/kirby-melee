@@ -18,14 +18,17 @@ export interface Minefield { count: number; spec: MineConfig }
 const NOBODY = -1;
 /** How far a mine may be from its even place on the way round, as a share of the gap between two. */
 const UNEVEN = 0.35;
+/** No mine is laid where it would be this close to going off at a ship, as the ships can start in the belt. */
+const START_CLEARANCE = 110;
 
-/** Spread them round the central body, no two at quite the same height. */
+/** Spread them round the central body, no two at quite the same height, with a gap where a ship starts. */
 export function placeMines(world: World, { count, spec }: Minefield): void {
   const { rng, centralBody: body } = world, first = rng() * FULL_TURN;
   for (let i = 0; i < count; i++) {
     const orbit = radians(first + ((i + (rng() * 2 - 1) * UNEVEN) * FULL_TURN) / count), out = body.r + spec.height + rng() * spec.width;
     const m: Mine = { id: world.nextId++, kind: 'mine', side: NOBODY, spec, orbit, out, x: 0, y: 0, vx: 0, vy: 0, r: spec.radius, mass: 0, alive: true, hp: spec.hp, fuse: 0 };
     move(world, m);
+    if (world.ships.some((s) => world.arena.distance(m, s) < spec.trigger + s.r + START_CLEARANCE)) continue;
     world.add(world.mines, m);
   }
 }

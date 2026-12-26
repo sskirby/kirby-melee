@@ -213,6 +213,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ? [{ where: `config/campaign.json: terrain[${i}].id`, message: `is the same as terrain[${lies.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
   campaign.places.forEach((p, i) => p.options.forEach(({ guards }, k) => {
     if (guards?.convoy && guards.holdOut) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.holdOut`, message: 'does nothing with a convoy, which is what the battle is about', harmless: true });
+    if (guards?.ambush && (guards.convoy || guards.holdOut)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.ambush`, message: `does nothing with ${guards.convoy ? 'a convoy' : 'holdOut'}: a battle has one twist at a time`, harmless: true });
   }));
   campaign.terrain.forEach((t, i) => {
     if (t.drifts && isSolid(t)) problems.push({ where: `config/campaign.json: terrain[${i}].drifts`, message: 'does nothing with blocks or leads: only what the ark can be in drifts', harmless: true });

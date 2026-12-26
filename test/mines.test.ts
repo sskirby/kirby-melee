@@ -10,10 +10,11 @@ import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { bodiesIn, World } from '../src/sim.ts';
 import type { MineConfig } from '../src/types.ts';
 import { byId, run, weightless } from './arena.ts';
+import { worldOf } from './campaign-player.ts';
 import { openGame } from './bare-game.ts';
 import { ability, readJson } from './helpers.ts';
 
-const { campaign, ships } = await loadConfig(readJson), spec = campaign.mines;
+const { campaign, ships, game } = await loadConfig(readJson), spec = campaign.mines;
 
 /** Two ships far from a field of mines round the central body. */
 function field(count = 1, { a = byId('chrome_raider'), b = byId('dominion_wedge'), change = {} as Partial<MineConfig>, seed = 1 } = {}): World {
@@ -30,6 +31,27 @@ test('they circle the central body in a belt, spread all round it', () => {
   assert.ok(arena.distance(m, was) > 50);
   far().forEach((d, i) => assert.ok(Math.abs(d - before[i]) < 0.01));
   assert.equal(w.mines.length, 16);
+  // (Pilots go by its speed to see where it will be.)
+  const at = { x: m.x, y: m.y };
+  run(w, w.dt);
+  assert.ok(Math.abs((m.x - at.x) / w.dt - m.vx) < 0.5 && Math.abs((m.y - at.y) / w.dt - m.vy) < 0.5);
+});
+
+test('none is laid where a ship starts, not even with the ships in the belt', async () => {
+  const kind = campaign.places.find((p) => p.id === 'colony')!, rules = { ...campaign, terrain: [], places: [{ ...kind, count: 1 }] };
+  let inBelt = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const c = Campaign.start(rules, ships, seed), [p] = c.state.places;
+    c.state.ark = { row: p.row, col: p.col };
+    p.guards = [['iron_swarm', 'chrome_raider']];
+    c.act(0);
+    const w = worldOf(game, c.battle!);
+    if (w.mines.length < 16) inBelt++;
+    assert.ok(w.mines.length >= 6, `${seed}: ${w.mines.length}`);
+    run(w, 1);
+    assert.deepEqual(w.mines.filter((m) => m.fuse > 0), [], `${seed}`);
+  }
+  assert.ok(inBelt > 5, `${inBelt}`);
 });
 
 test('a ship of any side sets one off by coming close, and it hurts everybody near it a moment later', () => {
@@ -62,6 +84,14 @@ test('one that blows up sets off the next, and shooting one does it at once, fro
   assert.deepEqual(w.mines.map((m) => m.id), [c.id]);
 });
 
+test('a fuse that burns already is not lit again by a neighbour', () => {
+  const w = field(2, { change: { fuseSeconds: 1 as MineConfig['fuseSeconds'] } }), [a, b] = w.mines;
+  b.out = a.out; b.orbit = radians(a.orbit + 50 / a.out);
+  a.fuse = 0.2; b.fuse = 0.4;
+  run(w, 0.5);
+  assert.equal(w.mines.length, 0);
+});
+
 test('drones in the blast are hurt, and rocks fly through the belt', () => {
   const w = field(1, { a: byId('hive_kraken') }), [m] = w.mines, [me] = w.ships, slot = me.cfg.primary?.type === 'summon' ? 'primary' : 'secondary';
   run(w, 0.1, [{ [slot]: true }]);
@@ -69,6 +99,10 @@ test('drones in the blast are hurt, and rocks fly through the belt', () => {
   assert.ok(d);
   const rock = w.spawnAsteroid({ r: 20, x: m.x - 60, y: m.y, vx: 200, vy: 0 });
   run(w, 0.5);
+  w.arena.place(d, m.x + m.r + 5, m.y);
+  Object.assign(d, { vx: -60, vy: 0 });
+  run(w, w.dt);
+  assert.ok(d.vx < 0, 'and so do drones');
   assert.ok(Math.abs(rock.vx - 200) < 1 && w.arena.dx(m, rock) > 0 && m.alive && m.fuse === 0, 'through it');
   m.fuse = w.dt / 2;
   w.arena.place(d, m.x + 20, m.y);
@@ -96,6 +130,19 @@ test('a bomb with a proximity trigger is not set off by a mine', () => {
   assert.equal(bomb.alive, true);
 });
 
+test('nor is the mine that a ship lays', () => {
+  const w = field(1, { a: byId('mire_leech'), change: { trigger: 1 as MineConfig['trigger'] } }), [m] = w.mines, [me, foe] = w.ships;
+  w.useAbility(me, 'secondary');
+  const [laid] = w.projectiles;
+  assert.ok(laid.triggerRadius);
+  Object.assign(laid, { x: m.x + m.r + laid.r + 15, y: m.y, vx: 0, vy: 0 });
+  run(w, 1.5);
+  assert.deepEqual([laid.alive, m.alive], [true, true]);
+  w.arena.place(foe, laid.x + laid.triggerRadius! + foe.r - 5, laid.y);
+  run(w, w.dt);
+  assert.equal(laid.alive, false);
+});
+
 test('a computer pilot flies round a mine, not only past it', () => {
   const w = field(1, { change: { trigger: 70 as MineConfig['trigger'] } }), [m] = w.mines, [me, foe] = w.ships, pilot = new AIPilot(w, me, 'hard');
   w.arena.place(foe, m.x + 1500, m.y + 800);
@@ -106,6 +153,19 @@ test('a computer pilot flies round a mine, not only past it', () => {
     pilot.avoidAsteroids(sit, { heading: null, thrust: false });
     assert.equal(sit.danger, turns, `${aside} beside it`);
   }
+  // On the side it would pass it on already, and only shooting at it from outside the blast.
+  const steers = (x: number, y: number, vx: number, armed: boolean) => {
+    const steer = { heading: null, thrust: false } as Parameters<AIPilot['avoidAsteroids']>[1];
+    me.cfg = { ...me.cfg, primary: armed ? byId('chrome_raider').primary : undefined };
+    Object.assign(me, { vx, vy: 0, angle: radians(Math.atan2(-y, -x)) });
+    w.arena.place(me, m.x + x, m.y + y);
+    const fires = pilot.avoidAsteroids({ danger: false } as Parameters<AIPilot['avoidAsteroids']>[0], steer);
+    return { up: Math.sin(steer.heading!) > 0, fires, thrust: steer.thrust };
+  };
+  assert.deepEqual(steers(-200, 30, 200, false), { up: true, fires: false, thrust: true });
+  assert.deepEqual(steers(-200, -30, 200, false), { up: false, fires: false, thrust: true });
+  assert.deepEqual(steers(-400, 0, 200, true), { ...steers(-400, 0, 200, true), fires: true, thrust: false });
+  assert.equal(steers(-spec.blast, 0, 50, true).fires, false, 'too near');
 });
 
 test('a saved world has its mines, counts them, and plays on the same', () => {

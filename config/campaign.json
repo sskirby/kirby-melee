@@ -21,7 +21,7 @@
     },
     {
       "id": "nebula", "look": "nebula", "name": "Nebula", "count": 2, "hexes": 6, "where": [0.15, 0.95],
-      "description": "Nobody sees the ark in here, and it sees only 1 hex itself. Lie low for a whole turn and the alarm falls by 1, but nothing comes in. Whoever guards a place in it lies in wait.",
+      "description": "Nobody sees the ark in here, and it sees only 1 hex itself. Lie low for a whole turn and the alarm falls by 1, but nothing comes in. Ships can lie in wait in it, too.",
       "hides": true, "sight": 1, "calms": 1, "battle": { "ambush": true }
     },
     {

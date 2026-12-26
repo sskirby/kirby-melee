@@ -727,7 +727,7 @@ export class Campaign {
     const teamFleets = [mine, theirs].map((ships) => (regen === 1 ? ships : ships.map((s) => upgraded(s, { regen }))));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
     // (One twist at a time: what the place itself has comes before the ambush that the terrain makes of a battle.)
-    const waits = ambush || (inWait && !!at && !platforms && !mines), { ambushes } = this.rules;
+    const waits = ambush ?? (inWait && !!at && !platforms && !mines), { ambushes } = this.rules;
     const spareSeat = mine.length > this.rules.wing;
     if (spareSeat) sides.push(0);
     return {

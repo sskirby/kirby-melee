@@ -1,15 +1,20 @@
 // Ambushes (src/sim/ambush.ts): ships that lie in wait and come in on both sides, and where the campaign has them. Also its supply drops.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { radians } from '../src/angles.ts';
 import { Campaign } from '../src/campaign.ts';
 import { loadConfig } from '../src/config.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
-import { World } from '../src/sim.ts';
+import { World, type Gate } from '../src/sim.ts';
 import { powerUpWait } from '../src/sim/power-ups.ts';
 import { starters } from '../src/sides.ts';
 import { battleTheme } from '../src/terrain.ts';
 import type { CampaignConfig } from '../src/types.ts';
+import { GateView } from '../src/views/gate.ts';
+import type { ViewHost } from '../src/views/view.ts';
 import { byId, calm, run, weightless } from './arena.ts';
+import { openGame } from './bare-game.ts';
 import { readJson } from './helpers.ts';
 
 const { campaign, ships } = await loadConfig(readJson), spec = campaign.ambushes;
@@ -54,6 +59,29 @@ test('the ship after them comes in as in any fight', () => {
   assert.deepEqual(w.gates.filter((g) => g.t > 0).map((g) => g.open), [undefined]);
 });
 
+test('a gate that is still opening closes again if the fight is decided', () => {
+  const w = battle();
+  run(w, spec.after - 2);
+  w.gates.forEach((g) => { assert.ok(g.t > w.game.match.gate.openSeconds, 'longer than any other gate is open'); });
+  w.endTimer = 9;
+  run(w, 0.2);
+  assert.equal(w.gates.length, 2);
+  run(w, spec.warning);
+  assert.equal(w.gates.length, 0);
+});
+
+test('its gate takes its own time to open in the picture, too', async () => {
+  const { game: g } = await openGame();
+  g.newWorld([A, B], [true, true], 2, {});
+  const w = g.world!, gate = (open?: number): Gate => ({ id: w.nextId++, kind: 'gate', player: 1, x: 0, y: 0, r: 60, t: 0, angle: radians(0), ...(open ? { open } : {}) }) as Gate;
+  const wide = [gate(), gate(3)].map((e) => {
+    const { portal } = new GateView({ game: g.config.game, colors: ['#fff', '#fff'], root: new THREE.Group() } as unknown as ViewHost, e);
+    portal.update(1.4, 0);
+    return (portal.mesh.material as THREE.ShaderMaterial).uniforms.uK.value as number;
+  });
+  assert.ok(wide[0] < 0.1 && wide[1] > 0.5, `${wide}`);
+});
+
 test('it plays the same from a snapshot taken while the gates open', () => {
   const w = battle(3, calm), other = battle(3, calm);
   run(w, spec.after - 1);
@@ -87,6 +115,29 @@ test('whoever is aboard a derelict lies in wait, and so do those who guard a pla
     if (waits) assert.deepEqual(b.arrivals, b.sides.map((s) => (s ? spec.after : 0)));
     assert.ok(!('ambush' in (b.setting ?? {})));
   }
+});
+
+test('a place can do without the ambush of its nebula, and other battles in one have none', () => {
+  const guards = (rules: CampaignConfig) => rules.places[0].options.find((o) => o.guards)!.guards!;
+  assert.equal(fight(there('mine', 'nebula', (rules) => { guards(rules).ambush = false; })).ambush, undefined);
+  const c = there('mine', 'nebula');
+  c.state.alarm = c.rules.alarm.max;
+  assert.ok(c.attackFlagship());
+  assert.deepEqual([c.battle!.ambush, c.battle!.arrivals], [undefined, undefined]);
+});
+
+test('in the real game the gates open on both sides of the player\'s ships', async () => {
+  const p = await openGame(), { game: g } = p;
+  g.setMode('campaign');
+  g.newCampaign(7);
+  const c = g.campaign!, y = c.state.places.find((x) => x.kind === 'derelict')!, option = c.kindOf(y).options.findIndex((o) => o.guards);
+  c.state.ark = { row: y.row, col: y.col };
+  y.guards[option] = [A.id, B.id];
+  g.onMap((x) => x.act(option));
+  const w = g.world!;
+  g.startsIn = 0;
+  p.tick(60 * (spec.after - spec.warning + 0.5));
+  assert.deepEqual(w.gates.map((e) => Math.sign(w.arena.dx(w.ships[0], e))).toSorted(), [-1, 1]);
 });
 
 test('power-ups come twice as often at a shipyard, and nowhere else', () => {
