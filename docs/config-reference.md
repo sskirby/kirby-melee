@@ -102,8 +102,8 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `alternateMuzzles` |  | Fire from one muzzle at a time, in turn. |
 | `spawnOffset` |  | With spawnAt "enemy": how far outside the enemy's hull the shot appears. |
 | `range` |  | With spawnAt "enemy": how close the enemy must be. |
-| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. |
-| `stoppedByShots` |  | Enemy shots can shoot it down, as with `shootable`, but beams go through it unless they aim at shots themselves (`autoAim`), and solar flares and ion jets don't burn it up. |
+| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. (Beams destroy every shot, with or without this.) |
+| `stoppedByShots` |  | Enemy shots can shoot it down, as with `shootable`, but solar flares and ion jets don't burn it up. |
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
 | `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
 | `maxActive` |  | Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
@@ -112,7 +112,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 
 ### `beam`
 
-An instant beam along the ship's nose that hits the first thing in its way (or everything, if it pierces).
+An instant beam along the ship's nose that hits the first thing in its way (or everything, if it pierces). An enemy shot or drone that it hits is destroyed.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -226,7 +226,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder or decoy. |
 | `count` | `1` | Drones per launch. |
 | `maxActive` | `4` | Most drones out at once. A launch sends only as many as there is room for, at full price, and none when all are out. 0 for no limit. Drones it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
-| `droneCrew` | `2` | Crew on each drone: the hits it takes to destroy. |
+| `droneCrew` | `2` | Crew on each drone: the damage it takes to destroy. (A beam destroys it at a touch, whatever its crew.) |
 | `damage` | `1` | A fighter's shot damage, or a swarmer's ramming damage. |
 | `droneLifetime` | `15` | Seconds a drone lasts. |
 | `crewFromShip` | `false` | The drones' crew comes off the ship, and comes back if a drone docks again. The ship won't launch its last hands. |
@@ -515,6 +515,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.teamColors` | The colours of the players in a melee of two teams, used wherever playerColors are in other fights. The orange team's rings are diamonds, too. |
 | `render.teamColors.blue` | The blue team's colours, one per player. |
 | `render.teamColors.orange` | The orange team's colours, one per player. |
+| `render.rebelColors` | The colours of the rebels who join in the campaign's last battle, one for each phase of it. |
 | `render.showPlayerRings` | The coloured ring under each ship that shows whose it is. In a campaign battle that you fly, your own ship has a bright one besides, and the others' are dimmed. |
 | `render.startHighlightSeconds` | At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). Only ships that people fly have it, not the computer's. In a campaign battle it plays during the countdown. Needs showPlayerRings. |
 | `render.camera` | How the camera follows the fight. In a meteor shower, rocks that have crossed the arena leave where no camera sees them, so this can change those fights. |
@@ -712,6 +713,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `map.height` | How many hexes high it is. |
 | `map.spacing` | The least number of hexes from one place to the next, where there is room. |
 | `map.rare` | How many kinds of rare places (places[].rare) it has. |
+| `map.worlds` | How many of the kinds of places that weaken the flagship (places[].weakens and places[].lastBattle) it has. |
 | `ark` | What the ark can do. |
 | `ark.ship` | The ship whose hull it has, on the map. |
 | `ark.moves` | How many hexes it can go in a turn. |
@@ -1046,6 +1048,13 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].hears` | While you hold it, the map shows a signal for each of the Dominion's ships that go about, however far away they are. |
 | `places[].weakens` | What the flagship's stats are multiplied by while you hold the place. Below 1 makes it weaker. |
 | `places[].weakens.*` | Multiplies this stat of the flagship. |
+| `places[].lastBattle` | What else is different in the battle against the flagship while you hold the place. |
+| `places[].lastBattle.fewerEscorts` | So many of its escorts stay away. |
+| `places[].lastBattle.noShield` | Its shield doesn't come back when it is badly damaged. |
+| `places[].lastBattle.rebels` | Three rebel ships fight on your side, one from each phase of the battle on. Those that are destroyed are gone for good. |
+| `places[].lastBattle.rebels.score` | [min, max] balance score of each. They are three different ships of others than the Dominion, if there are as many. |
+| `places[].lastBattle.rebels.crew` | The share of its full crew that each comes with (up to 1). |
+| `places[].lastBattle.rebels.skill` | How well computers fly them: "easy", "normal" or "hard". |
 
 ## `config/ships/index.json`
 

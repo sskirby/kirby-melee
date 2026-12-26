@@ -156,11 +156,11 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
   const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), lies = terrainFacts(c, at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
   if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: lies, ships: named(c.battle!.teamFleets[1].map((s) => s.id)) };
   if (sameHex(at, state.flagship)) {
-    const { flagship } = c, weak = state.places.filter((p) => c.kindOf(p).weakens), held = weak.filter((p) => p.held).length;
+    const { flagship } = c, { escorts, rebels } = c, weak = state.places.filter((p) => c.weakens(p)), held = weak.filter((p) => p.held).length;
     return {
-      title: 'The flagship', text: `${c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'}${state.escorts.length ? ' Its shield holds until its escorts are beaten.' : ''}`,
-      facts: [['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : []), ...lies],
-      ships: [flagship, ...named(state.escorts)] as ShipConfig[],
+      title: 'The flagship', text: `${c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'}${escorts.length ? ' Its shield holds until its escorts are beaten.' : ''}`,
+      facts: [['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : []), ...(rebels.length ? [['On your side', `${rebels.length} rebel ship${rebels.length === 1 ? '' : 's'}`] as [string, string]] : []), ...lies],
+      ships: [flagship, ...named(escorts)] as ShipConfig[],
     };
   }
   const quest = questsOf(c).find((q) => !q.lent && sameHex(q.at, at));

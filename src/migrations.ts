@@ -395,6 +395,10 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'market') ? places : [...places, MARKET])),
   },
   {
+    note: 'the campaign has shipyard, shield and rebel worlds, which change the battle against the flagship',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...FLAGSHIP_WORLDS.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
+  },
+  {
     note: 'some maps of the campaign have a rival captain',
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'rival') ? places : [...places, RIVAL])),
   },
@@ -602,6 +606,13 @@ const RARE_PLACES: Json[] = [
       { name: 'Fight it for an egg', guards: { ships: [1, 1], score: [0, 100], from: ['hive_kraken'], multiply: { crew: 2 }, skill: 'normal', hazards: 'low', same: true }, gives: { blueprints: 1 } },
     ],
   },
+];
+
+/** The other worlds that weaken the campaign's flagship, as they first came. */
+const FLAGSHIP_WORLDS: Json[] = [
+  { id: 'shipyard-world', look: 'planet', planet: 'terran', names: ['Forge', 'Drydock', 'Anvil'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'A shipyard world of the Dominion. Free it, and two of the flagship\'s escorts never leave their docks.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { fewerEscorts: 2 } },
+  { id: 'shield-world', look: 'planet', planet: 'ice', names: ['Aegis', 'Glasswall', 'Palisade'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'The flagship\'s shield is made here. Free this world, and once the shield is down it stays down.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { noShield: true } },
+  { id: 'rebel-world', look: 'planet', planet: 'water', names: ['Ember', 'Defiance', 'Last Stand'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'This world never gave in. Free it, and three rebel ships fight on your side against the flagship.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { rebels: { score: [14, 22], skill: 'normal', crew: 0.5 } } },
 ];
 
 /** The quest with the egg as it first came, and those who are after it. */
