@@ -235,22 +235,25 @@ export function whyNot(c: Campaign, at: Hex): string {
   return `${c.movesLeft ? `Too far for this turn: the ark can go ${c.movesLeft} more hex${c.movesLeft === 1 ? '' : 'es'}.` : 'The ark can\'t go any further this turn.'}${slow}`;
 }
 
+const afterArk = (chasers: readonly string[]): string[] => chasers.map((name) => `The ${name} is after the ark!`);
+
 /** What came of the last thing that was done, or of the turn that ended. '' if nothing worth a word. */
 export function outcomeText(came: Outcome | DominionNews, shipById: (id: string) => ShipConfig | undefined, questsAll: readonly CampaignQuest[]): string {
   if ('taken' in came) {
     return [
       came.taken.length > 0 && `The Dominion took ${listed(came.taken)} back.`,
       ...came.raids.map(({ place, turns }) => `Raiders are headed for ${place}: ${turnsText(turns)} away.`),
-      came.caught && 'Ships of the Dominion have caught the ark!',
+      ...afterArk(came.chasers ?? []),
+      came.caught && (came.caught === true ? 'Ships of the Dominion have caught the ark!' : `The ${came.caught} has caught the ark!`),
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, chasers = [], saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
     blocked && `Something was in the ark\'s way: ${blocked}.`,
-    met && 'Ships of the Dominion are in the ark\'s way!',
+    met && (met === true ? 'Ships of the Dominion are in the ark\'s way!' : `The ${met} is in the ark\'s way!`),
     swung && `The ark swings round the star: ${swung} more hex${swung === 1 ? '' : 'es'} this turn.`,
     probe && `The probe hit something: ${probe}.`,
     probe === null && 'The probe flew off the map, with nothing in its way.',
@@ -260,6 +263,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       const said = { taken: 'taken on.', next: '', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
       return [said && `${card.name}: ${said}`, back && `The ${names([back])} is back.`];
     }),
+    ...afterArk(chasers),
     joined.length > 0 && `The ${names(joined)} is yours.`,
     weakened && `Those who guard ${weakened} are short of crew now.`,
     convoy && (convoy.stopped ? `You stopped ${convoy.stopped >= convoy.of ? 'every transport' : `${convoy.stopped} of ${convoy.of} transports`}.` : 'Every transport got away.'),

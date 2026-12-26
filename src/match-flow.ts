@@ -230,6 +230,8 @@ export abstract class MatchFlow {
   myName = loadName();
   /** The names of the players of the online match on screen, '' for one who has none. Kept with its result, even once someone else has the seat. */
   fightNames: readonly string[] = NO_NAMES;
+  /** Who a campaign's battle is with. */
+  foes = '';
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
   /** Seconds until the fight on screen begins. The ships stand still until then. For GO_SECONDS after that it goes on below 0, for the "Go!". */
@@ -1353,7 +1355,9 @@ export abstract class MatchFlow {
     this.campaignNews = null;
     this.trackMatch();
     this.newWorld(ships, humans, seed, start);
-    this.fightNames = sides.map((side, i) => (side ? `Dominion ${places[i] + 1}` : humans[i] ? '' : `Wing ${places[i] + 1}`));
+    const { foeName } = this.campaign!, foe = foeName === true ? 'Dominion' : foeName, alone = foeName !== true && sides.filter(Boolean).length === 1;
+    this.foes = `The ${foe}`;
+    this.fightNames = sides.map((side, i) => (side ? (alone ? foe : `${foe} ${places[i] + 1}`) : humans[i] ? '' : `Wing ${places[i] + 1}`));
     this.fightCrowd = sides.map((side, i) => ({ ...this.firstChoice(1), side, human: humans[i], skill: skills[i], team: teamFleets[side].map((s) => s.id), filter: '' }));
     this.beginPlaying();
   }

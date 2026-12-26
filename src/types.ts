@@ -641,6 +641,11 @@ export interface CampaignGuards {
   ships: CountRange;
   /** The balance scores they may have. */
   score: NonNegativeRange;
+  /**
+   * The ships they are drawn from, in place of the Dominion's.
+   * @minItems 1
+   */
+  from?: ShipId[];
   skill: Skill;
   hazards: HazardLevel;
   /** @maximum 6 */
@@ -670,8 +675,6 @@ export interface ConvoyGuard {
 
 /** Who guards a place of the campaign's map. */
 export type PlaceGuards = CampaignGuards & {
-  /** The ships they are drawn from, if not the Dominion's. */
-  from?: ShipId[];
   multiply?: UpgradeStats;
   convoy?: ConvoyGuard;
   duel?: boolean;
@@ -848,7 +851,7 @@ export type CampaignGift = PlaceGift & {
 /** One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
-  go?: { distance: CountRange };
+  go?: { distance: CountRange; terrain?: string };
   fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
   /** @asType integer @minimum 1 */
   lend?: number;
@@ -874,6 +877,12 @@ export interface CampaignQuest {
   /** @asType integer @minimum 1 */
   turns: number;
   hunted?: boolean;
+  /** Which kind of place (id) comes after the ark, and after how many turns another one does. */
+  chased?: {
+    by: string;
+    /** @asType integer @minimum 1 */
+    every: number;
+  };
   /**
    * @minItems 1
    * @maxItems 3
