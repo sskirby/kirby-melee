@@ -299,7 +299,7 @@
       "crippled": { "thrust": 0.4, "turnRate": 0.5 },
       "rage": { "crewShare": 0.35, "shieldSeconds": 6, "thrust": 2, "maxSpeed": 1.4, "ramDamage": 6 }
     },
-    "multiply": { "crew": 2.4, "energy": 2.5, "regen": 2.5, "thrust": 1.3, "turnRate": 1.5 },
+    "multiply": { "crew": 2.8, "energy": 2.5, "regen": 2.5, "thrust": 1.3, "turnRate": 1.5 },
     "escorts": { "chance": 1, "ships": [3, 3], "score": [14, 20], "skill": "normal", "hazards": "normal" }
   },
   "places": [
@@ -322,42 +322,42 @@
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A barracks world of the Dominion. Free it, and the flagship has a fifth less crew.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "low", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
-      "eachTurn": { "crew": 8 }, "alarm": 2, "weakens": { "crew": 0.8 }
+      "eachTurn": { "metal": 2, "crew": 3 }, "alarm": 2, "weakens": { "crew": 0.8 }
     },
     {
       "id": "reactor", "look": "planet", "planet": "magma", "names": ["Pyros", "Cinder", "Furnace"], "count": 1, "where": [0.4, 0.8],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A reactor world of the Dominion. Free it, and the flagship has less energy, which comes back more slowly.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
-      "eachTurn": { "crew": 8 }, "alarm": 2, "weakens": { "energy": 0.8, "regen": 0.7 }
+      "eachTurn": { "metal": 2, "crew": 3 }, "alarm": 2, "weakens": { "energy": 0.8, "regen": 0.7 }
     },
     {
       "id": "shipyard-world", "look": "planet", "planet": "terran", "names": ["Forge", "Drydock", "Anvil"], "count": 1, "where": [0.4, 0.8],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A shipyard world of the Dominion. Free it, and two of the flagship's escorts never leave their docks.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
-      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "fewerEscorts": 2 }
+      "eachTurn": { "metal": 2, "crew": 3 }, "alarm": 2, "lastBattle": { "fewerEscorts": 2 }
     },
     {
       "id": "shield-world", "look": "planet", "planet": "ice", "names": ["Aegis", "Glasswall", "Palisade"], "count": 1, "where": [0.4, 0.8],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "The flagship's shield is made here. Free this world, and once the shield is down it stays down.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
-      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "noShield": true }
+      "eachTurn": { "metal": 2, "crew": 3 }, "alarm": 2, "lastBattle": { "noShield": true }
     },
     {
       "id": "rebel-world", "look": "planet", "planet": "water", "names": ["Ember", "Defiance", "Last Stand"], "count": 1, "where": [0.4, 0.8],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "This world never gave in. Free it, and three rebel ships fight on your side against the flagship.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
-      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "rebels": { "score": [14, 22], "skill": "normal", "crew": 0.5 } }
+      "eachTurn": { "metal": 2, "crew": 3 }, "alarm": 2, "lastBattle": { "rebels": { "score": [14, 22], "skill": "normal", "crew": 0.5 } }
     },
     {
       "id": "colony", "look": "planet", "names": ["Verdance", "New Halcyon", "Rime", "Thalassa"], "count": 2, "where": [0.2, 0.7],
       "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
       "description": "A colony that the Dominion holds down. Its people will join your crews.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "easy", "hazards": "low", "mines": 16 }, "gives": { "crew": 20 }, "holds": true }],
-      "eachTurn": { "crew": 10 }, "alarm": 2
+      "eachTurn": { "metal": 2, "crew": 4 }, "alarm": 2
     },
     {
       "id": "mine", "look": "mine", "names": ["Cinder Belt", "Iron Shoal", "The Grindstone", "Rust Reef"], "count": 3, "where": [0.1, 0.8],
@@ -404,14 +404,14 @@
       "id": "patrol", "look": "patrol", "names": ["Patrol"], "count": 3, "where": [0.3, 1],
       "fromAfar": "Dominion ships on watch. What do they carry?",
       "description": "Dominion ships on watch. Beat them for their metal, and for scans of their ships.",
-      "options": [{ "name": "Attack the patrol", "guards": { "ships": [2, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20 } }],
+      "options": [{ "name": "Attack the patrol", "guards": { "ships": [2, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 30 } }],
       "alarm": 0, "moves": 1
     },
     {
       "id": "raiders", "look": "patrol", "names": ["Raiders"], "count": 0, "where": [0, 1],
       "fromAfar": "Dominion ships on their way to take back a place you hold.",
       "description": "Dominion ships on their way to take back a place you hold. Beat them for their metal, and for scans of their ships.",
-      "options": [{ "name": "Attack the raiders", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 20 } }],
+      "options": [{ "name": "Attack the raiders", "guards": { "ships": [1, 3], "score": [14, 22], "skill": "normal", "hazards": "normal" }, "gives": { "metal": 30 } }],
       "alarm": 0, "moves": 1
     },
     {
