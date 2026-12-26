@@ -189,8 +189,8 @@ export interface Ship extends Body {
   sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number; /** How far off its aim it goes, from a gun that swings. */ off?: Radians } | null;
   /** A burst of shots under way in each slot: the volleys still to come, and the time to the next. */
   salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number; lifetime: number } | null>;
-  /** A jump drive spooling. */
-  spool: { ab: TeleportAbility; t: number } | null;
+  /** A jump drive spooling, and where it goes `back` to if it is for the way back. */
+  spool: { ab: TeleportAbility; t: number; back?: Point } | null;
   /** The ability being channelled this step (tractor beam, held beam, light wall). */
   channel: ChannelAbility | null;
   tractorTarget: Ship | null;
@@ -210,8 +210,6 @@ export interface Ship extends Body {
   tether: Tether | null;
   /** Status effects put on this ship by enemy weapons, in seconds left. */
   status: Record<StatusKind, number>;
-  /** What boarders leave of its thrust and turn rate: 1 is all. */
-  helm: number;
   dots: Dot[];
   /** The limpets on its hull. Only on a ship that has caught one. */
   limpets?: Limpet[];
@@ -277,6 +275,8 @@ export interface Drone extends Body {
   offY?: number;
   color: Color;
   returning: boolean;
+  /** Crew that a boarder is carrying off. Only on one that has caught some. */
+  captives?: number;
 }
 
 /** The settings a shot is made from: an ability, or a few fields for a burst shard or a drone's bolt. */
@@ -389,7 +389,7 @@ export interface Well extends Moving {
 export interface Zone extends Moving {
   id: number;
   kind: 'zone';
-  look: 'storm' | 'flak' | 'fire' | 'tear';
+  look: 'storm' | 'flak' | 'fire' | 'tear' | 'fold';
   owner: Ship;
   radius: number;
   dps: number;

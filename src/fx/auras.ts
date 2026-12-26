@@ -692,15 +692,18 @@ export class AbilityFx {
       shield.obj.rotation.z = -e.angle;
     }
 
-    // A shield on one side: that part of the same bubble, fainter as it is used up.
+    // A shield on each side: those parts of the same bubble, fainter as they are used up.
     const side = e.mode ? e.modeAb?.sideShield : undefined, holds = side && e.sideShield ? e.sideShield / Math.max(1, side.soaks) : 0;
     const plate = this.lit(aura, 'sideShield', alive && holds > 0, dt, holds > 0 ? 18 : 8, () => {
       const mat = shieldMaterial(e.modeAb!.color), arc = toRadians(side!.arc);
-      const m = new THREE.Mesh(new THREE.SphereGeometry(SIDE_SHIELD_OUT, 40, 24, 0, arc), mat);
-      m.rotation.x = Math.PI / 2; // (its poles up and down, so that the part cut out goes round the ship)
-      const g = new THREE.Group();
-      g.add(m);
-      g.rotation.z = toRadians(side!.middle) + Math.PI - arc / 2;
+      const shape = new THREE.SphereGeometry(SIDE_SHIELD_OUT, 40, 24, 0, arc), g = new THREE.Group();
+      for (const way of [1, -1]) {
+        const m = new THREE.Mesh(shape, mat), turn = new THREE.Group();
+        m.rotation.x = Math.PI / 2; // (its poles up and down, so that the part cut out goes round the ship)
+        turn.add(m);
+        turn.rotation.z = way * Math.PI / 2 + Math.PI - arc / 2;
+        g.add(turn);
+      }
       model.root.add(g);
       return { obj: g, mats: [mat] };
     });

@@ -307,7 +307,6 @@ export class World {
       buff: null, boost: null, charging: null, sweep: null, salvo: { primary: null, secondary: null }, spool: null,
       channel: null, tractorTarget: null, ranDry: { primary: false, secondary: false }, channelAcc: 0, channelLength: 0, channelAim: radians(0), channelOn: null, channelBounce: null,
       tether: null,
-      helm: 1,
       // Invert swaps left and right, scramble the two abilities too, freeze locks the helm, shutdown kills every system.
       status: { invert: 0, scramble: 0, freeze: 0, shutdown: 0 },
       dots: [],

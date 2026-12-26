@@ -18,10 +18,11 @@ import { damage } from '../src/sim/damage.ts';
 import { callWayOut, wayOutOf } from '../src/sim/way-out.ts';
 import { framed } from '../src/framing.ts';
 import type { GateView } from '../src/views/gate.ts';
+import type { PropView } from '../src/views/props.ts';
 import type { HulkView } from '../src/views/hulk.ts';
 import { damageTransport } from '../src/sim/convoy.ts';
 import { TEAR_CLOSES } from '../src/sim/fields.ts';
-import { FireView, TearView } from '../src/views/fields.ts';
+import { FireView, FoldView, TearView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
 import type { Drone, Limpet, PowerUp, Projectile, Ship } from '../src/entities.ts';
@@ -1113,7 +1114,45 @@ test('a tear in spacetime is drawn where a pivot left it, rips open and closes',
   assert.ok(!k.renderer.views.has(z.id));
 });
 
-test('a shield on one side is drawn on that side of the hull, flares when it is hit, gets fainter and goes when it is used up', async () => {
+test('the way back from a fold is drawn where the ship was, its ring runs out, and it goes once it is used', async () => {
+  const { game: k } = await openGame(), { signatures } = k.config.campaign;
+  const fold = withChange(k.config.ships.find((s) => s.id === 'fold_navigator')!, signatures.find((s) => s.ship === 'fold_navigator')!.change);
+  k.newWorld([fold, k.config.ships[0]], [true, true], 2);
+  k.setRendering(true);
+  const w = k.world!, [s] = w.ships;
+  w.useAbility(s, 'secondary');
+  while (s.spool) k.tick(1 / 60);
+  const [z] = w.zones, view = k.renderer.views.get(z.id)!;
+  assert.ok(view instanceof FoldView);
+  const { left } = (view.obj as Mesh<never, ShaderMaterial>).material.uniforms, first = left.value;
+  play(k, 60);
+  assert.ok(first > 0.95 && Math.abs(first - left.value - 1 / 3) < 0.03, `${first}, ${left.value}`);
+  s.prev = {};
+  w.useAbility(s, 'secondary');
+  play(k, 60);
+  assert.ok(!k.renderer.views.has(z.id));
+});
+
+test('a boarding drone tows a pod for each captive, also in the colours of whoever turns it', async () => {
+  const { game: k } = await openGame(), hulk = k.config.ships.find((s) => s.id === 'ravager_hulk')!;
+  k.newWorld([hulk, k.config.ships[0]], [true, true], 2);
+  k.setRendering(true);
+  const w = k.world!;
+  w.useAbility(w.ships[0], 'secondary');
+  k.tick(1 / 60);
+  const [d] = w.drones, view = k.renderer.views.get(d.id) as PropView, plain = view.obj.children.length, pods = () => view.obj.children.length - plain;
+  d.captives = 2;
+  k.tick(1 / 60);
+  assert.equal(pods(), 2);
+  d.captives = 3; d.owner = w.ships[1];
+  k.tick(1 / 60);
+  assert.equal(pods(), 3);
+  d.captives = 1; // as a snapshot may have it
+  k.tick(1 / 60);
+  assert.equal(pods(), 1);
+});
+
+test('a shield on both sides is drawn on both, flares when it is hit, gets fainter and goes when it is used up', async () => {
   const { game: k } = await openGame(), { signatures } = k.config.campaign;
   const kestrel = withChange(k.config.ships.find((s) => s.id === 'variable_kestrel')!, signatures.find((s) => s.ship === 'variable_kestrel')!.change);
   k.newWorld([kestrel, k.config.ships[0]], [true, true], 2);
@@ -1126,12 +1165,15 @@ test('a shield on one side is drawn on that side of the hull, flares when it is 
   play(k, 30);
   const { obj, mats: [{ uniforms }] } = layer()!, whole = uniforms.uAlpha.value;
   assert.ok(obj.visible && whole > 1);
-  // The middle of its shape, seen from the ship: to the front and the left.
-  const mesh = obj.children[0] as Mesh, at = new Vector3(), middle = new Vector3(), { position } = mesh.geometry.attributes, ship = k.renderer.shipView(s.id)!.model.root;
-  mesh.updateWorldMatrix(true, false);
-  for (let i = 0; i < position.count; i++) middle.add(at.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld));
-  ship.worldToLocal(middle.divideScalar(position.count));
-  assert.ok(Math.abs(Math.atan2(middle.y, middle.x) - Math.PI / 3) < 0.05, `${middle.x}, ${middle.y}`);
+  // The middle of each half's shape, seen from the ship: straight to its left and right.
+  const ship = k.renderer.shipView(s.id)!.model.root, sides = obj.children.map((turn) => {
+    const mesh = turn.children[0] as Mesh, at = new Vector3(), middle = new Vector3(), { position } = mesh.geometry.attributes;
+    mesh.updateWorldMatrix(true, false);
+    for (let i = 0; i < position.count; i++) middle.add(at.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld));
+    ship.worldToLocal(middle.divideScalar(position.count));
+    return Math.atan2(middle.y, middle.x) / Math.PI;
+  });
+  assert.ok(Math.abs(sides[0] - 0.5) < 0.02 && Math.abs(sides[1] + 0.5) < 0.02, sides.join());
   w.damageShip(s, 2, s.x + 5, s.y + 10);
   k.tick(1 / 60);
   assert.ok(uniforms.uHit.value > 0.5 && uniforms.uAlpha.value < whole);

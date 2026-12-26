@@ -1,6 +1,6 @@
 // Hurting things: crew loss, shields and evasion, asteroids breaking up (where new ones come from is in asteroids.ts).
 
-import { FULL_TURN, normAngle, radians, times, toRadians, within } from '../angles.ts';
+import { FULL_TURN, QUARTER_TURN, normAngle, radians, times, toRadians, turned, within } from '../angles.ts';
 import { spreadChains } from './projectiles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
@@ -79,11 +79,12 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
 /** Whether a ship's shield or invulnerability stops whatever hits it. */
 export const isGuarded = (s: Ship): boolean => s.shield > 0 || s.invuln > 0 || s.arriving > 0;
 
-/** Is the shield on this ship's side between it and what hits it at (x, y)? What has no place of its own on the hull, such as a blast or a crash, gets round it. */
+/** Is one of the shields on this ship's sides between it and what hits it at (x, y)? What has no place of its own on the hull, such as a blast or a crash, gets round it. */
 export function sideShieldStops(world: World, s: Ship, x: number, y: number): boolean {
   const has = s.mode && s.sideShield ? s.modeAb?.sideShield : undefined;
   if (!has || (x === s.x && y === s.y)) return false;
-  return within(normAngle(world.arena.bearing(s, { x, y }) - s.angle - toRadians(has.middle)), toRadians(times(has.arc, 0.5)));
+  const off = normAngle(world.arena.bearing(s, { x, y }) - s.angle), half = toRadians(times(has.arc, 0.5));
+  return within(turned(off, times(QUARTER_TURN, -1)), half) || within(turned(off, QUARTER_TURN), half);
 }
 
 /** Does a shield, all round or on that side, soak up the whole of a hit of this much damage there? Then the hit does nothing else to the ship either. */
