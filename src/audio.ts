@@ -823,6 +823,7 @@ export class Sound {
         return;
       }
       case 'gate': this.play(ev2sound['gate.arrived'], ev.x); return;
+      case 'fizzle': if (!ev.spent) this.play(ev2sound.fizzle, ev.x); return;
       case 'powerUp': this.play(ev2sound[`powerUp.${ev.phase}`], ev.x); return;
       case 'hit': case 'impact': case 'deflect': {
         // By weapon: "hit.<look>", then "hit.kinetic" / "hit.energy", then plain "hit".

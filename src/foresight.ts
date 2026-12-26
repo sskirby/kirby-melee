@@ -46,7 +46,7 @@ export interface Drift { x: number; y: number; angle: Radians }
 interface Shown { name: string; at: number; x?: number; y?: number; guess: number }
 
 /** What makes an event the same as one in another guess. (Not its place: that is what changes.) */
-const nameOf = (ev: SimEvent) => [ev.type, 'id' in ev ? ev.id : '', 'owner' in ev ? ev.owner : '', 'slot' in ev ? ev.slot : '', 'player' in ev ? ev.player : '', 'phase' in ev ? ev.phase : '', 'what' in ev ? ev.what : ''].join();
+const nameOf = (ev: SimEvent) => [ev.type, 'id' in ev ? ev.id : '', 'owner' in ev ? ev.owner : '', 'slot' in ev ? ev.slot : '', 'player' in ev ? ev.player : '', 'phase' in ev ? ev.phase : '', 'what' in ev ? ev.what : '', 'spent' in ev ? ev.spent : ''].join();
 
 const namesNobody = (ev: SimEvent) => !('id' in ev && ev.id !== undefined) && !('owner' in ev) && !('player' in ev);
 

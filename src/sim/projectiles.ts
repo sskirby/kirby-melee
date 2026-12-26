@@ -111,7 +111,7 @@ export function runOut(world: World, p: Projectile): void {
   else if (p.well) openWell(world, p);
   else if (p.explode || p.flak) goOff(world, p);
   else if (p.zone) openZone(world, p);
-  else world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color });
+  else world.emit({ type: 'fizzle', spent: true, x: p.x, y: p.y, color: p.color });
 }
 
 /**

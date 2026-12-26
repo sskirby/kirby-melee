@@ -392,6 +392,19 @@ test('a bump that turns out to be a little later is the same one, and another fa
   assert.equal(bumps.length, 3);
 });
 
+test('a shot that ran out in silence in the guest\'s guess is heard after all if the host\'s pulse got it first', async () => {
+  const { r, ahead } = await flying(), fizzles = events(r, 'fizzle');
+  const fizzle = (spent: object) => ({ type: 'fizzle', x: 0, y: 0, color: '#fff', ...spent }) as const;
+  const { step } = ahead.world;
+  ahead.world.step = (inputs) => { ahead.world.step = step; step.call(ahead.world, inputs); ahead.world.emit(fizzle({ spent: true })); ahead.world.emit(fizzle({ spent: true })); };
+  r.play(1 / 30, 60, WAY);
+  assert.equal(fizzles.length, 2);
+  ahead.confirmed(fizzle({ spent: true }));
+  assert.equal(fizzles.length, 2, 'as foreseen');
+  ahead.confirmed(fizzle({}));
+  assert.equal(fizzles.length, 3, 'destroyed');
+});
+
 test('what happened while the guest\'s page stood still is shown all the same', async () => {
   for (const still of [0.3, 0.6]) {
     const r = await room();
