@@ -6,6 +6,7 @@ import { Box3, Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'thr
 import type { BufferGeometry, Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
+import { spawnPowerUp } from '../src/sim/power-ups.ts';
 import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
@@ -1110,6 +1111,20 @@ test('a mine turns slowly, and a rock that another claw catches does not snap ro
   rock.held = held;
   r.render(w, 0);
   assert.ok(quaternion.angleTo(was) < 1e-6);
+});
+
+test('a klaw shuts its jaws on a power-up', async () => {
+  const { k, w, r } = await fighting(['scrap_krusha', 'zealot_lantern']), [s, t] = w.ships;
+  w.asteroids.length = 0;
+  Object.assign(s, { x: 300, y: 900, vx: 0, vy: 0, angle: 0 });
+  Object.assign(t, { x: -1500, y: -900 });
+  const p = spawnPowerUp(w)!;
+  Object.assign(p, { presence: undefined, x: s.x + 450, y: s.y, vx: 0, vy: 0 });
+  use(w, s, 'secondary');
+  while (!p.held) k.tick(1 / 60);
+  play(k, 12);
+  assert.ok(p.held);
+  near((r.views.get(w.projectiles[0].id) as unknown as { open: number }).open, 0.12, 0.03); // not shut as far as when it comes home empty
 });
 
 /** Whether something solid of this hull is drawn at (x, y), seen from above. */
