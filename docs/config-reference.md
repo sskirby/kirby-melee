@@ -107,7 +107,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `hitPoints` |  | How many hits it takes to shoot it down (1 if left out), by shots or beams. A held beam or a cloud of flak hits it many times a second. What destroys all shots alike still does at once: a blast, a claw, a pulse, a solar flare or an ion jet. |
 | `stoppedByShots` |  | Enemy shots can shoot it down, as with `shootable`, but solar flares and ion jets don't burn it up. |
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
-| `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
+| `triggerRadius` |  | A mine: goes off when an enemy comes this close or an asteroid hits it, hurting every enemy within this distance, and that asteroid. |
 | `maxActive` |  | Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
 | `burstOnRelease` |  | With burst, well or zone: one shot per press, which flies on while the key is held (for its `lifetime` at most). Letting go bursts it, or opens its well or zone, where it is. Letting go does nothing with holdCharge, explode or flak. |
 | `fuse` |  | With explode: goes off only at the end of its life, not on contact. |
@@ -700,8 +700,8 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].fit.swing.shots` | How many volleys (or beams) it takes to swing to both sides and back. |
 | `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids, the central body and singularities and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body and singularities. A shot that has bounced can't hurt the ship that fired it. Mines, tractor beams, and shots that open a storm or a gravity well do not. |
 | `upgrades[].fit.bankShot.bounces` | How many times a shot can do that. A beam does it once, a held one for as long as it is held. |
-| `upgrades[].fit.mineLayer` | Using the special leaves a mine behind the ship, which hangs where it was laid. |
-| `upgrades[].fit.mineLayer.damage` | Crew a mine kills on each enemy ship or drone near it when it goes off. |
+| `upgrades[].fit.mineLayer` | Using the special leaves a mine behind the ship, which hangs where it was laid until an enemy comes near or an asteroid hits it. |
+| `upgrades[].fit.mineLayer.damage` | Crew a mine kills on each enemy ship or drone near it when it goes off. An asteroid that hit it loses as many hit points. |
 | `upgrades[].fit.mineLayer.triggerRadius` | How near an enemy sets it off, and how far it reaches. |
 | `upgrades[].fit.mineLayer.lifetime` | Seconds until it fizzles out. |
 | `upgrades[].fit.mineLayer.every` | The least time between two mines, in seconds. A special that is held lays one this often. |
@@ -834,7 +834,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `platforms.damage` | Crew that the beam costs. |
 | `platforms.width` | How wide the beam is. |
 | `platforms.color` | Colour of the beam and the lights. |
-| `mines` | The mines of a minefield (places[].options[].guards.mines). They circle the planet, are nobody's, and blow up on any ship that comes close, or when they are shot. |
+| `mines` | The mines of a minefield (places[].options[].guards.mines). They circle the planet, are nobody's, and blow up on any ship that comes close, or when they are shot or an asteroid hits them. |
 | `mines.radius` | How big one is. |
 | `mines.hp` | How much damage it takes before it blows up. |
 | `mines.height` | How far above the surface the belt begins. |
@@ -843,7 +843,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `mines.trigger` | How close a ship has to come to set one off. |
 | `mines.fuseSeconds` | How long after that it blows up. |
 | `mines.blast` | How far the blast reaches. It sets off other mines, too. |
-| `mines.damage` | Crew that it costs each ship in the blast. |
+| `mines.damage` | Crew that it costs each ship in the blast. An asteroid that hit it loses as many hit points. |
 | `mines.color` | Colour of its lights. |
 | `convoys` | The transports of a convoy (places[].options[].guards.convoy): unarmed, they fly straight across the arena from one gate to another. Whoever shoots one's engines out has it. |
 | `convoys.radius` | How big one is. |

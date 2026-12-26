@@ -1,12 +1,13 @@
 // Minefields (WorldOptions.mines): a belt of mines that nobody owns circles the central body. One that a ship of any side
 // comes close to is set off, and blows up a moment later: it hurts every ship and drone near it, and sets off the mines
-// there. Shooting it does the same at once. Rocks and drones that touch one do nothing to it, and nothing pushes it.
+// there. Shooting it does the same at once, and so does a rock that hits it, which the blast hurts too. Drones that touch one
+// do nothing to it, and nothing pushes it.
 
 import { FULL_TURN, radians, toRadians, turned, turnIn } from '../angles.ts';
 import { drain } from '../curves.ts';
 import { cos, sin } from '../trig.ts';
 import { afterTurns } from './common.ts';
-import { damage } from './damage.ts';
+import { damage, damageAsteroid } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Mine } from '../entities.ts';
 import type { MineConfig } from '../types.ts';
@@ -29,6 +30,7 @@ export function placeMines(world: World, { count, spec }: Minefield): void {
     const m: Mine = { id: world.nextId++, kind: 'mine', side: NOBODY, spec, orbit, out, x: 0, y: 0, vx: 0, vy: 0, r: spec.radius, mass: 0, alive: true, hp: spec.hp, fuse: 0 };
     move(world, m);
     if (world.ships.some((s) => world.arena.distance(m, s) < spec.trigger + s.r + START_CLEARANCE)) continue;
+    if (world.asteroids.some((a) => world.arena.touching(m, a))) continue; // (it would go off at once)
     world.add(world.mines, m);
   }
 }
@@ -41,12 +43,16 @@ function move(world: World, m: Mine): void {
 }
 
 export function updateMines(world: World): void {
-  const { dt, arena } = world;
+  const { dt, arena } = world, rocks = world.mines.length ? world.solidAsteroids() : [];
   for (const m of world.mines) {
     if (!m.alive) continue;
     m.orbit = turned(m.orbit, turnIn(m.spec.orbitSpeed, dt));
     move(world, m);
-    if (m.fuse > 0) {
+    const rock = world.endTimer === null && rocks.find((a) => a.alive && arena.touching(m, a));
+    if (rock) {
+      blowUp(world, m);
+      damageAsteroid(world, rock, m.spec.damage);
+    } else if (m.fuse > 0) {
       m.fuse = drain(m.fuse, dt);
       if (m.fuse <= 0) blowUp(world, m);
     } else if (world.endTimer === null && world.ships.some((s) => s.alive && arena.distance(m, s) < m.spec.trigger + s.r)) m.fuse = m.spec.fuseSeconds;
