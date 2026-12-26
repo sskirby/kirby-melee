@@ -356,11 +356,11 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await page.evaluate(() => { window.kirbyMelee.setMode('campaign'); window.kirbyMelee.newCampaign(7); });
   await expect.poll(async () => { await tick(page, 8); return page.locator('#fleet img').count(); }, { timeout: 60_000 }).toBe(3);
   /** How bright the brightest spot is near the middle of a hex. */
-  const light = (h: { row: number; col: number }) => spot(page, h).then(({ x, y }) => page.evaluate(([x, y]) => {
+  const light = (h: { row: number; col: number }, right = 0, up = 0) => spot(page, h).then(({ x, y }) => page.evaluate(([x, y]) => {
     const canvas = document.querySelector<HTMLCanvasElement>('#map')!, box = canvas.getBoundingClientRect(), k = canvas.width / box.width;
     const { data } = canvas.getContext('2d')!.getImageData((x - box.left - 8) * k, (y - box.top - 8) * k, 16 * k, 16 * k);
     return data.reduce((most, v, i) => (i % 4 === 3 ? most : Math.max(most, v)), 0);
-  }, [x, y] as const));
+  }, [x + right, y - up] as const));
   const { ark, flagship } = await page.evaluate(() => window.kirbyMelee.campaign!.state);
   for (const h of [ark, flagship]) await expect.poll(async () => { await tick(page, 8); return light(h); }, { timeout: 30_000 }).toBeGreaterThan(90);
   expect(await light({ row: 8, col: 7 })).toBeLessThan(60); // unexplored
@@ -405,6 +405,11 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   await expect.poll(async () => { await tick(page, 8); return light({ row: 2, col: 9 }); }, { timeout: 30_000 }).toBeLessThan(90);
   await page.locator('#quests button').click();
   expect(await page.evaluate(() => { const g = window.kirbyMelee; return [g.mapCursor, g.campaign!.state.ark].map((h) => `${h!.row},${h!.col}`); })).toEqual(Array(2).fill(`${ark.row},${ark.col}`));
+  // The hexes that a signal could come from are lit, and a reading has its number beside it.
+  const dark = [await light({ row: 2, col: 9 }), await light({ row: 2, col: 5 }, 22, 18)];
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = [{ id: 'ghost-signal', step: 0, at: { row: 2, col: 5 }, until: 9, signal: { row: 2, col: 9 }, readings: [{ row: 2, col: 5, away: 4 }], tried: [] }]; g.render(); });
+  await expect.poll(async () => { await tick(page, 8); return light({ row: 2, col: 9 }); }, { timeout: 30_000 }).toBeGreaterThan(dark[0] + 25);
+  expect(await light({ row: 2, col: 5 }, 22, 18)).toBeGreaterThan(Math.max(180, dark[1] + 25));
   await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = []; g.render(); });
 
   for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {
