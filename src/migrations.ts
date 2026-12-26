@@ -524,9 +524,9 @@ const SHOWER_SEASON: Json = {
 /** The campaign's first rare places, as they first came. */
 const RARE_PLACES: Json[] = [
   {
-    id: 'listening-post', look: 'listeningPost', names: ['The Big Ear', 'Whisper Rock'], count: 1, where: [0.25, 0.75], fromAfar: 'A dish on a rock, and one ship of the Dominion that watches over it. What do they listen to?', description: 'From here the Dominion hears half the galaxy. Beat the captain on duty, and you do.', alarm: 1, rare: true, hears: true,
+    id: 'listening-post', look: 'listeningPost', names: ['The Big Ear', 'Whisper Rock'], count: 1, where: [0.25, 0.75], fromAfar: 'A dish on a rock, and one ship of the Dominion that watches over it. What do they listen to?', description: 'From here the Dominion hears half the galaxy. Beat whoever is on duty, and you do.', alarm: 1, rare: true, hears: true,
     options: [
-      { name: 'Fight the duel', guards: { ships: [1, 1], score: [14, 20], skill: 'normal', hazards: 'low', duel: true }, uncovers: 3, holds: true },
+      { name: 'Take the post', guards: { ships: [1, 1], score: [14, 20], skill: 'normal', hazards: 'low', duel: true }, uncovers: 3, holds: true },
     ],
   },
   {

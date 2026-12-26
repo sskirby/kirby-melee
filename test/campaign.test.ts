@@ -1,7 +1,7 @@
 // The rules of the campaign (src/campaign.ts), on small maps made for each test, and the shipped one played by a computer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Campaign, crewLeft, parseCampaign, type CampaignState, type DominionNews, type Outcome, type Place } from '../src/campaign.ts';
+import { Campaign, crewLeft, parseCampaign, redrawsOf, type CampaignState, type DominionNews, type Outcome, type Place } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
@@ -10,7 +10,7 @@ import { calm, run } from './arena.ts';
 import { improved } from '../src/improvements.ts';
 import { flyBattle, playTurn, worldOf } from './campaign-player.ts';
 import { readJson, shipById } from './helpers.ts';
-import type { CampaignConfig, CampaignGuards, CampaignPlace } from '../src/types.ts';
+import type { CampaignConfig, CampaignGuards, CampaignPlace, PlaceGuards } from '../src/types.ts';
 
 const { game, ships, campaign: shipped, gauntlet: { upgrades } } = await loadConfig(readJson);
 const swarm = shipById(ships, 'iron_swarm'), raider = shipById(ships, 'chrome_raider');
@@ -144,12 +144,11 @@ test('blueprints are of ships that are new: first those that were beaten', () =>
   assert.deepEqual(c.state.blueprints, ['iron_swarm', 'chrome_raider', ...blueprints]);
 });
 
-test('of the rare kinds of places each map has a few, not always the same, and they move none of the others', () => {
+test('of the rare kinds of places each map has a few, not always the same', () => {
   const kinds = ['a', 'b', 'c'].map((id) => place({ id, rare: true })), some = (rare: number, seed: number) => Campaign.start(rules({ map: { ...shipped.map, rare }, places: [kinds[0], place(), ...kinds.slice(1)] }), ships, seed).state.places;
   const drawn = Array.from({ length: 30 }, (_, seed) => some(2, seed).map((p) => p.kind));
   for (const [first, ...rare] of drawn) assert.deepEqual([first, new Set(rare).size], ['spot', 2]);
   assert.equal(new Set(drawn.flat()).size, 4);
-  assert.deepEqual(some(2, 5)[0], some(0, 5)[0]);
   assert.equal(some(9, 5).length, 4, 'no more than there are');
 });
 
@@ -210,6 +209,34 @@ test('in a duel the first ship of the fleet fights alone, without help from the 
   c.settle([[0], [5]]);
   assert.deepEqual(c.state.fleet, [{ id: 'chrome_raider', crew: raider.crew }], 'the others are as they were');
   assert.equal(c.state.places[0].guards[0].length, 1);
+});
+
+test('raiders who took back a place that was won in a duel are fought by the whole fleet, and guard all that the ships before them did', () => {
+  const duel: PlaceGuards = { ...guards, duel: true };
+  const c = there({ places: [place({ options: [{ name: 'Fight', guards: duel, holds: true }, { name: 'Loot', guards: { ...duel, same: true }, gives: { metal: 9 } }] }), place({ id: 'raiders', moves: 1, options: [{ name: 'Attack', guards: { ...guards, ships: [2, 2] } }] })], raids: { ...shipped.raids, by: 'raiders' } });
+  const [post, party] = c.state.places, { row, col } = post, beside = hexesOf(shipped.map).filter((h) => hexDistance(h, post) === 1);
+  c.act(0);
+  c.settle([[8], [0]]);
+  Object.assign(party, beside[0], { raid: true, goal: { row, col } });
+  c.state.ark = hexesOf(shipped.map).find((h) => hexDistance(h, post) > 4)!;
+  assert.deepEqual((c.endTurn() as DominionNews).taken, [post.name]);
+  assert.deepEqual(post.guards.map((g) => g.length), [2, 2]);
+  c.state.ark = { row, col };
+  assert.equal(c.act(1), 'battle');
+  assert.deepEqual([c.battle!.sides, !!c.battle!.help], [[0, 0, 1, 1], true]);
+});
+
+test('a convoy that got away uncovers nothing and slows nobody', () => {
+  const c = there({ places: [place({ options: [{ name: 'Stop', guards: { ...guards, convoy: { transports: 2 } }, uncovers: 4, slows: { moves: 1, turns: 3 } }] })] }), seen = c.state.seen.length;
+  c.act(0);
+  const came = c.settle([[8, 12], [3]], 2, true, 0);
+  assert.deepEqual([came.uncovered, came.slowed, c.slowed], [undefined, undefined, null]);
+  assert.equal(c.state.seen.length, seen);
+});
+
+test('a crowded map is drawn again often, but a large one less, or it would keep the player waiting', () => {
+  const { map: { width, height } } = shipped, count = Campaign.start(shipped, ships, 1).state.places.length;
+  assert.deepEqual([redrawsOf(width * height, count), redrawsOf(31 * 21, 140), redrawsOf(35, 0)], [39, 5, 40]);
 });
 
 test('guards can be of other ships than the Dominion\'s, and stronger than they are', () => {

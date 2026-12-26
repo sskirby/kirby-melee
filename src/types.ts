@@ -641,9 +641,6 @@ export interface CampaignGuards {
   ships: CountRange;
   /** The balance scores they may have. */
   score: NonNegativeRange;
-  /** The ships they are drawn from, if not the Dominion's. */
-  from?: ShipId[];
-  multiply?: UpgradeStats;
   skill: Skill;
   hazards: HazardLevel;
   /** @maximum 6 */
@@ -668,14 +665,29 @@ export interface ConvoyGuard {
   all?: ConvoyGift;
 }
 
+/** Who guards a place of the campaign's map. */
+export type PlaceGuards = CampaignGuards & {
+  /** The ships they are drawn from, if not the Dominion's. */
+  from?: ShipId[];
+  multiply?: UpgradeStats;
+  convoy?: ConvoyGuard;
+  duel?: boolean;
+  /** They are those of the option before. */
+  same?: boolean;
+};
+
 /** Something to do at a place of the campaign. */
 export interface CampaignOption {
   name: string;
-  guards?: CampaignGuards & { convoy?: ConvoyGuard; duel?: boolean; same?: boolean };
+  guards?: PlaceGuards;
   gives?: PlaceGift;
   /** Hexes around the place. */
   uncovers?: Count;
-  slows?: { moves: Count; turns: Count };
+  slows?: {
+    moves: Count;
+    /** @asType integer @minimum 1 */
+    turns: number;
+  };
   holds?: boolean;
   quest?: boolean;
 }
