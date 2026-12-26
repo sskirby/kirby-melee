@@ -59,6 +59,7 @@ test('a match can be started and played', async ({ page, baseURL }) => {
     const k = window.kirbyMelee;
     k.tick(1 / 60); // starts the match, and draws it
     k.setRendering(false);
+    k.startsIn = 0; // (past the countdown)
     for (let i = 0; i < 120; i++) k.tick(1 / 60);
     k.setRendering(true);
     k.tick(1 / 60);

@@ -39,7 +39,7 @@ import type { DelayTuning, Input, NetConfig } from './types.ts';
 
 /** Sends to the other side; the host, to one guest (`to`, a player) or to everybody. */
 type Send = (msg: NetMessage, to?: number) => void;
-type Snapshot = { n: number; s: WorldState; p?: unknown; by?: unknown };
+type Snapshot = { n: number; s: WorldState; p?: unknown; by?: unknown; goes?: unknown };
 
 /** Ticks of input history kept, so a resync can replay from the host's snapshot. */
 const HISTORY_TICKS = 1200;
@@ -307,6 +307,10 @@ export class Lockstep {
   paused = false;
   /** Who paused or resumed last: 0 host, 1 and up a guest, -1 nobody yet. */
   pausedBy = -1;
+  /** How many ticks are counted down as the match begins, and each time it goes on after a pause. The host says (StartInfo.countdown). */
+  readonly countdown: number;
+  /** The first tick in which the world moves again. Until then it stands still as in a pause, on every side alike. */
+  goesAt: number;
   /** What this player asks for with their next input: pause, resume, or nothing. */
   request: 'pause' | 'resume' | null = null;
   /** The last advance found its tick already scheduled (the delay had just shrunk), so it sent no keys. */
@@ -325,7 +329,8 @@ export class Lockstep {
   fed = 0;
 
   /** `computers`: the players that no guest will ever fly for: the host's `autopilot` does. */
-  constructor({ world, me, delayTicks, hashEvery, send, computers = [] }: { world: World; me: number; delayTicks: number; hashEvery: number; send: Send; computers?: readonly number[] }) {
+  constructor({ world, me, delayTicks, hashEvery, send, computers = [], countdown = 0 }: { world: World; me: number; delayTicks: number; hashEvery: number; send: Send; computers?: readonly number[]; countdown?: number }) {
+    this.countdown = this.goesAt = countdown;
     this.world = world;
     this.seed = world.seed;
     this.me = me;
@@ -341,6 +346,12 @@ export class Lockstep {
 
   get watching(): boolean { return this.me === SPECTATOR; }
 
+  /** The world doesn't move in this tick: the match is paused, or counted down. */
+  get still(): boolean { return this.paused || this.tick < this.goesAt; }
+
+  /** When the world moves again, as sent: never later than a countdown from tick `n`. */
+  private goesFrom(goes: unknown, n: number): number { return isInt(goes) ? Math.min(goes, n + this.countdown) : 0; }
+
   /** Host: ticks played without the keys of the guest whose keys fared worst. */
   get lateTicks(): number { return Math.max(0, ...this.guests.map((g) => g.lateTicks)); }
 
@@ -349,11 +360,12 @@ export class Lockstep {
 
   /**
    * Go on from a match already under way: the world is at tick `n` (already loaded), paused or not (and `by` whom, as
-   * sent). For a spectator who joins it, and for the players when a guest was lost and is back: whatever keys and
+   * sent), and moves from tick `goes` on. For a spectator who joins it, and for the players when a guest was lost and is back: whatever keys and
    * acknowledgements they had count no more. (Where others played on meanwhile, the host only calls `rejoin`.)
    */
-  startAt(n: number, paused: boolean, by: unknown): void {
+  startAt(n: number, paused: boolean, by: unknown, goes: unknown): void {
     this.tick = this.fed = n;
+    this.goesAt = this.goesFrom(goes, n);
     this.paused = paused;
     this.pausedBy = this.playerOf(by);
     if (this.watching) return;
@@ -515,7 +527,7 @@ export class Lockstep {
     const t = this.tick, theirs = this.inputs[g.player];
     if (g.gone) {
       // (Something is there already if the match is paused in its name: pauseFor.)
-      if (!theirs.has(t)) theirs.set(t, this.autopilot && !this.paused ? packInput(this.autopilot(g.player)) : 0);
+      if (!theirs.has(t)) theirs.set(t, this.autopilot && !this.still ? packInput(this.autopilot(g.player)) : 0);
       return;
     }
     const came = theirs.get(t);
@@ -562,10 +574,11 @@ export class Lockstep {
     if (flip >= 0) {
       this.paused = !this.paused;
       this.pausedBy = flip;
+      if (!this.paused) this.goesAt = t + this.countdown;
       if (!this.replaying) this.onPause();
     }
     if (!this.replaying) this.onTick?.(t, ...ins);
-    if (!this.paused) {
+    if (!this.still) {
       if (!this.replaying) this.flownTicks++;
       for (const g of this.guests) if (!g.gone && g.missed) g.lateTicks++;
       this.world.step(ins.map(unpackInput));
@@ -692,7 +705,7 @@ export class Lockstep {
         this.compareHashes(msg.t);
         return true;
       case 'resync':
-        if (this.guests[from - 1]?.gone === false) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world), p: this.paused, by: this.pausedBy }, from); }
+        if (this.guests[from - 1]?.gone === false) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world), p: this.paused, by: this.pausedBy, goes: this.goesAt }, from); }
         return true;
       case 'snap': {
         // Only the guest (or a spectator) takes a snapshot, and only the one it asked for after a mismatch.
@@ -760,7 +773,7 @@ export class Lockstep {
    * A spectator also jumps forward this way, to a tick it hasn't reached yet.
    * Throws if that world can't be played, or takes too long (RESYNC_MS).
    */
-  applySnapshot({ n, s, p, by }: Snapshot): void {
+  applySnapshot({ n, s, p, by, goes }: Snapshot): void {
     this.pendingSnapshot = null;
     this.awaitingSnapshot = false;
     this.myHashes.clear(); this.hostHashes.clear();
@@ -776,6 +789,7 @@ export class Lockstep {
     const wasPaused = this.paused, wasBy = this.pausedBy;
     this.paused = p === true;
     this.pausedBy = this.playerOf(by);
+    this.goesAt = this.goesFrom(goes, n);
     this.tick = n;
     if (n > now) {
       // Jumping ahead (a spectator): inputs before the snapshot will never be played.
