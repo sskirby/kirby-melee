@@ -68,7 +68,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `damage` | `1` | Crew each shot kills on a hit. A shot with `explode` does only its blast's damage, unless a mine's `triggerRadius` sets it off. |
 | `count` |  | Shots per use, fanned out over `spread` or side by side `spacing` apart. |
-| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
+| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, and last as long, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
@@ -310,7 +310,7 @@ An instant turn, such as a 180° flip, or an instant reversal of course.
 
 ### `transform`
 
-Flips between two modes on each press. The second mode multiplies thrust, top speed, turning and the other ability's damage.
+Flips between two modes on each press. The second mode multiplies thrust, top speed, turning, and the other ability's damage and how long its shots last.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -322,6 +322,7 @@ Flips between two modes on each press. The second mode multiplies thrust, top sp
 | `thrustMultiplier` | `1` | Multiplies the ship's thrust. |
 | `maxSpeedMultiplier` | `1` | Multiplies the ship's top speed (under thrust). |
 | `damageMultiplier` | `1` | Multiplies the damage of the ship's abilities. |
+| `lifetimeMultiplier` | `1` | Multiplies the `lifetime` of the shots the ship fires in the second mode, and so how far they fly. |
 | `modes` | `["Fighter","Guardian"]` | The names of the two modes: [first, second]. |
 
 ### `improbability`

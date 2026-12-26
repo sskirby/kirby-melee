@@ -8,7 +8,7 @@ import { abilityOfType } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
 import { letFly, whirledRocks } from './claw.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type JumpSpec } from './common.ts';
-import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
+import { shotLifetime, statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
 import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beams.ts';
@@ -106,8 +106,9 @@ function endCloak(world: World, s: Ship): number {
 
 /** Fire a projectile weapon that has been paid for: one volley, or the first of a burst of them (salvo) if it is to be `whole`. */
 function fireShots(world: World, s: Ship, ab: ProjectileAbility, slot: Slot, mult: number, size = 1, whole = true): void {
-  fireProjectiles(world, s, ab, mult, size);
-  if (ab.salvo && ab.salvo.count > 1 && whole) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size };
+  const lifetime = shotLifetime(s, ab);
+  fireProjectiles(world, s, ab, mult, size, 0, lifetime);
+  if (ab.salvo && ab.salvo.count > 1 && whole) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size, lifetime };
 }
 
 /**
@@ -121,7 +122,7 @@ export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   burst.t -= world.dt;
   while (burst.left > 0 && burst.t <= 0) {
     if (allOut(world, s, ab) || !hasTarget(world, s, ab)) { burst.left = 0; break; }
-    fireProjectiles(world, s, ab, burst.mult, burst.size, ab.salvo!.count - burst.left);
+    fireProjectiles(world, s, ab, burst.mult, burst.size, ab.salvo!.count - burst.left, burst.lifetime);
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type });
     burst.left--;
     burst.t += ab.salvo!.interval;

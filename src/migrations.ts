@@ -440,6 +440,15 @@ export const MIGRATIONS: Migration[] = [
       m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'tow-job') ? list : [...list, TOW_JOB]));
     },
   },
+  {
+    note: 'the Variable Kestrel\'s gunpod lasts twice as long, which its Guardian mode halves (secondary.lifetimeMultiplier)',
+    run: (m) => {
+      const patch = m.files['config/ships/variable_kestrel.json'], special = getAt(patch, ['secondary']);
+      if (isObj(special) && 'type' in special && special.type !== 'transform') special.lifetimeMultiplier = null; // (a setting it doesn't have)
+      // Whoever set the gun's lifetime meant it for both modes.
+      else if (special !== null && isObj(patch) && typeof getAt(patch, ['primary', 'lifetime']) === 'number') patch.secondary = { ...(isObj(special) ? special : {}), lifetimeMultiplier: 1 };
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

@@ -1515,6 +1515,9 @@
      },
      "minItems": 2,
      "maxItems": 2
+    },
+    "lifetimeMultiplier": {
+     "$ref": "#/definitions/Positive"
     }
    },
    "required": [
