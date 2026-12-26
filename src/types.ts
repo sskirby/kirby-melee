@@ -377,7 +377,7 @@ export interface GameConfig {
     endDelay: NonNegative;
     replaySeconds: Positive;
     /** How a player's next ship comes into a fight that goes on. */
-    gate: { waitSeconds: NonNegative; openSeconds: NonNegative; speed: NonNegative; guardSeconds: NonNegative };
+    gate: { waitSeconds: NonNegative; openSeconds: NonNegative; topSpeedFraction: NonNegative; guardSeconds: NonNegative };
   };
   ai: {
     aimErrorDegrees: Degrees;
@@ -416,7 +416,7 @@ export interface GameConfig {
       orange: Color[];
     };
     showPlayerRings: boolean;
-    /** Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off. */
+    /** Seconds the player ring takes to close in onto each ship that a person flies at the start of a duel; 0 turns it off. */
     startHighlightSeconds: number;
     camera: CameraConfig;
     bloom: { strength: number; radius: number; threshold: number };
@@ -649,11 +649,27 @@ export interface CampaignGuards {
   setting?: { shower?: boolean; asteroids?: Positive };
 }
 
+/** What something at a place brings. */
+export type PlaceGift = CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
+/** What stopping a whole convoy brings: ace pilots too. */
+export type ConvoyGift = PlaceGift & { aces?: Count };
+
+/** Transports that the guards escort: what the option gives is for each one that is stopped, and there is more for all of them. */
+export interface ConvoyGuard {
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 12
+   */
+  transports: number;
+  all?: ConvoyGift;
+}
+
 /** Something to do at a place of the campaign. */
 export interface CampaignOption {
   name: string;
-  guards?: CampaignGuards;
-  gives?: CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
+  guards?: CampaignGuards & { convoy?: ConvoyGuard };
+  gives?: PlaceGift;
   holds?: boolean;
   quest?: boolean;
 }
@@ -676,6 +692,17 @@ export interface PlatformConfig {
   color: Color;
 }
 
+/** The transports of a convoy, and the way they go (src/sim/convoy.ts). */
+export interface ConvoyConfig {
+  radius: Positive;
+  hp: Positive;
+  speed: Positive;
+  first: NonNegative;
+  every: Positive;
+  aside: NonNegative;
+  color: Color;
+}
+
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
 export interface CampaignHelp {
   crate: { name: string; crewShare: NonNegative; seconds: Positive; color: Color };
@@ -695,7 +722,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'gate' | 'shipyard';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -725,6 +752,8 @@ export interface CampaignPlace {
   weakens?: UpgradeStats;
   /** Hexes a turn, for ships that go about. */
   moves?: Count;
+  /** They look for nobody, and let the ark come to them. */
+  peaceful?: boolean;
   gate?: boolean;
 }
 
@@ -762,7 +791,7 @@ export interface CampaignTerrain {
 
 
 /** What a quest brings at its end. */
-export type CampaignGift = NonNullable<CampaignOption['gives']> & {
+export type CampaignGift = PlaceGift & {
   ship?: boolean;
   blueprint?: boolean;
   /** @maximum 1 */
@@ -891,6 +920,7 @@ export interface CampaignConfig {
   improvements: CampaignImprovement[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
+  convoys: ConvoyConfig;
   help: CampaignHelp;
   aces: {
     /** @asType integer @minimum 1 */

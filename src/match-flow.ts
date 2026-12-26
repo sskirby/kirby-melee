@@ -14,6 +14,7 @@ import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
 import { crewCallsFor, type HelpKind } from './ark-help.ts';
 import type { HoldOut } from './sim/hold-out.ts';
+import type { ConvoyPlan } from './sim/convoy.ts';
 import type { PlatformGuard } from './sim/platforms.ts';
 import { battleTheme, type BattleSetting } from './terrain.ts';
 import { CampaignStore } from './saved-campaign.ts';
@@ -340,6 +341,13 @@ export abstract class MatchFlow {
   /** The players flying from this screen: every human offline, only you online, nobody for a spectator or in the menu's demo. */
   playersHere(): number[] {
     return this.controllers.flatMap((c, i) => ('human' in c && (!this.online || (!this.spectating && i === this.online.flies)) ? [i] : []));
+  }
+
+  /** The players that people fly, here or elsewhere: not the computer's, nor a target to practise on. One who is gone from an online gauntlet counts, though the computer flies on for them (OnlineSession.wingman). */
+  people(): number[] {
+    // (Online the computers' ships take their keys as people's do, from the host.)
+    const pilots = this.online?.start?.pilots;
+    return this.controllers.flatMap((c, i) => ('human' in c && !(this.coopRun && COOP_SIDES[i]) && (pilots?.[i]?.human ?? true) ? [i] : []));
   }
 
   /** An online match paused by either player. */
@@ -943,13 +951,13 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; holdOut?: HoldOut; arrivals?: number[]; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
+  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; convoy?: ConvoyPlan; holdOut?: HoldOut; arrivals?: number[]; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
     this.practice = !!start.practice;
     this.fightCrowd = null; // (startMelee and OnlineSession.beginMelee set it)
     const hazardLevel = start.hazards ?? this.hazardLevel, theme = battleTheme(this.config.game, hazardLevel, seed ??= Math.floor(Math.random() * 2 ** 32), start.setting);
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills, help: start.help,
-      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, holdOut: start.holdOut, arrivals: start.arrivals, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
+      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, convoy: start.convoy, holdOut: start.holdOut, arrivals: start.arrivals, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
@@ -1065,9 +1073,15 @@ export abstract class MatchFlow {
     this.render();
   }
 
-  /** On to the fight, after a countdown of so many seconds. */
-  beginPlaying(countdown = 0) {
-    this.startsIn = countdown || -GO_SECONDS;
+  /** How many seconds are counted down before the fight on screen: when two people share a keyboard, to get ready and find their ships, and when a player flies a campaign's battle. */
+  private get countdownSeconds(): number {
+    const here = this.playersHere().length;
+    return !this.online && (here > 1 || (this.campaign && here)) ? this.config.campaign.countdown : 0;
+  }
+
+  /** On to the fight, after its countdown if it has one. */
+  beginPlaying() {
+    this.startsIn = this.countdownSeconds || -GO_SECONDS;
     this.waited = 0;
     this.state = 'playing';
     this.setOverlay(null);
@@ -1339,7 +1353,7 @@ export abstract class MatchFlow {
     this.newWorld(ships, humans, seed, start);
     this.fightNames = sides.map((side, i) => (side ? `Dominion ${places[i] + 1}` : humans[i] ? '' : `Wing ${places[i] + 1}`));
     this.fightCrowd = sides.map((side, i) => ({ ...this.firstChoice(1), side, human: humans[i], skill: skills[i], team: teamFleets[side].map((s) => s.id), filter: '' }));
-    this.beginPlaying(crewFlies ? 0 : this.config.campaign.countdown); // (time to get from the map's keys to the ship's)
+    this.beginPlaying();
   }
 
   /** Is the ark there to be called, by a player who flies and still has a ship in the battle or to come? */
@@ -1362,7 +1376,7 @@ export abstract class MatchFlow {
   }
 
   private endBattle(campaign: Campaign, world: World): void {
-    this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)], flewIn(world, 0), world.held);
+    this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)], flewIn(world, 0), world.held, world.convoys[0]?.caught);
     this.campaigns.save(campaign);
     if (campaign.state.over) countEvent(`campaign/${campaign.state.over}`);
     this.showResult();
@@ -1482,7 +1496,7 @@ export abstract class MatchFlow {
     }
     else if (this.state === 'paused') {
       if (this.startsIn > 0) { // all of it again: the fingers have left the keys
-        this.startsIn = this.config.campaign.countdown;
+        this.startsIn = this.countdownSeconds;
         this.waited = 0;
       }
       this.state = 'playing';

@@ -177,7 +177,7 @@ export const GAME_DOCS: FileDocs = {
     'match.gate': 'How a player\'s next ship comes into a fight that goes on, when each player brings several: a gate opens somewhere clear, away from the other ships, and the ship shoots out of it towards the nearest enemy in sight.',
     'match.gate.waitSeconds': 'Seconds from losing a ship until the next one comes.',
     'match.gate.openSeconds': 'How many of those the gate is open for everyone to see before the ship comes through.',
-    'match.gate.speed': 'How fast the ship comes out of the gate, in arena units a second.',
+    'match.gate.topSpeedFraction': 'How fast the ship comes out of the gate, as a share of its own top speed (maxSpeed): 0.5 = half.',
     'match.gate.guardSeconds': 'Seconds the new ship can\'t be hurt, unless it uses an ability first.',
 
     ai: 'The computer pilot.',
@@ -206,7 +206,7 @@ export const GAME_DOCS: FileDocs = {
     'render.teamColors.blue': 'The blue team\'s colours, one per player.',
     'render.teamColors.orange': 'The orange team\'s colours, one per player.',
     'render.showPlayerRings': 'The coloured ring under each ship that shows whose it is. In a campaign battle that you fly, your own ship has a bright one besides, and the others\' are dimmed.',
-    'render.startHighlightSeconds': 'At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). In a campaign battle that you fly, only your own ship has it, and it plays during the countdown. Needs showPlayerRings.',
+    'render.startHighlightSeconds': 'At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). Only ships that people fly have it, not the computer\'s. In a campaign battle it plays during the countdown. Needs showPlayerRings.',
     'render.camera': 'How the camera follows the fight. In a meteor shower, rocks that have crossed the arena leave where no camera sees them, so this can change those fights.',
     'render.camera.minViewHeight': 'The camera never zooms in closer than this much arena showing, top to bottom.',
     'render.camera.maxViewHeight': 'With more than two ships in a fight, a player\'s camera never zooms out further than this much arena showing, top to bottom: it then stays with their own ship, and arrows point to the others.',

@@ -6,6 +6,7 @@
 // The wait and the rest are in game.json (match.gate).
 
 import { normAngle, QUARTER_TURN, turned } from '../angles.ts';
+import { structures } from './platforms.ts';
 import type { World } from '../sim.ts';
 import type { Gate, Point, Ship } from '../entities.ts';
 import type { ShipConfig } from '../types.ts';
@@ -114,7 +115,7 @@ function clearSpot(world: World, lost: Ship): Point {
     const at = world.arena.pointAt(rng(), rng());
     if (world.arena.distance(at, world.centralBody) < world.centralBody.r + FROM_BODY) continue;
     const alone = nearestShip(world, at);
-    if (alone > FROM_SHIPS && [...world.asteroids, ...world.platforms].every((a) => world.arena.distance(at, a) > a.r + FROM_ROCKS)) return at;
+    if (alone > FROM_SHIPS && [...world.asteroids, ...structures(world)].every((a) => world.arena.distance(at, a) > a.r + FROM_ROCKS)) return at;
     if (alone > room) { room = alone; best = at; }
   }
   return best;
@@ -156,7 +157,7 @@ function shootOut(world: World, s: Ship): void {
     world.setOff(s);
     return;
   }
-  const { speed } = world.game.match.gate, { arena } = world, enemy = world.enemyOf(s);
+  const speed = s.cfg.maxSpeed * world.game.match.gate.topSpeedFraction, { arena } = world, enemy = world.enemyOf(s);
   s.angle = enemy && enemy.cloak <= 0 ? arena.bearing(s, enemy) : normAngle(turned(arena.bearing(world.centralBody, s), QUARTER_TURN));
   s.vx = cos(s.angle) * speed;
   s.vy = sin(s.angle) * speed;

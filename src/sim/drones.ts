@@ -22,17 +22,22 @@ const DECOY_LOUDNESS = 0.5;
 const ROUND_BODY_ROOM = 25;
 
 /**
- * The enemy that somebody who only looks would aim at, a pilot or a shot as it banks: the enemy ship nearest to `from`,
- * unless a decoy is louder. Decoys count as half their real distance away, and one on a claw not at all.
+ * The enemy that somebody who only looks would aim at, a pilot or a shot as it banks: the enemy ship, or transport of a convoy,
+ * nearest to `from`, unless a decoy is louder. Decoys count as half their real distance away.
  * (What steers itself is fooled more easily: see `quarryOf`.)
  */
 export function lureOf(world: World, owner: Ship, from: Point = owner): Target | null {
   let best: Target | null = world.enemyOf(owner, from);
   let bestD = best && !isCloaked(best) ? world.arena.distance(from, best) : Infinity;
   for (const d of world.drones) {
-    if (!d.alive || d.held || d.type !== 'decoy' || d.owner.side === owner.side) continue;
+    if (!d.alive || d.type !== 'decoy' || d.owner.side === owner.side) continue;
     const dd = world.arena.distance(from, d) * DECOY_LOUDNESS;
     if (dd < bestD) { bestD = dd; best = d; }
+  }
+  // (A platform is no lure: it is not what the fight is about.)
+  for (const t of world.transports) {
+    const d = world.arena.distance(from, t);
+    if (t.alive && t.side !== owner.side && d < bestD) { bestD = d; best = t; }
   }
   return best;
 }
@@ -41,16 +46,18 @@ export function lureOf(world: World, owner: Ship, from: Point = owner): Target |
  * The enemy that something which steers itself (a homing shot, a mine that chases, a drone) goes for: as `lureOf`, but never a
  * ship that has a decoy out, however far off that is. (The choice is among the decoys and the ships without one, so that another
  * enemy close by still counts, and nothing turns back and forth between two ships whose decoys are elsewhere.)
+ * `shipsOnly` is for what does nothing to the transports of a convoy.
  */
-export function quarryOf(world: World, owner: Ship, from: Point): Target | null {
-  const decoys = world.drones.filter((d) => d.alive && !d.held && d.type === 'decoy' && d.owner.side !== owner.side);
-  if (!decoys.length) return world.enemyOf(owner, from);
+export function quarryOf(world: World, owner: Ship, from: Point, shipsOnly = false): Target | null {
+  const decoys = world.drones.filter((d) => d.alive && d.type === 'decoy' && d.owner.side !== owner.side);
+  if (!decoys.length) return shipsOnly ? world.enemyOf(owner, from) : lureOf(world, owner, from);
   let best: Target = decoys[0], bestD = Infinity;
   const consider = (t: Target, distance: number) => { if (distance < bestD) { bestD = distance; best = t; } };
   for (const d of decoys) consider(d, world.arena.distance(from, d) * DECOY_LOUDNESS);
   for (const s of world.ships) {
     if (s.alive && s.side !== owner.side && !isCloaked(s) && !decoys.some((d) => d.owner === s)) consider(s, world.arena.distance(from, s));
   }
+  if (!shipsOnly) for (const t of world.transports) if (t.alive && t.side !== owner.side) consider(t, world.arena.distance(from, t));
   return best;
 }
 
@@ -132,7 +139,7 @@ function leech(world: World, d: Drone, t: Ship): void {
 /** Free flight: steer for the target (a fighter circles it and shoots), at the drone's own speed. */
 function fly(world: World, d: Drone): void {
   const dt = world.dt;
-  const target = quarryOf(world, d.owner, d);
+  const target = quarryOf(world, d.owner, d, d.type === 'leech' || d.type === 'boarder');
   let heading = courseOf(d);
   if (target && !isCloaked(target)) {
     let tx = world.arena.dx(d, target), ty = world.arena.dy(d, target);

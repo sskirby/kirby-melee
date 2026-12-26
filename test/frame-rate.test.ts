@@ -14,6 +14,7 @@ test('a ship rolls into a turn, and a transforming hull changes shape, as far in
   const transformer = k.config.ships.find((s) => s.model.type === 'valkyrie')!;
   const run = (fps: number) => {
     k.startMatch({ ships: [transformer.id, k.config.ships.find((s) => s.id !== transformer.id)!.id], humans: [true, true], seed: 3 });
+    k.startsIn = 0; // (past the countdown)
     const [s] = k.world!.ships;
     k.keys.player = (h: number) => (h === 0 ? { ...NO_KEYS, left: true } : NO_KEYS);
     k.setRendering(true);
@@ -45,6 +46,7 @@ test('a ship rolls into a turn, and a transforming hull changes shape, as far in
 test('ships move evenly on a 90 Hz screen, and hold still while the game is paused', async () => {
   const { game: k } = await openGame();
   k.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, true], seed: 3 });
+  k.startsIn = 0; // (past the countdown)
   k.setRendering(true);
   const [s] = k.world!.ships;
   Object.assign(s, { x: -1500, y: 1200, vx: 400, vy: 0 });

@@ -43,6 +43,7 @@ export interface ProjectileAbility extends AbilityBase {
   homing?: { turnRate: Degrees; acceleration: NonNegative; maxSpeed: NonNegative };
   drift?: { acceleration: NonNegative; maxSpeed: NonNegative };
   shootable?: boolean;
+  stoppedByShots?: boolean;
   destroysProjectiles?: boolean;
   triggerRadius?: NonNegative;
   maxActive?: Count;
@@ -123,8 +124,8 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (w) => [['Gravity well', `${w.radius} wide for ${w.duration}s`]],
     },
     tether: {
-      doc: 'A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks, enemy drones and enemy shots that can be shot down come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets the rocks fly. Other solid shots it stops, and a power-up it brings to the ship. It comes back at returnSpeed (as fast as it went out, if left out).',
-      card: (t) => [['Grapples for', t.duration, 's'], ['Crushes catches for', t.crushEnergy, 'energy']].filter(([, v]) => v !== undefined) as CardRow[],
+      doc: 'A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out).',
+      card: (t) => [['Grapples for', t.duration, 's'], ['Crushes rocks for', t.crushEnergy, 'energy'], ['Destroys shots and drones', true]].filter(([, v]) => v !== undefined) as CardRow[],
     },
     status: STATUS_FIELD,
     flak: {
@@ -178,6 +179,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     spawnOffset: { doc: 'With spawnAt "enemy": how far outside the enemy\'s hull the shot appears.' },
     range: { doc: 'With spawnAt "enemy": how close the enemy must be.' },
     shootable: { doc: 'Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever\'s it is.' },
+    stoppedByShots: { doc: 'Enemy shots can shoot it down, as with `shootable`, but beams go through it unless they aim at shots themselves (`autoAim`), and solar flares and ion jets don\'t burn it up.' },
     destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
     triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
     maxActive: { doc: 'Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don\'t count, and stolen ones it turns back can take it past the limit.' },

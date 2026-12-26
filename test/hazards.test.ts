@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { World, type Drone, type Hazard, type Projectile, type Ship, type SimEvent } from '../src/sim.ts';
 import { degrees, radians } from '../src/angles.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
-import { inHazardPath, updateHazards } from '../src/sim/hazards.ts';
+import { inHazardPath } from '../src/sim/hazards.ts';
 import { spawnProjectile } from '../src/sim/projectiles.ts';
 import { AIPilot } from '../src/ai.ts';
 import { byId, calm, config, oneBody, ships } from './arena.ts';
@@ -410,9 +410,10 @@ for (const kind of ['star', 'blackHole'] as const) {
     const { w, s, t } = firing(kind, 'mire_leech', 'talon_interceptor');
     const mine = leave(w, s, 'secondary', 500, 0), missile = leave(w, t, 'secondary', 450, 20);
     const bolt = leave(w, t, 'primary', 550, 0), beside = leave(w, s, 'secondary', -20, 400);
+    const needle = spawnProjectile(w, t, { x: 600, y: 0, angle: radians(0), speed: 0, ab: ability(byId('teardrop_probe'), 'primary', 'projectile') });
     const burnt: SimEvent[] = [];
     for (let i = 0; i < 0.4 / w.dt; i++) { w.step([]); burnt.push(...w.drainEvents().filter((e) => e.type === 'explosion')); }
-    assert.deepEqual([mine.alive, missile.alive, bolt.alive, beside.alive], [false, false, true, true]);
+    assert.deepEqual([mine.alive, missile.alive, bolt.alive, needle.alive, beside.alive], [false, false, true, true, true]);
     assert.deepEqual(burnt.map((e) => e.type === 'explosion' && e.what), ['shot', 'shot'], 'each is seen to burn up');
   });
 
@@ -427,15 +428,6 @@ for (const kind of ['star', 'blackHole'] as const) {
     assert.deepEqual(seen.filter((e) => e.type === 'explosion' || e.type === 'fizzle').map((e) => [e.type, e.what]), [['explosion', 'drone']], 'it blows up');
     assert.equal(beside.alive, true);
     assert.equal(s.crew, crew, 'nobody aboard it comes back');
-  });
-
-  test(`${name} leaves a drone and a missile on a claw alone`, () => {
-    const { w, s, t } = firing(kind, 'bastion_carrier', 'talon_interceptor');
-    const held = { by: 1, side: 9, x: 0, y: 0 };
-    const drone = Object.assign(release(w, s, 500, 0), { held }), missile = Object.assign(leave(w, t, 'secondary', 450, 20), { held });
-    updateHazards(w);
-    for (let i = 0; i < 0.4 / w.dt; i++) updateHazards(w);
-    assert.deepEqual([drone.alive, missile.alive], [true, true]);
   });
 
   test(`${name} burns a leech off a ship's hull, and the ship keeps its crew`, () => {

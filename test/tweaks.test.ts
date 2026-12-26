@@ -530,12 +530,29 @@ test('migration 20: tweaked places of the campaign get stations to hold, and twe
   const guards = { ships: [1, 3], score: [14, 22], skill: 'normal', hazards: 'low' };
   const old = { ...station, count: 2, description: station.description.replace('Hold its ships off while they pack', 'Get them out'), options: [{ ...station.options[0], guards }] };
   const from = (s: object, quests = list.filter((q) => q.id !== 'shower-season')) => ({ [file]: { places: [s], quests: { list: quests } } }) as unknown as Parameters<typeof migrateTweaks>[0];
-  const run = (tweaks: ReturnType<typeof from>) => migrateTweaks(tweaks, 19).files[file] as unknown as { places: typeof places; quests: { list: typeof list } };
+  const run = (tweaks: ReturnType<typeof from>) => {
+    const now = migrateTweaks(tweaks, 19).files[file] as unknown as { places: typeof places; quests: { list: typeof list } };
+    return { ...now, places: now.places.filter((p) => p.id !== 'convoy') }; // (that is migration 21's)
+  };
   const now = run(from(old));
   assert.deepEqual(now, { places: [{ ...station, count: 2 }], quests: { list: [...list.filter((q) => q.id !== 'shower-season'), list.find((q) => q.id === 'shower-season')] } });
   const own = { ...old, options: [{ ...station.options[0], guards: { ...guards, ships: [1, 1] } }] };
   assert.deepEqual(run(from(own)).places, [own], 'guards of the player\'s own stay');
   assert.deepEqual(run(from(station, list)), { places: [station], quests: { list } }, 'and what is there already is left alone');
+});
+
+test('migration 21: tweaked places of the campaign get the convoy', async () => {
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, convoy = places.find((p) => p.id === 'convoy')!;
+  const old = places.filter((p) => p !== convoy) as unknown as Json[], { files } = migrateTweaks({ [file]: { places: old } }, 20), problems: string[] = [];
+  const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
+  assert.deepEqual([campaign.places, problems], [[...old, convoy], []]);
+  assert.deepEqual(migrateTweaks(files, 20).files, files, 'and those that have one keep their own');
+});
+
+test('migration 22: a speed for every ship out of a gate is dropped with a warning, the rest of the gate is kept', () => {
+  const r = migrateTweaks({ 'config/game.json': { match: { gate: { speed: 300, waitSeconds: 5 } } } }, 21);
+  assert.deepEqual(r.files, { 'config/game.json': { match: { gate: { waitSeconds: 5 } } } });
+  assert.match(r.warnings.join(), /match\.gate\.speed in config\/game\.json: .*topSpeedFraction/);
 });
 
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {

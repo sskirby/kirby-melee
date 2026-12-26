@@ -61,6 +61,7 @@ test('F10 does what the gear does: it opens the page from every screen that has 
   toggles('pause');
   assert.equal(game.state, 'paused');
   p.press('Escape');
+  game.startsIn = 0; // (past the countdown)
   game.world!.damageShip(game.world!.ships[0], 999, 0, 0);
   p.tickUntil(() => game.state === 'over', 300);
   toggles('over');
@@ -132,6 +133,7 @@ test('the gear names no key that the screen uses for something else', async () =
   assert.ok(!('left' in game.steering.at(-1)!), 'nor does it move a highlight');
   controls.settings = 'KeyH';
   game.startMatch({ ships: ['red_marlin', 'iron_swarm'], humans: [true, true], seed: 1 });
+  game.startsIn = 0; // (past the countdown)
   const { world } = game;
   world!.damageShip(world!.ships[0], 999, 0, 0);
   p.tickUntil(() => game.state === 'over', 300);
@@ -199,6 +201,7 @@ test('what old tweaks had set is taken over, but for what the player has set sin
 test('no joke is told to a player who wants none', async () => {
   const p = await openGame(), { game } = p;
   game.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+  game.startsIn = 0; // (past the countdown)
   const w = game.world!, [s] = w.ships;
   w.damageShip(s, 999, s.x, s.y, { what: 'centralBody', speed: 9999 });
   p.tickUntil(() => game.state === 'over', 300);

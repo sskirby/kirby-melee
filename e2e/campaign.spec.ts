@@ -15,7 +15,7 @@ const spot = async (page: Page, h: { row: number; col: number }) => {
 
 test('a campaign by mouse: set off, move over the map, build a ship, fly a battle and go on after a reload', async ({ page }) => {
   await noPixels(page);
-  await openGame(page);
+  await openGame(page, { countdown: true });
   await page.getByRole('button', { name: 'Campaign' }).click();
   await expect(page.locator('#campaign-panel')).toContainText('A new campaign');
   await page.locator('#btn-fight').click();
@@ -171,7 +171,7 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await expect(page.locator('#countdown')).toHaveText('3');
   await tick(page, 190);
   await expect(page.locator('#countdown')).toHaveText('Go!');
-  const ship = await page.evaluate(() => window.kirbyMelee.launchSpot!), from = await page.locator('#countdown').evaluate((el: HTMLElement) => ['--dx', '--dy'].map((name) => parseFloat(el.style.getPropertyValue(name))));
+  const ship = await page.evaluate(() => window.kirbyMelee.launchSpot(0)!), from = await page.locator('[data-launch]').evaluate((el: HTMLElement) => ['--dx', '--dy'].map((name) => parseFloat(el.style.getPropertyValue(name))));
   const rest = (await page.locator('#countdown .launched').boundingBox())!; // (motion is reduced here: it is where it comes to rest)
   expect(Math.hypot(rest.x + rest.width / 2 + from[0] - ship.x, rest.y + rest.height / 2 + from[1] - ship.y), 'it comes out of the ship, which has hardly moved since').toBeLessThan(20);
   await expect(page.locator('#countdown .launched')).toHaveText('Go!');
@@ -193,14 +193,28 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await expect(page.locator('#hold-clock')).toHaveText('Hold out: 80 s');
   await tick(page, 120);
   await expect(page.locator('#hold-clock')).toHaveText(/^Hold out: 7[89] s$/);
-  for (const [width, height, touch] of [[500, 700, false], [640, 480, false], [744, 560, true]] as const) {
+  const clear = async (sizes: (readonly [number, number, boolean])[], what = '#ark-bar button, #hold-clock') => { for (const [width, height, touch] of sizes) {
     await page.setViewportSize({ width, height });
     await page.evaluate((touch) => { const g = window.kirbyMelee; g.touchUi = touch; g.render(); }, touch);
-    expect(await page.evaluate(() => {
+    expect(await page.evaluate((what) => {
       const box = (el: Element) => el.getBoundingClientRect(), others = [...document.querySelectorAll('#hud [data-keep-clear], #sound-toggle')], over = (a: DOMRect, b: DOMRect) => a.width > 0 && b.width > 0 && b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
-      return [...document.querySelectorAll('#ark-bar button, #hold-clock')].filter((e) => { const b = box(e); return b.left < 0 || b.right > innerWidth || others.some((o) => o !== e && !o.contains(e) && over(box(o), b)); }).map((e) => e.id || e.textContent);
-    }), `the ark's buttons and the clock lie over nothing at ${width}x${height}`).toEqual([]);
-  }
+      return [...document.querySelectorAll(what)].flatMap((e) => { const b = box(e), under = others.filter((o) => o !== e && !o.contains(e) && over(box(o), b)); return b.left < 0 || b.right > innerWidth || under.length ? [`${e.id || e.textContent} over ${under.map((o) => o.id || o.className)}`] : []; });
+    }, what), `the ark's buttons and the clock lie over nothing at ${width}x${height}`).toEqual([]);
+  } };
+  await clear([[500, 700, false], [640, 480, false], [744, 560, true]]);
+  // (Or after a convoy, with the longest that it says, and the way to a transport that is out of view.)
+  await page.evaluate(() => {
+    const w = window.kirbyMelee.world!, spec = window.kirbyMelee.config.campaign.convoys;
+    Object.assign(w, { holdOut: undefined, convoys: [{ id: 9001, kind: 'convoy', side: 1, spec, x: 0, y: 1300, angle: 0, length: 3400, count: 3, sent: 3, caught: 1, away: 1, t: 0 }] });
+    Object.assign(w, { transports: [{ id: 9002, kind: 'transport', side: 1, spec, angle: 0, x: 0, y: 1300, vx: 0, vy: 0, r: 30, mass: 0, alive: true, hp: 20, maxHp: 20, gone: 1700 }] });
+    window.kirbyMelee.render();
+  });
+  await expect(page.locator('#hold-clock')).toHaveText('1 to stop, 1 stopped, 1 got away');
+  await clear([[900, 600, false], [1280, 720, false], [667, 375, true]]);
+  await clear([[568, 320, true]], '#hold-clock');
+  await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); const { ships } = g.world!, were = ships.map(({ x, y }) => ({ x, y })); for (const s of ships) Object.assign(s, { x: 2300, y: 100 }); g.renderer.updateCamera(g.world!, 1, true); g.updateEdgePointers(); ships.forEach((s, i) => Object.assign(s, were[i])); });
+  await expect(page.locator('#transport-pointer')).toContainText('Transport');
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { convoys: [], transports: [] }); g.render(); });
   await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); });
   await page.setViewportSize(size);
   await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { holdOut: undefined }); g.render(); });
@@ -240,6 +254,7 @@ test('the map shows its ships and places, and fits beside its panel on a compute
   const dots = async (inSight: boolean) => {
     await page.evaluate((inSight) => {
       const g = window.kirbyMelee, { state, rules: { map: { width } } } = g.campaign!, [patrol] = g.campaign!.patrols;
+      state.terrain = []; // (nothing that they go round)
       state.places = [Object.assign(patrol, { row: 8, col: 8, goal: { row: 8, col: 4 } })];
       state.seen = state.seen.filter((i) => i < 8 * width).concat(inSight ? [8 * width + 8] : []);
       g.render();

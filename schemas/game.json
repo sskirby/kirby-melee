@@ -447,7 +447,7 @@
       "openSeconds": {
        "$ref": "#/definitions/NonNegative"
       },
-      "speed": {
+      "topSpeedFraction": {
        "$ref": "#/definitions/NonNegative"
       },
       "guardSeconds": {
@@ -457,7 +457,7 @@
      "required": [
       "waitSeconds",
       "openSeconds",
-      "speed",
+      "topSpeedFraction",
       "guardSeconds"
      ],
      "additionalProperties": false,
@@ -618,7 +618,7 @@
     },
     "startHighlightSeconds": {
      "type": "number",
-     "description": "Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off."
+     "description": "Seconds the player ring takes to close in onto each ship that a person flies at the start of a duel; 0 turns it off."
     },
     "camera": {
      "$ref": "#/definitions/CameraConfig"

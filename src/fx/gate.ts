@@ -42,4 +42,14 @@ export class GatePortal {
     uOpen.value = (1 - (1 - opened) ** 2) * (1 - closed * closed);
     uFlare.value = t < 0 ? 1 - closed : opened ** 6;
   }
+
+  /** For one that stands open for a while: `open` is how wide, 0 to 1. */
+  stand(open: number, time: number): void {
+    const { uTime, uK, uOpen, uFlare } = this.mesh.material.uniforms;
+    uTime.value = time;
+    uK.value = 1;
+    uOpen.value = open;
+    uFlare.value = 0.15;
+    this.mesh.visible = open > 0.01;
+  }
 }

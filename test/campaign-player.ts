@@ -13,8 +13,8 @@ import type { GameConfig } from '../src/types.ts';
 const MAX_SECONDS = 300;
 
 /** The world a battle is flown in. */
-export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms, holdOut, arrivals, spareSeat }: CampaignBattle): World =>
-  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, holdOut, arrivals, spareSeat, theme: battleTheme(game, hazards, seed, setting) });
+export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms, convoy, holdOut, arrivals, spareSeat }: CampaignBattle): World =>
+  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, convoy, holdOut, arrivals, spareSeat, theme: battleTheme(game, hazards, seed, setting) });
 
 /** Fly a battle with computers on both sides, and return the crew that is left, and how many of the first side came in. */
 export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
@@ -25,10 +25,10 @@ export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
     if (kind && sendHelp(world, kind, help!)) help = undefined;
     world.step(pilots.map((p) => p.update()));
   }
-  return [[crewLeft(world, 0), crewLeft(world, 1)], flewIn(world, 0), world.held];
+  return [[crewLeft(world, 0), crewLeft(world, 1)], flewIn(world, 0), world.held, world.convoys[0]?.caught];
 }
 
-type Battle = [crew: [number[], number[]], flew: number, held: boolean];
+type Battle = [crew: [number[], number[]], flew: number, held: boolean, stopped: number | undefined];
 type Fly = (battle: CampaignBattle) => Battle;
 
 /** How far each hex is from a goal, as far as a player can see: around stars and black holes, and better not through rocks. */

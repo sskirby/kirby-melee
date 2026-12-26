@@ -11,6 +11,7 @@ import { countActive } from './abilities.ts';
 import { updateClaw } from './claw.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, together, BLAST } from './damage.ts';
+import { structures } from './platforms.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import { proximityOf, volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
@@ -19,7 +20,6 @@ import type { Blast, Body, CentralBody, ChainReaction, Projectile, Ship, Turns, 
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
-  if (p.held) return; // it goes where the claw goes
   p.age += dt;
   if (p.tether) {
     // A claw doesn't burst or fade at the end of its time: it goes home.
@@ -151,7 +151,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     vy: sin(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vy ?? 0),
     angle: o.angle, r: ab.radius * (o.size ?? 1), mass: ab.mass ?? 0, damage: (o.damage ?? ab.damage) * (o.mult ?? 1),
     age: 0, lifetime: ab.lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null, drift: ab.drift ?? null,
-    shootable: !!ab.shootable, destroysProjectiles: !!ab.destroysProjectiles,
+    shootable: !!ab.shootable, stoppedByShots: !!ab.stoppedByShots, destroysProjectiles: !!ab.destroysProjectiles,
     triggerRadius: ab.triggerRadius ?? 0, burst: ab.burst ?? null,
     tether: ab.tether ?? null, well: ab.well ?? null,
     speed: o.speed ?? ab.speed ?? 0, mult: o.mult ?? 1,
@@ -319,7 +319,7 @@ function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void 
   for (const d of world.drones) {
     if (d.alive && !hurt.has(d.id) && d.owner.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
-  for (const d of world.platforms) {
+  for (const d of structures(world)) {
     if (d.alive && !hurt.has(d.id) && d.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
   for (const q of world.projectiles) {

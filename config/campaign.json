@@ -55,6 +55,7 @@
     "radius": 44, "hp": 26, "height": 330, "orbitSpeed": 6, "turnRate": 90, "aimTurnRate": 14,
     "aimSeconds": 1, "restSeconds": 4, "range": 900, "damage": 4, "width": 14, "color": "#ff6a3c"
   },
+  "convoys": { "radius": 30, "hp": 20, "speed": 110, "first": 2, "every": 7, "aside": 400, "color": "#ffb84d" },
   "help": {
     "crate": { "name": "Repair crate", "crewShare": 0.5, "seconds": 20, "color": "#5fd68a" },
     "volley": { "rows": 2, "shells": 11, "spacing": 90, "behind": 500, "damage": 4, "speed": 700, "seconds": 5, "radius": 7, "color": "#8fd8ff" }
@@ -247,6 +248,13 @@
       "description": "Nobody is calling any more.",
       "options": [{ "name": "Take it on", "quest": true }],
       "alarm": 0
+    },
+    {
+      "id": "convoy", "look": "convoy", "names": ["Prison convoy"], "count": 1, "where": [0.2, 0.9],
+      "fromAfar": "Fat, slow ships of the Dominion, with an escort. What do they carry?",
+      "description": "Transports full of prisoners, on their way to a camp. Shoot out their engines before they reach the far gate, and whoever is aboard is yours.",
+      "options": [{ "name": "Stop the convoy", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "normal", "hazards": "low", "convoy": { "transports": 3, "all": { "aces": 1 } } }, "gives": { "crew": 12 } }],
+      "alarm": 1, "moves": 1, "peaceful": true
     }
   ]
 }
