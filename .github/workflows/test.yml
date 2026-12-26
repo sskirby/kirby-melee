@@ -16,7 +16,7 @@ jobs:
   unit:
     # Everything on x64, on three machines that should finish together: the files that fight the most, and the others by their
     # first letter. On ARM only what tells whether fights come out the same on both: the saved fights and the maths they use
-    # (src/trig.ts).
+    # (src/trig.ts), beside the check of this list.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -85,7 +85,7 @@ jobs:
       - name: Model-check the online protocol
         run: mise run tla ${{ matrix.models }}
 
-  # Eight machines, each running its share of the tests one at a time: software GL uses every core,
+  # Six machines, each running its share of the tests one at a time: software GL uses every core,
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
     runs-on: ubuntu-latest # (on ARM the same tests took a third longer)
@@ -93,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4: Node version from mise.toml
