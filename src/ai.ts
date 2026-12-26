@@ -23,6 +23,7 @@ import { chasesDecoys } from './sim/drones.ts';
 import { hullReach, isBehindEscorts, isInNoseLine } from './sim/flagship.ts';
 import { isAimedAt, structures } from './sim/platforms.ts';
 import { wayOutOf } from './sim/way-out.ts';
+import { goalOf, shareOfPush, towerOf } from './sim/tug.ts';
 import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
@@ -165,6 +166,10 @@ const AT_REST = {
   alive: true, shield: 0, invuln: 0, arriving: 0, cloak: 0, buff: null, boost: null, charging: null, sweep: null, spool: null, channel: null, tether: null, holdCharge: null,
   status: { invert: 0, freeze: 0, shutdown: 0 }, prev: EMPTY_INPUT,
 } satisfies Partial<Ship>;
+/** Seconds ahead that it foresees where a drifting wreck will be. */
+const WRECK_LOOK_AHEAD = 6;
+/** The room it leaves between the central body and a wreck that it tows, and how far round that it aims at a time. */
+const WRECK_CLEARANCE = 150, WAY_ROUND = fromDegrees(50);
 /** Leave a convoy alone for an escort that is nearer than this, and nearer than the convoy. */
 const ESCORT_NEAR = 450;
 /** Room it leaves beside the line that a platform is about to fire along. */
@@ -463,12 +468,13 @@ export class AIPilot {
     const out: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
     if (!s.alive) return out;
 
-    const enemy = this.transportToStop() ?? this.visibleEnemy();
+    const enemy = this.thief() ?? this.transportToStop() ?? this.visibleEnemy();
     const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + hullReach(s) + this.cfg.centralBodySafetyMargin * w.theme.centralBody.densityMultiplier);
     const steer: Steering = { heading: null, thrust: false };
 
     const wayOut = s.side === w.leaving ? wayOutOf(w, s.side) : undefined;
-    if (!wayOut) sit.fetch = this.powerUpToFetch();
+    const wreck = wayOut ? null : this.wreckToFetch(), haul = wayOut || wreck ? null : this.haulTo();
+    if (!wayOut && !haul) sit.fetch = wreck ?? this.powerUpToFetch();
     this.avoidCentralBody(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) this.avoidPlatformBeams(sit, steer);
@@ -477,7 +483,7 @@ export class AIPilot {
     else if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
     // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy. One that is held once it is charged can wait.)
-    const goal = wayOut ?? sit.fetch;
+    const goal = wayOut ?? haul ?? sit.fetch;
     if (goal && !sit.danger && !(s.charging && !isHeldReady(s.charging)) && !s.sweep) { this.fetch(goal, steer); this.gunFirst = false; }
 
     // (A beam that fires on release is let go at a rock once it is charged.)
@@ -538,6 +544,31 @@ export class AIPilot {
     };
   }
 
+  /** The enemy that has the wreck on its line, if we can see it: that one before any other. */
+  thief(): Ship | null {
+    const w = this.world, [tower] = w.hulks.flatMap((h) => towerOf(w, h) ?? []);
+    return tower && tower.side !== this.ship.side && this.sees(tower) ? tower : null;
+  }
+
+  /** Where to meet the wreck that nobody has on a line, if our side has a gate for it and none of us is nearer. */
+  wreckToFetch(): Point | null {
+    const w = this.world, s = this.ship, far = (one: Point) => w.arena.distance(one, h), h = w.hulks.find((one) => one.by === null)!;
+    if (!h || w.endTimer !== null || !goalOf(w, s.side) || w.ships.some((one) => one !== s && one.alive && one.side === s.side && far(one) < far(s))) return null;
+    const time = far(s) / Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
+    return time < WRECK_LOOK_AHEAD ? this.onItsOrbit(h, time) : h;
+  }
+
+  /** With the wreck behind us: where to fly so that it goes through our gate, a line's length past that. */
+  haulTo(): Point | null {
+    const w = this.world, h = w.hulks.find((one) => one.by === this.ship.id), gate = h && goalOf(w, this.ship.side);
+    if (!gate) return null;
+    const { arena, centralBody: body } = w, toGate = arena.bearing(h, gate), d = arena.distance(h, gate);
+    if (arena.distanceToSegment(body, h, cos(toGate) * d, sin(toGate) * d) > body.r + h.r + WRECK_CLEARANCE) return arena.pointFrom(gate, toGate, h.length);
+    // (With the central body in the way: round it, on the side it is on already.)
+    const at = arena.bearing(body, h), round = normAngle(arena.bearing(body, gate) - at) > 0 ? WAY_ROUND : times(WAY_ROUND, -1);
+    return arena.pointFrom(body, turned(at, round), Math.max(arena.distance(body, h), body.r + h.r + 2 * WRECK_CLEARANCE) + h.length);
+  }
+
   /** Is what we fight only the stand-in for a transport? */
   isTransport(enemy: Ship): boolean { return this.world.transports.some((t) => t.id === enemy.id); }
 
@@ -572,9 +603,10 @@ export class AIPilot {
     const tooClose = w.centralBody.r + hullReach(s) + FALL_CLEARANCE;
     const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
     const ghost = { x: from.x, y: from.y, vx: s.vx, vy: s.vy };
+    const push = shareOfPush(w, s); // (less, with a wreck on the line)
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
       if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
-      if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP);
+      if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP * push);
       const weightless = !!s.buff?.ab.ignoreGravity && t < s.buff.t;
       flyOn(w, ghost, !weightless, FALL_FORECAST_STEP);
     }
@@ -764,7 +796,7 @@ export class AIPilot {
   }
 
   /** Where something circling the central body will be `seconds` from now. */
-  onItsOrbit(p: PowerUp, seconds: number): Point {
+  onItsOrbit(p: Moving, seconds: number): Point {
     const { arena, centralBody } = this.world;
     const dx = arena.dx(centralBody, p), dy = arena.dy(centralBody, p), d = hypot(dx, dy);
     const turnRate = d > 0 ? (dx * p.vy - dy * p.vx) / (d * d) : 0; // radians a second

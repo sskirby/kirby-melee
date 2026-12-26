@@ -692,6 +692,7 @@ test('the news names a Kraken that comes for the egg, and the panel says where i
 
 test('the odd rule of the next battle stands with the quest that brings it', async () => {
   const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  c.state.terrain = []; // (what else is there would be told too)
   call.quest = { id: 'improbable-cargo', ship: 'golden_improbability' };
   p.game.render();
   p.press('Space');
@@ -724,6 +725,7 @@ test('the odd rule of the next battle stands with the quest that brings it', asy
 
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {
   const { p, c } = await campaign(), call = arkAt(p, c, 'call'), planet = c.state.places.find((x) => c.kindOf(x).look === 'planet')!;
+  c.state.terrain = []; // (what else is there would be told too)
   call.quest = { id: 'trojan-freighter', target: { row: planet.row, col: planet.col } };
   const [mine] = c.state.fleet;
   p.game.render();
@@ -825,6 +827,7 @@ test('a duel that is won is won, even if both ships are gone; and docks don\'t k
 
 test('names stand in all of a quest\'s texts and buttons, and a called-off quest is told', async () => {
   const { p, c } = await campaign(), call = arkAt(p, c, 'call'), planet = c.state.places.find((x) => c.kindOf(x).look === 'planet')!, card = c.rules.quests.list.find((q) => q.id === 'last-duel')!;
+  c.state.terrain = []; // (what else is there would be told too)
   card.steps[1].fight!.name = 'Win the {ship} at {place}';
   card.steps[2].choose![0].name = 'Give the {ship} to {place}';
   card.failed = 'The {ship} has left {place}.';

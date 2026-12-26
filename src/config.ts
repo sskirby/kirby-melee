@@ -225,16 +225,17 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     const duel = captainsOption(p);
     p.options.forEach(({ guards, trades, tells, holds, gives, uncovers, slows, quest, market }, k) => {
       if (market) return;
-      if (guards?.joins && duel !== k) say(k, 'guards.joins', duel < 0 ? 'needs a place without `moves`, `duel` and one ship ([1, 1]), and no `chance`, `same`, `holdOut` or `convoy`, or it does nothing' : 'does nothing, as the place has a captain already');
+      if (guards?.joins && duel !== k) say(k, 'guards.joins', duel < 0 ? 'needs a place without `moves`, `duel` and one ship ([1, 1]), and no `chance`, `same`, `holdOut`, `tug` or `convoy`, or it does nothing' : 'does nothing, as the place has a captain already');
       if ((trades || duel === k) && (tells || holds || gives || uncovers || slows || quest)) say(k, trades ? 'trades' : 'guards.joins', 'leaves no room for anything else that the option does');
       if (trades && (guards || duel < 0)) say(k, 'trades', guards ? 'does nothing with guards' : 'does nothing without a captain: a duel with `joins` among the options');
-      if (guards?.lends && !isTrial(p, k)) say(k, 'guards.lends', 'needs a place without `moves`, `duel` and one ship ([1, 1]), and no `holds`, `chance`, `same`, `joins`, `multiply`, `platforms`, `ambush`, `holdOut` or `convoy`, or it does nothing');
+      if (guards?.lends && !isTrial(p, k)) say(k, 'guards.lends', 'needs a place without `moves`, `duel` and one ship ([1, 1]), and no `holds`, `chance`, `same`, `joins`, `multiply`, `platforms`, `ambush`, `holdOut`, `tug` or `convoy`, or it does nothing');
       if (tells && quest) say(k, 'tells', 'does nothing beside a quest');
     });
   });
   campaign.places.forEach((p, i) => p.options.forEach(({ guards }, k) => {
     if (guards?.convoy && guards.holdOut) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.holdOut`, message: 'does nothing with a convoy, which is what the battle is about', harmless: true });
-    if (guards?.ambush && (guards.convoy || guards.holdOut)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.ambush`, message: `does nothing with ${guards.convoy ? 'a convoy' : 'holdOut'}: a battle has one twist at a time`, harmless: true });
+    if (guards?.tug && (guards.convoy || guards.holdOut)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.tug`, message: `does nothing with ${guards.convoy ? 'a convoy' : 'holdOut'}: a battle has one twist at a time`, harmless: true });
+    if (guards?.ambush && (guards.convoy || guards.holdOut || guards.tug)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.ambush`, message: `does nothing with ${guards.convoy ? 'a convoy' : guards.holdOut ? 'holdOut' : 'tug'}: a battle has one twist at a time`, harmless: true });
     if (guards?.same && !p.options[k - 1]?.guards) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.same`, message: 'does nothing, as there is no option with guards before it', harmless: true });
   }));
   campaign.terrain.forEach((t, i) => {

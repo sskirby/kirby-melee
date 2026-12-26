@@ -262,6 +262,10 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said({ places: [twist('station'), twist('convoy'), raiders] },
     'places[0].options[0].guards.ambush does nothing with holdOut: a battle has one twist at a time',
     'places[1].options[0].guards.ambush does nothing with a convoy: a battle has one twist at a time');
+  const convoy = campaign.places.find((x) => x.id === 'convoy')!, [stop] = convoy.options;
+  await said({ places: [twist('tug'), { ...convoy, options: [{ ...stop, guards: { ...stop.guards, tug: { falls: false } } }] }, raiders] },
+    'places[0].options[0].guards.ambush does nothing with tug: a battle has one twist at a time',
+    'places[1].options[0].guards.tug does nothing with a convoy: a battle has one twist at a time');
   await said({ ambushes: { warning: 9 } }, `ambushes.warning (9) must not be more than ambushes.after (${campaign.ambushes.after})`);
   const { places } = (await loadConfig(fsRead)).campaign, world = places.findIndex((p) => p.lastBattle?.rebels);
   await said({ places: places.map((p, i) => (i === world ? { ...p, lastBattle: { rebels: { ...p.lastBattle!.rebels!, score: [20, 14] } } } : p)) }, `places[${world}].lastBattle.rebels.score[0] (20) must not be more than places[${world}].lastBattle.rebels.score[1] (14)`);

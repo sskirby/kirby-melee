@@ -1025,7 +1025,7 @@ test('computers can play the shipped campaign to its end', () => {
   const c = Campaign.start(shipped, ships, 6, upgrades);
   while (!c.state.over && c.state.turn < 60) {
     playTurn(c, (battle) => flyBattle(game, battle));
-    assert.ok(c.state.metal >= 0 && c.state.crew >= 0 && c.state.fleet.length <= c.ark.docks);
+    assert.ok(c.state.metal >= 0 && c.state.crew >= 0 && c.state.fleet.length <= c.ark.docks + 2 /* (a quest's ship needs no dock) */);
     assert.ok(parseCampaign(JSON.stringify(c.state), shipped, ships, upgrades), `turn ${c.state.turn} can be kept`);
     const on = c.state.places.map((p) => `${p.row} ${p.col}`);
     assert.equal(new Set(on).size, on.length, `turn ${c.state.turn}: everything on a hex of its own`);

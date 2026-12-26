@@ -13,7 +13,7 @@ import { flagshipMultiplier } from './flagship.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Ability, Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
-import type { Moving, Ship, Target, Turns } from '../entities.ts';
+import type { Body, Moving, Ship, Target, Turns } from '../entities.ts';
 import { rampUp } from '../curves.ts';
 import { cos, hypot, sin } from '../trig.ts';
 
@@ -212,6 +212,7 @@ export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
   if (s.mode) m *= s.modeAb?.[key] ?? 1;
   if (s.boost) m *= s.boost.what[key] ?? 1;
   if (s.flagship) m *= flagshipMultiplier(s, key);
+  if (s.towing !== undefined && key === 'turnMultiplier') m *= s.towing;
   return m;
 }
 
@@ -274,16 +275,20 @@ export function updateTether(world: World, s: Ship): void {
     return;
   }
   T.length = Math.max(T.minLength, T.length - T.reel * world.dt);
+  tighten(world, s, t, T.length, T.length > T.minLength ? -T.reel : 0);
+}
+
+/** A line of that length between two things: once taut, it pulls them together, and has them part no faster than `want` (closing in, if that is below 0). */
+export function tighten(world: World, s: Body, t: Body, length: number, want: number): void {
   const dx = world.arena.dx(s, t), dy = world.arena.dy(s, t);
   const d = hypot(dx, dy);
-  if (d <= T.length || d === 0) return;
+  if (d <= length || d === 0) return;
   const nx = dx / d, ny = dy / d;
   const ia = inverseMass(s), ib = inverseMass(t), tot = ia + ib;
-  const over = (d - T.length) * 0.5; // ease back to length over a few steps
+  const over = (d - length) * 0.5; // ease back to length over a few steps
   moveApart(world.arena, s, t, nx, ny, -over, ia / tot, ib / tot);
   // Relative speed along the line: positive means drifting apart. Reeling wants them closing.
   const sep = speedAlong(t, s, nx, ny);
-  const want = T.length > T.minLength ? -T.reel : 0;
   if (sep <= want) return;
   const impulse = (sep - want) / tot;
   kick(s, nx, ny, impulse * ia);
