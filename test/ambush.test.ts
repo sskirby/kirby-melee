@@ -124,7 +124,7 @@ test('a place can do without the ambush of its nebula, and other battles in one 
   post.state.places[0].guards = [[A.id]];
   assert.equal(fight(post).ambush, undefined, 'a duel is as it is');
   const c = there('mine', 'nebula');
-  c.state.alarm = c.rules.alarm.max;
+  c.state.ark = { ...c.state.flagship };
   assert.ok(c.attackFlagship());
   assert.deepEqual([c.battle!.ambush, c.battle!.arrivals], [undefined, undefined]);
 });

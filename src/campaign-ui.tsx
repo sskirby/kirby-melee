@@ -63,7 +63,7 @@ export function CampaignPanel({ g }: GameProps) {
         <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 phone:gap-0.5 phone:text-xs">
           <li>Every campaign has a new map, and takes an hour or so. It is saved after every step, so stop whenever you like.</li>
           <li>You fly the first ship of your fleet{wing > 1 && `, and up to ${wing - 1 === 1 ? 'one more flies' : `${wing - 1} more fly`} with you`}. Crew you lose stays lost until the ark sends more.</li>
-          <li>Whatever you do raises the alarm. When it is full, the flagship comes.</li>
+          <li>Whatever you do raises the alarm. When it is full, the flagship and every patrol come after you, to where they last saw you.</li>
         </ul>)}
     </Panel>);
 }
@@ -114,7 +114,7 @@ function TopBar({ g, c }: MapProps) {
       <span className="whitespace-nowrap">Turn <b className="text-lg phone:text-md">{turn}</b></span>
       <Amount id="map-metal" n={metal} each={income.metal} label="metal" className="text-gold" />
       <Amount id="map-crew" n={crew} each={income.crew} label="crew" className="text-crew" />
-      <span id="map-alarm" className="flex items-center gap-2 whitespace-nowrap" title="When it is full, the flagship comes for you.">Alarm
+      <span id="map-alarm" className="flex items-center gap-2 whitespace-nowrap" title="When it is full, the flagship leaves home to hunt you down.">Alarm
         <span className="block h-2 w-28 overflow-hidden rounded-sm bg-track phone:w-16"><span className="block h-full bg-muted" style={{ width: `${(100 * alarm) / max}%` }} /></span>
         {Math.floor(alarm)} of {max}
       </span>
@@ -177,7 +177,7 @@ const mapKeys = ({ steering: [one, ...rest] }: Game): KeyCode[] =>
 
 /** What is known of the hex under the cursor, what can be done, and the fleet. */
 function HexPanel({ g, c }: MapProps) {
-  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id)), actions = actionsAt(c, g.cursor), why = whyNot(c, g.cursor), said = news(g), boss = sameHex(g.cursor, c.state.flagship);
+  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id)), actions = actionsAt(c, g.cursor), why = whyNot(c, g.cursor), said = news(g), boss = !!ships[0] && 'flagship' in ships[0];
   return (
     <>
       <div id="hex-info">

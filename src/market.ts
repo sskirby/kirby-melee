@@ -32,7 +32,7 @@ export interface Stalls {
 /** Set what a market has apart from the campaign's other draws, and each from the others: the same number would put the lists in the same order. */
 const SEEDS = { goods: 0x3a7, ships: 0x3b9, parts: 0x3cd, deals: 0xdea1, dealShips: 0xdeb3, dealParts: 0xdec7 };
 
-/** The market that the ark is at, while it can trade: also after its work for the turn, but not in a battle or once the flagship comes. */
+/** The market that the ark is at, while it can trade: also after its work for the turn, but not in a battle. */
 export function marketOf(c: Campaign): { place: Place; rules: CampaignMarket; stalls: Stalls } | null {
   const place = c.here, rules = place && c.kindOf(place).options.find((o) => o.market)?.market;
   return rules && place.market && c.canDoQuests ? { place, rules, stalls: place.market } : null;
