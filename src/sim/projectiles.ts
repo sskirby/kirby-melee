@@ -163,7 +163,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     pierces: !!ab.pierces, hits: ab.pierces || ab.tether ? new Set() : null,
     orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? radians(0),
     returns: ab.returns ?? null, returning: false, bounces: ab.bounces ?? 0,
-    noFriendly: !!(o.noFriendly || ab.orbit || ab.returns) || goesRound(world, ab),
+    noFriendly: !!(o.noFriendly || ab.orbit || ab.returns || ab.salvo?.turn) || goesRound(world, ab),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
   const { bankShot } = owner.cfg.gear ?? {};

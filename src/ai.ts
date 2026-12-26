@@ -10,7 +10,7 @@ import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import type { FlagshipState, Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
-import { coverage, proximityOf } from './abilities/projectile.ts';
+import { goesAllRound, proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
@@ -231,9 +231,7 @@ const STORM_OPEN_SHARE = 0.8;
 const BURST_BEFORE_END = 0.05;
 /** Lay a mine with an enemy within this distance. */
 const MINE_DISTANCE = 450;
-/** Fire a gun whose shots go this many degrees round us or more (a fan, or a spiral) without aiming it (at 360 it goes all round). */
-const WIDE_SPREAD = 180;
-/** Fire such a shot at an enemy's shot or drone up to this far beyond its range: they are on their way in. */
+/** Fire a gun whose shots go all round (goesAllRound) at an enemy's shot or drone up to this far beyond its range: they are on their way in. */
 const WIDE_SHOT_MARGIN = 40;
 /** A homing shot finds its own way when fired within this angle of the aim. */
 const HOMING_AIM = fromDegrees(50);
@@ -655,11 +653,13 @@ export class AIPilot {
     // A beam that is charging goes off where the nose points when it's ready, so aim that and not the main gun.
     // A held beam goes straight ahead (or nearly), and burns only what it touches: with the enemy in its range (and the energy for it), aim that.
     const burn = [c.primary, c.secondary].find(burns);
-    const weapon = s.charging?.ab ?? (burn && this.canHold(burn) && distance < burn.range + target.r ? burn : isWeapon(c.primary) ? c.primary : c.secondary);
+    // A main gun that goes all round needs no aim, so the nose is for the special, if that is a weapon.
+    const gun = isWeapon(c.primary) && !(c.primary.type === 'projectile' && goesAllRound(c.primary) && isWeapon(c.secondary)) ? c.primary : c.secondary;
+    const weapon = s.charging?.ab ?? (burn && this.canHold(burn) && distance < burn.range + target.r ? burn : gun);
 
     let aim = this.leadFor(weapon, target);
     let gunAngle = radians(0); // which way what we aim points, from the nose
-    if (weapon?.type === 'projectile' && weapon.sides?.length && coverage(weapon) < WIDE_SPREAD) {
+    if (weapon?.type === 'projectile' && weapon.sides?.length) {
       // Broadsides: turn whichever gun deck needs the least turning toward the target.
       const turn = (side: Degrees) => Math.abs(normAngle(aim - toRadians(side) - s.angle));
       gunAngle = normAngle(toRadians(weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a))));
@@ -861,7 +861,7 @@ export class AIPilot {
       case 'projectile': {
         if (s.heldShot[slot] || s.holdCharge?.slot === slot) return false; // it is in flight, or charging: see wantShot
         // A burst all round is also for shots and drones.
-        if (coverage(ab) >= WIDE_SPREAD && this.hostileWithin(abilityRange(ab) + WIDE_SHOT_MARGIN)) return false;
+        if (goesAllRound(ab) && this.hostileWithin(abilityRange(ab) + WIDE_SHOT_MARGIN)) return false;
         // Knives circle us until an enemy is near.
         if (ab.orbit && gap >= ab.orbit.strikeRange && guard <= (ab.lifetime || Infinity)) return false;
         // One that we charge is worth letting go of a while after we start.
@@ -1082,7 +1082,7 @@ export class AIPilot {
     if (!enemy || !affordable) return false;
     if (ab.tether && s.tether) return false; // already hooked: save the energy
     if (ab.triggerRadius) return distance < MINE_DISTANCE;
-    if (coverage(ab) >= WIDE_SPREAD) {
+    if (goesAllRound(ab)) {
       // A wide burst: fire when anything hostile is in its range.
       return this.hostileWithin(range + WIDE_SHOT_MARGIN) || distance < range + enemy.r;
     }
@@ -1179,7 +1179,7 @@ export class AIPilot {
       if (distance !== undefined && (ab?.type === 'area' ? ab.radius : abilityRange(ab) || -Infinity) < distance) return false;
       if (ab?.type === 'beam' && ab.autoAim) return true;
       if (ab?.type === 'area' && ab.subvert) return true; // it turns the bomb round
-      if (ab?.type === 'projectile' && coverage(ab) >= WIDE_SPREAD) return true;
+      if (ab?.type === 'projectile' && goesAllRound(ab)) return true;
       return ab?.type === 'projectile' && !!ab.sides?.length ? ab.sides.some(bears) : bears(degrees(0));
     });
   }

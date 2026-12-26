@@ -75,8 +75,16 @@ export function shotsPerUse(ab: ProjectileAbility): number {
   return (ab.maxActive ? Math.min(volley, ab.maxActive) : volley) * Math.max(1, ab.salvo?.count ?? 1) * (1 + (ab.burst?.count ?? 0));
 }
 
-/** How far round the ship the shots of one use go, in degrees: a fan, or a burst whose guns swivel, from each of its sides. */
-export const coverage = (ab: ProjectileAbility): number => Math.max(ab.spread ?? 0, Math.abs(ab.salvo?.turn ?? 0) * (ab.salvo?.count ?? 0) * (ab.sides?.length || 1));
+/** A gun goes all round if there is no wider gap than this between the ways its shots go, in degrees. */
+const WIDEST_GAP = 60;
+/** Do the shots of one use go all round the ship, or half of it: a wide fan, or a burst whose guns swivel (`turn`) far enough? Then nobody needs to aim it. */
+export function goesAllRound(ab: ProjectileAbility): boolean {
+  if ((ab.spread ?? 0) >= 180) return true;
+  const { count, turn = 0 } = ab.salvo ?? { count: 1 };
+  if (!turn) return false;
+  const ways = (ab.sides?.length ? ab.sides : [0]).flatMap((side) => Array.from({ length: count }, (_, round) => (((side + turn * round) % 360) + 360) % 360)).sort((a, b) => a - b);
+  return ways.every((way, i) => (ways[i + 1] ?? ways[0] + 360) - way <= WIDEST_GAP);
+}
 
 /** Does letting go of the key end its shots' flight? (A charged shot is only fired then, and a blast goes off in its own time.) */
 export const endsOnRelease = (ab: ProjectileAbility): boolean => !!ab.burstOnRelease && !ab.holdCharge && !ab.explode && !ab.flak && !!(ab.burst || ab.well || ab.zone);

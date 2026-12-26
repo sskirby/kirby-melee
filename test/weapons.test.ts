@@ -13,6 +13,7 @@ import type { Ship, SimEvent } from '../src/sim.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import type { Ability, Input, ShipConfig, Slot } from '../src/types.ts';
 import { courseOf } from '../src/motion.ts';
+import { goesAllRound } from '../src/abilities/projectile.ts';
 import { shootDown, spawnProjectile } from '../src/sim/projectiles.ts';
 import { degrees, normAngle, radians, toDegrees, toRadians } from '../src/angles.ts';
 
@@ -275,7 +276,7 @@ test('one press of the PDCs fires 8 bullets from the nose and 8 from the tail, e
   const { w, s } = duel('torch_corvette', 'iron_swarm', { rules: weightless });
   const { salvo, energyCost } = ability(s.cfg, 'primary', 'projectile');
   const shots = new Map<number, { way: number; ahead: number; step: number }>(), before = s.energy;
-  for (let i = 0; i < 0.45 / w.dt; i++) {
+  for (let i = 0; i < 0.55 / w.dt; i++) {
     w.step([{ primary: i === 0 }]);
     for (const p of w.projectiles) if (p.owner === s && !shots.has(p.id)) shots.set(p.id, { way: Math.round(toDegrees(courseOf(p)) + 360) % 360, ahead: p.x - s.x - p.vx * p.age, step: i });
   }
@@ -289,6 +290,28 @@ test('one press of the PDCs fires 8 bullets from the nose and 8 from the tail, e
   run(w, 0.5);
   w.step([{ primary: true }]);
   assert.deepEqual(w.projectiles.filter((p) => p.owner === s).map((p) => Math.round(toDegrees(courseOf(p)) + 360) % 360), [0, 180], 'the next press starts from the nose and the tail again');
+});
+
+test('guns that swivel across their own ship spare it, even flying so fast that a bullet hardly gets away', () => {
+  const { w, s, t } = duel('torch_corvette', 'iron_swarm', { rules: weightless });
+  s.y = t.y = 900; t.y = -900;
+  s.vx = 880; s.angle = radians(Math.PI / 2);
+  w.step([{ primary: true }]);
+  run(w, 1);
+  assert.equal(s.crew, s.cfg.crew);
+});
+
+test('a gun goes all round if it fans out half way round or more, or swivels without leaving a wide gap', () => {
+  const allRound = (patch: object) => goesAllRound({ ...ability(byId('torch_corvette'), 'primary', 'projectile'), ...patch });
+  const swivels = (count: number, turn: number) => ({ count, interval: 0.06, turn });
+  assert.equal(allRound({}), true);
+  assert.equal(allRound({ salvo: null, sides: null, spread: 360 }), true);
+  assert.equal(allRound({ sides: null, salvo: swivels(18, -20) }), true);
+  assert.equal(allRound({ salvo: null }), false, 'ahead and astern');
+  assert.equal(allRound({ salvo: swivels(1, 90) }), false, 'it never gets to swivel');
+  assert.equal(allRound({ sides: null }), false, 'one arm');
+  assert.equal(allRound({ sides: [0, 10] }), false, 'two arms on the same side');
+  assert.equal(allRound({ sides: null, salvo: swivels(8, 360) }), false, 'round to where it was');
 });
 
 test('swivelling guns turn along with the ship, and to the right with a negative turn', () => {
