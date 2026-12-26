@@ -1355,11 +1355,11 @@ const EdgePointer = ({ id, brief }: { id: string; brief?: boolean }) => (
     <span className={cx('name max-w-40 truncate', brief && 'phone:[display:none]')}></span><span className="arrow leading-none">➤</span>
   </div>);
 
-/** One player's HUD box, mirrored for Player 2. On a phone it is small (and clear of the pause button), just the name and two thin bars, so that it covers less of the fight; a `spare` one has no room there. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
+/** One player's HUD box, mirrored for Player 2. On a phone it is small (and clear of the pause button), just the name and two thin bars, so that it covers less of the fight. A `spare` one has no room on a low screen. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
 function HudPanel({ i, color, right = i > 0, small, spare, children }: { i: number; color: Color; right?: boolean; small?: boolean; spare?: boolean; children: ReactNode }) {
   const edge = right ? 'border-r-3 border-r-(--pc) text-right' : 'border-l-3 border-l-(--pc)';
   return (
-    <div data-keep-clear className={cx(`p${i} rounded-md border border-line bg-space/60 px-2 ${small ? 'w-[230px] py-1 phone:w-[130px]' : 'w-[260px] py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px]'} phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge, spare && 'phone:[display:none]')}
+    <div data-keep-clear className={cx(`p${i} rounded-md border border-line bg-space/60 px-2 ${small ? 'w-[230px] py-1 phone:w-[130px]' : 'w-[260px] py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px]'} phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge, spare && '[@media(max-height:500px)]:[display:none]')}
          style={playerColor(color)}>
       {children}
     </div>);

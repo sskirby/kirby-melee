@@ -558,10 +558,7 @@
         "#4fd1ff",
         "#6f8dff",
         "#3fe0c5",
-        "#b9d2ff",
-        "#9be564",
-        "#5fd68b",
-        "#d2f59a"
+        "#b9d2ff"
       ],
       "orange": [
         "#ff7a59",
@@ -569,6 +566,11 @@
         "#ff7fa8"
       ]
     },
+    "rebelColors": [
+      "#9be564",
+      "#5fd68b",
+      "#d2f59a"
+    ],
     "showPlayerRings": true,
     "startHighlightSeconds": 1.6,
     "camera": {

@@ -849,7 +849,7 @@ export class Campaign {
     if (quest) return this.settleQuest(quest, ours, theirs, flew, held);
     state.battle = null;
     const at = this.foughtAt(cause), convoy = at && this.kindOf(at.place).options[at.option].guards!.convoy, { lost, rescued, ...home } = this.comeHome(ours, flew, convoy ? held && stopped > 0 : held || theirs.every((n) => !(n > 0)));
-    const beaten = (at ? at.place.guards[at.option] : state.escorts).filter((_, i) => !(theirs[at ? i : i + 1] > 0));
+    const beaten = (at ? at.place.guards[at.option] : this.escorts).filter((_, i) => !(theirs[at ? i : i + 1] > 0));
     /** Nothing is won, but for scans of the ships that were beaten. */
     const none = (): Outcome => ({ metal: 0, crew: rescued, blueprints: this.scan(beaten), lost, ...home, ...this.scanned(beaten) });
     const left = <T>(ships: T[], crew: readonly number[]) => ships.filter((_, i) => crew[i] > 0);

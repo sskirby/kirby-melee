@@ -500,6 +500,16 @@ test('while the shipyard world is held two escorts stay away, and they are back 
   assert.deepEqual(c.escorts, all.slice(1));
 });
 
+test('nobody learns anything from escorts that stayed away', () => {
+  const c = lastBattle(['shipyard-world']);
+  c.state.alarm = 0;
+  c.state.ark = { ...c.state.flagship };
+  c.state.escorts = ['tomb_scythe', 'zealot_lantern', 'zealot_lantern'];
+  assert.ok(c.attackFlagship());
+  const { blueprints, scanned } = c.settle([[0, 0, 5], [50, 3]], 3);
+  assert.deepEqual([blueprints, scanned, c.state.scans ?? {}], [[], undefined, {}]);
+});
+
 test('while the shield world is held its shield doesn\'t come back in the last phase', () => {
   for (const held of [true, false]) {
     const { w, b } = facing({ change: lastBattle(held ? ['shield-world'] : []).flagship.flagship });
@@ -523,6 +533,12 @@ test('while the rebel world is held three rebel ships are on the player\'s side,
   assert.deepEqual([sides, joins], [[0, 0, 0, 1, 1, 1, 0, 0, 0], [...Array(6).fill(undefined), 1, 2, 3]]);
   assert.equal(skills.length, 9);
   for (const s of seats.slice(6)) assert.equal(s.aboard, Math.ceil(s.crew / 2));
+  const rebelWorld = c.rules.places.find((p) => p.lastBattle?.rebels)!, green = new Campaign({ ...c.rules, places: c.rules.places.map((p) => (p === rebelWorld ? { ...p, lastBattle: { rebels: { ...p.lastBattle!.rebels!, skill: 'easy' } } } : p)) }, ships, c.state, upgrades);
+  assert.deepEqual(green.battle!.skills.slice(6), ['easy', 'easy', 'easy']);
+  const storm = green.battle!.ships.map((s) => s.energy.regenPerSecond);
+  Object.defineProperty(green, 'setting', { value: { regen: 0.5 } });
+  assert.deepEqual(green.battle!.ships.map((s) => s.energy.regenPerSecond), storm.map((n) => n / 2), 'an ion storm is one for them too');
+  assert.equal(parseCampaign(JSON.stringify({ ...c.state, rebels: ['nobody'] }), c.rules, ships, upgrades), null);
   c.settle([[1, 1, 1], [50, 0, 0, 5]], 3, false, 0, rebels.slice(1));
   const again = parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades)!;
   assert.deepEqual(again.rebels, rebels.slice(1));
@@ -554,6 +570,9 @@ test('a rebel ship comes in beside the player\'s with each phase, and the ark ca
   wait(waitSeconds + 1);
   assert.ok(!w.ships[6].onCall);
   assert.deepEqual([here(), flewIn(w, 0), crewLeft(w, 0).length], [[true, false, false], 4, 4]);
+  Object.assign(w.ships[0], { shield: 0, invuln: 0, arriving: 0 });
+  w.damageShip(w.ships[0], 999);
+  assert.deepEqual(crewLeft(w, 0).map((n) => n > 0), [false, true, true, true], 'the crew of a rebel is not that of a ship of the fleet');
   beatAll();
   wait(waitSeconds + 1);
   beatAll();

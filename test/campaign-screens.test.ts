@@ -1318,3 +1318,27 @@ test('what an option at a place says about slowing the ark, uncovering the map a
   p.game.pointAt(place);
   assert.doesNotMatch(p.text('hex-info'), /duel|Its crew|Defenses/);
 });
+
+test('rebels join the last battle under names and colours of their own, and those that are lost are struck out and gone for good', async () => {
+  const { p, c } = await campaign(), { game } = p;
+  const kind = c.rules.places.find((k) => k.lastBattle?.rebels)!;
+  c.state.places.push({ row: 0, col: 0, kind: kind.id, name: 'Ember', held: true, visited: true, guards: [[]] });
+  c.state.ark = { ...c.state.flagship };
+  const [first, ...others] = c.rebels, name = game.shipById(first)!.name;
+  game.onMap((x) => x.attackFlagship(), false);
+  game.startsIn = 0;
+  const world = game.world!, seat = world.joins!.indexOf(1);
+  assert.doesNotMatch(p.text('hud'), /Rebel/);
+  for (const s of world.ships) s.invuln = 99;
+  p.tickUntil(() => world.ships[seat].alive, 300);
+  p.tick(2);
+  assert.match(p.text('hud'), new RegExp(`Rebel 1 ${name}`));
+  assert.deepEqual(world.joins!.flatMap((phase, i) => (phase ? [game.colors[i]] : [])), game.world!.game.render.rebelColors);
+  p.game.world!.ships.forEach((s, i) => { if (i === seat) Object.assign(s, { shield: 0, invuln: 0, arriving: 0 }); });
+  world.damageShip(world.ships[seat], 999);
+  lose(p, 0, 1, 2);
+  const [side] = p.all('class="fleets').join().split('The Dominion');
+  assert.match(side, new RegExp(`class="[^"]*lost[^"]*"[^>]*>${name} \\(<!-- -->Rebel 1|class="[^"]*lost[^"]*"[^>]*>${name} \\(Rebel 1`));
+  assert.doesNotMatch(side, /Rebel 2/);
+  assert.deepEqual(c.state.rebels, others);
+});

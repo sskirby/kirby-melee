@@ -293,6 +293,15 @@ test('a crate doesn\'t keep the arena\'s own power-ups away, and pilots find it 
   assert.ok(new AIPilot(w, s).powerUpToFetch());
 });
 
+test('a rebel who was just lost does not hold up the ship that the ark sends', async () => {
+  const { world } = await flown(), seat = world.ships.findIndex((s) => s.onCall === 'free'), { waitSeconds, openSeconds } = world.game.match.gate;
+  const rebel = world.ships.find((s) => s.side === 0 && s.player === 2)!;
+  world.fleets[rebel.player] = [rebel.cfg];
+  Object.assign(rebel, { alive: false, nth: 0, lostFor: 0 });
+  assert.ok(sendHelp(world, 'reserve', help));
+  assert.equal(world.ships[seat].lostFor, waitSeconds - openSeconds);
+});
+
 test('the empty seat is on no screen until its ship is there: not in the boxes, the pause menu or the result', async () => {
   for (const [fleet, dots] of [[4, 1], [5, 2], [8, 0]]) {
     const { p, world } = await flown({ fleet }), seats = () => (p.text('hud').match(/Wing \d/g) ?? []).length;

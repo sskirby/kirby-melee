@@ -174,8 +174,9 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ['config/net.json', 'minInputDelayMs', 'maxInputDelayMs', [net.minInputDelayMs, net.maxInputDelayMs]],
     ...gauntlet.fights.map(({ score }, i): (typeof pairs)[number] => ['config/gauntlet.json', `fights[${i}].score[0]`, `fights[${i}].score[1]`, score]),
     ['config/campaign.json', 'flagship.escorts.score[0]', 'flagship.escorts.score[1]', campaign.flagship.escorts.score],
-    ...campaign.places.flatMap(({ where, options }, i): (typeof pairs) => [
+    ...campaign.places.flatMap(({ where, options, lastBattle }, i): (typeof pairs) => [
       ['config/campaign.json', `places[${i}].where[0]`, `places[${i}].where[1]`, where],
+      ['config/campaign.json', `places[${i}].lastBattle.rebels.score[0]`, `places[${i}].lastBattle.rebels.score[1]`, lastBattle?.rebels?.score],
       ...options.map(({ guards }, k): (typeof pairs)[number] => ['config/campaign.json', `places[${i}].options[${k}].guards.score[0]`, `places[${i}].options[${k}].guards.score[1]`, guards?.score]),
     ]),
     ...campaign.terrain.map(({ where }, i): (typeof pairs)[number] => ['config/campaign.json', `terrain[${i}].where[0]`, `terrain[${i}].where[1]`, where]),
