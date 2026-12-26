@@ -228,6 +228,19 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await expect(page.locator('#hold-clock')).toHaveText(/^Into the gate: \d to go\s1 to stop, 1 stopped, 1 got away$/);
   await expect(page.locator('#gate-pointer')).toContainText('Gate');
   await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { convoys: [], transports: [], leaving: null, gates: [] }); g.render(); });
+  // (Or over a wreck, with the longest that it says, and the way to it.)
+  await page.evaluate(() => {
+    const g = window.kirbyMelee, w = g.world!, spec = g.config.campaign.tugs;
+    Object.assign(w, { tug: { side: 0, spec }, hulks: [{ id: 9004, kind: 'hulk', spec, x: 0, y: 1300, vx: 0, vy: 0, r: 46, mass: 60, alive: true, angle: 0, by: w.ships[2].id, length: 100 }] });
+    Object.assign(w.ships[2], { x: 100, y: 1300 });
+    Object.assign(g.renderer.view, { x: 2000, y: 0, h: 900 });
+    g.render();
+    g.updateEdgePointers();
+  });
+  await expect(page.locator('#hold-clock')).toHaveText(/^They have the wreck: stop them$|^Your side tows it: cover them$/);
+  await expect(page.locator('#wreck-pointer')).toContainText('Wreck');
+  await clear([[900, 600, false], [667, 375, true]]);
+  await page.evaluate(() => { Object.assign(window.kirbyMelee.world!, { tug: undefined, hulks: [] }); });
   await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); });
   await page.setViewportSize(size);
   await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { holdOut: undefined }); g.render(); });

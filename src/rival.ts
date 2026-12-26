@@ -22,7 +22,7 @@ export interface RivalNews { name: string; how: 'joined' | 'won' | 'lost' | 'nei
  * sure to be there, waits for the ark and is met in no other option. -1 if there is none, and then `joins` does nothing.
  */
 export const captainsOption = ({ options, moves }: Pick<CampaignPlace, 'options' | 'moves'>): number => (moves ? -1 : options.findIndex(({ guards: g }, i) =>
-  g?.joins && g.duel && g.ships.every((n) => n === 1) && (g.chance ?? 1) >= 1 && !g.holdOut && !g.convoy && !g.same && !options[i + 1]?.guards?.same));
+  g?.joins && g.duel && g.ships.every((n) => n === 1) && (g.chance ?? 1) >= 1 && !g.holdOut && !g.tug && !g.convoy && !g.same && !options[i + 1]?.guards?.same));
 
 /** The option of a place that is a duel with the captain who waits there. -1 if nobody does. */
 export function duelOf(c: Campaign, place: Place): number {

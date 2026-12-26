@@ -659,6 +659,7 @@ export interface CampaignGuards {
   mines?: Count;
   holdOut?: { seconds: Positive; first: NonNegative; every: NonNegative; toTheEnd?: boolean };
   ambush?: boolean;
+  tug?: { falls: boolean };
   setting?: { shower?: boolean; asteroids?: Positive; powerUps?: Positive };
 }
 
@@ -754,6 +755,30 @@ export interface ConvoyConfig {
   first: NonNegative;
   every: Positive;
   aside: NonNegative;
+  color: Color;
+}
+
+/** A wreck to tow away, the line and the gates (src/sim/tug.ts). */
+export interface TugConfig {
+  radius: Positive;
+  mass: Positive;
+  height: NonNegative;
+  reach: NonNegative;
+  line: Positive;
+  snaps: Positive;
+  /**
+   * @minimum 0.05
+   * @maximum 1
+   */
+  turnMultiplier: number;
+  gate: Positive;
+  /** @minimum 50 */
+  fallsFrom: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  drag: number;
   color: Color;
 }
 
@@ -1110,6 +1135,7 @@ export interface CampaignConfig {
   platforms: PlatformConfig;
   mines: MineConfig;
   convoys: ConvoyConfig;
+  tugs: TugConfig;
   ambushes: AmbushConfig;
   help: CampaignHelp;
   aces: {

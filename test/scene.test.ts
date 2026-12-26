@@ -17,6 +17,7 @@ import { damage } from '../src/sim/damage.ts';
 import { callWayOut, wayOutOf } from '../src/sim/way-out.ts';
 import { framed } from '../src/framing.ts';
 import type { GateView } from '../src/views/gate.ts';
+import type { HulkView } from '../src/views/hulk.ts';
 import { damageTransport } from '../src/sim/convoy.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
@@ -1405,6 +1406,53 @@ test('a convoy\'s way is there while one is on it, its transports lie along it, 
   assert.deepEqual([k.renderer.views.has(t.id), freed], [false, 1]);
   assert.ok(w.held);
   assert.ok(k.renderer.scene.children.length <= before + 3);
+});
+
+test('a wreck has a cable to the ship that tows it, and is pointed to until it is yours, and then your gate is', async () => {
+  const { game: k } = await openGame(), { ships, campaign } = k.config;
+  k.newWorld(ships.slice(0, 2), [true, false], 2, { sides: [0, 1], tug: { side: 0, spec: campaign.tugs } });
+  k.state = 'playing';
+  k.setRendering(true);
+  const w = k.world!, [h] = w.hulks, [me, other] = w.ships, pointed = () => k.renderer.outOfView(w).flatMap((p) => (p.wreck ? ['wreck'] : p.goal !== undefined ? [`gate ${p.goal}`] : []));
+  for (const s of w.ships) s.invuln = 999;
+  play(k, 1);
+  const view = k.renderer.views.get(h.id) as HulkView, look = () => k.renderer.updateCamera(w, 1, true), gates = w.gates.map((g) => (k.renderer.views.get(g.id) as GateView).portal.mesh);
+  assert.deepEqual([view.cable.visible, gates.map((g) => g.visible)], [false, [true, true]]);
+  for (const s of w.ships) Object.assign(s, { x: h.x, y: h.y + 1000 * -Math.sign(h.y), vx: 0, vy: 0 });
+  look();
+  assert.deepEqual(pointed(), ['wreck']);
+  for (const [s, at] of [[me, ['gate 0']], [other, []]] as const) {
+    h.by = null;
+    for (const one of w.ships) Object.assign(one, { x: h.x + (one === s ? 90 : 300), y: h.y, vx: h.vx, vy: h.vy });
+    play(k, 1);
+    look();
+    assert.equal(h.by, s.id);
+    assert.ok(view.cable.visible);
+    assert.deepEqual(pointed(), at);
+    // From the bow to the stern of the ship: no piece of it lies further out than either.
+    const box = new Box3().setFromObject(view.cable);
+    assert.ok(box.max.x - box.min.x < w.arena.distance(h, s) + h.r + s.r + 20);
+    s.cloak = 9;
+    play(k, 1);
+    assert.ok(!view.cable.visible, 'it would show where a cloaked ship is');
+    s.cloak = 0;
+  }
+  // On the way out of the fight, only that is pointed to.
+  h.by = me.id;
+  assert.deepEqual(pointed(), ['gate 0']);
+  w.leaving = 0;
+  assert.deepEqual(pointed(), []);
+  w.leaving = null;
+  h.by = null;
+  assert.deepEqual(pointed(), []);
+  Object.assign(h, { x: h.x + 2000 });
+  assert.deepEqual(pointed(), ['wreck']);
+  w.endTimer = 1;
+  assert.deepEqual(pointed(), [], 'nor once it is decided');
+  let freed = 0;
+  view.cable.addEventListener('dispose', () => { freed++; });
+  view.dispose();
+  assert.equal(freed, 1);
 });
 
 test('the transport in front is pointed to while none is in view', async () => {
