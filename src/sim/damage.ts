@@ -56,7 +56,7 @@ export function damage(world: World, t: Target, amount: number, x?: number, y?: 
  */
 export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null, by?: HitBy): void {
   if (!s.alive || amount <= 0) return;
-  if (world.held && s.side === world.tasked) return; // (it has done what it came for: nothing takes that away in the fight's last moments)
+  if (world.held && s.side === (world.towedBy ?? world.tasked)) return; // (it has done what it came for: nothing takes that away in the fight's last moments)
   if (isGuarded(s)) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
   s.crew = Math.max(0, s.crew - Math.round(amount));
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });

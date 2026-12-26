@@ -266,6 +266,21 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said({ places: [twist('station'), twist('convoy'), raiders] },
     'places[0].options[0].guards.ambush does nothing with holdOut: a battle has one twist at a time',
     'places[1].options[0].guards.ambush does nothing with a convoy: a battle has one twist at a time');
+  const convoy = campaign.places.find((x) => x.id === 'convoy')!, [stop] = convoy.options;
+  await said({ places: [twist('tug'), { ...convoy, options: [{ ...stop, guards: { ...stop.guards, tug: { falls: false } } }] }, raiders] },
+    'places[0].options[0].guards.ambush does nothing with tug: a battle has one twist at a time',
+    'places[1].options[0].guards.tug does nothing with a convoy: a battle has one twist at a time');
+  const { ambush: _, ...tugs } = twist('tug').options[0].guards, alone = (guards: object) => ({ places: [{ ...twist('tug'), options: [{ guards: { ...tugs, ...guards }, name: 'Go', gives: { metal: 1 } }] }, raiders] });
+  await said(alone({ tug: { falls: true } }), 'places[0].options[0].guards.tug.falls does nothing at a place, only in a quest');
+  const one = { duel: true, ships: [1, 1] };
+  await said(alone({ ...one, joins: true }), 'places[0].options[0].guards.joins needs a place without `moves`, `duel` and one ship ([1, 1]), and no `chance`, `same`, `holdOut`, `tug` or `convoy`, or it does nothing');
+  await said(alone({ ...one, lends: true }), 'places[0].options[0].guards.lends needs a place without `moves`, `duel` and one ship ([1, 1]), and no `holds`, `chance`, `same`, `joins`, `multiply`, `platforms`, `ambush`, `holdOut`, `tug` or `convoy`, or it does nothing');
+  const job = list.findIndex((q) => q.id === 'tow-job'), late = { holdOut: { seconds: 9, first: 0, every: 0 }, ambush: true };
+  await said({ quests: { list: list.map((q, i) => (i === job ? { ...q, steps: q.steps.map((s) => (s.fight ? { ...s, fight: { ...s.fight, guards: { ...s.fight.guards, ...late } } } : s)) } : q)) } },
+    `quests.list[${job}].steps[1].fight.guards.tug does nothing with holdOut: a battle has one twist at a time`,
+    `quests.list[${job}].steps[1].fight.guards.ambush does nothing with holdOut: a battle has one twist at a time`);
+  const reach = Math.max(campaign.tugs.line, campaign.tugs.radius + campaign.tugs.reach) + Math.max(...(await load({})).ships.map((s) => s.radius));
+  await said({ tugs: { ...campaign.tugs, snaps: reach } }, `tugs.snaps (${reach}) must be more than ${reach}, for this line, reach and radius and the biggest ship, or the line snaps as soon as it pulls`);
   await said({ ambushes: { warning: 9 } }, `ambushes.warning (9) must not be more than ambushes.after (${campaign.ambushes.after})`);
   const { places } = (await loadConfig(fsRead)).campaign, world = places.findIndex((p) => p.lastBattle?.rebels);
   await said({ places: places.map((p, i) => (i === world ? { ...p, lastBattle: { rebels: { ...p.lastBattle!.rebels!, score: [20, 14] } } } : p)) }, `places[${world}].lastBattle.rebels.score[0] (20) must not be more than places[${world}].lastBattle.rebels.score[1] (14)`);

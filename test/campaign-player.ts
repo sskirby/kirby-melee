@@ -2,7 +2,7 @@
 // and spends all it has on ships. For the tests, and to see how hard a campaign is.
 import { AIPilot } from '../src/ai.ts';
 import { crewCallsFor, sendHelp } from '../src/ark-help.ts';
-import { crewLeft, flewIn, rebelsLeft, type Campaign, type CampaignBattle } from '../src/campaign.ts';
+import { howItWent, type Campaign, type CampaignBattle } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
 import { canHear, choose, giveFor, hasSpot, lend, lookAt, questsHere, questsOf, stepOf, takeReading } from '../src/quests.ts';
 import { battleTheme } from '../src/terrain.ts';
@@ -13,8 +13,8 @@ import type { GameConfig } from '../src/types.ts';
 const MAX_SECONDS = 300;
 
 /** The world a battle is flown in. */
-export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms, mines, convoy, ambush, holdOut, arrivals, joins, spareSeat }: CampaignBattle): World =>
-  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, mines, convoy, ambush, holdOut, arrivals, joins, spareSeat, theme: battleTheme(game, hazards, seed, setting) });
+export const worldOf = (game: GameConfig, { ships, sides, teamFleets, seed, hazards, setting, platforms, mines, convoy, ambush, tug, holdOut, arrivals, joins, spareSeat }: CampaignBattle): World =>
+  new World(game, ships, { sides, teamFleets, seed, hazardLevel: hazards, platforms, mines, convoy, ambush, tug, holdOut, arrivals, joins, spareSeat, theme: battleTheme(game, hazards, seed, setting) });
 
 /** Fly a battle with computers on both sides, and return the crew that is left, and how many of the first side came in. */
 export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
@@ -25,10 +25,10 @@ export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
     if (kind && sendHelp(world, kind, help!)) help = undefined;
     world.step(pilots.map((p) => p.update()));
   }
-  return [[crewLeft(world, 0), crewLeft(world, 1)], flewIn(world, 0), world.held, world.convoys[0]?.caught, rebelsLeft(world)];
+  return howItWent(world);
 }
 
-type Battle = [crew: [number[], number[]], flew: number, held: boolean, stopped: number | undefined, rebels: string[]];
+type Battle = ReturnType<typeof howItWent>;
 type Fly = (battle: CampaignBattle) => Battle;
 
 /** How far each hex is from a goal, as far as a player can see: around stars and black holes, and better not through rocks. */

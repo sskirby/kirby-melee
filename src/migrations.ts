@@ -434,6 +434,13 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'ghost-signal') ? list : [...list, GHOST_SIGNAL])),
   },
   {
+    note: 'the campaign has a wreck to tow away before the Dominion does, and a quest to save a ship that falls',
+    run: (m) => {
+      m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'tug') ? places : [...places, TUG]));
+      m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'tow-job') ? list : [...list, TOW_JOB]));
+    },
+  },
+  {
     note: 'the Variable Kestrel\'s gunpod lasts twice as long, which its Guardian mode halves (secondary.lifetimeMultiplier)',
     run: (m) => {
       const patch = m.files['config/ships/variable_kestrel.json'], special = getAt(patch, ['secondary']);
@@ -578,6 +585,30 @@ const SHOWER_SEASON: Json = {
   ],
   gives: { crew: 30 },
   failed: 'Nobody answers from the shower any more.',
+};
+
+/** The wreck to tow away, and the quest to save a ship that falls, as they came. */
+const TUG: Json = {
+  id: 'tug',
+  look: 'derelict',
+  names: ['The Iron Whale', 'Old Leviathan'],
+  count: 1,
+  where: [0.15, 0.85],
+  fromAfar: 'A dead giant, with ships of the Dominion all around it. Who gets to keep it?',
+  description: 'Too big to take apart out here. Hook it on a line and tow it through your gate, before they tow it through theirs.',
+  options: [{ name: 'Tow it away', guards: { ships: [2, 2], score: [14, 20], skill: 'normal', hazards: 'low', tug: { falls: false } }, gives: { metal: 40, blueprints: 1 } }],
+  alarm: 1,
+};
+const TOW_JOB: Json = {
+  id: 'tow-job',
+  name: 'Tow job',
+  ship: 'new',
+  score: [18, 26],
+  turns: 6,
+  text: '"Our engines are dead, and we are coming down. We are all in the lifeboats. Get the {ship} out of there, and you can have it."',
+  steps: [{ text: 'Find the {ship} before it falls.', go: { distance: [2, 4] } }, { text: 'Fly close to it to hook it on a line, and tow it through your gate before it burns up. Somebody would rather see it fall.', fight: { name: 'Throw it a line', guards: { ships: [1, 1], score: [14, 20], skill: 'normal', hazards: 'low', tug: { falls: true } } } }],
+  gives: { ship: true },
+  failed: 'The {ship} is gone.',
 };
 
 /** The vault, as it first came. */

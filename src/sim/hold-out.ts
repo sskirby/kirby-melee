@@ -7,10 +7,11 @@ import type { World } from '../sim.ts';
 /** Which side has to last, and for how many seconds: also with no enemy left, if it goes on `toTheEnd`. */
 export interface HoldOut { side: number; seconds: number; toTheEnd?: boolean }
 
-/** Is the fight decided: only one side is left, or it has lasted? With a convoy, once nobody is left to stop that, or it is through. */
+/** Is the fight decided: only one side is left, or it has lasted? With a convoy or a wreck that falls, once nobody is left to see to that, or it is through. */
 export function isDecided(world: World): boolean {
   const left = world.sidesLeft(), { holdOut, held } = world;
   if (world.convoys.length) return held || !left.includes(world.tasked!);
+  if (world.tug?.falls) return held || !left.includes(world.tug.side);
   return held || (left.length <= 1 && !(holdOut?.toTheEnd && left[0] === holdOut.side));
 }
 
