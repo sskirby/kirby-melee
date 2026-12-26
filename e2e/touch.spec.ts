@@ -197,6 +197,16 @@ test('in a battle of the campaign the ark\'s buttons are at the top edge, beside
   await page.touchscreen.tap(...spot);
   await page.touchscreen.tap(...spot);
   expect(await page.evaluate(([x, y]) => [window.kirbyMelee.help, document.elementFromPoint(x, y)?.id], spot)).toEqual(['asked', 'btn-help-volley']);
+  // Nor one that a page that hangs gets round to late.
+  await page.evaluate(() => { const g = window.kirbyMelee; g.askArk(); g.askArk(); });
+  await expect(page.locator('#btn-help-volley')).toBeVisible();
+  await page.evaluate(() => {
+    const tap = new PointerEvent('pointerdown', { bubbles: true }), button = document.getElementById('btn-help-volley')!;
+    for (const until = performance.now() + 450; performance.now() < until;);
+    button.dispatchEvent(tap);
+    button.click();
+  });
+  expect(await page.evaluate(() => window.kirbyMelee.help)).toBe('asked');
   await page.waitForTimeout(450);
   await page.touchscreen.tap(...spot);
   expect(await page.evaluate(() => window.kirbyMelee.help)).toBe('used');

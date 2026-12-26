@@ -318,6 +318,11 @@ test('the smugglers\' market by mouse: a deal, a swap, a blueprint for another, 
   expect(await has()).toEqual([39, 55]);
   await page.locator('#map-market-done').click();
   await expect(page.locator('#map-trade')).toBeVisible();
+  // By keyboard the focus goes in and comes back.
+  await page.locator('#map-trade').press('Enter');
+  await expect(page.locator('#map-market-done')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#map-trade')).toBeFocused();
 });
 
 test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }) => {
@@ -344,6 +349,13 @@ test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }
   await page.waitForTimeout(450);
   expect(await fleet()).toEqual(['iron_swarm', 'chrome_raider', 'starwing_brawler']);
   await page.locator('#map-trade-off').click();
+  await page.waitForTimeout(450);
+  // By keyboard the focus goes in and comes back.
+  await page.locator('#map-trade-ships').press('Enter');
+  await expect(page.locator('#map-trade-off')).toBeFocused();
+  await page.waitForTimeout(450);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#map-trade-ships')).toBeFocused();
   await page.waitForTimeout(450);
   await page.locator('#map-trade-ships').click();
   await page.waitForTimeout(450);
@@ -389,6 +401,11 @@ test('by keyboard on the map, a button that goes leaves the focus somewhere usef
     await page.locator('#improve-ships button:enabled').first().press('Enter');
     await expect(at(next)).toBeFocused();
   }
+  // A probe that is kept gives it back too, but takes none: the Space that sends it is not for a button.
+  await at('map-aim').press('Enter');
+  expect(await focused()).toBe('BODY');
+  await at('map-aim-off').press('Enter');
+  await expect(at('map-aim')).toBeFocused();
   // By mouse nothing takes the focus, or Space and Enter would press it.
   await at('map-build').click();
   await at('map-build-done').click();
@@ -402,6 +419,10 @@ test('by keyboard on the map, a button that goes leaves the focus somewhere usef
     await button.press('Enter');
     await expect(button).toHaveText(says);
     await expect(button).toBeFocused();
+    await expect(button).not.toHaveAttribute('title');
+    // (As when the window loses the focus, which stays with the button for when it is back.)
+    await button.evaluate((b) => { for (const type of ['blur', 'focusout']) b.dispatchEvent(new FocusEvent(type, { bubbles: type === 'focusout' })); });
+    await tick(page, 2);
     await page.keyboard.press('Enter');
     await tick(page, 2);
   }
@@ -414,6 +435,14 @@ test('by keyboard on the map, a button that goes leaves the focus somewhere usef
   await tick(page, 2);
   await expect(small(1)).toHaveText('Crew +0');
   await expect(small(1)).toBeFocused();
+  // With one ship left short, "Crew all" doesn't say that all are full.
+  await change((g) => { const s = g.campaign!.state; s.crew = 4; for (const f of s.fleet) f.crew = g.campaign!.builtAs(f).crew - 2; });
+  await at('map-crew-all').press('Enter');
+  await expect(at('map-crew-all')).toHaveText('Crew all +0');
+  // By mouse the button goes at once.
+  await change((g) => { g.campaign!.state.crew = 50; });
+  await page.locator('#fleet li').nth(2).getByRole('button', { name: 'Crew +2' }).click();
+  await expect(page.locator('#fleet').getByText(/Full|Crew/)).toHaveCount(0);
   expect(await turn()).toBe(now);
 });
 
