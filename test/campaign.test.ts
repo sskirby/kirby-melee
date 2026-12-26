@@ -46,7 +46,8 @@ test('the distance between hexes is the number of steps between neighbours', () 
 test('every map has all the places, each on a hex of its own, apart and as far along as they should be', () => {
   for (let seed = 0; seed < 100; seed++) {
     const { state } = Campaign.start(shipped, ships, seed), spots = [state.ark, state.flagship, ...state.places];
-    for (const kind of shipped.places) {
+    assert.equal(new Set(state.places.map((p) => p.kind).filter((id) => shipped.places.find((k) => k.id === id)!.rare)).size, shipped.map.rare);
+    for (const kind of shipped.places.filter((k) => !k.rare || state.places.some((p) => p.kind === k.id))) {
       const mine = state.places.filter((p) => p.kind === kind.id);
       assert.equal(mine.length, kind.count, `${kind.id}, seed ${seed}`);
       assert.equal(new Set(mine.map((p) => p.name)).size, Math.min(kind.count, kind.names.length), 'names are used once');
@@ -54,7 +55,7 @@ test('every map has all the places, each on a hex of its own, apart and as far a
         const from = hexDistance(p, state.ark), along = from / (from + hexDistance(p, state.flagship));
         assert.ok(along >= kind.where[0] && along <= kind.where[1], `${p.name} is ${along} of the way, seed ${seed}`);
         assert.ok(p.row >= 0 && p.row < shipped.map.height && p.col >= 0 && p.col < shipped.map.width);
-        p.guards.forEach((ids) => ids.forEach((id) => assert.ok(shipped.dominion.includes(id), id)));
+        p.guards.forEach((ids, i) => ids.forEach((id) => assert.ok((kind.options[i].guards!.from ?? shipped.dominion).includes(id), id)));
       }
     }
     spots.forEach((a, i) => spots.slice(0, i).forEach((b) => assert.ok(hexDistance(a, b) >= shipped.map.spacing, `seed ${seed}`)));
@@ -67,7 +68,7 @@ test('the same seed gives the same map, another seed another', () => {
 });
 
 test('a map with too many places for the room it has takes as many as fit', () => {
-  const { state } = Campaign.start(rules({ map: { width: 7, height: 5, spacing: 4 }, places: [place({ count: 100 })] }), ships, 1);
+  const { state } = Campaign.start(rules({ map: { width: 7, height: 5, spacing: 4, rare: 0 }, places: [place({ count: 100 })] }), ships, 1);
   assert.equal(state.places.length, 7 * 5 - 2);
 });
 
@@ -143,6 +144,48 @@ test('blueprints are of ships that are new: first those that were beaten', () =>
   assert.deepEqual(c.state.blueprints, ['iron_swarm', 'chrome_raider', ...blueprints]);
 });
 
+test('of the rare kinds of places each map has a few, not always the same, and they move none of the others', () => {
+  const kinds = ['a', 'b', 'c'].map((id) => place({ id, rare: true })), some = (rare: number, seed: number) => Campaign.start(rules({ map: { ...shipped.map, rare }, places: [kinds[0], place(), ...kinds.slice(1)] }), ships, seed).state.places;
+  const drawn = Array.from({ length: 30 }, (_, seed) => some(2, seed).map((p) => p.kind));
+  for (const [first, ...rare] of drawn) assert.deepEqual([first, new Set(rare).size], ['spot', 2]);
+  assert.equal(new Set(drawn.flat()).size, 4);
+  assert.deepEqual(some(2, 5)[0], some(0, 5)[0]);
+  assert.equal(some(9, 5).length, 4, 'no more than there are');
+});
+
+test('a place can uncover all that lies around it, and what is there is noticed too', () => {
+  const c = there({ places: [place({ count: 6, options: [{ name: 'Listen', uncovers: 3, gives: {} }] })] }), { ark } = c.state;
+  c.state.seen = [];
+  c.state.noticed = [];
+  const came = c.act(0);
+  assert.ok(came && came !== 'battle' && came.uncovered);
+  for (const h of hexesOf(shipped.map)) assert.equal(c.isSeen(h), hexDistance(h, ark) <= 3);
+  for (const p of c.state.places) assert.equal(c.isNoticed(p), hexDistance(p, ark) <= 3);
+});
+
+test('the ark is slow for some turns after it takes slow ships along, and then as fast as before', () => {
+  const c = there({ places: [place({ options: [{ name: 'Take them in', gives: { crew: 5 }, slows: { moves: 1, turns: 3 } }] })] }), moves: number[] = [];
+  assert.deepEqual(c.act(0), { metal: 0, crew: 5, blueprints: [], lost: [], slowed: { moves: 1, turns: 3 } });
+  for (let i = 0; i < 4; i++) { c.endTurn(); moves.push(c.movesLeft); }
+  assert.deepEqual(moves, [1, 1, 1, c.ark.moves]);
+  c.state.slowed = { moves: 1, until: c.state.turn };
+  c.state.swung = 2;
+  assert.equal(c.movesLeft, 3, 'a star swings it on all the same');
+  assert.ok(parseCampaign(JSON.stringify(c.state), c.rules, ships));
+  assert.equal(parseCampaign(JSON.stringify({ ...c.state, slowed: { moves: 1 } }), c.rules, ships), null);
+});
+
+test('while the ark holds a place that hears them, it knows of every ship that goes about', () => {
+  const c = there({ places: [place({ options: [{ name: 'Listen', holds: true }], hears: true }), place({ id: 'patrol', moves: 1, options: [{ name: 'Attack', guards }] })] }), [, patrol] = c.state.places;
+  Object.assign(patrol, hexesOf(shipped.map).sort((a, b) => hexDistance(b, c.state.ark) - hexDistance(a, c.state.ark))[0]);
+  assert.ok(hexDistance(patrol, c.state.ark) > c.ark.signals);
+  assert.ok(!c.isNoticed(patrol));
+  c.act(0);
+  assert.ok(c.isNoticed(patrol) && !c.isSeen(patrol));
+  c.state.places[0].held = false;
+  assert.ok(!c.isNoticed(patrol), 'not once it is lost');
+});
+
 // ---------------------------------------------------------------- battles
 
 const guarded = (over: Partial<CampaignPlace> = {}) => place({ options: [{ name: 'Fight', guards: { ...guards, ships: [2, 2] }, gives: { metal: 7 }, holds: true }], ...over });
@@ -157,6 +200,40 @@ test('a battle starts with the fleet as it is, and nothing else can be done unti
   assert.deepEqual(worldOf(game, c.battle!).ships.map((s) => s.crew), [8, 5, 8, 8]);
   assert.deepEqual([c.endTurn(), c.canBuild('iron_swarm'), c.fillAll(), c.movesLeft, c.act(0)], [false, false, 0, 0, null]);
   assert.deepEqual(c.battle, c.battle, 'the same whenever it is asked for');
+});
+
+test('in a duel the first ship of the fleet fights alone, without help from the ark', () => {
+  const c = there({ places: [place({ options: [{ name: 'Fight', guards: { ...guards, duel: true }, holds: true }] })] });
+  c.act(0);
+  const { teamFleets, sides, help } = c.battle!;
+  assert.deepEqual([teamFleets.map((f) => f.map((s) => s.id)), sides, help], [[['iron_swarm'], ['iron_swarm']], [0, 1], undefined]);
+  c.settle([[0], [5]]);
+  assert.deepEqual(c.state.fleet, [{ id: 'chrome_raider', crew: raider.crew }], 'the others are as they were');
+  assert.equal(c.state.places[0].guards[0].length, 1);
+});
+
+test('guards can be of other ships than the Dominion\'s, and stronger than they are', () => {
+  const c = there({ places: [place({ options: [{ name: 'Fight', guards: { ...guards, score: [0, 100], from: ['hive_kraken'], multiply: { crew: 2 } } }] })] });
+  assert.deepEqual(c.state.places[0].guards, [['hive_kraken']]);
+  c.state.places[0].weak = 0.5;
+  c.act(0);
+  const [beast] = c.battle!.teamFleets[1], { crew } = shipById(ships, 'hive_kraken');
+  assert.deepEqual([beast.crew, beast.crewMax, beast.aboard], [crew * 2, crew * 2, crew]);
+});
+
+test('two things to do with the same guards: who beats them for one has beaten them for both', () => {
+  const two = { ...guards, ships: [2, 2] } as CampaignGuards;
+  const c = there({ dominion: ['iron_swarm', 'chrome_raider', 'tomb_scythe', 'veiled_crescent'], places: [place({ options: [{ name: 'One', guards: { ...two, score: [0, 100] }, gives: { metal: 7 } }, { name: 'Other', guards: { ...two, same: true }, gives: { crew: 4 } }, { name: 'Third', guards: two }] })] });
+  const [spot] = c.state.places, third = spot.guards[2];
+  assert.deepEqual(spot.guards[1], spot.guards[0]);
+  const [, left] = spot.guards[0];
+  c.act(1);
+  c.settle([[0, 3], [0, 5]]);
+  assert.deepEqual(spot.guards, [[left], [left], third]);
+  c.state.ark = { row: spot.row, col: spot.col };
+  c.endTurn();
+  assert.equal(c.act(0), 'battle');
+  assert.equal(c.settle([[3], [0]]).metal, 7);
 });
 
 test('at most three of a side fight at once', () => {

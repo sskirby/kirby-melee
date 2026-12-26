@@ -12,6 +12,8 @@ import type { CampaignGift, CampaignOption, CampaignQuest, ConvoyGift, ShipConfi
 
 export const turnsText = (n: number): string => `${n} turn${n === 1 ? '' : 's'}`;
 const shipsText = (n: number): string => `${n} ship${n === 1 ? '' : 's'}`;
+const hexesText = (n: number): string => `${n} hex${n === 1 ? '' : 'es'}`;
+const slowText = (moves: number, turns: number): string => `goes ${moves ? `only ${hexesText(moves)} a turn` : 'nowhere'} for ${turnsText(turns)}`;
 
 /** "1 of 2" scans. */
 export const scansText = ({ has, needs }: Scanned): string => `${has} of ${needs}`;
@@ -27,9 +29,11 @@ const surelyGuarded = ({ guards }: CampaignOption): boolean => !!guards && (guar
 /** One line about a thing the ark can do: what it brings, and who is in the way as far as the player may know. */
 export function optionText(c: Campaign, place: Place, option: CampaignOption, i: number): string {
   const { guards } = option, { transports = 0, all = {} } = guards?.convoy ?? {}, n = place.guards[i].length, each = goodsText(option.gives ?? {});
-  const gives = transports > 1 ? listed([each && `${each} for each of the ${transports} transports that you stop`, goodsText(all) && `${goodsText(all)} if you stop them all`].filter(Boolean)) : listed([each, goodsText(all)].filter(Boolean));
+  const more = [option.uncovers && `a look at everything within ${hexesText(option.uncovers)}`].filter((s): s is string => !!s);
+  const gives = transports > 1 ? listed([each && `${each} for each of the ${transports} transports that you stop`, goodsText(all) && `${goodsText(all)} if you stop them all`].filter(Boolean)) : listed([each, goodsText(all), ...more].filter(Boolean));
+  const slow = option.slows && `but the ark ${slowText(option.slows.moves, option.slows.turns)}`;
   const danger = !guards ? '' : surelyGuarded(option) ? (n ? transports ? `escorted by ${shipsText(n)}` : `${shipsText(n)} to ${guards.holdOut ? `hold off for ${guards.holdOut.seconds} seconds${guards.holdOut.toTheEnd ? '' : ', or beat'}` : 'beat'}${place.weak ? ', short of crew' : ''}` : 'its guards are gone') : 'perhaps an ambush';
-  return [gives, danger].filter(Boolean).join(', ');
+  return [gives, slow, danger].filter(Boolean).join(', ');
 }
 
 /** The transports of a convoy, as a fact for the panel. */
@@ -44,9 +48,22 @@ function platformFacts(c: Campaign, place: Place): [string, string][] {
   return n ? [['Defenses', `${n} beam platform${n === 1 ? '' : 's'}. ${n === 1 ? 'It aims' : 'They aim'} before ${n === 1 ? 'it fires' : 'they fire'}: get out of the line.`]] : [];
 }
 
+/** What there is to know about the battle for a place besides who is there. */
+function battleFacts(c: Campaign, place: Place): [string, string][] {
+  const left = c.kindOf(place).options.flatMap(({ guards }, i) => (guards && place.guards[i].length ? [guards] : [])), crew = left.find((g) => g.multiply?.crew)?.multiply!.crew;
+  return [
+    ...(left.some((g) => g.duel) ? [['A duel', 'Only the first ship of your fleet flies.'] as [string, string]] : []),
+    ...(crew ? [['Its crew', `${crew} times as many as usual`] as [string, string]] : []),
+    ...convoyFacts(c, place), ...platformFacts(c, place),
+  ];
+}
+
+/** What a place that hears ships does while it is held. */
+const hearsFacts = (c: Campaign, place: Place): [string, string][] => (c.kindOf(place).hears ? [[place.held ? 'It hears' : 'Once it is yours', `${place.held ? '' : 'it hears '}every ship of the Dominion on the move: a ? on the map.`]] : []);
+
 /** The ships that are sure to be in the way of something at a place, as the player can see them. */
 export function guardsOf(c: Campaign, place: Place): string[] {
-  return c.kindOf(place).options.flatMap((o, i) => (surelyGuarded(o) ? place.guards[i] : []));
+  return c.kindOf(place).options.flatMap((o, i) => (surelyGuarded(o) && !(i && o.guards!.same) ? place.guards[i] : []));
 }
 
 /** What stands before that on the panel. */
@@ -147,13 +164,13 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
     if (place.held) {
       return {
         title: place.name, text: raider ? `Yours, but raiders get here in ${turnsText(c.turnsOf(raider))}. Meet them, or be here with your fleet.` : 'Yours.',
-        facts: [...(each ? [['Every turn', each] as [string, string]] : []), ...lies], ships: raider ? named(guardsOf(c, raider)) : [],
+        facts: [...(each ? [['Every turn', each] as [string, string]] : []), ...hearsFacts(c, place), ...lies], ships: raider ? named(guardsOf(c, raider)) : [],
       };
     }
-    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: [...goes, ...convoyFacts(c, place), ...platformFacts(c, place), ...lies], ships: named(guardsOf(c, place)) };
+    if (!c.isKnown(place)) return { title: place.name, text: kind.fromAfar ?? 'Nobody aboard knows what is there to find.', facts: [...goes, ...battleFacts(c, place), ...lies], ships: named(guardsOf(c, place)) };
     return {
       title: place.name, text: kind.description,
-      facts: [...workFacts(c, place), ...convoyFacts(c, place), ...platformFacts(c, place), ...(each ? [['Then every turn', each] as [string, string]] : []), ...lies],
+      facts: [...workFacts(c, place), ...battleFacts(c, place), ...hearsFacts(c, place), ...(each ? [['Then every turn', each] as [string, string]] : []), ...lies],
       ships: named(guardsOf(c, place)),
     };
   }
@@ -216,7 +233,8 @@ export function whyNot(c: Campaign, at: Hex): string {
   if (!state.fleet.length && c.knownFoesAt(at)) return 'You have no ships to fight them with, and the ark can\'t get past them.';
   if (hexDistance(state.ark, at) <= c.movesLeft) return 'There is no way there that short.';
   if (state.stuck) return 'The ark is among the rocks, and goes no further this turn.';
-  return c.movesLeft ? `Too far for this turn: the ark can go ${c.movesLeft} more hex${c.movesLeft === 1 ? '' : 'es'}.` : 'The ark can\'t go any further this turn.';
+  const slow = c.slowed ? ` It ${slowText(c.slowed.moves, c.slowed.turns)}, this one too.` : '';
+  return `${c.movesLeft ? `Too far for this turn: the ark can go ${c.movesLeft} more hex${c.movesLeft === 1 ? '' : 'es'}.` : 'The ark can\'t go any further this turn.'}${slow}`;
 }
 
 /** What came of the last thing that was done, or of the turn that ended. '' if nothing worth a word. */
@@ -229,7 +247,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
@@ -248,6 +266,8 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     weakened && `Those who guard ${weakened} are short of crew now.`,
     convoy && (convoy.stopped ? `You stopped ${convoy.stopped >= convoy.of ? 'every transport' : `${convoy.stopped} of ${convoy.of} transports`}.` : 'Every transport got away.'),
     goods && `You got ${goods}.`,
+    uncovered && 'What lies around here is on the map now.',
+    slowed && `The ark ${slowText(slowed.moves, slowed.turns)}.`,
     blueprints.length > 0 && `You can now build the ${names(blueprints)}.`,
     scanned.length > 0 && `Scans: ${listed(scanned.map((s) => `${shipById(s.id)?.name ?? s.id} ${scansText(s)}`))}.`,
     ...fitted.map((one) => `The ark has a part that nobody builds any more. ${one.name}: ${one.description}.`),

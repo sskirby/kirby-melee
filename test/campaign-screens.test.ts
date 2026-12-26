@@ -1182,3 +1182,55 @@ test('a ship that comes in for one that is lost has won the battle too', async (
   p.tick(300);
   assert.deepEqual(p.game.campaign!.state.fleet.map((s) => s.wins), [1, 1, 1, undefined]);
 });
+
+/** A campaign that has every rare place there is. */
+const withRare = () => campaign({ tweaks: { 'config/campaign.json': { map: { rare: 99 } } } });
+
+test('a refugee fleet: who they are, what each choice brings, and an ark that is slow for a while', async () => {
+  const { p, c } = await withRare(), { crew } = c.state;
+  const fleet = c.state.places.find((x) => c.kindOf(x).look === 'refugees')!;
+  c.uncover(fleet);
+  p.game.pointAt(fleet);
+  assert.match(p.text('map-panel'), /with all their lights on\. Who are they\?/);
+  assert.doesNotMatch(p.text('hex-info'), /40 crew/, 'what they bring is not told from afar');
+  arkAt(p, c, 'refugees');
+  assert.match(p.text('hex-info'), /Take them in ?40 crew, but the ark goes only 1 hex a turn for 3 turns ?Wish them luck ?a look at everything within 3 hexes/);
+  p.press('Space');
+  assert.equal(c.state.crew, crew + 40);
+  assert.equal(p.text('map-news'), 'You got 40 crew. The ark goes only 1 hex a turn for 3 turns.');
+  p.press('Enter');
+  const { row, col } = c.state.ark, far = hexesOf(c.rules.map).find((h) => h.row === row && Math.abs(h.col - col) === 2)!;
+  p.game.pointAt(far);
+  assert.match(p.text('map-panel'), /Too far for this turn: the ark can go 1 more hex\. It goes only 1 hex a turn for 3 turns, this one too\./);
+});
+
+test('a listening post: a duel for it, all around it on the map, and signals of whoever goes about', async () => {
+  const { p, c } = await withRare();
+  const post = arkAt(p, c, 'listeningPost');
+  assert.match(p.text('hex-info'), /Fight the duel ?a look at everything within 3 hexes, 1 ship to beat ?A duel ?Only the first ship of your fleet flies\. ?Once it is yours ?it hears every ship of the Dominion on the move/);
+  p.press('Space');
+  assert.deepEqual([c.battle!.teamFleets[0].length, p.game.setup!.help], [1, undefined]);
+  p.game.startsIn = 0;
+  lose(p, 1);
+  assert.match(p.text('battle-news'), /What lies around here is on the map now\./);
+  assert.ok(post.held);
+  assert.equal(c.state.fleet.length, 3);
+});
+
+test('a beast\'s nest: one beast for two things to fight it for, and its strength is told from afar', async () => {
+  const { p, c } = await withRare(), nest = c.state.places.find((x) => c.kindOf(x).look === 'nest')!;
+  c.uncover(nest);
+  p.game.pointAt(nest);
+  assert.deepEqual([guardsOf(c, nest), factOf(c, nest)!.text], [['hive_kraken'], '1 ship']);
+  assert.match(p.text('hex-info'), /Its crew ?2 times as many as usual/);
+  assert.doesNotMatch(p.text('hex-info'), /metal|blueprint/);
+  arkAt(p, c, 'nest');
+  assert.match(p.text('hex-info'), /Fight it for the wrecks ?50 metal, 1 ship to beat ?Fight it for an egg ?1 blueprint, 1 ship to beat/);
+  p.game.onMap((x) => x.act(1));
+  const beast = p.game.world!.ships.findIndex((s) => s.cfg.id === 'hive_kraken');
+  assert.equal(p.game.world!.ships[beast].crew, 2 * p.game.shipById('hive_kraken')!.crew);
+  p.game.startsIn = 0;
+  lose(p, beast);
+  assert.match(p.text('battle-news'), /You can now build the Hive Kraken\./);
+  assert.ok(!c.state.places.includes(nest));
+});
