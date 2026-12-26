@@ -1,10 +1,13 @@
 // A light-hearted line for the end-of-round caption when a ship's own piloting
-// killed it: the fatal blow was flying into the central body or an asteroid, fast.
+// killed it: the fatal blow was flying into the central body, a singularity or an asteroid, fast.
 // The lines live in config/game.json under "roasts", so mods can add their own.
 
 import type { World } from './sim.ts';
 import type { RoastsConfig } from './types.ts';
 import { makeRng } from './util.ts';
+
+/** What a roast calls the black hole that a singularity charge opens. */
+const SINGULARITY = 'the singularity';
 
 /**
  * One roast per ship of this world that died crashing at `topSpeedFraction`
@@ -17,14 +20,15 @@ export function roasts(world: World, cfg: RoastsConfig): string[] {
   world.ships.forEach((s, i) => {
     const crash = s.crashedInto;
     if (s.alive || !crash || crash.speed < cfg.topSpeedFraction * s.cfg.maxSpeed) return;
-    const lines = cfg[crash.what];
+    const lines = cfg[crash.what === 'singularity' ? 'centralBody' : crash.what];
     if (!lines.length) return;
     const rng = makeRng((world.seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0);
     const line = lines[Math.floor(rng() * lines.length)];
-    out.push(line
+    const told = line
       .replaceAll('{ship}', s.cfg.name)
-      .replaceAll('{body}', world.theme.centralBody.name)
-      .replaceAll('{speed}', String(Math.round(crash.speed))));
+      .replaceAll('{body}', crash.what === 'singularity' ? SINGULARITY : world.theme.centralBody.name)
+      .replaceAll('{speed}', String(Math.round(crash.speed)));
+    out.push(told[0].toUpperCase() + told.slice(1));
   });
   return out;
 }

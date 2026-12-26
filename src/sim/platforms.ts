@@ -7,7 +7,7 @@ import { drain } from '../curves.ts';
 import { Ray } from '../ray.ts';
 import { cos, sin } from '../trig.ts';
 import { shootAlong } from './beams.ts';
-import { isCloaked } from './common.ts';
+import { clearLength, isCloaked } from './common.ts';
 import type { World } from '../sim.ts';
 import type { Mine, Part, Platform, Transport } from '../entities.ts';
 import type { PlatformConfig } from '../types.ts';
@@ -78,8 +78,8 @@ export function damagePlatform(world: World, p: Platform, amount: number): void 
   world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.r * 4, color: p.spec.color, what: 'ship' });
 }
 
-/** How far its beam gets: the central body stops it. */
-export const reachOf = (world: World, p: Platform): number => aimingLine(world, p).entry(world.centralBody, world.centralBody.r, p.spec.range) ?? p.spec.range;
+/** How far its beam gets: the central body or a singularity stops it. */
+export const reachOf = (world: World, p: Platform): number => clearLength(world, aimingLine(world, p), p.spec.range);
 
 /** Could a beam of this platform, which is aiming, hit a thing here, with `room` round it? */
 export const isAimedAt = (world: World, p: Platform, { x, y, r }: { x: number; y: number; r: number }, room: number): boolean =>

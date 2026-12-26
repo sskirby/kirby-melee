@@ -13,13 +13,13 @@ import { Ray } from '../ray.ts';
 import { cos, sin } from '../trig.ts';
 import { shootAlong } from './beams.ts';
 import { bounce } from './collisions.ts';
-import { isCloaked } from './common.ts';
+import { clearLength, isCloaked } from './common.ts';
 import { damageShip, isGuarded } from './damage.ts';
 import { lastFlown } from './gates.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { summon } from './abilities.ts';
 import type { World } from '../sim.ts';
-import type { Part, PartKind, Point, Ship, Target } from '../entities.ts';
+import type { Part, PartKind, Point, Ship, SolidBody, Target } from '../entities.ts';
 import type { FlagshipFit, StatMultipliers, SummonAbility } from '../types.ts';
 
 /** Where a part is on the hull: ahead of the flagship's middle and to its left, and how big, as shares of the hull's `size` (src/hulls/flagship.ts draws them there). `faces`: the middle of what a battery can fire at, in degrees from the nose. */
@@ -170,7 +170,7 @@ function aimNose(world: World, s: Ship, p: Part): void {
 /** The line that the nose gun's beam would go along now, from its muzzle. */
 export const partLine = (world: World, p: Part): Ray => new Ray(world.arena, p.x + cos(p.angle) * p.r, p.y + sin(p.angle) * p.r, p.angle);
 /** How far that beam gets: the central body stops it. */
-export const partReach = (world: World, p: Part): number => { const { range } = p.owner.cfg.flagship!.nose; return partLine(world, p).entry(world.centralBody, world.centralBody.r, range) ?? range; };
+export const partReach = (world: World, p: Part): number => { const { range } = p.owner.cfg.flagship!.nose; return clearLength(world, partLine(world, p), range); };
 /** Could that beam hit a thing here, with `room` round it? */
 export const isInNoseLine = (world: World, p: Part, { x, y, r }: Point & { r: number }, room: number): boolean =>
   p.alive && p.aim > 0 && partLine(world, p).entry({ x, y }, r + p.owner.cfg.flagship!.nose.width / 2 + room, partReach(world, p)) !== null;
@@ -280,12 +280,12 @@ export function spendFlagshipRam(s: Ship): void { if (s.flagship) s.flagship.ram
 export const touchesHull = (world: World, e: Point & { r: number }, s: Ship): boolean =>
   world.arena.touching(e, s) || (!!s.flagship && partsOf(world, s).some((p) => world.arena.touching(e, p)));
 
-/** A flagship's parts hold it off the central body too, wherever its middle is. */
-export function partsOffBody(world: World, restitution: number): void {
+/** A flagship's parts hold it off the central body or a singularity too, wherever its middle is. */
+export function partsOffBody(world: World, body: SolidBody, restitution: number): void {
   for (const p of world.parts) {
-    if (!p.alive || !world.arena.touching(p, world.centralBody)) continue;
+    if (!p.alive || !world.arena.touching(p, body)) continue;
     const { owner: s } = p, was = { x: p.x, y: p.y }, whole: Part = { ...p, mass: s.mass, vx: s.vx, vy: s.vy };
-    bounce(world, whole, world.centralBody, restitution);
+    bounce(world, whole, body, restitution);
     world.arena.shift(s, world.arena.dx(was, whole), world.arena.dy(was, whole));
     s.vx = whole.vx;
     s.vy = whole.vy;

@@ -50,7 +50,7 @@ export interface ProjectileAbility extends AbilityBase {
   burstOnRelease?: boolean;
   burst?: BurstConfig;
   tether?: TetherConfig;
-  well?: { strength: number; radius: Positive; duration: NonNegative; softening?: NonNegative };
+  well?: { strength: number; radius: Positive; duration: NonNegative; softening?: NonNegative; coreRadius?: NonNegative };
   explode?: { radius: Positive; damage: number; push?: number; hurtsOwner?: boolean; proximity?: NonNegative; chain?: { radiusPerSize: NonNegative } };
   fuse?: boolean;
   spawnAt?: 'enemy';
@@ -120,7 +120,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (b) => [['Bursts into', `${b.count} × ${b.damage} dmg`]],
     },
     well: {
-      doc: 'Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening }.',
+      doc: 'Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening, coreRadius }. In its middle is a black hole of coreRadius, which ships, shots, beams, rocks and drones hit as they do the central body (none if left out: everything flies through).',
       card: (w) => [['Gravity well', `${w.radius} wide for ${w.duration}s`]],
     },
     tether: {

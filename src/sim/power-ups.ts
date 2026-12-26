@@ -40,7 +40,7 @@ export function updatePowerUps(world: World): void {
       if (taker) { take(world, p, taker); continue; }
       p.t -= dt;
     }
-    if (p.t <= 0 || world.arena.touching(p, world.centralBody)) {
+    if (p.t <= 0 || !world.clearOfBodies(p, p.r)) {
       p.alive = false;
       world.emit({ type: 'powerUp', phase: 'gone', x: p.x, y: p.y, color: p.what.color });
     }

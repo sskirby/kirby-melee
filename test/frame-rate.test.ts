@@ -71,7 +71,7 @@ const STREAMS: Record<string, (k: Game, first: boolean) => void> = {
   'a shut-down ship\'s sparks': (k) => { k.world!.ships[0].status.shutdown = 1; },
   'ice dust off a frozen ship': (k) => { k.world!.ships[0].status.freeze = 1; },
   'matter falling into a gravity well': (k, first) => {
-    if (first) k.world!.wells.push({ id: 9999, kind: 'well', owner: k.world!.ships[0], GM: 0, x: 900, y: 900, vx: 0, vy: 0, radius: 300, softening: 50, t: 0, duration: 99, color: '#ffffff', alive: true });
+    if (first) k.world!.wells.push({ id: 9999, kind: 'well', r: 0, owner: k.world!.ships[0], GM: 0, x: 900, y: 900, vx: 0, vy: 0, radius: 300, softening: 50, t: 0, duration: 99, color: '#ffffff', alive: true });
   },
   'a burning beam': (k) => {
     const burner = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'channel' && a.damagePerSecond > 0);

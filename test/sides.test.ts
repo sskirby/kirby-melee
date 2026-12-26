@@ -41,6 +41,7 @@ test('no ship can hurt an ally with its weapons, whatever they are', () => {
         s.energy = s.cfg.energy.max;
         // Held for a second, then let go for a moment, so that what fires on release does.
         w.step([i * w.dt % 1.2 < 1 ? FIRE : {}]);
+        for (const well of w.wells) well.r = 0; // (a singularity is a body, not a weapon: like the central body it hurts whoever flies into it)
         // (Pinned, so that they stay in each other's reach.)
         Object.assign(s, { x: 0, y: 800, vx: 0, vy: 0, angle: radians(0) });
         Object.assign(ally, { x: 250, y: 800, vx: 0, vy: 0 });

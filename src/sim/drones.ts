@@ -8,7 +8,7 @@ import { damageShip } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import { clamp } from '../util.ts';
 import type { World } from '../sim.ts';
-import type { Drone, Point, Ship, Target } from '../entities.ts';
+import type { Drone, Point, Ship, SolidBody, Target } from '../entities.ts';
 
 /** How fast a fighter's bolt leaves it, on top of the fighter's own speed. */
 const FIGHTER_BOLT_SPEED = 600;
@@ -135,9 +135,10 @@ function letGo(world: World, d: Drone, t: Ship): void {
   const [x, y] = placeOn(d, t), off = (t.flagship ? Math.max(t.r, hypot(x, y) / LATCHED_AT) : t.r) + d.r + 6;
   let away = angleOf(x, y);
   world.arena.placeFrom(d, t, away, off);
-  // With the central body nearer than the drone's turning circle is wide, off the side away from it instead.
-  if (world.arena.touching(d, world.centralBody, (2 * d.ab.speed) / Math.max(1e-6, toRadians(d.ab.turnRate)))) {
-    away = world.arena.bearing(world.centralBody, t);
+  // With the central body or a singularity nearer than the drone's turning circle is wide, off the side away from it instead.
+  const near = world.solidBodies().find((b) => world.arena.touching(d, b, (2 * d.ab.speed) / Math.max(1e-6, toRadians(d.ab.turnRate))));
+  if (near) {
+    away = world.arena.bearing(near, t);
     world.arena.placeFrom(d, t, away, off);
     setCourse(d, away, d.ab.speed);
   }
@@ -193,14 +194,22 @@ function boltReaches(d: Drone, target: Target, ax: number, ay: number, angle: Ra
   return distance - target.r <= speedToward(vx, vy, ax, ay, Math.max(distance, 1)) * FIGHTER_BOLT_LIFETIME;
 }
 
-/** Which way to fly to something (tx, ty) away: straight there, or past the edge of the central body if that is in between. */
-function roundCentralBody(world: World, d: Drone, tx: number, ty: number): Radians {
-  const body = world.centralBody;
+/** Which way to fly to something (tx, ty) away: straight there, or past the edge of the central body or a singularity if that is in between. */
+function roundBodies(world: World, d: Drone, tx: number, ty: number): Radians {
+  for (const body of world.solidBodies()) {
+    const round = pastEdge(world, d, tx, ty, body);
+    if (round !== null) return round;
+  }
+  return angleOf(tx, ty);
+}
+
+/** The way past the edge of this body to something (tx, ty) away; null if it isn't in between. */
+function pastEdge(world: World, d: Drone, tx: number, ty: number, body: SolidBody): Radians | null {
   const bx = world.arena.dx(d, body), by = world.arena.dy(d, body);
   const along = clamp((bx * tx + by * ty) / Math.max(1e-6, tx * tx + ty * ty), 0, 1);
-  if (along === 0) return angleOf(tx, ty); // it is behind us
+  if (along === 0) return null; // it is behind us
   const room = body.r + d.r + ROUND_BODY_ROOM;
-  if (hypot(bx - tx * along, by - ty * along) >= room) return angleOf(tx, ty);
+  if (hypot(bx - tx * along, by - ty * along) >= room) return null;
   // Along the line that just touches a circle of that size round the body, on the side the way there passes.
   const aside = angleOf(Math.sqrt(Math.max(0, bx * bx + by * by - room * room)), room);
   return turned(angleOf(bx, by), times(aside, bx * ty - by * tx >= 0 ? 1 : -1));
@@ -215,7 +224,7 @@ export function flyHome(world: World, d: Drone): void {
     afterTurns(world, () => { if (home.alive) dock(world, d); }, 2);
     return;
   }
-  const heading = turnToward(courseOf(d), roundCentralBody(world, d, tx, ty), turnIn(d.ab.turnRate, dt));
+  const heading = turnToward(courseOf(d), roundBodies(world, d, tx, ty), turnIn(d.ab.turnRate, dt));
   // Fast enough to catch a mothership that is running away.
   setCourse(d, heading, Math.max(d.ab.speed, speedOf(home) * 1.3));
   d.angle = heading;

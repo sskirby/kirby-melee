@@ -8,7 +8,7 @@ import { clamp, type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
-import type { FlagshipState, Moving } from './entities.ts';
+import type { FlagshipState, Moving, SolidBody } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
 import { proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
@@ -208,6 +208,8 @@ const CHARGE_START_AIM = fromDegrees(60);
 const ORBIT_SHOT_DISTANCE = 1100;
 /** Don't throw a bomb that hurts its owner at an enemy less than this beyond where its blast reaches us, nor if it would go off that near. */
 const OWN_BLAST_ROOM = 60;
+/** Open a singularity only on an enemy at least this far away: any nearer, and we fall into it as often as they do. */
+const SINGULARITY_ROOM = 250;
 /** Throw one that can be shot down only while the enemy's guns point this far from us: otherwise they hit it before it is clear of us. */
 const GUNS_AWAY = fromDegrees(45);
 /** A rock whirling on the claw is let fly at an enemy it would reach within this many seconds, passing this share of the way from its middle to a miss. */
@@ -278,7 +280,7 @@ class Situation {
   danger = false;
   /** The danger is an asteroid, not the central body. */
   asteroid = false;
-  /** The danger is the central body's flare or jets, not the body itself. */
+  /** The danger is the central body's flare or jets, or a singularity, not the body itself. */
   hazard = false;
   /** A solar flare's front is about to reach us. */
   flareArriving = false;
@@ -467,6 +469,7 @@ export class AIPilot {
 
     sit.fetch = this.powerUpToFetch();
     this.avoidCentralBody(sit, steer);
+    if (!sit.danger) this.avoidSingularities(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) this.avoidPlatformBeams(sit, steer);
     const atRock = !sit.danger && !s.flagship /* (too big to mind them) */ && this.avoidAsteroids(sit, steer);
@@ -547,7 +550,7 @@ export class AIPilot {
     const approach = speedToward(s.vx, s.vy, bodyDx, bodyDy, bodyDistance);
     // (A power-up orbits close in: on the way to it, only a real fall is one too many.)
     const timeToSurface = approach > 0 && !sit.fetch ? (bodyDistance - bodySafeDistance) / approach : Infinity;
-    if (!(bodyDistance < bodySafeDistance || timeToSurface < this.cfg.lookAheadTime || this.fallsIn())) return;
+    if (!(bodyDistance < bodySafeDistance || timeToSurface < this.cfg.lookAheadTime || this.fallsInto() === this.world.centralBody)) return;
     sit.danger = true;
     // Leave at a slant, on whichever side we're already drifting toward.
     const away = angleOf(-bodyDx, -bodyDy);
@@ -556,23 +559,39 @@ export class AIPilot {
     steer.thrust = true;
   }
 
-  /**
-   * Will gravity pull us into the central body (or as good as) if we burn the
-   * engine along our nose for `burnFor` seconds, and otherwise coast, starting `from` here or somewhere else? (Counts a
-   * singularity well or ion jet as staying as it is now: they seldom matter here.)
-   */
-  fallsIn(burnFor = 0, from: Point = this.ship): boolean {
+  /** The same for a singularity that we are falling into, or flying at. */
+  avoidSingularities(sit: Situation, steer: Steering): void {
     const w = this.world, s = this.ship;
-    const tooClose = w.centralBody.r + hullReach(s) + FALL_CLEARANCE;
+    if (!w.wells.length) return;
+    const hole = this.fallsInto();
+    if (hole?.kind !== 'well') return;
+    sit.danger = sit.hazard = true;
+    const dx = w.arena.dx(s, hole), dy = w.arena.dy(s, hole);
+    steer.heading = turned(angleOf(-dx, -dy), times(ESCAPE_ANGLE, dx * s.vy - dy * s.vx > 0 ? -1 : 1));
+    steer.thrust = true;
+  }
+
+  /** Will gravity pull us into something? (See fallsInto.) */
+  fallsIn(burnFor = 0, from: Point = this.ship): boolean { return this.fallsInto(burnFor, from) !== null; }
+
+  /**
+   * What will gravity pull us into (or as good as): the central body or a singularity, if we burn the
+   * engine along our nose for `burnFor` seconds, and otherwise coast, starting `from` here or somewhere else? Null if
+   * nothing. (Counts an ion jet, and a singularity's pull, as staying as it is now.)
+   */
+  fallsInto(burnFor = 0, from: Point = this.ship): SolidBody | null {
+    const w = this.world, s = this.ship;
+    const solid = w.solidBodies(), room = hullReach(s) + FALL_CLEARANCE;
     const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
     const ghost = { x: from.x, y: from.y, vx: s.vx, vy: s.vy };
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
-      if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
+      const hit = solid.find((b) => w.arena.distance(ghost, b) < b.r + room && (b.kind !== 'well' || t < b.t));
+      if (hit) return hit;
       if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP);
       const weightless = !!s.buff?.ab.ignoreGravity && t < s.buff.t;
       flyOn(w, ghost, !weightless, FALL_FORECAST_STEP);
     }
-    return false;
+    return null;
   }
 
   /**
@@ -1071,6 +1090,7 @@ export class AIPilot {
     if (ab.spawnAt === 'enemy') return affordable && !!enemy && distance < (ab.range ?? 0);
     if (ab.orbit) return affordable && !!enemy && distance < ORBIT_SHOT_DISTANCE;
     if (ab.explode?.hurtsOwner && enemy && distance < ab.explode.radius + s.r + OWN_BLAST_ROOM) return false; // too close to throw a nova
+    if (ab.well?.coreRadius && distance < SINGULARITY_ROOM) return false; // it would pull us in as well
     if (ab.burstOnRelease) {
       // Hold while our crystal or storm flies; let go when it is next to the enemy.
       const mine = w.projectiles.find((p) => isOwn(p, s, ab));
@@ -1114,7 +1134,7 @@ export class AIPilot {
       w.integrate(bomb, ab.gravity, step);
       flyOn(w, us, true, step);
       flyOn(w, them, falls, step);
-      if (arena.touching({ ...bomb, r: ab.radius }, w.centralBody)) return false;
+      if (!w.clearOfBodies(bomb, ab.radius)) return false;
       const clear = !ab.explode!.hurtsOwner || arena.distance(bomb, us) > ab.explode!.radius + s.r;
       if (clear && t > w.game.combat.projectileArmTime && arena.distance(bomb, them) < (near + enemy.r) * TRIP_AIM) return true;
     }
@@ -1145,7 +1165,7 @@ export class AIPilot {
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
     const drifting = (b: Moving, r: number, falls: boolean, left = Infinity, ship = false) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left, ship });
     const inTheWay = [
-      drifting(w.centralBody, w.centralBody.r, false),
+      ...w.solidBodies().map((b) => drifting(b, b.r, false, b.kind === 'well' ? b.t : Infinity)),
       ...shots.map((p) => drifting(p, p.r + SHOT_TOUCH_ROOM, p.gravity, p.lifetime ? p.lifetime - p.age : Infinity)),
       ...w.zones.filter((z) => z.shredsShots && theirs(z)).map((z) => drifting(z, z.radius, false, z.t)),
       // A bomb on a timer flies on through these.
@@ -1357,11 +1377,12 @@ export class AIPilot {
     return guard > arrival + (p.zone?.duration ?? 0) + (p.flak?.duration ?? 0); // a storm goes on for a while
   }
 
-  /** In how many seconds this bomb on a timer goes off: when its time is up, or on the central body if it flies into it first. */
+  /** In how many seconds this bomb on a timer goes off: when its time is up, or on the central body or a singularity if it flies into one first. */
   untilBlast(p: Projectile): number {
-    const { arena, centralBody } = this.world, left = p.lifetime - p.age, speed = speedOf(p);
-    const landing = speed > 0 ? new Ray(arena, p.x, p.y, courseOf(p)).entry(centralBody, centralBody.r + p.r, speed * left) : null;
-    return landing === null ? left : Math.min(left, landing / speed);
+    const { arena } = this.world, left = p.lifetime - p.age, speed = speedOf(p);
+    if (!(speed > 0)) return left;
+    const way = new Ray(arena, p.x, p.y, courseOf(p));
+    return Math.min(left, ...this.world.solidBodies().map((b) => (way.entry(b, b.r + p.r, speed * left) ?? Infinity) / speed));
   }
 
   /**

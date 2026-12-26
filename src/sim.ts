@@ -35,7 +35,7 @@ import { takeTurns, updateTether } from './sim/ships.ts';
 import { moveClaws } from './sim/claw.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Gate, Hazard, Mine, Moving, CentralBody, Convoy, Part, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Gate, Hazard, Mine, Moving, CentralBody, Convoy, Part, Platform, Point, PowerUp, Projectile, Ship, SimEvent, SolidBody, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -352,6 +352,16 @@ export class World {
    */
   solidAsteroids(): Asteroid[] {
     return this.asteroids.filter((a) => a.alive && a.presence === undefined);
+  }
+
+  /** What everything crashes into and nothing goes through: the central body, and the black holes that singularity charges open. */
+  solidBodies(): SolidBody[] {
+    return [this.centralBody, ...this.wells.filter((w) => w.alive && w.r > 0)];
+  }
+
+  /** Is this place at least `room` from the surface of the central body and of every singularity? */
+  clearOfBodies(p: Point, room: number): boolean {
+    return this.solidBodies().every((b) => this.arena.distance(p, b) > b.r + room);
   }
 
   // ---------------------------------------------------------------- helpers

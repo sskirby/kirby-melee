@@ -66,7 +66,7 @@ export interface FieldView {
 
 /** How far out the well's glow reaches, as a share of its pull radius. */
 const WELL_EXTENT = 0.48;
-/** Event horizon radius in world units. */
+/** Event horizon radius of a well with no black hole to crash into, in world units. */
 const HORIZON = 15;
 
 const WELL_DISC = /* glsl */ `
@@ -104,9 +104,9 @@ const WELL_SHADOW = /* glsl */ `
   }
 `;
 
-export function wellView(color: THREE.ColorRepresentation, radius: number): FieldView {
+export function wellView(color: THREE.ColorRepresentation, radius: number, core = 0): FieldView {
   const extent = radius * WELL_EXTENT;
-  const horizon = { value: HORIZON / extent };
+  const horizon = { value: (core || HORIZON) / extent };
   const fade = { value: 0 };
   const time = { value: 0 };
   const g = new THREE.Group();
