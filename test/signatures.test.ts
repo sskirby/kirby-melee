@@ -702,7 +702,7 @@ test('Kidnappers: captives fill only the room there is, are lost with their dron
 
 test('Kidnappers: nobody is taken who wasn\'t there, or from behind a shield', () => {
   const taken = (them: Partial<Ship>) => {
-    const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: signed('ravager_hulk'), rules: weightless });
+    const { w, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: signed('ravager_hulk'), rules: weightless });
     t.x = 600;
     run(w, 0.02, [{ secondary: true }]);
     for (const d of w.drones) Object.assign(d, { x: t.x - t.r - 20, y: t.y, vx: 330, vy: 0 });
