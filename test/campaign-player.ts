@@ -4,7 +4,7 @@ import { AIPilot } from '../src/ai.ts';
 import { crewCallsFor, sendHelp } from '../src/ark-help.ts';
 import { crewLeft, flewIn, rebelsLeft, type Campaign, type CampaignBattle } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
-import { choose, hasSpot, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
+import { choose, giveFor, hasSpot, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
 import { battleTheme } from '../src/terrain.ts';
 import { World } from '../src/sim.ts';
 import type { GameConfig } from '../src/types.ts';
@@ -75,7 +75,7 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
     if (step && far(step) < far(state.ark)) { c.move(step); fight(); } // (if it goes for ships of the Dominion, or runs into them)
   }
   const [job] = questsHere(c);
-  if (job) { choose(c, job, 0); lend(c, job, state.fleet.at(-1)?.id ?? ''); c.fightFor(job); fight(); }
+  if (job) { choose(c, job, 0); giveFor(c, job); lend(c, job, state.fleet.at(-1)?.id ?? ''); while (c.fightFor(job)) { fight(); if (!job.entered) break; } }
   if (c.options.length) { c.act(c.options.length - 1); fight(); }
   refit();
   c.endTurn();

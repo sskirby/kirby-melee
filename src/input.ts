@@ -98,8 +98,8 @@ export class Keyboard {
   /** Play with these keys from now on. */
   use(controls: ControlsConfig): void {
     this.controls = controls;
-    const { players, pause, mute, mode, replay, ark, settings } = controls;
-    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay, ark, settings].filter((k) => k !== undefined);
+    const { players, pause, mute, mode, replay, ark, retreat, settings } = controls;
+    const keys = [...players.flatMap((p) => boundKeys(p).map(([, key]) => key)), pause, mute, mode, replay, ark, retreat, settings].filter((k) => k !== undefined);
     this.gameKeys = new Set([...keys, ...Object.values(ARROWS)]);
     const flown = players.some((p) => boundKeys(p).some(([, key]) => key === settings));
     this.settingsKey = settings && isFunctionKey(settings) && !flown ? settings : undefined;

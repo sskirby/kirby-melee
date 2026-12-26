@@ -2,15 +2,16 @@
 // input shape a keyboard player produces: { thrust, left, right, primary, secondary }.
 //
 // Priorities, in order: don't hit the central body, get out of the way of its
-// flare or jets, don't hit an asteroid, fetch a power-up, then fight.
+// flare or jets, don't hit an asteroid, fly to the way out if their side is leaving, or else
+// fetch a power-up, then fight.
 
 import { clamp, type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
-import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
+import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, SummonAbility, TeleportAbility } from './types.ts';
 import type { FlagshipState, Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
-import { proximityOf } from './abilities/projectile.ts';
+import { goesAllRound, proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
@@ -21,6 +22,7 @@ import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { hullReach, isBehindEscorts, isInNoseLine } from './sim/flagship.ts';
 import { isAimedAt, structures } from './sim/platforms.ts';
+import { wayOutOf } from './sim/way-out.ts';
 import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
@@ -103,6 +105,10 @@ const REVERSE_FALL_SHARE = 0.8;
 const HOLD_START_ENERGY = 4;
 /** Web an enemy only while its nose is turned this far from us: slowing one that faces us only steadies its aim. */
 const WEB_FACING_AWAY = fromDegrees(70);
+/** Web one that is further off than we like to fight only with the energy for this many shots of the main weapon to spare. */
+const WEB_SHOTS_TO_SPARE = 3;
+/** ...and hold it until only that of so many is left, or the web would flicker. */
+const WEB_SHOTS_TO_KEEP = 2;
 /** Don't fold in behind an enemy until this long after the start, to give a person time to look up before the first hit. */
 const FOLD_HOLD_BACK = 3;
 /** Jump to an enemy only from beyond this distance (or well beyond where the jump would land us, if that is further): nearer, we may as well fly. */
@@ -231,9 +237,7 @@ const STORM_OPEN_SHARE = 0.8;
 const BURST_BEFORE_END = 0.05;
 /** Lay a mine with an enemy within this distance. */
 const MINE_DISTANCE = 450;
-/** Fire a shot that spreads this many degrees or more without aiming it (at 360 it goes all round). */
-const WIDE_SPREAD = 180;
-/** Fire such a shot at an enemy's shot or drone up to this far beyond its range: they are on their way in. */
+/** Fire a gun whose shots go all round (goesAllRound) at an enemy's shot or drone up to this far beyond its range: they are on their way in. */
 const WIDE_SHOT_MARGIN = 40;
 /** A homing shot finds its own way when fired within this angle of the aim. */
 const HOMING_AIM = fromDegrees(50);
@@ -352,7 +356,7 @@ class Situation {
 export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed' | 'flying' | 'gunFirst'>;
 
 /** Does this do nothing to a transport of a convoy, which has no crew to board, can't be held or switched off, and shoots at nobody? */
-const onlyForShips = (ab: Ability): boolean => (ab.type === 'summon' && (ab.drone === 'boarder' || ab.drone === 'leech'))
+const onlyForShips = (ab: Ability): boolean => (ab.type === 'summon' && ['boarder', 'leech', 'limpet'].includes(ab.drone))
   || (ab.type === 'channel' && !(ab.damagePerSecond > 0) && !ab.trail) || (ab.type === 'area' && !!ab.status)
   || (ab.type === 'teleport' && ab.destination === 'behindEnemy') || (ab.type === 'projectile' && (!!ab.tether || ab.spawnAt === 'enemy'));
 
@@ -465,7 +469,8 @@ export class AIPilot {
     const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + hullReach(s) + this.cfg.centralBodySafetyMargin * w.theme.centralBody.densityMultiplier);
     const steer: Steering = { heading: null, thrust: false };
 
-    sit.fetch = this.powerUpToFetch();
+    const wayOut = s.side === w.leaving ? wayOutOf(w, s.side) : undefined;
+    if (!wayOut) sit.fetch = this.powerUpToFetch();
     this.avoidCentralBody(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) this.avoidPlatformBeams(sit, steer);
@@ -474,16 +479,19 @@ export class AIPilot {
     else if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
     // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy. One that is held once it is charged can wait.)
-    if (sit.fetch && !sit.danger && !(s.charging && !isHeldReady(s.charging)) && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
+    const goal = wayOut ?? sit.fetch;
+    if (goal && !sit.danger && !(s.charging && !isHeldReady(s.charging)) && !s.sweep) { this.fetch(goal, steer); this.gunFirst = false; }
 
     // (A beam that fires on release is let go at a rock once it is charged.)
     out.primary = atRock ? !(s.charging?.slot === 'primary' && isHeldReady(s.charging)) : this.mayUse('primary', sit) && this.want('primary', sit);
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
+    // (A jump to behind the enemy is no way to leave.)
+    if (wayOut && !sit.danger) for (const slot of SLOTS) { const ab = s.cfg[slot]; if (ab?.type === 'teleport' && ab.destination === 'behindEnemy') out[slot] = false; }
     // Of two held abilities the primary's runs, so let go of it for a secondary that burns.
     if (out.secondary && s.cfg.primary?.type === 'channel' && !(s.cfg.primary.damagePerSecond > 0) && s.cfg.secondary?.type === 'channel' && s.cfg.secondary.damagePerSecond > 0) out.primary = false;
     if (s.flagship && enemy) this.flyFlagship(s.flagship, sit, steer, enemy);
     if (sit.thrustOverride) steer.thrust = true;
-    if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
+    if (sit.ramming && enemy && !wayOut && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
     // A fold keeps our facing and drift: from the moment we press it, turn the way the enemy will face, and catch up with them that way.
     const fold = s.spool?.ab ?? SLOTS.map((slot) => (out[slot] ? s.cfg[slot] : null)).find((ab) => ab?.type === 'teleport');
@@ -655,7 +663,9 @@ export class AIPilot {
     // A beam that is charging goes off where the nose points when it's ready, so aim that and not the main gun.
     // A held beam goes straight ahead (or nearly), and burns only what it touches: with the enemy in its range (and the energy for it), aim that.
     const burn = [c.primary, c.secondary].find(burns);
-    const weapon = s.charging?.ab ?? (burn && this.canHold(burn) && distance < burn.range + target.r ? burn : isWeapon(c.primary) ? c.primary : c.secondary);
+    // A main gun that goes all round needs no aim, so the nose is for the special, if that is a weapon.
+    const gun = isWeapon(c.primary) && !(c.primary.type === 'projectile' && goesAllRound(c.primary) && isWeapon(c.secondary)) ? c.primary : c.secondary;
+    const weapon = s.charging?.ab ?? (burn && this.canHold(burn) && distance < burn.range + target.r ? burn : gun);
 
     let aim = this.leadFor(weapon, target);
     let gunAngle = radians(0); // which way what we aim points, from the nose
@@ -746,7 +756,7 @@ export class AIPilot {
     const enemy = this.visibleEnemy();
     const fighting = !!enemy && w.arena.distance(s, enemy) < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * FETCH_ENEMY_RANGES;
     if (time > Math.min(fighting ? FETCH_TIME_FIGHTING : FETCH_TIME, p.t)) return null;
-    if (enemy && w.arena.distance(enemy, p) / Math.max(1, enemy.cfg.maxSpeed * FETCH_SPEED) < time * FETCH_LOST_RACE) return null;
+    if (enemy && w.arena.distance(enemy, p) / Math.max(1, enemy.cfg.maxSpeed * statMultiplier(enemy, 'maxSpeedMultiplier') * FETCH_SPEED) < time * FETCH_LOST_RACE) return null;
     return meet;
   }
 
@@ -765,7 +775,7 @@ export class AIPilot {
     return arena.pointFrom(centralBody, turned(angleOf(dx, dy), radians(turnRate * seconds)), d);
   }
 
-  /** Priority 4: fly to where a power-up will be, against our drift. The guns still fire at whatever they happen to point at. */
+  /** Priority 4: fly to where a power-up will be, or to the way out, against our drift. The guns still fire at whatever they happen to point at. */
   fetch(meet: Point, steer: Steering): void {
     const { arena } = this.world, s = this.ship;
     const dx = arena.dx(s, meet), dy = arena.dy(s, meet);
@@ -819,6 +829,7 @@ export class AIPilot {
         return affordable && this.wantTeleport(ab, sit, other);
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
+        if (ab.drone === 'limpet' && !!enemy && !this.roomForLimpet(ab, enemy)) return false;
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
@@ -861,7 +872,7 @@ export class AIPilot {
       case 'projectile': {
         if (s.heldShot[slot] || s.holdCharge?.slot === slot) return false; // it is in flight, or charging: see wantShot
         // A burst all round is also for shots and drones.
-        if ((ab.spread ?? 0) >= WIDE_SPREAD && this.hostileWithin(abilityRange(ab) + WIDE_SHOT_MARGIN)) return false;
+        if (goesAllRound(ab) && this.hostileWithin(abilityRange(ab) + WIDE_SHOT_MARGIN)) return false;
         // Knives circle us until an enemy is near.
         if (ab.orbit && gap >= ab.orbit.strikeRange && guard <= (ab.lifetime || Infinity)) return false;
         // One that we charge is worth letting go of a while after we start.
@@ -875,7 +886,7 @@ export class AIPilot {
         return ab.damagePerSecond > 0 && !ab.trail && aimed && !trackedTarget(w, s, ab); // (see wantChannel for one that tracks somebody)
       case 'summon':
         if (ab.drone === 'decoy' || ab.drone === 'leech') return false;
-        return (aimed || ab.drone === 'boarder') && guard > gap / Math.max(1, ab.speed); // (boarders are no use against a decoy)
+        return (aimed || ab.drone === 'boarder' || ab.drone === 'limpet') && guard > gap / Math.max(1, ab.speed); // (boarders and limpets are no use against a decoy)
       case 'buff':
         return !!ab.ramDamage && s.buff?.ab !== ab && guard > gap / Math.max(1, s.cfg.maxSpeed * ab.maxSpeedMultiplier);
       case 'area':
@@ -1008,8 +1019,8 @@ export class AIPilot {
     if (ab.status) return !!enemy && distance < ab.radius * AREA_STATUS_REACH + enemy.r;
     // Turning shots around is worth it behind a shield too; clearing them away isn't.
     const threats = this.threatsWithin(ab.radius, !ab.subvert);
-    if (ab.subvert) return threats >= AREA_THREATS || (threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY);
-    return threats >= AREA_THREATS || (!!enemy && distance < ab.radius * AREA_PUSH_REACH + enemy.r);
+    if (threats >= AREA_THREATS || (ab.subvert && threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY)) return true;
+    return (!ab.subvert || ab.push > 0) && !!enemy && !this.isTransport(enemy) && distance < ab.radius * AREA_PUSH_REACH + enemy.r;
   }
 
   /**
@@ -1038,7 +1049,7 @@ export class AIPilot {
   }
 
   /**
-   * Is our crystal or storm where it should be let go: next to what it flies at, or (a storm) past it? That is the
+   * Is our crystal, storm or singularity where it should be let go: next to what it flies at (not a singularity), or (not a crystal) past it? That is the
    * enemy, or a decoy that draws the shot. While the enemy is cloaked, the shot flies on toward where it was.
    */
   reached(shot: Projectile, ab: ProjectileAbility, enemy: Ship | null): boolean {
@@ -1047,9 +1058,12 @@ export class AIPilot {
     const target = lure?.kind === 'drone' ? lure : enemy;
     if (!target) return false;
     const near = ab.zone ? ab.zone.radius * STORM_OPEN_SHARE : BURST_DISTANCE;
-    if (arena.distance(shot, target) <= near + target.r) return true;
+    // (One that opens a well should hit: it does its damage then, and opens there anyway.)
+    if (!ab.well && arena.distance(shot, target) <= near + target.r) return true;
     // (Past it: as near as it will come, if both keep drifting as they do now.)
-    return !!ab.zone && timeOfClosestApproach(arena.dx(shot, target), arena.dy(shot, target), target.vx - shot.vx, target.vy - shot.vy) <= 0;
+    const past = timeOfClosestApproach(arena.dx(shot, target), arena.dy(shot, target), target.vx - shot.vx, target.vy - shot.vy) <= 0;
+    // (Nor is a well past an enemy that draws away ahead of it: it would open on our own nose.)
+    return ab.well ? past && !within(normAngle(arena.bearing(shot, target) - courseOf(shot)), QUARTER_TURN) : !!ab.zone && past;
   }
 
   /** Fire (or keep holding) a projectile weapon? */
@@ -1082,7 +1096,7 @@ export class AIPilot {
     if (!enemy || !affordable) return false;
     if (ab.tether && s.tether) return false; // already hooked: save the energy
     if (ab.triggerRadius) return distance < MINE_DISTANCE;
-    if ((ab.spread ?? 0) >= WIDE_SPREAD) {
+    if (goesAllRound(ab)) {
       // A wide burst: fire when anything hostile is in its range.
       return this.hostileWithin(range + WIDE_SHOT_MARGIN) || distance < range + enemy.r;
     }
@@ -1122,9 +1136,9 @@ export class AIPilot {
   }
 
   /** Where a shot fired now would start, and how fast. (Takes it to leave the nose, straight ahead.) */
-  thrownNow(ab: ProjectileAbility): Moving {
+  thrownNow(ab: ProjectileAbility): Moving & { speed: number } {
     const s = this.ship, ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
-    return { ...this.world.arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
+    return { ...this.world.arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed, speed: ab.speed };
   }
 
   /**
@@ -1143,7 +1157,7 @@ export class AIPilot {
 
     const bomb = this.thrownNow(ab);
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
-    const drifting = (b: Moving, r: number, falls: boolean, left = Infinity, ship = false) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left, ship });
+    const drifting = (b: Moving & { speed?: number }, r: number, falls: boolean, left = Infinity, ship = false) => ({ speed: b.speed, x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left, ship });
     const inTheWay = [
       drifting(w.centralBody, w.centralBody.r, false),
       ...shots.map((p) => drifting(p, p.r + SHOT_TOUCH_ROOM, p.gravity, p.lifetime ? p.lifetime - p.age : Infinity)),
@@ -1179,7 +1193,7 @@ export class AIPilot {
       if (distance !== undefined && (ab?.type === 'area' ? ab.radius : abilityRange(ab) || -Infinity) < distance) return false;
       if (ab?.type === 'beam' && ab.autoAim) return true;
       if (ab?.type === 'area' && ab.subvert) return true; // it turns the bomb round
-      if (ab?.type === 'projectile' && (ab.spread ?? 0) >= WIDE_SPREAD) return true;
+      if (ab?.type === 'projectile' && goesAllRound(ab)) return true;
       return ab?.type === 'projectile' && !!ab.sides?.length ? ab.sides.some(bears) : bears(degrees(0));
     });
   }
@@ -1247,11 +1261,19 @@ export class AIPilot {
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
     // Both grip the enemy itself, never the decoy we may be aiming at.
     const gap = this.world.arena.distance(s, enemy);
+    // A web that reaches further than we like to fight leaves the energy for our guns until they are near.
+    if (!ab.pullForce && gap > sit.preferredRange && s.energy < (s.cfg.primary?.energyCost ?? 0) * (s.channel === ab ? WEB_SHOTS_TO_KEEP : WEB_SHOTS_TO_SPARE)) return false;
     if (!ab.pullForce) return gap < ab.range && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY);
     if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
     return gap < ab.range && gap > Math.max(s.r + enemy.r + TRACTOR_HULL_GAP, sit.preferredRange);
+  }
+
+  /** Is there room on this enemy for another limpet, once those that are on their way have landed? */
+  roomForLimpet({ limpet }: SummonAbility, enemy: Ship): boolean {
+    const coming = this.world.drones.filter((d) => d.alive && d.type === 'limpet' && d.owner.side === this.ship.side).length;
+    return !!limpet && (enemy.limpets?.length ?? 0) + coming < limpet.most;
   }
 
   /** Is any enemy shot or drone within `range` of us? */

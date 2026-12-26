@@ -7,6 +7,7 @@ import { sendHelp, type HelpKind } from './ark-help.ts';
 import { packInput, unpackInput } from './net.ts';
 import { loadWorld, saveWorld, type WorldState } from './netstate.ts';
 import { World, type WorldOptions } from './sim.ts';
+import { callWayOut } from './sim/way-out.ts';
 import type { Skill } from './skill.ts';
 import type { CampaignHelp, FittedShip, GameConfig, Input } from './types.ts';
 
@@ -33,8 +34,8 @@ export class Recording {
   readonly world: World;
   /** Every ship's packed keys, step after step. */
   private readonly keys: number[] = [];
-  /** What the ark was called for, and before which step. */
-  readonly calls: { step: number; kind: HelpKind }[] = [];
+  /** What the ark was called for, or that a way out was, and before which step. */
+  readonly calls: { step: number; kind: HelpKind | 'wayOut' }[] = [];
   /** The world after the fight ended, and after each of the steps that came then: the host's ending is one of these, if we agree. */
   private readonly endings: string[] = [];
   /** The host's ending replaced the world, and changed nothing. */
@@ -61,6 +62,13 @@ export class Recording {
   call(kind: HelpKind): boolean {
     if (!this.setup.help || !sendHelp(this.world, kind, this.setup.help)) return false;
     this.calls.push({ step: this.steps, kind });
+    return true;
+  }
+
+  /** The first side calls for a way out of the fight, before the next step. Returns whether it could. */
+  callWayOut(): boolean {
+    if (!callWayOut(this.world, 0)) return false;
+    this.calls.push({ step: this.steps, kind: 'wayOut' });
     return true;
   }
 
@@ -137,7 +145,11 @@ export class Replay {
   advance(): void {
     if (this.over) return;
     if (this.step % CHECKPOINT_STEPS === 0) this.checkpoints[this.step / CHECKPOINT_STEPS] ??= this.checkpoint();
-    for (const { step, kind } of this.recording.calls) if (step === this.step) sendHelp(this.world, kind, this.recording.setup.help!);
+    for (const { step, kind } of this.recording.calls) {
+      if (step !== this.step) continue;
+      if (kind === 'wayOut') callWayOut(this.world, 0);
+      else sendHelp(this.world, kind, this.recording.setup.help!);
+    }
     const inputs = this.pilots.map((p, i) => p?.update() ?? this.recording.at(this.step, i));
     const seen = this.world.events.length;
     this.world.step(inputs);

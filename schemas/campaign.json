@@ -122,6 +122,9 @@
   "countdown": {
    "$ref": "#/definitions/NonNegative"
   },
+  "retreat": {
+   "$ref": "#/definitions/WayOutConfig"
+  },
   "alarm": {
    "type": "object",
    "properties": {
@@ -225,7 +228,17 @@
      "minimum": 1,
      "maximum": 6
     },
+    "signatures": {
+     "$ref": "#/definitions/Count"
+    },
     "upgrades": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "uniqueItems": true
+    },
+    "rare": {
      "type": "array",
      "items": {
       "type": "string"
@@ -237,7 +250,9 @@
     "scans",
     "room",
     "choices",
-    "upgrades"
+    "signatures",
+    "upgrades",
+    "rare"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -248,6 +263,12 @@
    "type": "array",
    "items": {
     "$ref": "#/definitions/CampaignImprovement"
+   }
+  },
+  "signatures": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/CampaignSignature"
    }
   },
   "refits": {
@@ -389,6 +410,7 @@
   "start",
   "wing",
   "countdown",
+  "retreat",
   "alarm",
   "patrols",
   "raids",
@@ -396,6 +418,7 @@
   "terrain",
   "blueprints",
   "improvements",
+  "signatures",
   "refits",
   "platforms",
   "mines",
@@ -424,6 +447,30 @@
   "NonNegative": {
    "type": "number",
    "minimum": 0
+  },
+  "WayOutConfig": {
+   "type": "object",
+   "properties": {
+    "away": {
+     "$ref": "#/definitions/Positive"
+    },
+    "openSeconds": {
+     "$ref": "#/definitions/Positive"
+    },
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "required": [
+    "away",
+    "openSeconds",
+    "radius"
+   ],
+   "additionalProperties": false,
+   "description": "The gate that a side leaves a fight through (src/sim/way-out.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "Positive": {
    "type": "number",
@@ -612,6 +659,86 @@
    "patternProperties": {
     "^_": {}
    }
+  },
+  "CampaignSignature": {
+   "type": "object",
+   "properties": {
+    "ship": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "change": {
+     "type": "object",
+     "properties": {
+      "primary": {
+       "$ref": "#/definitions/SignatureChange"
+      },
+      "secondary": {
+       "$ref": "#/definitions/SignatureChange"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "ship",
+    "name",
+    "description",
+    "change"
+   ],
+   "additionalProperties": false,
+   "description": "The improvement that only the blueprint of one ship can get: something new that the ship can do.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "SignatureChange": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "$ref": "#/definitions/AbilityType"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": {
+    "$ref": "#/definitions/Json"
+   },
+   "description": "What a signature changes about an ability: any of its settings, for an ability of this type only.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "AbilityType": {
+   "type": "string",
+   "enum": [
+    "projectile",
+    "beam",
+    "channel",
+    "shield",
+    "blink",
+    "teleport",
+    "rewind",
+    "summon",
+    "buff",
+    "area",
+    "cloak",
+    "maneuver",
+    "transform",
+    "improbability"
+   ]
+  },
+  "Json": {
+   "description": "Any parsed JSON value. Code that edits config generically (tweaks, migrations) works on these."
   },
   "CampaignRefit": {
    "type": "object",
@@ -1145,10 +1272,36 @@
       "^_": {}
      }
     },
+    "give": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "metal": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "crew": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "name",
+      "metal",
+      "crew"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "fight": {
      "type": "object",
      "properties": {
       "name": {
+       "type": "string"
+      },
+      "foe": {
        "type": "string"
       },
       "guards": {
@@ -1163,6 +1316,30 @@
         "first",
         "ship"
        ]
+      },
+      "rounds": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "score": {
+          "$ref": "#/definitions/NonNegativeRange"
+         },
+         "skill": {
+          "$ref": "#/definitions/Skill"
+         }
+        },
+        "required": [
+         "score",
+         "skill"
+        ],
+        "additionalProperties": false,
+        "patternProperties": {
+         "^_": {}
+        }
+       },
+       "description": "What is different about the guards of each battle after the first.",
+       "minItems": 1
       }
      },
      "required": [
@@ -1215,7 +1392,7 @@
     "text"
    ],
    "additionalProperties": false,
-   "description": "One step of a quest: exactly one of `go`, `fight`, `lend`, `hold` and `choose` (src/quests.ts).",
+   "description": "One step of a quest: exactly one of `go`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts).",
    "patternProperties": {
     "^_": {}
    }
@@ -1356,6 +1533,9 @@
      "$ref": "#/definitions/Count"
     },
     "improvements": {
+     "$ref": "#/definitions/Count"
+    },
+    "rareImprovements": {
      "$ref": "#/definitions/Count"
     },
     "refits": {
@@ -1826,7 +2006,8 @@
     "refugees",
     "nest",
     "market",
-    "rival"
+    "rival",
+    "vault"
    ],
    "description": "How a place looks on the map."
   },
@@ -1906,6 +2087,9 @@
      "type": "boolean"
     },
     "joins": {
+     "type": "boolean"
+    },
+    "lends": {
      "type": "boolean"
     },
     "same": {
@@ -2040,6 +2224,9 @@
     "improvements": {
      "$ref": "#/definitions/Count"
     },
+    "rareImprovements": {
+     "$ref": "#/definitions/Count"
+    },
     "refits": {
      "$ref": "#/definitions/Count"
     },
@@ -2066,6 +2253,9 @@
      "$ref": "#/definitions/Count"
     },
     "improvements": {
+     "$ref": "#/definitions/Count"
+    },
+    "rareImprovements": {
      "$ref": "#/definitions/Count"
     },
     "refits": {

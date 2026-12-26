@@ -21,7 +21,7 @@ export type WorldState = Record<string, Json>;
 /** The World as the encoder sees it: its state fields by name. */
 type Fields = Record<string, Json>;
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'platforms', 'mines', 'convoys', 'transports', 'parts', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer', 'held'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'platforms', 'mines', 'convoys', 'transports', 'parts', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer', 'held', 'leaving'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
 const HAZARD_PHASES = ['calm', 'warning', 'firing'];
@@ -102,6 +102,7 @@ function checkSaved(world: World, state: WorldState): void {
   if (seats(state.ships) !== seats(world.ships as unknown as Fields[])) throw new Error('a saved world with other ships in it');
   if (!(state.ships as Fields[]).every((s, i) => isIndex(world.fleets[i], s.nth))) throw new Error('a saved world with a ship nobody brought');
   if (!(state.gates as Fields[]).every((g) => isIndex(world.fleets, g.player))) throw new Error('a saved world with a gate for nobody');
+  if (![null, ...world.sides].includes(state.leaving)) throw new Error('a saved world that a side leaves which is not in it');
   if (![null, -1, ...world.ships.map((s) => s.side)].includes(state.winner)) throw new Error('a saved world with a winner who was not in it');
 }
 
@@ -176,6 +177,7 @@ export function hashWorld(world: World): number {
   for (const m of world.mines) { mix(m.id); mix(m.x); mix(m.y); mix(m.hp); mix(m.fuse); }
   for (const t of world.transports) { mix(t.id); mix(t.x); mix(t.y); mix(t.hp); }
   for (const p of world.parts) { mix(p.id); mix(p.x); mix(p.y); mix(p.angle); mix(p.hp); mix(p.aim); mix(p.rest); }
+  for (const s of world.ships) for (const l of s.limpets ?? []) { mix(l.id); mix(l.x); mix(l.y); }
   for (const s of world.ships) if (s.flagship) { mix(s.flagship.phase); mix(s.flagship.launch); mix(s.flagship.ram); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);

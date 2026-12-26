@@ -4,6 +4,7 @@
   "start": { "metal": 40, "crew": 60, "ships": ["iron_swarm", "chrome_raider", "starwing_brawler"] },
   "wing": 3,
   "countdown": 3,
+  "retreat": { "away": 1100, "openSeconds": 3, "radius": 70 },
   "alarm": { "max": 20, "eachTurn": 0.5 },
   "patrols": { "sight": 3, "huntFrom": 12 },
   "raids": { "from": 6, "every": 4, "by": "raiders" },
@@ -35,10 +36,34 @@
       "hides": true, "sight": 1, "keepsOut": true, "drifts": 1, "battle": { "regen": 0.5 }
     }
   ],
-  "blueprints": { "scans": 2, "room": 3, "choices": 3, "upgrades": ["reactor", "battery", "focus", "bunks", "engine", "gyros", "stripped", "armor", "swing", "bank", "mines", "exhaust", "ram"] },
+  "blueprints": { "scans": 2, "room": 3, "choices": 3, "signatures": 1, "upgrades": ["reactor", "battery", "focus", "bunks", "engine", "gyros", "stripped", "armor", "swing", "bank", "mines", "exhaust", "ram"], "rare": ["swing", "bank", "mines", "exhaust", "ram"] },
   "improvements": [
     { "id": "automation", "name": "Automation", "icon": "M4 7h16v12H4zM6.500 10v3h3.500v-3zM14 10v3h3.500v-3zM8 15.500v1.500h8v-1.500zM11 2h2v4h-2zM1 11h2v5H1zM21 11h2v5h-2z", "description": "Takes a third less crew to build, and flies with as many", "build": { "metal": 1, "crew": 0.67 }, "room": 1 },
     { "id": "mass", "name": "Mass production", "icon": "M2 3h9v8H2zM13 3h9v8h-9zM2 13h9v8H2zM16.500 13h2v3h3v2h-3v3h-2v-3h-3v-2h3z", "description": "A quarter less metal to build, but takes the room of two improvements", "build": { "metal": 0.75, "crew": 1 }, "room": 2 }
+  ],
+  "signatures": [
+    { "ship": "chrome_raider", "name": "Proximity fuses", "description": "Blast Shells go off as they pass an enemy", "change": { "primary": { "type": "projectile", "explode": { "proximity": 30 } } } },
+    { "ship": "grid_lightjet", "name": "Lasting light", "description": "Light Walls stand twice as long", "change": { "secondary": { "type": "channel", "trail": { "duration": 8 } } } },
+    { "ship": "mire_leech", "name": "Deep roots", "description": "The Siphon Tendril steals two crew", "change": { "primary": { "type": "beam", "crewStolen": 2 } } },
+    { "ship": "veiled_crescent", "name": "Neutron shock", "description": "The Neutron Lance shuts down what it hits for a second", "change": { "primary": { "type": "beam", "status": { "kind": "shutdown", "duration": 1 } } } },
+    { "ship": "concord_explorer", "name": "Reflector", "description": "The Deflector Pulse turns enemy shots and drones back at them", "change": { "secondary": { "type": "area", "subvert": true, "destroysEnergyProjectiles": false, "look": "deflector" } } },
+    { "ship": "psion_arbiter", "name": "Wide storm", "description": "The Psionic Storm is half as wide again", "change": { "secondary": { "type": "projectile", "zone": { "radius": 225 } } } },
+    { "ship": "formic_breaker", "name": "Cold chain", "description": "The Flash Rifle's frost leaps on to two more targets", "change": { "primary": { "type": "beam", "chain": { "jumps": 2, "range": 220 } } } },
+    { "ship": "teardrop_probe", "name": "Long dive", "description": "The Strong-Interaction Dive goes half as far again", "change": { "secondary": { "type": "blink", "distance": 540 } } },
+    { "ship": "shard_lattice", "name": "Finer facets", "description": "Burst Crystals break into twelve shards", "change": { "primary": { "type": "projectile", "burst": { "count": 12 } } } },
+    { "ship": "paradox_box", "name": "Out of time", "description": "Nothing can hurt it for 1.5 seconds after a Rewind", "change": { "secondary": { "type": "rewind", "invulnerableTime": 1.5 } } },
+    { "ship": "red_marlin", "name": "Hot plasma", "description": "The Plasma Cannon's shots fly half as fast again", "change": { "primary": { "type": "projectile", "speed": 1050 } } },
+    { "ship": "torch_corvette", "name": "Tungsten core", "description": "The Keel Railgun shoots through everything in its way but the central body", "change": { "secondary": { "type": "projectile", "pierces": true } } },
+    { "ship": "singularity_frigate", "name": "Hand on the trigger", "description": "The Singularity flies on while the key is held, and opens when it is let go", "change": { "secondary": { "type": "projectile", "burstOnRelease": true, "lifetime": 2 } } },
+    { "ship": "scrap_krusha", "name": "Bigga klaw", "description": "The Grabba Klaw is twice as big", "change": { "secondary": { "type": "projectile", "radius": 14 } } },
+    { "ship": "dawnstar_battleship", "name": "Fast capacitors", "description": "The Wave Cannon charges in 0.9 seconds", "change": { "secondary": { "type": "beam", "chargeTime": 0.9 } } },
+    { "ship": "dominion_wedge", "name": "Clamps", "description": "The Tractor Beam also slows what it holds", "change": { "secondary": { "type": "channel", "drag": 1 } } },
+    { "ship": "umbral_weaver", "name": "Quick slice", "description": "The Slicing Beam sweeps twice as fast", "change": { "primary": { "type": "beam", "sweepTime": 0.25 } } },
+    { "ship": "wraithsong_corsair", "name": "Hall of mirrors", "description": "The Holo-field makes four in five shots and beams miss", "change": { "secondary": { "type": "buff", "evadeChance": 0.8 } } },
+    { "ship": "tomb_scythe", "name": "Hungry flayer", "description": "The Gauss Flayer drains twice the energy", "change": { "primary": { "type": "beam", "energyDrain": 4 } } },
+    { "ship": "stasis_warden", "name": "Long web", "description": "The Stasis Webifier reaches twice as far", "change": { "secondary": { "type": "channel", "range": 900 } } },
+    { "ship": "nova_ascendant", "name": "Shaped blast", "description": "The Nova Bomb doesn't hurt its own ship", "change": { "secondary": { "type": "projectile", "explode": { "hurtsOwner": false } } } },
+    { "ship": "basilica_dreadnought", "name": "Prow guns", "description": "The Macrocannon Broadside fires ahead too", "change": { "primary": { "type": "projectile", "sides": [90, -90, 0] } } }
   ],
   "refits": [
     { "id": "sensors", "name": "Longer sensors", "icon": "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6.2 4.8 7.700 6.300A8 8 0 0 0 7.700 17.700L6.200 19.200A10.200 10.200 0 0 1 6.200 4.800zM17.800 4.800A10.200 10.200 0 0 1 17.800 19.200L16.300 17.700A8 8 0 0 0 16.300 6.300z", "description": "The ark uncovers one hex further around it", "metal": 12, "adds": { "sight": 1, "signals": 1 } },
@@ -95,7 +120,7 @@
         "id": "borrowed-wings", "name": "Borrowed wings", "ship": "new", "score": [18, 28], "turns": 5,
         "text": "\"Our pilot is hurt, and they are coming for our {ship}. Can any of you fly one? Save it, and it is yours.\"",
         "steps": [
-          { "text": "Fly the {ship}, alone. If it lives, it joins your fleet.", "fight": { "name": "Fly it", "fly": "ship", "guards": { "chance": 1, "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "low" } } }
+          { "text": "Fly the {ship}, alone. If it wins, it joins your fleet.", "fight": { "name": "Fly it", "fly": "ship", "guards": { "chance": 1, "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "low" } } }
         ],
         "gives": { "ship": true },
         "failed": "The {ship} is gone."
@@ -170,6 +195,22 @@
         ],
         "gives": { "blueprint": true },
         "failed": "The cargo has turned into a bowl of flowers."
+      },
+      {
+        "id": "tournament", "name": "The tournament", "turns": 5,
+        "text": "\"One ship, three duels, and nobody touches a wrench in between. Pay at the door. The prize? Nobody builds those any more.\"",
+        "steps": [
+          { "text": "Pay to enter. The first ship of your fleet will fly.", "give": { "name": "Enter the tournament", "metal": 15, "crew": 0 } },
+          { "text": "Three duels with one ship, without repairs in between. After each you can walk away with it.", "fight": {
+            "name": "Fly the duel", "foe": "Challenger", "fly": "first", "guards": {
+              "ships": [1, 1], "score": [18, 18], "skill": "easy", "hazards": "low",
+              "from": ["variable_kestrel", "starwing_brawler", "nova_ascendant", "kharr_raptor", "paradox_box", "torch_corvette", "red_marlin", "scrap_krusha", "polite_disagreement", "teardrop_probe", "singularity_frigate", "wraithsong_corsair"]
+            },
+            "rounds": [{ "score": [21, 22], "skill": "easy" }, { "score": [23, 24], "skill": "easy" }]
+          } }
+        ],
+        "gives": { "refits": 1 },
+        "failed": "You are out. The crowd is already looking at the next ship."
       }
     ]
   },
@@ -395,6 +436,15 @@
         { "name": "Talk", "tells": 3 },
         { "name": "Trade ships", "trades": true },
         { "name": "Duel", "guards": { "ships": [1, 1], "score": [18, 22], "from": ["starwing_brawler", "variable_kestrel", "nova_ascendant", "kharr_raptor", "torch_corvette", "paradox_box", "scrap_krusha"], "multiply": { "crew": 0.75 }, "skill": "normal", "hazards": "low", "duel": true, "joins": true } }
+      ],
+      "alarm": 0, "rare": true
+    },
+    {
+      "id": "vault", "look": "vault", "names": ["Quiet Vault", "Sealed Vault", "Patient Vault"], "count": 1, "where": [0.3, 0.9],
+      "fromAfar": "A door in a rock as old as the stars, and light behind it. In front of it hangs a ship that nobody has built for a thousand years.",
+      "description": "\"Show us that you can fly, and not only what you fly.\" Whoever built this is long gone. The door opens for one trial, and then never again.",
+      "options": [
+        { "name": "Take the trial", "guards": { "ships": [1, 1], "score": [0, 100], "from": ["concord_explorer", "golden_improbability", "psion_arbiter", "singularity_frigate", "polite_disagreement", "umbral_weaver", "hex_bloom", "dawnstar_battleship"], "skill": "normal", "hazards": "low", "duel": true, "lends": true }, "gives": { "rareImprovements": 1 } }
       ],
       "alarm": 0, "rare": true
     }

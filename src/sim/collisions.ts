@@ -4,7 +4,7 @@ import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { isLoose, LATCHING } from './common.ts';
 import { clawsCatch } from './claw.ts';
 import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
-import { killDrone, latchTo } from './drones.ts';
+import { clampOn, killDrone, latchTo } from './drones.ts';
 import { glowsBurn } from './beams.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
@@ -190,7 +190,7 @@ function dronesBump(world: World, rocks: Asteroid[]): void {
   }
 }
 
-/** Leeches and boarders latch on to enemy ships, swarmers blow themselves up on them; fighters just fly. */
+/** Leeches, boarders and limpets latch on to enemy ships, swarmers blow themselves up on them; fighters just fly. */
 function dronesLatchOn(world: World, ships: Ship[]): void {
   for (const d of world.drones) {
     if (!d.alive || !LATCHING.has(d.type) || d.attached || d.returning) continue;
@@ -202,6 +202,7 @@ function dronesLatchOn(world: World, ships: Ship[]): void {
         damageShip(world, s, d.ab.damage, d.x, d.y);
         break;
       }
+      if (d.type === 'limpet') { clampOn(world, d, s); break; }
       d.attached = s;
       latchTo(world, d, s);
       d.drain = d.type === 'boarder' ? d.ab.boardTime : d.ab.drainTime;

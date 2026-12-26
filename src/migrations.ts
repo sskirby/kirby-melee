@@ -406,6 +406,29 @@ export const MIGRATIONS: Migration[] = [
     note: 'the campaign has a quest that gives battles odd rules',
     run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'improbable-cargo') ? list : [...list, IMPROBABLE_CARGO])),
   },
+  {
+    note: 'some maps of the campaign have a vault with a trial',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'vault') ? places : [...places, VAULT])),
+  },
+  {
+    note: 'the campaign has a tournament',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'tournament') ? list : [...list, TOURNAMENT])),
+  },
+  {
+    note: 'the Mire Leech launches limpets (a summon) in place of its mines (a projectile)',
+    run: (m) => {
+      const file = 'config/ships/mire_leech.json', special = getAt(m.files[file], ['secondary']);
+      if (!isObj(special)) return;
+      if ('type' in special) {
+        // One of another type is the player's own: it keeps what it had from the mines, and gets nothing from the limpets.
+        const now = ['drone', 'count', 'maxActive', 'droneCrew', 'droneRadius', 'droneLifetime', 'turnRate', 'limpet'];
+        m.files[file].secondary = { ...MIRE_MINES, ...Object.fromEntries(now.filter((field) => !(field in MIRE_MINES)).map((field) => [field, null])), ...special };
+        return;
+      }
+      const both = ['name', 'color', 'energyCost', 'sound']; // what the two types share
+      for (const field of Object.keys(special)) if (!both.includes(field)) m.drop(file, `secondary.${field}`, 'it launches limpets now, not mines: tweak secondary.limpet instead');
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -544,6 +567,14 @@ const SHOWER_SEASON: Json = {
   failed: 'Nobody answers from the shower any more.',
 };
 
+/** The vault, as it first came. */
+const VAULT: Json = {
+  id: 'vault', look: 'vault', names: ['Quiet Vault', 'Sealed Vault', 'Patient Vault'], count: 1, where: [0.3, 0.9], alarm: 0, rare: true,
+  fromAfar: 'A door in a rock as old as the stars, and light behind it. In front of it hangs a ship that nobody has built for a thousand years.',
+  description: '"Show us that you can fly, and not only what you fly." Whoever built this is long gone. The door opens for one trial, and then never again.',
+  options: [{ name: 'Take the trial', guards: { ships: [1, 1], score: [0, 100], from: ['concord_explorer', 'golden_improbability', 'psion_arbiter', 'singularity_frigate', 'polite_disagreement', 'umbral_weaver', 'hex_bloom', 'dawnstar_battleship'], skill: 'normal', hazards: 'low', duel: true, lends: true }, gives: { rareImprovements: 1 } }],
+};
+
 /** The rival captain, as they first came. */
 const RIVAL: Json = {
   id: 'rival', look: 'rival', names: ['Magpie', 'Two Suns', 'Old Vinegar'], count: 1, where: [0.2, 0.8], alarm: 0, rare: true,
@@ -640,6 +671,24 @@ const IMPROBABLE_CARGO: Json = {
   steps: [{ text: 'Keep the cargo aboard for 3 turns. Every battle has an odd rule until then, and every patrol is after the ark.', hold: 3 }],
   gives: { blueprint: true },
   failed: 'The cargo has turned into a bowl of flowers.',
+};
+
+/** The quest of migration 30. */
+const TOURNAMENT: Json = {
+  id: 'tournament', name: 'The tournament', turns: 5,
+  text: '"One ship, three duels, and nobody touches a wrench in between. Pay at the door. The prize? Nobody builds those any more."',
+  steps: [
+    { text: 'Pay to enter. The first ship of your fleet will fly.', give: { name: 'Enter the tournament', metal: 15, crew: 0 } },
+    { text: 'Three duels with one ship, without repairs in between. After each you can walk away with it.', fight: { name: 'Fly the duel', foe: 'Challenger', fly: 'first', guards: { ships: [1, 1], score: [18, 18], skill: 'easy', hazards: 'low', from: ['variable_kestrel', 'starwing_brawler', 'nova_ascendant', 'kharr_raptor', 'paradox_box', 'torch_corvette', 'red_marlin', 'scrap_krusha', 'polite_disagreement', 'teardrop_probe', 'singularity_frigate', 'wraithsong_corsair'] }, rounds: [{ score: [21, 22], skill: 'easy' }, { score: [23, 24], skill: 'easy' }] } },
+  ],
+  gives: { refits: 1 },
+  failed: 'You are out. The crowd is already looking at the next ship.',
+};
+
+/** What the Mire Leech's special was until it launched limpets, but for its colour, which they have too. */
+const MIRE_MINES: Json = {
+  name: 'Spore Mine', energyCost: 8, speed: 0, inheritVelocity: true, inheritFraction: 0.8, muzzles: [{ x: -36, y: 0 }], damage: 6, lifetime: 0, radius: 7, mass: 2.4, gravity: true,
+  drift: { acceleration: 200, maxSpeed: 150 }, look: 'mine', shootable: true, triggerRadius: 80, maxActive: 5,
 };
 
 /** The keys both players had until they could pick them. */

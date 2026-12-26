@@ -356,12 +356,13 @@ export class Renderer {
   }
 
   /** What is out of view and pointed to from the edge of the screen, and which way it is: a power-up, one that was sent before others, the transport that is furthest on its way (unless another is in view), and each ship (`player`), unless it is cloaked, or lost. */
-  outOfView(world: World): { player?: number; what?: PowerUpKind; transport?: Color; way: Point }[] {
-    const pointed: { player?: number; what?: PowerUpKind; transport?: Color; thing: Point & { r: number } }[] = world.powerUps.toSorted((a, b) => Number(!!b.sent) - Number(!!a.sent)).map((thing) => ({ what: thing.what, thing }));
+  outOfView(world: World): { player?: number; what?: PowerUpKind; transport?: Color; wayOut?: number; way: Point }[] {
+    const pointed: { player?: number; what?: PowerUpKind; transport?: Color; wayOut?: number; thing: Point & { r: number } }[] = world.powerUps.toSorted((a, b) => Number(!!b.sent) - Number(!!a.sent)).map((thing) => ({ what: thing.what, thing }));
     for (const s of world.ships) if (s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id))) pointed.push({ player: s.player, thing: s });
     const out = (thing: Point & { r: number }) => wayOut(this.arena, this.view, window.innerWidth, window.innerHeight, thing);
     const [lead] = world.transports.toSorted((a, b) => b.gone - a.gone);
     if (lead && world.transports.every(out)) pointed.push({ transport: lead.spec.color, thing: lead });
+    for (const g of world.gates) if (g.exit && world.endTimer === null) pointed.push({ wayOut: g.player, thing: g });
     return pointed.flatMap(({ thing, ...of }) => {
       const way = out(thing);
       return way ? [{ ...of, way }] : [];
