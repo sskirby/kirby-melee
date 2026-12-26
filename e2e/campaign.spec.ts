@@ -294,6 +294,37 @@ test('the smugglers\' market by mouse: a deal, a swap, a blueprint for another, 
   await expect(page.locator('#map-trade')).toBeVisible();
 });
 
+test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => {
+    const g = window.kirbyMelee;
+    g.setMode('campaign');
+    g.newCampaign(7);
+    const c = g.campaign!, place = c.state.places.find((p) => !c.kindOf(p).moves)!;
+    // (Any place will do, as not every map has a captain.)
+    Object.assign(place, { kind: 'rival', name: 'Magpie', guards: [[], [], ['kharr_raptor']], visited: true });
+    c.state.ark = { row: place.row, col: place.col };
+    c.uncover(place);
+    g.pointAt(place);
+  });
+  const fleet = () => page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.map((f) => f.name ?? f.id));
+  // The second click of a double one gives nothing away, whatever has come up under it.
+  await page.evaluate(async () => {
+    document.getElementById('map-trade-ships')!.click();
+    while (!document.getElementById('trade-ship-0')) await new Promise(requestAnimationFrame);
+    document.getElementById('trade-ship-0')!.click();
+  });
+  await page.waitForTimeout(450);
+  expect(await fleet()).toEqual(['iron_swarm', 'chrome_raider', 'starwing_brawler']);
+  await page.locator('#map-trade-off').click();
+  await page.locator('#map-trade-ships').click();
+  await page.waitForTimeout(450);
+  await page.locator('#trade-ship-0').click();
+  expect(await fleet()).toEqual(['Magpie', 'chrome_raider', 'starwing_brawler']);
+  await expect(page.locator('#map-news')).toContainText('Magpie flies for you now');
+});
+
 test('the map shows its ships and places, and fits beside its panel on a computer and a phone', async ({ page }) => {
   test.setTimeout(90_000);
   await plainPictures(page);

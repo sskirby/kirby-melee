@@ -680,6 +680,7 @@ export type PlaceGuards = CampaignGuards & {
   multiply?: UpgradeStats;
   convoy?: ConvoyGuard;
   duel?: boolean;
+  joins?: boolean;
   /** They are those of the option before. */
   same?: boolean;
 };
@@ -710,6 +711,9 @@ export interface CampaignOption {
   gives?: PlaceGift;
   /** Hexes around the place. */
   uncovers?: Count;
+  /** Places. */
+  tells?: Count;
+  trades?: boolean;
   slows?: {
     moves: Count;
     /** @asType integer @minimum 1 */
@@ -832,7 +836,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market' | 'rival';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {

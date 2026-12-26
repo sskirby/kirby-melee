@@ -394,6 +394,10 @@ export const MIGRATIONS: Migration[] = [
     note: 'some maps of the campaign have a smugglers\' market',
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'market') ? places : [...places, MARKET])),
   },
+  {
+    note: 'some maps of the campaign have a rival captain',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'rival') ? places : [...places, RIVAL])),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -530,6 +534,18 @@ const SHOWER_SEASON: Json = {
   ],
   gives: { crew: 30 },
   failed: 'Nobody answers from the shower any more.',
+};
+
+/** The rival captain, as they first came. */
+const RIVAL: Json = {
+  id: 'rival', look: 'rival', names: ['Magpie', 'Two Suns', 'Old Vinegar'], count: 1, where: [0.2, 0.8], alarm: 0, rare: true,
+  fromAfar: 'One ship, engines cold and lamps on. It isn\'t the Dominion\'s, and somebody aboard is looking at you too.',
+  description: '"Another fool out here!" This captain has time for one thing, and then flies on.',
+  options: [
+    { name: 'Talk', tells: 3 },
+    { name: 'Trade ships', trades: true },
+    { name: 'Duel', guards: { ships: [1, 1], score: [18, 22], from: ['starwing_brawler', 'variable_kestrel', 'nova_ascendant', 'kharr_raptor', 'torch_corvette', 'paradox_box', 'scrap_krusha'], multiply: { crew: 0.75 }, skill: 'normal', hazards: 'low', duel: true, joins: true } },
+  ],
 };
 
 /** The smugglers' market, as it first came. */

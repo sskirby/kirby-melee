@@ -423,6 +423,7 @@ export class MapPainter {
     else if (kind.look === 'convoy') convoy(g, x, y, s * 0.8);
     else if (kind.look === 'listeningPost') listeningPost(g, x, y, s * 0.68);
     else if (kind.look === 'refugees') refugees(g, x, y, s * 0.74);
+    else if (kind.look === 'rival') { g.save(); g.translate(x, y); glow(g, s * 0.8, 'rgba(255,215,106,0.35)'); g.restore(); guardsOf(c, place).slice(0, 1).forEach((id) => picture(g, ship(id), x, y - s * 0.06, s * 1.15, -QUARTER_TURN * 0.4)); }
     else if (kind.look === 'market') market(g, x, y, s * 0.72);
     else if (kind.look === 'nest') { eggs(g, x, y, s * 0.8); guardsOf(c, place).slice(0, 1).forEach((id) => picture(g, ship(id), x, y - s * 0.12, s * 1.15, -QUARTER_TURN * 0.6)); }
     else if (kind.look === 'call') beacon(g, x, y, s * 0.6);

@@ -217,6 +217,15 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     for (const field of ['guards', 'gives', 'uncovers', 'slows', 'holds', 'quest'] as const) if (option[field]) say(field, 'does nothing beside a market, which is always open');
     if (p.options.findIndex((o) => o.market) < k) say('market', 'does nothing, as the place has a market already');
   }));
+  campaign.places.forEach((p, i) => {
+    const say = (k: number, field: string, message: string) => problems.push({ where: `config/campaign.json: places[${i}].options[${k}].${field}`, message, harmless: true });
+    const duel = p.options.findIndex(({ guards: g }) => g?.joins && g.duel && Math.max(...g.ships) === 1);
+    p.options.forEach(({ guards, trades, tells, holds, gives, uncovers, slows }, k) => {
+      if (guards?.joins && duel !== k) say(k, 'guards.joins', duel < 0 ? 'does nothing without `duel` and one ship ([1, 1])' : 'does nothing, as the place has a captain already');
+      if ((trades || duel === k) && (tells || holds || gives || uncovers || slows)) say(k, trades ? 'trades' : 'guards.joins', 'leaves no room for anything else that the option does');
+      if (trades && (guards || duel < 0)) say(k, 'trades', guards ? 'does nothing with guards' : 'does nothing without a captain: a duel with `joins` among the options');
+    });
+  });
   campaign.places.forEach((p, i) => p.options.forEach(({ guards }, k) => {
     if (guards?.convoy && guards.holdOut) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.holdOut`, message: 'does nothing with a convoy, which is what the battle is about', harmless: true });
     if (guards?.ambush && (guards.convoy || guards.holdOut)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.ambush`, message: `does nothing with ${guards.convoy ? 'a convoy' : 'holdOut'}: a battle has one twist at a time`, harmless: true });
