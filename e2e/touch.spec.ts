@@ -200,6 +200,8 @@ test('in a battle of the campaign the ark\'s buttons are at the top edge, beside
   await page.setViewportSize({ width: 1024, height: 768 });
   expect(await reserve.innerText()).toBe('Reserve stays home');
   await page.setViewportSize({ width: 568, height: 320 });
+  await page.evaluate(() => { const g = window.kirbyMelee, help = g.setup!.help!; Object.assign(g.setup!, { help: { ...help, crate: { ...help.crate, name: 'Emergency repair drones' } } }); g.render(); });
+  expect((await checked()).covered, 'a longer name from the config is cut').toEqual([]);
   const cut = () => page.evaluate(() => { const el = document.querySelector('#hud .p0 .truncate')!; return el.scrollWidth > el.clientWidth; });
   expect(await cut(), 'a long name makes room for the buttons').toBe(true);
   await page.locator('#touch-pause').tap();
