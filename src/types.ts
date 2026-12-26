@@ -449,7 +449,7 @@ export interface QualityConfig {
 export interface RoastsConfig {
   /** Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half. */
   topSpeedFraction: number;
-  /** Lines for crashing into the central body / an asteroid. {ship}, {body} and {speed} are filled in. */
+  /** Lines for crashing into the central body (or a singularity) / an asteroid. {ship}, {body} and {speed} are filled in. */
   centralBody: string[];
   asteroid: string[];
 }

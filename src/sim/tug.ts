@@ -22,7 +22,7 @@ export interface TugPlan { side: number; spec: TugConfig; falls?: boolean }
 const APART = 0.72;
 /** How fast the wreck tumbles while nobody has it, and how fast it swings round behind whoever does, in degrees a second. */
 const TUMBLE = degrees(12), SWING = degrees(120);
-/** How much of its speed it keeps as it bounces off the central body. */
+/** How much of its speed it keeps as it bounces off the central body or a singularity. */
 const BOUNCE = 0.5;
 
 export function placeTug(world: World, { side, spec, falls }: TugPlan): void {
@@ -67,7 +67,7 @@ export function updateTug(world: World): void {
       h.angle = turned(h.angle, within(off, most) ? off : times(most, Math.sign(off)));
     } else h.angle = turned(h.angle, turnIn(TUMBLE, dt));
     if (world.tug!.falls && arena.touching(h, body)) burnUp(world, h);
-    else bounce(world, h, body, BOUNCE);
+    else for (const solid of world.solidBodies()) bounce(world, h, solid, BOUNCE);
     const gate = world.gates.find((g) => g.goal && arena.distance(g, h) < g.r);
     if (gate && h.alive && world.endTimer === null) bringIn(world, h, gate);
   }

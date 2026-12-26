@@ -89,7 +89,7 @@ test('a ship record counts wins, draws, what killed it, and where', () => {
   ]);
   assert.deepEqual(r, {
     ship: 'a', fights: 4, winRate: 0.25, error: r.error, draws: 0.25,
-    killedBy: { centralBody: 0.25, asteroid: 0.25, combat: 0 },
+    killedBy: { centralBody: 0.25, singularity: 0, asteroid: 0.25, combat: 0 },
     winRateAt: { planet: 0.5, star: 0, blackHole: null },
     specialUnused: 0.25, seconds: 60,
   });

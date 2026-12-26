@@ -197,6 +197,13 @@ test('it bounces off the central body', () => {
   Object.assign(h, { vx: -200, vy: 0 });
   run(w, 0.6);
   assert.ok(h.alive && h.vx > 0);
+  // And off a singularity, also if it is one that falls.
+  const v = battle({ falls: true }), [s] = v.ships, hole = { id: 9999, kind: 'well' as const, r: 40, owner: s, GM: 0, x: 900, y: 600, vx: 0, vy: 0, radius: 300, softening: 50, t: 9, duration: 9, color: '#ffffff', alive: true };
+  v.wells.push(hole);
+  v.arena.place(v.hulk, hole.x + hole.r + v.hulk.r + 20, hole.y);
+  Object.assign(v.hulk, { vx: -200, vy: 0 });
+  run(v, 0.5);
+  assert.ok(v.hulk.alive && v.hulk.vx > 0, `${v.hulk.vx}`);
 });
 
 test('one that falls spirals down in a while, burns up, and then the others have won', () => {

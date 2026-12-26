@@ -5,12 +5,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeSound } from './fakes/synth.ts';
 import { readJson } from './helpers.ts';
-import { byId, duel, ships } from './arena.ts';
+import { byId, duel, ships, withAbility } from './arena.ts';
 import { loadConfig } from '../src/config.ts';
 import { Synth } from '../src/audio.ts';
+import { degrees, toRadians } from '../src/angles.ts';
+import { summon } from '../src/sim/abilities.ts';
+import { updateDrone } from '../src/sim/drones.ts';
+import { spawnProjectile, updateProjectile } from '../src/sim/projectiles.ts';
 import type { SimEvent } from '../src/sim.ts';
-import type { Hazard } from '../src/entities.ts';
-import type { BeamAbility, TeleportAbility } from '../src/types.ts';
+import type { Drone, Hazard } from '../src/entities.ts';
+import type { BeamAbility, ProjectileAbility, SummonAbility, TeleportAbility } from '../src/types.ts';
 
 const { sound: shipped } = await loadConfig(readJson);
 
@@ -86,7 +90,7 @@ test('each kind of event plays its sound', () => {
     flak: [[{ type: 'flak', radius: 50, ...at }, ['flakBurst']]],
     pulse: [[{ type: 'pulse', radius: 50, look: 'plain', ...at }, ['pulse']]],
     explosion: [[explosion('ship'), ['shipExplosion']], [explosion('asteroid'), ['rockBreak']], [explosion('drone'), ['explosion']]],
-    fizzle: [[{ type: 'fizzle', ...at }, ['fizzle']]],
+    fizzle: [[{ type: 'fizzle', ...at }, ['fizzle']], [{ type: 'fizzle', spent: true, ...at }, []]],
     beam: [[{ type: 'beam', ...at, angle, length: 100, color, width: 2, duration: 0.1, owner: s.id }, ['laser']]],
     decloak: [[{ type: 'decloak', ...ship }, ['decloak']]],
     tether: [[{ type: 'tether', ...ship }, ['klawHit']]],
@@ -106,6 +110,47 @@ test('each kind of event plays its sound', () => {
       assert.deepEqual(hear(event), want, JSON.stringify(event));
     }
   }
+});
+
+test('a shot whose time runs out is silent, unless something comes of it', () => {
+  const { w, s, sound, names } = listening();
+  /** The kinds of events, and the sounds, as a shot of this ship reaches the end of its time. */
+  const end = (id: string, slot: 'primary' | 'secondary') => {
+    w.events.length = 0;
+    const ab = byId(id)[slot] as ProjectileAbility;
+    // (Going away from both ships, high above the planet.)
+    const p = spawnProjectile(w, s, { x: 0, y: 1000, angle: toRadians(degrees(90)), ab, ability: ab });
+    p.age = p.lifetime - w.dt / 2;
+    updateProjectile(w, p);
+    assert.equal(p.alive, false);
+    for (const e of w.events) sound.onEvent(e, w);
+    return [w.events.map((e) => e.type), names.splice(0)];
+  };
+  assert.deepEqual(end('iron_swarm', 'primary'), [['fizzle'], []], 'a bolt');
+  assert.deepEqual(end('talon_interceptor', 'secondary'), [['fizzle'], []], 'a missile');
+  assert.deepEqual(end('shard_lattice', 'primary'), [['impact'], ['impactKinetic']], 'a crystal that bursts');
+  assert.deepEqual(end('ragnarok_ark', 'secondary'), [['explosion'], ['explosion']], 'a bomb');
+});
+
+test('a drone that is flung at a hull is silent as its time runs out too, unless it got there', () => {
+  const { w, s, t, sound, names } = listening();
+  const end = (id: string, on: Partial<Drone> = {}, change: object = {}) => {
+    s.cfg = withAbility(id, 'secondary', change);
+    w.drones.length = 0;
+    summon(w, s, s.cfg.secondary as SummonAbility);
+    const d = w.drones[0];
+    Object.assign(d, { x: 0, y: 1000, life: w.dt / 2, offX: 0, offY: 0, ...on });
+    w.events.length = 0;
+    updateDrone(w, d);
+    assert.equal(d.alive, false);
+    for (const e of w.events) sound.onEvent(e, w);
+    assert.deepEqual(w.events.map((e) => e.type), ['fizzle']); // still seen
+    return names.splice(0);
+  };
+  for (const id of ['hive_kraken', 'mire_leech', 'shard_lattice']) assert.deepEqual(end(id), [], id);
+  assert.deepEqual(end('shard_lattice', { attached: t }), ['fizzle'], 'a leech that lets go of its ship');
+  assert.deepEqual(end('ravager_hulk', { returning: true }, { crewFromShip: false }), ['fizzle'], 'a mod\'s boarders, without crew, on their way back from a ship');
+  assert.deepEqual(end('red_marlin'), ['fizzle'], 'a decoy that has gone');
 });
 
 test('each kind of weapon and ability plays its sound', () => {

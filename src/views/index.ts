@@ -51,7 +51,7 @@ export function builtFrom(e: Drawable): string {
     case 'mine':
     case 'transport': return [e.kind, e.r, e.spec.color].join();
     case 'asteroid': return [e.kind, e.r].join();
-    case 'well': return [e.kind, e.color, e.radius].join();
+    case 'well': return [e.kind, e.color, e.radius, e.r].join();
     case 'zone': return [e.kind, e.look, e.color, e.radius].join();
     case 'wall': return [e.kind, e.color, e.dx, e.dy].join();
     case 'hazard': return [e.kind, e.type].join();
