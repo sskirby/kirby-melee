@@ -20,7 +20,8 @@ A run that stopped goes on when you start it again with the same folder and `--c
 ## What it costs
 
 `--cap` is the most that the whole folder may cost, in dollars. Before each question the most that it can cost is set aside,
-and a question that doesn't fit isn't asked. A question that failed halfway counts in full, as nobody says what it cost.
+and a question that doesn't fit isn't asked. A question that failed halfway counts in full, as nobody says what it cost, and
+so does one that was out when the program was stopped.
 
 ## The parts
 

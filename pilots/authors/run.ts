@@ -6,17 +6,19 @@
 
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { fail, readArguments } from './ask.ts';
 import { isDone, loadEntries, spentOn } from './entries.ts';
 
-const args = process.argv.slice(2), folder = args.find((a, n) => !a.startsWith('--') && !args[n - 1]?.startsWith('--'));
+const { folder } = await readArguments();
 const run = (file: string, given: string[], env?: NodeJS.ProcessEnv) => spawnSync(process.execPath, [fileURLToPath(new URL(file, import.meta.url)), ...given], { stdio: 'inherit', env }).status;
 
 let left: number;
 do {
-  // (2: some had no answer, and are asked again after the next fights.)
-  const asked = run('ask.ts', args);
-  // A program of its own, so that the one that flies the pilots gets no keys.
-  if ((asked !== 0 && asked !== 2) || !folder || run('practise.ts', [folder], { PATH: process.env.PATH }) !== 0) process.exit(1);
+  const asked = run('ask.ts', process.argv.slice(2));
+  if (asked !== 0 && asked !== 2 && asked !== 3) process.exit(1);
+  // A program of its own, so that the one that flies the pilots gets no keys. (Even if nobody answered: there may be some from before.)
+  if (run('practise.ts', [folder], { PATH: process.env.PATH }) !== 0) process.exit(1);
+  if (asked === 3) fail('Nobody answered. To go on, start it again');
   left = (await loadEntries(folder)).filter((e) => !isDone(e)).length;
 } while (left);
 console.log(`Done, for $${spentOn(await loadEntries(folder)).toFixed(2)}. The pilots are in ${folder}/final. To rate them: node pilots/run.ts ${folder}/final/*.js --rated`);

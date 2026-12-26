@@ -1,16 +1,18 @@
 // AI models as authors of pilots (pilots/authors/): the rounds, the cap on what a run costs, and what the authors are told.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { askAll, enter } from '../pilots/authors/ask.ts';
 import { practise } from '../pilots/authors/practise.ts';
 import { brief, report } from '../pilots/authors/brief.ts';
 import { CONTESTANTS, costOf, mostItCosts, ROUNDS } from '../pilots/authors/contestants.ts';
-import { codeIn, isDone, loadEntries, spentOn } from '../pilots/authors/entries.ts';
+import { alone, codeIn, isDone, loadEntries, saveEntry, spentOn } from '../pilots/authors/entries.ts';
 import { ask as askModel, Failed, type Answer, type Ask } from '../pilots/authors/models.ts';
 import { PRACTICE_SHIPS, RATED_SHIPS, type Result } from '../pilots/bouts.ts';
 
@@ -42,7 +44,8 @@ test('authors answer, see how their pilot fought, and answer again, and the last
   for (let n = 1; n < ROUNDS; n++) assert.deepEqual(seen[n].slice(0, seen[n - 1].length), seen[n - 1]);
   const told = (n: number) => (JSON.parse(seen[n].at(-1)!) as { content: string }).content;
   assert.match(told(1), /After round 1 of 5[\s\S]*computer: hard[\s\S]*Your code never went wrong[\s\S]*opus 1[\s\S]*you have 3 rounds left/);
-  assert.match(told(2), /went wrong in \d+ decisions\. The first, at 0\.0 s: 'nothing' is not defined/);
+  assert.match(told(2), /went wrong \d+ times\. The first, at 0\.0 s: 'nothing' is not defined/);
+  assert.doesNotMatch(seen[4].join(''), /astra/);
   assert.match(told(4), /Now send your last version, the one that counts/);
   const final = await Promise.all((await readdir(path.join(folder, 'final'))).sort().map((f) => readFile(path.join(folder, 'final', f), 'utf8')));
   assert.deepEqual(final.map((code) => /'(.*)'/.exec(code)![1]), ['opus 5', 'astra 4']);
@@ -69,15 +72,96 @@ test('a question that broke off counts for all it can have cost, one that was tu
   await enter(folder, [opus.id], 2);
   const [{ messages }] = await loadEntries(folder), most = mostItCosts(opus, messages);
   let n = 0;
-  const { answered, problems } = await askAll(folder, 100, async () => { throw n++ ? new Failed('no such key', false) : new Failed('broke off', true); });
+  const { answered, problems } = await askAll(folder, 100, async () => { throw n++ ? new Failed('no such key', { charged: false }) : new Failed('broke off', { charged: true }); });
   assert.deepEqual([answered, problems.sort()], [0, [`${opus.id}-1: broke off`, `${opus.id}-2: no such key`]]);
   assert.equal(spentOn(await loadEntries(folder)), most);
   assert.equal((await askAll(folder, 100, async () => says(''))).answered, 2);
 }));
 
-test('the program of an answer is its last block with a think in it', () => {
-  assert.equal(codeIn(`${program('function think() { 1 }')} or ${program('function think() { 2 }')}\n\`\`\`\nthe log\n\`\`\``), 'function think() { 2 }\n');
-  assert.equal(codeIn('```js\nfunction think() { cut'), null);
+test('a question that was out when its asker died counts for all it can have cost', () => withFolder(async (folder) => {
+  await enter(folder, [opus.id], 1);
+  const [{ messages }] = await loadEntries(folder), most = mostItCosts(opus, messages);
+  let during = 0;
+  await askAll(folder, 100, async () => { during = spentOn(await loadEntries(folder)); return says(''); });
+  assert.equal(during, most);
+  const [e] = await loadEntries(folder);
+  await saveEntry(folder, { ...e, asked: true, out: most });
+  assert.equal((await askAll(folder, most * 1.5, async () => says(''))).answered, 0);
+  assert.equal((await loadEntries(folder))[0].lost, most);
+}));
+
+test('two can\'t ask for the same run at once, but one that died doesn\'t hold up the next', () => withFolder(async (folder) => {
+  await alone(folder, async () => { await assert.rejects(askAll(folder, 1), /somebody is asking for this run already/); });
+  await writeFile(path.join(folder, 'asking'), '999999999');
+  assert.deepEqual(await askAll(folder, 1), { answered: 0, problems: [] });
+}));
+
+test('what goes wrong with one question doesn\'t lose the answers to the others', () => withFolder(async (folder) => {
+  await enter(folder, [opus.id, astra.id], 1);
+  const [old] = await loadEntries(folder);
+  await saveEntry(folder, { ...old, name: 'an old one', contestant: 'gone' });
+  const { answered, problems } = await askAll(folder, 100, async (c) => {
+    if (c === opus) throw new TypeError('terminated');
+    await new Promise((go) => setTimeout(go, 20));
+    return says(program('function think() {}'));
+  });
+  assert.deepEqual([answered, problems.sort()], [1, ['an old one: no such model any more: gone', `${opus.id}-1: terminated`]]);
+  const entries = await loadEntries(folder);
+  assert.deepEqual(entries.map((e) => [e.rounds.length, e.lost > 0, e.out]), [[0, false, 0], [0, true, 0], [1, false, 0]]);
+}));
+
+test('no more than six questions are out at once', () => withFolder(async (folder) => {
+  await enter(folder, [opus.id], 9);
+  let out = 0, most = 0;
+  await askAll(folder, 1000, async () => { most = Math.max(most, ++out); await new Promise((go) => setTimeout(go, 5)); out--; return says(''); });
+  assert.equal(most, 6);
+}));
+
+test('to enter a run again changes nothing, and a pilot that counts is written again if it is missing', () => withFolder(async (folder) => {
+  await enter(folder, [opus.id], 1);
+  const [e] = await loadEntries(folder), done = { ...e, asked: false, rounds: Array.from({ length: ROUNDS }, () => ({ code: 'function think() {}', cut: null, dollars: 1, written: 1 })) };
+  await saveEntry(folder, done);
+  await enter(folder, [opus.id], 1);
+  assert.deepEqual(await loadEntries(folder), [done]);
+  await rm(path.join(folder, 'final'), { recursive: true });
+  await practise(folder);
+  assert.deepEqual(await readdir(path.join(folder, 'final')), [`${opus.id}-1.js`]);
+}));
+
+test('the command keeps the keys from the program that flies pilots, and goes on if somebody doesn\'t answer', () => withFolder(async (folder) => {
+  // Every program that gets our environment loads this, and says so. The answers have no program in them, so nothing is flown.
+  const stub = path.join(folder, 'stub.mjs'), said = path.join(folder, 'said.txt'), run = path.join(folder, 'a run');
+  await writeFile(stub, `import { appendFileSync } from 'node:fs';
+    appendFileSync(${JSON.stringify(said)}, process.argv[1].split('/').at(-1) + '\\n');
+    let asked = 0;
+    globalThis.fetch = async (url, { body }) => JSON.parse(body).model.includes('gemini') && JSON.parse(body).messages.length === 1 && !asked++ && !process.env.WELL
+      ? Response.json({ error: { message: 'not today' }, user_id: 'user_secret' }, { status: 400 })
+      : new Response('data: ' + JSON.stringify({ choices: [{ delta: { content: 'No.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.01 } }) + '\\n\\ndata: [DONE]\\n');`);
+  const command = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL('../pilots/authors/run.ts', import.meta.url)), ...args], { encoding: 'utf8', env: { ...process.env, OPENROUTER_API_KEY: 'test', NODE_OPTIONS: `--import ${new URL(`file://${stub}`).href}` } });
+  // (The one that is turned away is so each time, as every start of ask.ts begins anew: the other finishes, and then nobody answers.)
+  const { status, stderr } = command('--cap=9', run, '--models', 'gemini-helium,gpt-6.2-sol');
+  assert.deepEqual([status, /gemini-helium-1: 400: not today/.test(stderr), /user_secret/.test(stderr), /Nobody answered/.test(stderr)], [1, true, false, true]);
+  assert.deepEqual((await loadEntries(run)).map((e) => e.rounds.length), [0, ROUNDS]);
+  assert.deepEqual([...new Set((await readFile(said, 'utf8')).trim().split('\n'))].sort(), ['ask.ts', 'run.ts']);
+  for (const [args, why] of [[['--cap', '1', path.join(folder, 'typo')], /no run in .*typo/], [['--cap', '1', run, '--pilots', '2'], /--models/], [[run], /--cap/], [['--cap', '1', run, '--models', 'gpt'], /No such model: gpt/]] as const) {
+    const wrong = command(...args);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stderr, why);
+  }
+  assert.ok(!(await readdir(folder)).includes('typo'));
+}));
+
+test('the program of an answer is its last block that makes a think', () => {
+  const whole = 'function think() { 1 }', block = (code: string, fence = '```') => `${fence}js\n${code}\n${fence}`;
+  assert.equal(codeIn(`${block(whole)}\nIn short:\n${block('// in think()\nturn = 1;')}\n${block('start -> think -> orders')}`), whole);
+  assert.equal(codeIn(`1. Here:\n   ${block(`${whole}\n  let a;`).replaceAll('\n', '\n   ')}`), `${whole}\n  let a;`);
+  assert.equal(codeIn(block(whole, '~~~')), whole);
+  assert.equal(codeIn(block(`${whole}\n\`\`\`js in a comment`)), `${whole}\n\`\`\`js in a comment`);
+  assert.equal(codeIn(`\`\`\`js\n${whole}`), whole);
+  assert.equal(codeIn(`${block('const think = 1')}\n\`\`\`js\n${whole}`, 'length'), null);
+  assert.equal(codeIn(`${block(whole)}\nAnd now`, 'length'), whole);
+  assert.equal(codeIn(block(whole), 'refused'), null);
+  assert.equal(codeIn(`${program('function think() { 1 }')} or ${program('function think() { 2 }')}`), 'function think() { 2 }');
   assert.equal(codeIn('No.'), null);
 });
 
@@ -85,17 +169,23 @@ test('the brief has the guide, the abilities and the practice ships, and doesn\'
   const text = await brief();
   for (const part of ['# Writing a pilot', '### `summon`', '"stepsPerDecision"', '"powerUps"', ...PRACTICE_SHIPS.map((id) => `"id":"${id}"`)]) assert.ok(text.includes(part), part);
   for (const id of RATED_SHIPS) assert.ok(!text.includes(id), id);
-  assert.doesNotMatch(text, /config-reference\.md/);
+  assert.match(text, /"repeatsPerSecond":8/);
+  assert.doesNotMatch(text, /config-reference\.md|preferredRange|model\.color/);
 });
 
 test('a report counts from the side of the pilot, wherever it sat, and says when a round was lost', () => {
-  const lost = { crew: 0, killer: 'centralBody' as const }, lived = { crew: 5, killer: null }, no = { count: 0, first: null };
+  const lost = { crew: 0, killer: 'centralBody' as const }, lived = { crew: 5, killer: null }, no = { count: 0, first: null, grounded: false };
   const fight = (seats: [number, number], points: number): Result => ({ seats, points, ship: 'iron_swarm', seed: 1, arena: 0, seconds: 9, body: 'star', ends: points ? [lived, lost] : [lost, lived], faults: [no, no], logs: [[], []] });
   const said = report({ code: null, cut: 'length', dollars: 0, written: 0 }, 2, [fight([0, 1], 1), fight([1, 0], 1)], 0, () => 'easy', true);
   assert.match(said, /cut off at 64000 tokens.*The round is lost\. The fights below are of the version before/);
   assert.match(said, /\| easy \| 1 \| 0 \| 1 \|/);
   assert.match(said, /1 time it flew into the body in the middle\./);
   assert.match(said, /disqualified/);
+  const [bad, log] = [{ count: 1, first: 'at 0.0 s: oh', grounded: true }, ['mine']];
+  const other = report({ code: 'x', cut: null, dollars: 0, written: 0 }, 1, [{ ...fight([1, 0], 1), faults: [no, bad], logs: [['theirs'], log] }], 0, () => 'easy', false);
+  assert.match(other, /In 1 fight your code couldn't be loaded, or `start` failed[\s\S]*went wrong 1 time\. The first, at 0\.0 s: oh[\s\S]*mine/);
+  assert.doesNotMatch(other, /theirs|disqualified/);
+  assert.match(report({ code: null, cut: 'refused', dollars: 0, written: 0 }, 1, [], 0, () => '', false), /was refused\. The round is lost\.\n/);
   assert.match(said, /Lost after 9\.0 s\. Your ship flew into the body in the middle\. The enemy lived, with 5 crew left/);
 });
 
@@ -143,16 +233,16 @@ test('OpenRouter is asked with a limit on the price, and its answer is put toget
   ] },
   { events: [{ choices: [{ delta: { content: 'Hi' }, finish_reason: 'length' }] }, { usage: { prompt_tokens: 1000, completion_tokens: 1000 } }] },
   { events: [{ choices: [{ delta: { content: 'Hi' } }] }] },
-  { status: 402, events: [{ error: 'no credit' }] },
+  { status: 402, events: [{ error: { message: 'no credit' } }] },
 ], async (asked) => {
   assert.deepEqual(await askModel(astra, hello), { text: 'Hi you', cut: null, written: 20, dollars: 0.5, message: { role: 'assistant', content: 'Hi you', reasoning_details: [{ type: 'reasoning.text', index: 0, text: 'Hmm.', signature: 'abc' }] } });
-  const { model, provider, messages, reasoning } = asked[0].body;
-  assert.deepEqual([model, messages, reasoning], [astra.model, hello, { effort: 'high' }]);
+  const { model, provider, messages, reasoning, max_tokens } = asked[0].body;
+  assert.deepEqual([model, messages, reasoning, max_tokens], [astra.model, hello, { effort: 'high' }, 64_000]);
   assert.ok((provider as { max_price: { completion: number } }).max_price.completion <= astra.price.written * 1.1);
   const { cut, dollars } = await askModel(astra, hello);
   assert.deepEqual([cut, dollars], ['length', (astra.price.read + astra.price.written) / 1000]);
   await assert.rejects(askModel(astra, hello), (e: Failed) => e.charged && /broke off/.test(e.message));
-  await assert.rejects(askModel(astra, hello), (e: Failed) => !e.charged && /402.*no credit/.test(e.message));
+  await assert.rejects(askModel(astra, hello), (e: Failed) => !e.charged && /402: no credit/.test(e.message));
 }));
 
 const claudeSays = (stop_reason: string, text: string) => ({ named: true, events: [
@@ -171,8 +261,63 @@ test('Claude\'s answer goes back with its thoughts, and one that it refused does
   assert.deepEqual([text, cut], ['Hi', null]);
   assert.deepEqual((message as { content: { type: string; signature?: string }[] }).content.map((b) => [b.type, b.signature]), [['thinking', 'abc'], ['text', undefined]]);
   assert.ok(Math.abs(dollars - (4000 + 2000 + 10_000) / 1e6) < 1e-12);
-  assert.deepEqual([asked[0].body.model, asked[0].body.output_config, asked[0].body.fallbacks], [opus.model, { effort: 'high' }, undefined]);
+  const { model, output_config, fallbacks, max_tokens, thinking, cache_control } = asked[0].body;
+  assert.deepEqual([model, output_config, fallbacks, max_tokens, thinking, cache_control], [opus.model, { effort: 'high' }, undefined, 64_000, { type: 'adaptive' }, { type: 'ephemeral' }]);
   const refused = await askModel(opus, hello);
   assert.deepEqual([refused.cut, refused.message], ['refused', null]);
   await assert.rejects(askModel(opus, hello), (e: Failed) => !e.charged && /no such model/.test(e.message));
 }));
+
+test('the most that a question can cost has room for all it reads, and for the dearest that OpenRouter may pick', () => {
+  assert.ok(mostItCosts(opus, 'x'.repeat(2e6)) >= costOf(opus, { read: 0, stored: 1e6, written: 64_000 }));
+  assert.ok(mostItCosts(astra, []) >= costOf(astra, { read: 0, written: 64_000 }) * 1.1 - 1e-9);
+});
+
+const quick = [1, 1], usage = { usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.01 } }, busy = { status: 503, events: [{ error: { message: 'busy' } }] };
+
+test('a busy service is asked again, and a broken answer is not', () => serve([
+  busy, busy, { events: [{ choices: [{ delta: { content: 'Hi' }, finish_reason: 'stop' }] }, usage] },
+  busy, busy, busy,
+  { events: [{ choices: [{ delta: { content: 'Hi' } }] }, { error: { message: 'fell over' }, choices: [{ delta: {}, finish_reason: 'error' }] }] },
+  { status: 529, events: [{ type: 'error', error: { type: 'overloaded_error', message: 'busy' } }] }, claudeSays('end_turn', 'Hi'),
+  { events: [] },
+], async (asked) => {
+  assert.equal((await askModel(astra, hello, quick)).text, 'Hi');
+  await assert.rejects(askModel(astra, hello, quick), (e: Failed) => !e.charged && /503: busy/.test(e.message));
+  await assert.rejects(askModel(astra, hello, quick), (e: Failed) => e.charged && /fell over/.test(e.message));
+  assert.equal((await askModel(opus, hello, quick)).text, 'Hi');
+  // (It took the question, and then said nothing.)
+  await assert.rejects(askModel(opus, hello, quick), (e: Failed) => e.charged);
+  assert.equal(asked.length, 10);
+}));
+
+test('a refusal through OpenRouter is one, encrypted thoughts stay apart, and an empty text isn\'t sent back', () => serve([
+  { events: [{ choices: [{ delta: { content: 'Hi', refusal: 'No.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }, usage] },
+  { events: [{ choices: [{ delta: { content: 'Hi' }, finish_reason: 'content_filter' }] }, usage] },
+  { events: [
+    { choices: [{ delta: { reasoning_details: [{ type: 'reasoning.encrypted', id: 'a', data: 'AA' }, { type: 'reasoning.encrypted', id: 'b', data: 'B' }] } }] },
+    { choices: [{ delta: { reasoning_details: [{ type: 'reasoning.encrypted', id: 'b', data: 'B' }, { type: 'reasoning.summary', index: 1, summary: 'I ' }] } }] },
+    { choices: [{ delta: { content: 'Hi', reasoning_details: [{ type: 'reasoning.summary', index: 1, summary: 'see' }] }, finish_reason: 'stop' }] }, usage] },
+  { events: [{ choices: [{ delta: {}, finish_reason: 'length' }] }, usage] },
+  claudeSays('max_tokens', ''),
+], async () => {
+  for (let n = 0; n < 2; n++) { const { cut, message } = await askModel(astra, hello); assert.deepEqual([cut, message], ['refused', null]); }
+  const { message } = await askModel(astra, hello);
+  assert.deepEqual((message as { reasoning_details: unknown }).reasoning_details, [{ type: 'reasoning.encrypted', id: 'a', data: 'AA' }, { type: 'reasoning.encrypted', id: 'b', data: 'BB' }, { type: 'reasoning.summary', index: 1, summary: 'I see' }]);
+  assert.equal((await askModel(astra, hello)).message, null);
+  assert.deepEqual(((await askModel(opus, hello)).message as { content: { type: string }[] }).content.map((b) => b.type), ['thinking']);
+}));
+
+test('a question that never left costs nothing, and one that broke off on its way may have', async () => {
+  const real = globalThis.fetch, was = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'test';
+  try {
+    for (const [code, charged] of [['UND_ERR_CONNECT_TIMEOUT', false], ['ECONNRESET', true]] as const) {
+      globalThis.fetch = () => Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }));
+      await assert.rejects(askModel(astra, hello), (e: Failed) => e.charged === charged && e.message.includes(code));
+    }
+  } finally {
+    globalThis.fetch = real;
+    if (was === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = was;
+  }
+});

@@ -17,7 +17,7 @@ export interface Price { read: number; written: number; cached?: number }
 export const CONTESTANTS: readonly Contestant[] = [
   { id: 'claude-opus-5.6', via: 'claude', model: 'claude-opus-5-6', price: { read: 4, written: 20, cached: 0.2 } },
   { id: 'claude-sonnet-5.6', via: 'claude', model: 'claude-sonnet-5-6', price: { read: 2, written: 10, cached: 0.1 } },
-  { id: 'claude-haiku-5.5', via: 'claude', model: 'claude-haiku-5-5', price: { read: 0.1, written: 0.5 }, long: { over: 100_000, price: { read: 0.5, written: 2.5 } } },
+  { id: 'claude-haiku-5.5', via: 'claude', model: 'claude-haiku-5-5', price: { read: 0.1, written: 0.5, cached: 0.01 }, long: { over: 100_000, price: { read: 0.5, written: 2.5, cached: 0.05 } } },
   { id: 'gpt-6.3-astra', via: 'openrouter', model: 'openai/gpt-6.3-astra', price: { read: 8, written: 40 } },
   { id: 'gpt-6.2-sol', via: 'openrouter', model: 'openai/gpt-6.2-sol', price: { read: 2, written: 10 } },
   { id: 'gemini-4-carbon', via: 'openrouter', model: 'google/gemini-4-carbon', price: { read: 4, written: 20 } },
@@ -32,6 +32,9 @@ export const MOST_WRITTEN = 64_000;
 /** The arenas that a version is tried out in, against each of the computer pilots. Each is flown from both places. */
 export const PRACTICE_ARENAS = 12;
 
+/** Companies that sell a model for more than this many times its maker's price are passed over (OpenRouter has several for some models). */
+export const DEAREST = 1.1;
+
 /** What a request costs, in dollars. Writing something to the cache costs a quarter more than reading it. */
 export function costOf(c: Contestant, tokens: { read: number; stored?: number; cached?: number; written: number }): number {
   const { read, stored = 0, cached = 0, written } = tokens;
@@ -40,4 +43,4 @@ export function costOf(c: Contestant, tokens: { read: number; stored?: number; c
 }
 
 /** The most that this request can cost. (There are fewer tokens than one for every two characters.) */
-export const mostItCosts = (c: Contestant, messages: unknown): number => costOf(c, { read: 0, stored: JSON.stringify(messages).length / 2, written: MOST_WRITTEN });
+export const mostItCosts = (c: Contestant, messages: unknown): number => (c.via === 'openrouter' ? DEAREST : 1) * costOf(c, { read: 0, stored: JSON.stringify(messages).length / 2, written: MOST_WRITTEN });

@@ -83,6 +83,6 @@ async function duel(game: GameConfig, ship: ShipConfig, seats: readonly Entrant[
   return {
     points: won.length ? (won.includes(0) ? 1 : 0) : 0.5, seconds: world.time, body: world.theme.centralBody.kind,
     ends: [endOf(world.ships[0]), endOf(world.ships[1])],
-    faults: both((g) => g?.faults ?? { count: 0, first: null }), logs: both((g) => g?.log() ?? []),
+    faults: both((g) => g?.faults ?? { count: 0, first: null, grounded: false }), logs: both((g) => g?.log() ?? []),
   };
 }

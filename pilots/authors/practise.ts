@@ -14,7 +14,9 @@ import { codeOf, isDone, loadEntries, saveEntry } from './entries.ts';
 const FIRST_SEED = 100_000, SEEDS_A_ROUND = 1000;
 
 export async function practise(folder: string, arenas = PRACTICE_ARENAS): Promise<number> {
-  const due = (await loadEntries(folder)).filter((e) => !e.asked && !isDone(e));
+  const all = await loadEntries(folder), due = all.filter((e) => !e.asked && !isDone(e));
+  // (Again, in case the one that asked died just before it wrote the pilots that count.)
+  for (const e of all.filter(isDone)) await saveEntry(folder, e);
   // Rounds apart, as those who missed one are behind.
   for (const [round, entries] of Map.groupBy(due, (e) => e.rounds.length)) {
     const flying = entries.flatMap((e) => { const code = codeOf(e); return code === null ? [] : [{ name: e.name, code }]; });
