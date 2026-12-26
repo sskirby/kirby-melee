@@ -320,6 +320,10 @@ test('the HUD names each player\'s abilities, with keys and energy costs, and di
   await tick(page);
   await expect(label(0, 'secondary').locator('.name')).toHaveText(`${mode.name}: ${mode.modes[1]}`);
   await expect(label(1, 'secondary').locator('.name')).toHaveText(mode.name);
+  // Nor does the mode stay there for the next ship in that seat.
+  await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['variable_kestrel', 'grafted'], humans: [true, true], seed: 1 }));
+  await tick(page);
+  await expect(label(0, 'secondary').locator('.name')).toHaveText(mode.name);
 
   // Nothing for the computer's ship, nor in a replay, where the keys do nothing.
   await start([true, false]);

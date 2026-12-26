@@ -263,7 +263,7 @@ const rows: Row[] = [
   { ship: withAbility('starwing_brawler', 'secondary', { rotate: 180, velocity: 'keep' }), slot: 'secondary', type: 'maneuver', decision: 'flips to face a pursuer', press: enemyAt(300, 180), leave: enemyAt(300, 90) },
 
   // Launching things
-  { ship: { ...byId('talon_interceptor'), secondary: byId('ravager_hulk').secondary }, slot: 'secondary', type: 'summon', decision: 'keeps half of a small crew aboard when it launches boarders', press: both(enemyAt(500), crewLeft(1)), leave: both(enemyAt(500), crewLeft(0.9)) },
+  { ship: { ...byId('talon_interceptor'), secondary: byId('ravager_hulk').secondary }, slot: 'secondary', type: 'summon', decision: 'launches no boarders that would take more than a quarter of its crew', press: both(enemyAt(500), crewOf(24)), leave: both(enemyAt(500), crewOf(23)) },
   { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'launches limpets while there is room for more on the enemy', press: both(enemyAt(500), limpetsOn(4)), leave: both(enemyAt(500), limpetsOn(5)) },
   { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'counts the limpets on their way as on the enemy', press: both(enemyAt(500), limpetsOn(3), limpetFlying), leave: both(enemyAt(500), limpetsOn(4), limpetFlying) },
   { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'launches no limpet at a decoy of a shielded enemy', press: both(enemyAt(500), droneAt(200, 'decoy')), leave: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)) },
@@ -604,6 +604,7 @@ function droneAt(distance: number, type: DroneType, returning = false): Setup {
   };
 }
 function crewLeft(share: number): Setup { return ({ s }) => { s.crew = Math.floor(s.crewMax * share); }; }
+function crewOf(most: number): Setup { return ({ s }) => { s.crew = s.crewMax = most; }; }
 function climbing({ s }: Scene): void { s.vy = 100; }
 function rushingIn({ s }: Scene): void { s.vx = s.cfg.maxSpeed * 0.9; }
 function asGuardian({ s }: Scene): void { s.mode = 1; s.modeAb = ability(s.cfg, 'secondary', 'transform'); }

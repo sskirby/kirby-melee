@@ -568,8 +568,8 @@ const Improvements = ({ c, id, own }: { c: Campaign; id: string; /** A ship's ow
   <span className="flex-none text-gold">{[...own ? [own] : [], ...c.improvementsOf(id).map((one) => (one.graft ? { ...one, name: `${one.name}, a graft from the ${one.graft.from.name}`, description: 'In place of its own special' } : one))].map((one, i) => <span key={i} title={`${one.name}: ${one.description}`} className="mr-0.5 inline-block align-middle"><Icon d={one.icon} className="block size-3.5 phone:size-3" /><span className="sr-only">{one.name}</span></span>)}</span>);
 
 /** Why a blueprint can't take an improvement. */
-const whyNotImproved = (ship: ShipConfig, one: Improvement, has: readonly Improvement[], room: number): string =>
-  room <= 0 ? 'No room left' : one.graft && has.some((i) => i.graft) ? 'Has a graft already' : has.filter((i) => i.id === one.id).length >= one.limit ? 'Has it already' : one.room > room ? `Room for ${room}, and it takes ${one.room}`
+const whyNotImproved = (ship: ShipConfig, one: Improvement, has: readonly Improvement[], room: number, /** Perhaps one that a tweak hides. */ grafted: boolean): string =>
+  room <= 0 ? 'No room left' : one.graft && grafted ? 'Has a graft already' : has.filter((i) => i.id === one.id).length >= one.limit ? 'Has it already' : one.room > room ? `Room for ${room}, and it takes ${one.room}`
     : one.graft && ship.secondary && !canGraft(ship, has, one) ? 'Its battery is too small for that' : one.graft && ship.secondary ? `Its ${has.find((i) => i.signature)?.name} needs its own special` : 'Can\'t use it';
 
 /** The improvements there are to choose from, and the blueprints that can get the one that is picked. */
@@ -597,7 +597,7 @@ function ImproveList({ g, c }: MapProps) {
             return (
               <Card key={s.id} data-tip-ship={s.id} data-tip-own="" className="flex items-center gap-2 px-2! py-1!">
                 <ShipPicture g={g} s={s} className="size-9 phone:size-7" />
-                <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Improvements c={c} id={s.id} /></div><Detail>{may ? (picked.graft ? `In place of ${s.secondary?.name || 'its own special'}` : `Room for ${left} more`) : whyNotImproved(s, picked, c.improvementsOf(s.id), left)}</Detail></div>
+                <div className="min-w-0 flex-1"><div className="font-semibold">{s.name} <Improvements c={c} id={s.id} /></div><Detail>{may ? (picked.graft ? `In place of ${s.secondary?.name || 'its own special'}` : `Room for ${left} more`) : whyNotImproved(s, picked, c.improvementsOf(s.id), left, c.isGrafted(s.id))}</Detail></div>
                 <span data-no-tip><Button disabled={!may} className="px-2.5 py-1 disabled:opacity-45" aria-label={`Give the ${s.name} ${picked.name}`} onClick={() => g.improve(s.id)}>Give</Button></span>
               </Card>);
           })}

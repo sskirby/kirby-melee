@@ -1005,7 +1005,8 @@ export class Game extends MatchFlow {
       if (!s) continue;
       const slot = label.dataset.slot as Slot, mode = modeToTell(s, slot);
       label.toggleAttribute('data-no-energy', !isPowered(world, s, slot));
-      if (mode) setText(label.querySelector('.name'), `${s.cfg[slot]!.name || 'Special'}: ${mode}`);
+      // (Without a mode to tell too: the ship before may have had one, and React only looks at what it wrote itself.)
+      if (mode !== undefined) setText(label.querySelector('.name'), `${s.cfg[slot]!.name || 'Special'}${mode && `: ${mode}`}`);
     }
   }
 
@@ -1022,7 +1023,7 @@ export class Game extends MatchFlow {
     for (const slot of ['primary', 'secondary'] as const) {
       const button = document.getElementById(`touch-${slot}`), mode = modeToTell(s, slot);
       button?.setAttribute('aria-disabled', String(!isPowered(world, s, slot)));
-      if (mode) setText(button, mode);
+      if (mode !== undefined) setText(button, mode || s.cfg[slot]!.name || 'Special');
     }
   }
 

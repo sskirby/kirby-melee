@@ -1287,4 +1287,6 @@ test('a graft that no blueprint can take waits for one that can, and one whose s
   Object.assign(c.state, { blueprints: ['iron_swarm', 'talon_interceptor'], fleet: [], offers: [['graft:talon_interceptor', 'armor']] });
   const without = parseCampaign(JSON.stringify(c.state), rules({ blueprints: { ...shipped.blueprints, room: 5 } }), ships.filter((s) => s !== raider), upgrades)!;
   assert.deepEqual([without.improvementsOf('iron_swarm'), without.roomLeft('iron_swarm'), without.canImprove('iron_swarm', 'graft:talon_interceptor'), without.canImprove('iron_swarm', 'armor')], [[], 3, false, true]);
+  const jet = { ...without.state, blueprints: ['grid_lightjet'], improved: { grid_lightjet: ['graft:chrome_raider'] }, offers: [['signature:grid_lightjet']] };
+  assert.ok(!parseCampaign(JSON.stringify(jet), rules(), ships.filter((s) => s !== raider), upgrades)!.canImprove('grid_lightjet', 'signature:grid_lightjet'), 'nor does it change a special that is gone');
 });

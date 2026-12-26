@@ -158,10 +158,8 @@ const AREA_STATUS_REACH = 0.9;
 const AREA_PUSH_REACH = 0.8;
 /** A second ability leaves energy for this many shots of the main weapon. */
 const RESERVE_SHOTS = 1.5;
-/** A launch of boarders that takes more than this share of a full crew is a lot for the ship... */
+/** A launch of boarders that takes more than this share of a full crew costs a ship more than it can win. */
 const BIG_LAUNCH = 0.25;
-/** ...and has to leave this share of one behind. */
-const CREW_TO_KEEP = 0.5;
 /** ...and for a held beam, a burn of this many seconds counts as a shot. */
 const SHORT_BURN = 0.5;
 /** Defend ourselves when a shot is this many seconds from hitting: a shield or a stroke of improbability first... */
@@ -926,12 +924,6 @@ export class AIPilot {
     steer.thrust = speedToward(s.vx, s.vy, dx, dy, Math.max(hypot(dx, dy), 1)) < topSpeed * FETCH_TOP_SPEED;
   }
 
-  /** Would launching these boarders leave too few hands? Only for a ship with a small crew. */
-  stripsCrew(ab: SummonAbility): boolean {
-    const { crew, crewMax } = this.ship, sent = ab.droneCrew * (ab.count ?? 1);
-    return sent > crewMax * BIG_LAUNCH && crew - sent < crewMax * CREW_TO_KEEP;
-  }
-
   /** Nobody to fight (or they're cloaked): cruise in a loose orbit round the central body. */
   cruise(sit: Situation, steer: Steering): void {
     const w = this.world;
@@ -983,7 +975,7 @@ export class AIPilot {
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
         if (ab.drone === 'limpet' && !!enemy && !this.roomForLimpet(ab, enemy)) return false;
-        if (ab.drone === 'boarder' && ab.crewFromShip && this.stripsCrew(ab)) return false;
+        if (ab.drone === 'boarder' && ab.crewFromShip && ab.droneCrew * (ab.count ?? 1) > s.crewMax * BIG_LAUNCH) return false;
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.

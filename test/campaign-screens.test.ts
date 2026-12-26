@@ -645,6 +645,11 @@ test('a graft says whose special it is, what it takes the place of, and why a bl
   p.game.showImprovements('graft:chrome_raider');
   assert.match(p.text('improve-ships'), /Starwing Brawler.*Has a graft already/);
   assert.match(p.text('improve-ships'), /Talon Interceptor.*Its Rock drill needs its own special/);
+  c.state.improved.starwing_brawler = ['graft:gone'];
+  c.rules.blueprints.room = 5;
+  p.game.render();
+  assert.match(p.text('improve-ships'), /Starwing Brawler.*Has a graft already/, 'though its ship is not there now');
+  c.rules.blueprints.room = 3;
   p.game.improve('iron_swarm');
   assert.match(p.text('fleet'), /Jump Drive/);
   assert.match(p.html('id="fleet"'), /title="Jump Drive, a graft from the Chrome Raider: In place of its own special"/);

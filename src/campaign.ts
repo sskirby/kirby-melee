@@ -1176,7 +1176,9 @@ export class Campaign {
   /** Has any blueprint room for another improvement? */
   get hasRoomToImprove(): boolean { return this.improvements.some((one) => this.anyTakes(one)); }
   private anyTakes(one: Improvement): boolean { return (!one.graft || this.state.blueprints.includes(one.graft.from.id)) && this.state.blueprints.some((id) => this.takes(id, one)); }
-  private takes(id: string, one: Improvement): boolean { return !(one.graft && this.state.improved?.[id]?.some(isGraft)) && takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room - this.keptRoom(id)); }
+  private takes(id: string, one: Improvement): boolean { return !((one.graft || one.signature?.change.secondary) && this.isGrafted(id)) && takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room - this.keptRoom(id)); }
+  /** Has a blueprint a graft? One that a tweak has taken away for now counts too. */
+  isGrafted(id: string): boolean { return !!this.state.improved?.[id]?.some(isGraft); }
   /** The room of a blueprint that is kept for what a tweak has taken away for now. */
   private keptRoom(id: string): number { return (this.state.improved?.[id] ?? []).reduce((sum, has) => sum + (this.improvement(has) ? 0 : isGraft(has) ? this.rules.blueprints.grafts.room : 1), 0); }
   /** How much room a blueprint has left for improvements. */
