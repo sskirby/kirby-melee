@@ -308,7 +308,7 @@ test('a gun goes all round if it fans out half way round or more, or swivels wit
   assert.equal(allRound({ salvo: null, sides: null, spread: 360 }), true);
   assert.equal(allRound({ sides: null, salvo: swivels(18, -20) }), true);
   assert.equal(allRound({ salvo: null }), false, 'ahead and astern');
-  assert.equal(allRound({ salvo: swivels(1, 90) }), false, 'it never gets to swivel');
+  for (const count of [0, 1]) assert.equal(allRound({ salvo: swivels(count, 90) }), false, 'it never gets to swivel');
   assert.equal(allRound({ sides: null }), false, 'one arm');
   assert.equal(allRound({ sides: [0, 10] }), false, 'two arms on the same side');
   assert.equal(allRound({ sides: null, salvo: swivels(8, 360) }), false, 'round to where it was');

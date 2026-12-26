@@ -82,7 +82,7 @@ export function goesAllRound(ab: ProjectileAbility): boolean {
   if ((ab.spread ?? 0) >= 180) return true;
   const { count, turn = 0 } = ab.salvo ?? { count: 1 };
   if (!turn) return false;
-  const ways = (ab.sides?.length ? ab.sides : [0]).flatMap((side) => Array.from({ length: count }, (_, round) => (((side + turn * round) % 360) + 360) % 360)).sort((a, b) => a - b);
+  const ways = (ab.sides?.length ? ab.sides : [0]).flatMap((side) => Array.from({ length: Math.max(1, count) }, (_, round) => (((side + turn * round) % 360) + 360) % 360)).sort((a, b) => a - b);
   return ways.every((way, i) => (ways[i + 1] ?? ways[0] + 360) - way <= WIDEST_GAP);
 }
 
