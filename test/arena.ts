@@ -20,7 +20,19 @@ export const calm = { ...game, asteroids: { ...game.asteroids, count: [0, 0] as 
 /** No asteroids, and ships start at rest instead of in orbit. */
 export const still = { ...calm, match: { ...calm.match, startOrbiting: false } };
 
-export const byId = (id: string) => shipById(ships, id);
+/**
+ * 'mine_layer': the Mire Leech as it was while it still laid spore mines. No ship of the game has a mine that chases (or that a ship
+ * lays, but for the Mine layer upgrade), but mods can.
+ */
+const mineLayer: ShipConfig = {
+  ...shipById(ships, 'mire_leech'), id: 'mine_layer', name: 'Mine Layer',
+  secondary: {
+    name: 'Spore Mine', type: 'projectile', energyCost: 8, color: '#c8ff5a', speed: 0, inheritVelocity: true, inheritFraction: 0.8, muzzles: [{ x: -36, y: 0 }], damage: 6, lifetime: 0, radius: 7, mass: 2.4,
+    gravity: true, drift: { acceleration: 200, maxSpeed: 150 }, look: 'mine', shootable: true, triggerRadius: 80, maxActive: 5,
+  },
+};
+
+export const byId = (id: string) => (id === mineLayer.id ? mineLayer : shipById(ships, id));
 
 /** `still` with no gravity either, for measuring exactly what a push did. */
 export const weightless = { ...still, physics: { ...still.physics, gravitationalConstant: 0 } };

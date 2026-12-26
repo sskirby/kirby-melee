@@ -128,7 +128,7 @@ test('player 2 has a colour of player 1\'s side, and the ships to come are built
 });
 
 test('a run for two: both fly and choose with their own keys, one is lost and comes back, both are lost and it is over', async () => {
-  const p = await coop(), { game } = p;
+  const p = await coop({ countdown: true }), { game } = p;
   clearReports();
   p.press('Enter');
   const run = game.coopRun!;

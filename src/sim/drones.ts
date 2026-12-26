@@ -2,9 +2,9 @@
 
 import { angleOf, times, toRadians, turned, turnIn, type Radians } from '../angles.ts';
 import { aimAgainstDrift, courseOf, setCourse, speedOf, speedToward, turnToward } from '../motion.ts';
-import { afterTurns, isCloaked } from './common.ts';
+import { LATCHING, afterTurns, isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
-import { damageShip } from './damage.ts';
+import { damageShip, isGuarded } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import { clamp } from '../util.ts';
 import type { World } from '../sim.ts';
@@ -99,6 +99,16 @@ export function latchTo(world: World, d: Drone, s: Ship): void {
   if (s.flagship) [d.offX, d.offY] = rotated(d.offX, d.offY, s.angle, -1);
 }
 
+/** A limpet's work is done as it touches a hull: it becomes a part of that ship, whatever happens to the one that sent it. A shield, or a hull that is full of them, throws it off. */
+export function clampOn(world: World, d: Drone, s: Ship): void {
+  const does = d.ab.limpet, on = s.limpets ?? [];
+  if (!does || isGuarded(s) || on.length >= does.most) { killDrone(world, d, false); return; }
+  const [x, y] = rotated(world.arena.dx(s, d) * LATCHED_AT, world.arena.dy(s, d) * LATCHED_AT, s.angle, -1);
+  s.limpets = [...on, { id: d.id, does, x, y, r: d.r, player: d.owner.player, hull: (d.launcher ?? d.owner).cfg.model.color }];
+  d.alive = false;
+  world.emit({ type: 'impact', id: s.id, x: d.x, y: d.y, color: d.color });
+}
+
 /** Turned by an angle, or back by it (`way` -1). */
 const rotated = (x: number, y: number, angle: Radians, way = 1): [number, number] => { const c = cos(angle), n = sin(angle) * way; return [x * c - y * n, x * n + y * c]; };
 
@@ -154,7 +164,7 @@ function leech(world: World, d: Drone, t: Ship): void {
 /** Free flight: steer for the target (a fighter circles it and shoots), at the drone's own speed. */
 function fly(world: World, d: Drone): void {
   const dt = world.dt;
-  const target = quarryOf(world, d.owner, d, d.type === 'leech' || d.type === 'boarder');
+  const target = quarryOf(world, d.owner, d, LATCHING.has(d.type) && d.type !== 'swarmer');
   let heading = courseOf(d);
   if (target && !isCloaked(target)) {
     let tx = world.arena.dx(d, target), ty = world.arena.dy(d, target);

@@ -68,7 +68,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `damage` | `1` | Crew each shot kills on a hit. A shot with `explode` does only its blast's damage, unless a mine's `triggerRadius` sets it off. |
 | `count` |  | Shots per use, fanned out over `spread` or side by side `spacing` apart. |
-| `salvo` |  | Fires a burst: { count, interval (s) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
+| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
@@ -215,7 +215,7 @@ Puts the ship back where it was a few seconds ago: place, speed and heading.
 
 ### `summon`
 
-Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship, and homing shots, mines that chase and drones go for it instead of that ship while it lasts. Drones can be shot down, die on the central body and bounce off asteroids.
+Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "limpet" clamps on to the hull for good and weighs the ship down, a "decoy" looks like the ship, and homing shots, mines that chase and drones go for it instead of that ship while it lasts. Drones can be shot down, die on the central body and bounce off asteroids.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -223,7 +223,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `energyCost` | `10` | Energy each use takes. A use that would leave less than zero does nothing. |
 | `color` | `"#ffd27a"` | Main colour of its shots, beams and effects (#hex). |
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
-| `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder or decoy. |
+| `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder, limpet or decoy. |
 | `count` | `1` | Drones per launch. |
 | `maxActive` | `4` | Most drones out at once. A launch sends only as many as there is room for, at full price, and none when all are out. 0 for no limit. Drones it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
 | `droneCrew` | `2` | Crew on each drone: the damage it takes to destroy. (A beam destroys it at a touch, whatever its crew.) |
@@ -231,6 +231,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `droneLifetime` | `15` | Seconds a drone lasts. |
 | `crewFromShip` | `false` | The drones' crew comes off the ship, and comes back if a drone docks again. The ship won't launch its last hands. |
 | `crewPerSecond` | `1` | Boarders: crew killed per second while latched on. |
+| `limpet` |  | Limpets: what each one on a hull does to the ship, for the rest of its fight: { turnMultiplier, thrustMultiplier, maxSpeedMultiplier, most }. They multiply, up to `most` on one ship; any more fall off. A shield keeps them off. |
 | `droneRadius` | `7` | Size of each drone. |
 | `speed` | `260` | Drone flying speed (a decoy's launch speed). |
 | `turnRate` | `180` | Drone turn rate, in degrees per second. |
@@ -733,7 +734,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `retreat.away` | How far from the ark's first ship the gate is. |
 | `retreat.openSeconds` | How long it takes to open. Then it stands open until the battle is over. |
 | `retreat.radius` | How big it is. |
-| `countdown` | How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. In the other modes, every fight of two people at one keyboard has it too. |
+| `countdown` | How many seconds are counted down before a fight that you fly begins, and before it goes on after a pause, to get your fingers to its keys (0: at once). That goes for every mode, not just the campaign. Online it is the host's that counts, for everyone. There is none if your crew, or only computers, fly. |
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
 | `alarm.eachTurn` | How much it rises every turn. |

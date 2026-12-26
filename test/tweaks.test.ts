@@ -626,11 +626,11 @@ test('migration 30: tweaked quests of the campaign get the tournament', async ()
   assert.deepEqual(migrateTweaks(files, 29).files, files, 'and those that have it keep their own');
 });
 
-test('migration 31: tweaked quests of the campaign get the ghost signal', async () => {
+test('migration 32: tweaked quests of the campaign get the ghost signal', async () => {
   const file = 'config/campaign.json', { list } = (await loadConfig(fsRead)).campaign.quests, signal = list.find((q) => q.id === 'ghost-signal')!;
-  const { files } = migrateTweaks({ [file]: { quests: { list: list.filter((q) => q !== signal) } } } as unknown as Parameters<typeof migrateTweaks>[0], 30);
+  const { files } = migrateTweaks({ [file]: { quests: { list: list.filter((q) => q !== signal) } } } as unknown as Parameters<typeof migrateTweaks>[0], 31);
   assert.deepEqual((await loadConfig(tweakedReadJson(fsRead, files))).campaign.quests.list.at(-1), signal);
-  assert.deepEqual(migrateTweaks(files, 30).files, files, 'and those that have it keep their own');
+  assert.deepEqual(migrateTweaks(files, 31).files, files, 'and those that have it keep their own');
 });
 
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
@@ -648,6 +648,26 @@ test('migration 12: a gun of another type that a player gave the Concord Explore
   const tractor = await load({ type: 'channel', pullForce: 9000, damage: null, duration: null, look: 'tractor' });
   assert.deepEqual([tractor.pullForce, tractor.damagePerSecond, tractor.trackArc], [9000, 0, 0]);
   assert.equal((await load({ type: 'blink', damage: null, duration: null, range: null, width: null, look: null })).energyCost, 4);
+});
+
+test('migration 30: tweaks to the Mire Leech\'s mines are dropped, and what they share with its limpets is kept', async () => {
+  const file = 'config/ships/mire_leech.json';
+  const { files, warnings } = migrateTweaks({ [file]: { crew: 30, secondary: { energyCost: 3, damage: 9, drift: { maxSpeed: 300 } } } }, 30);
+  assert.deepEqual([files, warnings.length], [{ [file]: { crew: 30, secondary: { energyCost: 3 } } }, 2]);
+  assert.match(warnings[0], /secondary\.limpet/);
+  assert.deepEqual(migrateTweaks({ [file]: { secondary: { damage: 5 } } }, 30).files, {});
+
+  // A special of another type that a player gave it stays as it was.
+  const load = async (secondary: Record<string, Json>) => {
+    const moved = migrateTweaks({ [file]: { secondary } }, 30), problems: string[] = [];
+    const { ships } = await loadConfig(tweakedReadJson(fsRead, moved.files), (found) => problems.push(...found.map((p) => p.where)));
+    assert.deepEqual([moved.warnings, problems], [[], []]);
+    return ships.find((s) => s.id === 'mire_leech')!.secondary as unknown as Record<string, Json>;
+  };
+  const mines = await load({ type: 'projectile', damage: 9 });
+  assert.deepEqual([mines.name, mines.damage, mines.energyCost, mines.triggerRadius, mines.maxActive, 'limpet' in mines, 'drone' in mines], ['Spore Mine', 9, 8, 80, 5, false, false]);
+  const gone = Object.fromEntries(['speed', 'inheritVelocity', 'inheritFraction', 'muzzles', 'damage', 'lifetime', 'radius', 'mass', 'gravity', 'drift', 'look', 'shootable', 'triggerRadius', 'maxActive'].map((field) => [field, null]));
+  assert.equal((await load({ ...gone, type: 'shield' })).energyCost, 8);
 });
 
 test('a migration that throws removes the tweaks with a warning', () => {

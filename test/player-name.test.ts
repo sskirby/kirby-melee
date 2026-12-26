@@ -41,7 +41,7 @@ function goOnline(p: BareGame, me: number) {
   p.game.connectOnline({ send: (m: { type: string }) => { sent.push(m); }, close() {} } as unknown as NetLink, me, 'TEST');
   const o = p.game.online!;
   const { game: { config } } = p;
-  const start = { seed: 1, mode: 'duel', ships: config.ships.slice(0, 2).map((s) => s.id), teams: null, hazards: 'normal', delayTicks: 3, tune: config.net, hashEvery: 60 } as StartInfo;
+  const start = { seed: 1, mode: 'duel', ships: config.ships.slice(0, 2).map((s) => s.id), teams: null, hazards: 'normal', delayTicks: 3, tune: config.net, hashEvery: 60, countdown: 0 } as StartInfo;
   return {
     o, sent,
     hears: (msg: object) => o.receive(msg as Received),
