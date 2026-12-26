@@ -437,6 +437,8 @@ export interface Gate {
   t: number;
   /** How long it is open before that, if not as long as the rules say (match.gate). */
   open?: number;
+  /** The way out for its player's side (src/sim/way-out.ts): once open it stays so while the fight goes on, and nobody comes through. */
+  exit?: true;
 }
 
 /** What an enemy weapon can hurt. */

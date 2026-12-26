@@ -7,12 +7,15 @@ import type { BufferGeometry, Mesh, MeshBasicMaterial, Object3D, RingGeometry, S
 import { openGame } from './bare-game.ts';
 import { duel } from './arena.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
-import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
+import { radians, toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
 import { withUpgrade } from '../src/gauntlet.ts';
 import type { Prop } from '../src/props.ts';
 import { BEAM_HEIGHT } from '../src/fx/beams.ts';
 import { damage } from '../src/sim/damage.ts';
+import { callWayOut, wayOutOf } from '../src/sim/way-out.ts';
+import { framed } from '../src/framing.ts';
+import type { GateView } from '../src/views/gate.ts';
 import { damageTransport } from '../src/sim/convoy.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
@@ -1279,6 +1282,29 @@ test('the transport in front is pointed to while none is in view', async () => {
   second.x = away.x; second.y = away.y;
   assert.equal(pointed().length, 0, 'one behind it is in view');
   look(first.x, first.y);
+  assert.equal(pointed().length, 0);
+});
+
+test('the way out of a fight is in view, stands open, and is pointed to when it is not', async () => {
+  const { game: k } = await openGame(), { ships, campaign } = k.config;
+  k.newWorld(ships.slice(0, 3), [true, false, false], 2, { sides: [0, 0, 1], wayOut: { ...campaign.retreat, away: 2000 } });
+  k.state = 'playing';
+  k.setRendering(true);
+  const w = k.world!, pointed = () => k.renderer.outOfView(w).filter((p) => p.wayOut !== undefined);
+  for (const s of w.ships) s.invuln = 999;
+  callWayOut(w, 0);
+  const gate = wayOutOf(w, 0)!, portal = () => (k.renderer.views.get(gate.id) as GateView).portal.mesh.material.uniforms;
+  assert.ok(framed(w).some((f) => f.id === gate.id));
+  play(k, 60 * campaign.retreat.openSeconds + 30);
+  assert.deepEqual([gate.t, portal().uOpen.value, portal().uFlare.value < 0.5], [0, 1, true]);
+  assert.ok(framed(w).some((f) => f.id === gate.id), 'also once it is open');
+  // (The camera of a player in a crowd, which stays with their ship while others are far from it, may lose it.)
+  const look = (x: number, y: number) => Object.assign(k.renderer.view, { x, y, h: 900 });
+  const { x, y } = w.arena.pointFrom(gate, radians(0), 2000);
+  look(x, y);
+  const [p] = pointed();
+  assert.ok(p.wayOut === 0 && p.way.x < 0);
+  look(gate.x + 300, gate.y);
   assert.equal(pointed().length, 0);
 });
 

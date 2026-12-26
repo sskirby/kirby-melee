@@ -60,8 +60,8 @@ test('a layout counts at once, in the picker and in a fight, and the next visit 
 
 test('a key pressed while the page waits for one is the new key, and does nothing else', async () => {
   const p = await keysPage(), { game } = p, { muted } = game.sound;
-  assert.equal(give(p, { player: 0, use: 'primary' }, 'KeyQ'), 'Player 1, primary: now Q.');
-  assert.deepEqual([keys(p).players[0].primary, settings().keyLayout], ['KeyQ', 'custom']);
+  assert.equal(give(p, { player: 0, use: 'primary' }, 'KeyX'), 'Player 1, primary: now X.');
+  assert.deepEqual([keys(p).players[0].primary, settings().keyLayout], ['KeyX', 'custom']);
   give(p, { player: 0, use: 'primary' }, 'Enter');
   assert.deepEqual([keys(p).players[0].primary, game.sidePage], ['Enter', 'keys'], 'Enter does not leave the page');
   give(p, { use: 'pause' }, 'KeyP');
@@ -185,7 +185,7 @@ test('what replaces earlier custom keys says so, and a use without a key stays w
   const { down: _, ...noDown } = one;
   const q = await openGame({ saved: { 'kirbyMelee.settings': JSON.stringify({ keyLayout: 'custom', customKeys: { players: [noDown, two] } }) } });
   q.game.openSidePage('keys');
-  assert.equal(give(q, { player: 0, use: 'down' }, 'KeyM'), 'Player 1, menu down: now M. Sound on or off: now none.');
+  assert.equal(give(q, { player: 0, use: 'down' }, 'KeyM'), 'Player 1, menu down: now M. Sound: now none.');
   assert.equal(keys(q).mute, undefined);
   assert.equal(keys(await openGame({ saved: q.page.localStorage.all() })).mute, undefined);
 });

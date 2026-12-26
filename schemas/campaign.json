@@ -122,6 +122,9 @@
   "countdown": {
    "$ref": "#/definitions/NonNegative"
   },
+  "retreat": {
+   "$ref": "#/definitions/WayOutConfig"
+  },
   "alarm": {
    "type": "object",
    "properties": {
@@ -407,6 +410,7 @@
   "start",
   "wing",
   "countdown",
+  "retreat",
   "alarm",
   "patrols",
   "raids",
@@ -443,6 +447,30 @@
   "NonNegative": {
    "type": "number",
    "minimum": 0
+  },
+  "WayOutConfig": {
+   "type": "object",
+   "properties": {
+    "away": {
+     "$ref": "#/definitions/Positive"
+    },
+    "openSeconds": {
+     "$ref": "#/definitions/Positive"
+    },
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "required": [
+    "away",
+    "openSeconds",
+    "radius"
+   ],
+   "additionalProperties": false,
+   "description": "The gate that a side leaves a fight through (src/sim/way-out.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "Positive": {
    "type": "number",
