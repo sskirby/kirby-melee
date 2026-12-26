@@ -12,10 +12,12 @@ import { suits, upgraded, withUpgrade } from './gauntlet.ts';
 import { hexDistance, hexesOf, hexToward, wayTo, sameHex, type Hex } from './hex.ts';
 import { placesInTeam, starters } from './sides.ts';
 import { lastFlown } from './sim/gates.ts';
+import type { AmbushPlan } from './sim/ambush.ts';
 import type { ConvoyPlan } from './sim/convoy.ts';
 import type { HoldOut } from './sim/hold-out.ts';
 import { clamp, makeRng, shuffled, type Rng } from './util.ts';
 import { advance, arrive, both, type Call, callFits, cardOf, drawQuest, fail, handsFull, hasFoes, mayFight, nextTurn, nothing, type QuestNews, questsFit, questsHere, questsOf, type QuestState, stepOf, stillCalled, takeOn } from './quests.ts';
+import type { Minefield } from './sim/mines.ts';
 import type { PlatformGuard } from './sim/platforms.ts';
 import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Terrain } from './terrain.ts';
 import type { HazardLevel } from './hazard-level.ts';
@@ -133,8 +135,12 @@ export interface CampaignBattle {
   /** What is special about the arena, if it is in terrain. */
   setting?: BattleSetting;
   platforms?: PlatformGuard;
+  /** The belt of mines round the central body. */
+  mines?: Minefield;
   /** The transports to stop, whoever else is left. */
   convoy?: ConvoyPlan;
+  /** Their ships lie in wait, and come in on both sides of ours. */
+  ambush?: AmbushPlan;
   /** The battle is won by lasting this long, and when the first ship of each player comes in. */
   holdOut?: HoldOut;
   arrivals?: number[];
@@ -706,7 +712,7 @@ export class Campaign {
     const { battle, fleet, escorts, seed, battles } = this.state;
     if (!battle) return null;
     const at = this.foughtAt(battle), quest = this.questOf(battle), fight = quest && stepOf(this, quest).fight!, convoy = at && this.kindOf(at.place).options[at.option].guards!.convoy;
-    const { skill, hazards, platforms = 0, holdOut, setting: arena }: Pick<CampaignGuards, 'skill' | 'hazards' | 'platforms' | 'holdOut' | 'setting'> = fight ? fight.guards : at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
+    const { skill, hazards, platforms = 0, mines = 0, holdOut, ambush, setting: arena }: Pick<CampaignGuards, 'skill' | 'hazards' | 'platforms' | 'mines' | 'holdOut' | 'ambush' | 'setting'> = fight ? fight.guards : at ? this.kindOf(at.place).options[at.option].guards! : this.rules.flagship.escorts;
     const flown = (ships: readonly FleetShip[]): FittedShip[] => ships.map((s) => ({ ...this.builtAs(s), aboard: s.crew }));
     let mine = flown(fleet), theirs: FittedShip[];
     if (fight) {
@@ -717,16 +723,20 @@ export class Campaign {
       theirs = this.shipsOf(at.place.guards[at.option]).map((s) => (weak ? { ...s, aboard: Math.ceil(s.crew * weak) } : s));
     } else theirs = [this.flagship, ...this.shipsOf(escorts)];
     // (The battle for a planet is round a planet, not whatever is in the middle elsewhere, unless there is a star beside it.)
-    const { regen = 1, hazards: level = hazards, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...arena, ...this.setting };
+    const { regen = 1, hazards: level = hazards, ambush: inWait = false, ...setting } = { ...(at && this.kindOf(at.place).look === 'planet' ? { body: 'planet' as const } : {}), ...arena, ...this.setting };
     const teamFleets = [mine, theirs].map((ships) => (regen === 1 ? ships : ships.map((s) => upgraded(s, { regen }))));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
+    // (One twist at a time: what the place itself has comes before the ambush that the terrain makes of a battle.)
+    const waits = ambush || (inWait && !!at && !platforms && !mines), { ambushes } = this.rules;
     const spareSeat = mine.length > this.rules.wing;
     if (spareSeat) sides.push(0);
     return {
       ships: starters(teamFleets, sides), sides, teamFleets, hazards: level, seed: (seed + battles * SEED_STEP) >>> 0, ...(Object.keys(setting).length ? { setting } : {}),
       ...(platforms ? { platforms: { side: 1, count: platforms, spec: this.rules.platforms } } : {}),
+      ...(mines ? { mines: { count: mines, spec: this.rules.mines } } : {}),
       ...(convoy ? { convoy: { side: 1, count: convoy.transports, spec: this.rules.convoys } } : {}),
       ...(holdOut && !convoy ? { holdOut: { side: 0, seconds: holdOut.seconds, ...(holdOut.toTheEnd ? { toTheEnd: true } : {}) }, arrivals: sides.map((side, i) => (side ? holdOut.first + holdOut.every * placesInTeam(sides)[i] : 0)) } : {}),
+      ...(waits && !convoy && !holdOut ? { ambush: { side: 1, spec: ambushes }, arrivals: sides.map((side) => (side ? ambushes.after : 0)) } : {}),
       ...(fight?.fly ? {} : { help: this.rules.help }), ...(spareSeat ? { spareSeat } : {}),
       skills: sides.map((side) => (side ? skill : 'normal')),
     };

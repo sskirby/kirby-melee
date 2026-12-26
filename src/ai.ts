@@ -69,6 +69,8 @@ const LAUNCH_ROOM = 12;
 const FLARE_SHIELD_DISTANCE = 220;
 /** How far ahead to look for an asteroid in the way. */
 const ASTEROID_LOOK_AHEAD = 0.6;
+/** ...and a mine, which is set off from further away. */
+const MINE_LOOK_AHEAD = 1.1;
 /** Count it as a hit if we'd pass this close to an asteroid's surface. */
 const ASTEROID_CLEARANCE = 8;
 /** Shoot an asteroid in the way if it is this close to dead ahead. */
@@ -594,7 +596,7 @@ export class AIPilot {
   }
 
   /**
-   * Priority 3: turn aside from an asteroid or a platform we would hit within the look-ahead
+   * Priority 3: turn aside from an asteroid, a platform or a transport we would hit, or a mine that we would set off, within the look-ahead
    * time. Returns whether to fire the main weapon at it.
    */
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
@@ -604,8 +606,8 @@ export class AIPilot {
       const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
       const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
-      if (t < 0 || t > ASTEROID_LOOK_AHEAD) continue;
-      if (!(separationAfter(dx, dy, rvx, rvy, t) < a.r + s.r + ASTEROID_CLEARANCE)) continue;
+      if (t < 0 || t > (a.kind === 'mine' ? MINE_LOOK_AHEAD : ASTEROID_LOOK_AHEAD)) continue;
+      if (!(separationAfter(dx, dy, rvx, rvy, t) < (a.kind === 'mine' ? a.spec.trigger : a.r) + s.r + ASTEROID_CLEARANCE)) continue;
       sit.danger = sit.asteroid = true;
       const toAsteroid = angleOf(dx, dy);
       steer.heading = turned(toAsteroid, QUARTER_TURN);

@@ -165,6 +165,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ['config/game.json', 'asteroids.minRadius', 'asteroids.maxRadius', [asteroids.minRadius, asteroids.maxRadius]],
     ['config/game.json', 'match.gate.openSeconds', 'match.gate.waitSeconds', [game.match.gate.openSeconds, game.match.gate.waitSeconds]],
     ['config/game.json', 'render.camera.minViewHeight', 'render.camera.maxViewHeight', [game.render.camera.minViewHeight, game.render.camera.maxViewHeight]],
+    ['config/campaign.json', 'ambushes.warning', 'ambushes.after', [campaign.ambushes.warning, campaign.ambushes.after]],
     ['config/teams.json', 'minBudget', 'maxBudget', [teams.minBudget, teams.maxBudget]],
     ['config/teams.json', 'minBudget', 'defaultBudget', [teams.minBudget, teams.defaultBudget]],
     ['config/teams.json', 'defaultBudget', 'maxBudget', [teams.defaultBudget, teams.maxBudget]],

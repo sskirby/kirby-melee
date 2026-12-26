@@ -1,0 +1,154 @@
+// Minefields (src/sim/mines.ts): when mines blow up, on whom, and what flies through them. And where the campaign has them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { AIPilot } from '../src/ai.ts';
+import { radians } from '../src/angles.ts';
+import { Campaign } from '../src/campaign.ts';
+import { hexInfo } from '../src/campaign-words.ts';
+import { loadConfig } from '../src/config.ts';
+import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
+import { bodiesIn, World } from '../src/sim.ts';
+import type { MineConfig } from '../src/types.ts';
+import { byId, run, weightless } from './arena.ts';
+import { openGame } from './bare-game.ts';
+import { ability, readJson } from './helpers.ts';
+
+const { campaign, ships } = await loadConfig(readJson), spec = campaign.mines;
+
+/** Two ships far from a field of mines round the central body. */
+function field(count = 1, { a = byId('chrome_raider'), b = byId('dominion_wedge'), change = {} as Partial<MineConfig>, seed = 1 } = {}): World {
+  const w = new World(weightless, [a, b], { seed, mines: { count, spec: { ...spec, orbitSpeed: 0 as MineConfig['orbitSpeed'], ...change } } });
+  w.ships.forEach((s, i) => { Object.assign(s, { vx: 0, vy: 0, angle: radians(0) }); w.arena.place(s, i ? 2300 : -2300, 1250); });
+  return w;
+}
+
+test('they circle the central body in a belt, spread all round it', () => {
+  const w = field(16, { change: { orbitSpeed: spec.orbitSpeed } }), { centralBody: body, arena } = w, far = () => w.mines.map((m) => arena.distance(m, body) - body.r), before = far(), [m] = w.mines, was = { x: m.x, y: m.y };
+  assert.ok(before.every((d) => d >= spec.height - 0.01 && d <= spec.height + spec.width + 0.01));
+  for (const x of [-1, 1]) for (const y of [-1, 1]) assert.ok(w.mines.some((one) => one.x * x > 0 && one.y * y > 0));
+  run(w, 5);
+  assert.ok(arena.distance(m, was) > 50);
+  far().forEach((d, i) => assert.ok(Math.abs(d - before[i]) < 0.01));
+  assert.equal(w.mines.length, 16);
+});
+
+test('a ship of any side sets one off by coming close, and it hurts everybody near it a moment later', () => {
+  for (const who of [0, 1]) {
+    const w = field(), [m] = w.mines, s = w.ships[who], other = w.ships[1 - who];
+    w.arena.place(s, m.x + spec.trigger + s.r + 2, m.y);
+    run(w, 0.5);
+    assert.equal(m.fuse, 0, 'not close enough');
+    w.arena.place(s, m.x + spec.trigger + s.r - 2, m.y);
+    w.arena.place(other, m.x, m.y + spec.blast + other.r - 2); // (in the blast, though it didn't set it off)
+    run(w, spec.fuseSeconds - 0.05);
+    assert.deepEqual([w.mines.length, s.crew], [1, s.cfg.crew]);
+    run(w, 0.1);
+    assert.equal(w.mines.length, 0);
+    assert.deepEqual([s.crew, other.crew], [s.cfg.crew - spec.damage, other.cfg.crew - spec.damage]);
+  }
+});
+
+test('one that blows up sets off the next, and shooting one does it at once, from afar', () => {
+  const w = field(3), [a, b, c] = w.mines, [me] = w.ships, { x, y } = a;
+  b.out = a.out; b.orbit = radians(a.orbit + (spec.blast * 0.9) / a.out);
+  c.out = a.out; c.orbit = radians(a.orbit + 2);
+  run(w, w.dt);
+  w.arena.place(me, x - 400, y);
+  w.fireBeam(me, { ...ability(byId('psion_arbiter'), 'primary', 'beam'), range: 500, chain: undefined }, radians(0));
+  assert.equal(a.alive, false);
+  assert.deepEqual([b.alive, b.fuse], [true, spec.fuseSeconds]);
+  assert.equal(me.crew, me.cfg.crew);
+  run(w, spec.fuseSeconds + 0.05);
+  assert.deepEqual(w.mines.map((m) => m.id), [c.id]);
+});
+
+test('drones in the blast are hurt, and rocks fly through the belt', () => {
+  const w = field(1, { a: byId('hive_kraken') }), [m] = w.mines, [me] = w.ships, slot = me.cfg.primary?.type === 'summon' ? 'primary' : 'secondary';
+  run(w, 0.1, [{ [slot]: true }]);
+  const [d] = w.drones;
+  assert.ok(d);
+  const rock = w.spawnAsteroid({ r: 20, x: m.x - 60, y: m.y, vx: 200, vy: 0 });
+  run(w, 0.5);
+  assert.ok(Math.abs(rock.vx - 200) < 1 && w.arena.dx(m, rock) > 0 && m.alive && m.fuse === 0, 'through it');
+  m.fuse = w.dt / 2;
+  w.arena.place(d, m.x + 20, m.y);
+  run(w, w.dt);
+  assert.equal(d.alive, false);
+});
+
+test('nothing is set off once the fight is decided', () => {
+  const w = field(), [m] = w.mines;
+  w.ships[1].alive = false;
+  run(w, 0.1);
+  assert.notEqual(w.endTimer, null);
+  w.arena.place(w.ships[0], m.x, m.y);
+  run(w, 1);
+  assert.equal(w.mines.length, 1);
+});
+
+test('a bomb with a proximity trigger is not set off by a mine', () => {
+  const w = field(1, { a: byId('nova_ascendant'), change: { trigger: 1 as MineConfig['trigger'] } }), [m] = w.mines, [me] = w.ships;
+  w.useAbility(me, 'secondary');
+  run(w, 0.05);
+  const [bomb] = w.projectiles;
+  Object.assign(bomb, { x: m.x + m.r + bomb.r + 15, y: m.y, vx: 0, vy: 0, age: 1 });
+  run(w, 0.3);
+  assert.equal(bomb.alive, true);
+});
+
+test('a computer pilot flies round a mine, not only past it', () => {
+  const w = field(1, { change: { trigger: 70 as MineConfig['trigger'] } }), [m] = w.mines, [me, foe] = w.ships, pilot = new AIPilot(w, me, 'hard');
+  w.arena.place(foe, m.x + 1500, m.y + 800);
+  Object.assign(me, { vx: 200, vy: 0 });
+  for (const [aside, turns] of [[0, true], [70 + me.r - 5, true], [70 + me.r + 20, false]] as const) {
+    w.arena.place(me, m.x - 200, m.y + aside);
+    const sit = { danger: false } as Parameters<AIPilot['avoidAsteroids']>[0];
+    pilot.avoidAsteroids(sit, { heading: null, thrust: false });
+    assert.equal(sit.danger, turns, `${aside} beside it`);
+  }
+});
+
+test('a saved world has its mines, counts them, and plays on the same', () => {
+  const w = field(12, { change: { orbitSpeed: spec.orbitSpeed } }), other = field(12), [m] = w.mines;
+  w.arena.place(w.ships[0], m.x, m.y);
+  run(w, 0.1);
+  assert.ok(m.fuse > 0);
+  loadWorld(other, JSON.parse(JSON.stringify(saveWorld(w))));
+  assert.equal(hashWorld(other), hashWorld(w));
+  run(w, 3); run(other, 3);
+  assert.equal(hashWorld(other), hashWorld(w));
+  assert.equal(bodiesIn(w) - bodiesIn({ ...w, mines: [] } as unknown as World), w.mines.length);
+  const now = hashWorld(w);
+  for (const k of ['x', 'hp', 'fuse'] as const) { const one = w.mines[0], old = one[k]; one[k] = old + 1; assert.notEqual(hashWorld(w), now, k); one[k] = old; }
+  const { mines: _, ...without } = JSON.parse(JSON.stringify(saveWorld(w)));
+  assert.throws(() => loadWorld(field(12), without), /without its lists/);
+});
+
+test('colonies have them in place of platforms, and the panel says so while they are guarded', () => {
+  const c = Campaign.start({ ...structuredClone(campaign), terrain: [], places: campaign.places.filter((p) => p.id === 'colony').map((p) => ({ ...p, count: 1 })) }, ships, 1), [p] = c.state.places;
+  c.state.ark = { row: p.row, col: p.col };
+  p.guards = [['iron_swarm']];
+  c.uncover(p);
+  const facts = () => hexInfo(c, p, (id) => ships.find((s) => s.id === id)).facts.map(([name]) => name);
+  assert.ok(facts().includes('Minefield') && !facts().includes('Defenses'));
+  c.act(0);
+  assert.deepEqual([c.battle!.mines?.count, c.battle!.platforms], [16, undefined]);
+  p.guards = [[]];
+  assert.ok(!facts().includes('Minefield'));
+});
+
+test('each mine is drawn, its ring flashes once it is set off, and it is freed after', async () => {
+  const { game: g } = await openGame();
+  g.newWorld(ships.slice(0, 2), [true, true], 2, { mines: { count: 3, spec } });
+  g.state = 'playing';
+  g.setRendering(true);
+  const w = g.world!, play = () => { for (let k = 0; k < 3; k++) g.tick(1 / 60); };
+  w.ships.forEach((s, i) => { s.invuln = 999; w.arena.place(s, i ? 2300 : -2300, 1250); });
+  play();
+  const [m] = w.mines, view = g.renderer.views.get(m.id) as unknown as { ring: { opacity: number }; update(e: object, w: World, dt: number): void }, faint = view.ring.opacity;
+  const looks = [0.1, 0.13, 0.16, 0.19].map((time) => { view.update({ ...m, fuse: 0.3 }, { ...w, time } as unknown as World, 0); return view.ring.opacity; });
+  assert.ok(Math.max(...looks) > faint * 2);
+  m.fuse = 0.001;
+  play();
+  assert.deepEqual([w.mines.length, g.renderer.views.has(m.id)], [2, false]);
+});

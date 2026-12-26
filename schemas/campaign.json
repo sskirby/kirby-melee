@@ -251,8 +251,14 @@
   "platforms": {
    "$ref": "#/definitions/PlatformConfig"
   },
+  "mines": {
+   "$ref": "#/definitions/MineConfig"
+  },
   "convoys": {
    "$ref": "#/definitions/ConvoyConfig"
+  },
+  "ambushes": {
+   "$ref": "#/definitions/AmbushConfig"
   },
   "help": {
    "$ref": "#/definitions/CampaignHelp"
@@ -369,7 +375,9 @@
   "improvements",
   "refits",
   "platforms",
+  "mines",
   "convoys",
+  "ambushes",
   "help",
   "aces",
   "quests",
@@ -475,6 +483,9 @@
       },
       "hazards": {
        "$ref": "#/definitions/HazardLevel"
+      },
+      "ambush": {
+       "type": "boolean"
       }
      },
      "additionalProperties": false,
@@ -729,6 +740,58 @@
    "type": "string",
    "pattern": "^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
   },
+  "MineConfig": {
+   "type": "object",
+   "properties": {
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "hp": {
+     "$ref": "#/definitions/Positive"
+    },
+    "height": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "width": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "orbitSpeed": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "trigger": {
+     "$ref": "#/definitions/Positive"
+    },
+    "fuseSeconds": {
+     "$ref": "#/definitions/Positive"
+    },
+    "blast": {
+     "$ref": "#/definitions/Positive"
+    },
+    "damage": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    }
+   },
+   "required": [
+    "radius",
+    "hp",
+    "height",
+    "width",
+    "orbitSpeed",
+    "trigger",
+    "fuseSeconds",
+    "blast",
+    "damage",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "The mines of a minefield (src/sim/mines.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "ConvoyConfig": {
    "type": "object",
    "properties": {
@@ -765,6 +828,30 @@
    ],
    "additionalProperties": false,
    "description": "The transports of a convoy, and the way they go (src/sim/convoy.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "AmbushConfig": {
+   "type": "object",
+   "properties": {
+    "after": {
+     "$ref": "#/definitions/Positive"
+    },
+    "warning": {
+     "$ref": "#/definitions/Positive"
+    },
+    "away": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "required": [
+    "after",
+    "warning",
+    "away"
+   ],
+   "additionalProperties": false,
+   "description": "How ships that lie in wait come in (src/sim/ambush.ts).",
    "patternProperties": {
     "^_": {}
    }
@@ -1045,6 +1132,10 @@
      "$ref": "#/definitions/Count",
      "maximum": 6
     },
+    "mines": {
+     "$ref": "#/definitions/Count",
+     "maximum": 60
+    },
     "holdOut": {
      "type": "object",
      "properties": {
@@ -1071,6 +1162,9 @@
       "^_": {}
      }
     },
+    "ambush": {
+     "type": "boolean"
+    },
     "setting": {
      "type": "object",
      "properties": {
@@ -1078,6 +1172,9 @@
        "type": "boolean"
       },
       "asteroids": {
+       "$ref": "#/definitions/Positive"
+      },
+      "powerUps": {
        "$ref": "#/definitions/Positive"
       }
      },
@@ -1315,6 +1412,10 @@
        "$ref": "#/definitions/Count",
        "maximum": 6
       },
+      "mines": {
+       "$ref": "#/definitions/Count",
+       "maximum": 60
+      },
       "holdOut": {
        "type": "object",
        "properties": {
@@ -1341,6 +1442,9 @@
         "^_": {}
        }
       },
+      "ambush": {
+       "type": "boolean"
+      },
       "setting": {
        "type": "object",
        "properties": {
@@ -1348,6 +1452,9 @@
          "type": "boolean"
         },
         "asteroids": {
+         "$ref": "#/definitions/Positive"
+        },
+        "powerUps": {
          "$ref": "#/definitions/Positive"
         }
        },

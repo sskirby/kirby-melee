@@ -22,7 +22,7 @@ const PLACES = 32;
 /** How long until the next one starts to arrive, or the first of a duel. */
 export function powerUpWait(world: World, first = false): number {
   const { firstInterval, interval } = world.game.powerUps, [least, most] = first ? firstInterval : interval;
-  return world.rng.range(least, most);
+  return world.rng.range(least, most) / (world.theme.powerUps ?? 1);
 }
 
 /** One step of the wait for a power-up, and of the one that is here. */

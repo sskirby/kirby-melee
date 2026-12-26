@@ -19,10 +19,12 @@ import { damage, damageShip, damageAsteroid, together } from './sim/damage.ts';
 import { followSight, framed, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
+import { placeMines, updateMines, type Minefield } from './sim/mines.ts';
 import { placePlatforms, structures, updatePlatforms, type PlatformGuard } from './sim/platforms.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { shipsToCome, updateGates } from './sim/gates.ts';
+import type { AmbushPlan } from './sim/ambush.ts';
 import { convoyThrough, huntersOf, placeConvoy, updateConvoys, type ConvoyPlan } from './sim/convoy.ts';
 import { isDecided, updateHoldOut, type HoldOut } from './sim/hold-out.ts';
 import { placesInTeam, TEAMS } from './sides.ts';
@@ -32,7 +34,7 @@ import { takeTurns, updateTether } from './sim/ships.ts';
 import { moveClaws } from './sim/claw.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Gate, Hazard, Moving, CentralBody, Convoy, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Gate, Hazard, Mine, Moving, CentralBody, Convoy, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -64,8 +66,12 @@ export interface WorldOptions {
   holdOut?: HoldOut;
   /** Armed platforms that circle the central body for one side (default: none). */
   platforms?: PlatformGuard;
+  /** A belt of mines that circles the central body, and is nobody's (default: none). */
+  mines?: Minefield;
   /** Unarmed transports of one side cross the arena. The fight is over once all of them were stopped or got away (default: none). */
   convoy?: ConvoyPlan;
+  /** The gates of this side's first ships open on both sides of the others. `arrivals` says when (default: nobody lies in wait). */
+  ambush?: AmbushPlan;
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
   endless?: boolean;
   /** The most things there may be in it: creating more throws (default: no limit). */
@@ -85,9 +91,9 @@ export class WorldFullError extends Error {}
 const WALLS_PER_BODY = 10;
 
 /** How many things there are in a world, or a saved one. */
-export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'transports' | 'convoys' | 'asteroidRespawnTimers', unknown[]>): number {
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'mines' | 'transports' | 'convoys' | 'asteroidRespawnTimers', unknown[]>): number {
   return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
-    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length + w.transports.length + w.convoys.length;
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length + w.mines.length + w.transports.length + w.convoys.length;
 }
 
 export class World {
@@ -117,6 +123,7 @@ export class World {
   readonly late: readonly boolean[];
   readonly arrivals?: readonly number[];
   readonly holdOut?: HoldOut;
+  readonly ambush?: AmbushPlan;
   /** The side that had something else to do than beat the others (`tasked`) has done so. */
   held = false;
   /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
@@ -146,6 +153,8 @@ export class World {
   gates: Gate[] = [];
   /** Armed platforms on their way round the central body. */
   platforms: Platform[] = [];
+  /** The mines of a minefield. */
+  mines: Mine[] = [];
   /** The convoy that crosses the arena, if there is one, and its ships that are on their way. */
   convoys: Convoy[] = [];
   transports: Transport[] = [];
@@ -206,6 +215,7 @@ export class World {
     this.late = ships.map((_, i) => (!!opts.spareSeat && i === ships.length - 1) || (opts.arrivals?.[i] ?? 0) > 0);
     this.arrivals = opts.arrivals;
     this.holdOut = opts.holdOut;
+    this.ambush = opts.ambush;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
     this.fleets = ships.map((cfg, i) => teamFleets?.[sides[i]] ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
@@ -231,6 +241,7 @@ export class World {
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
     this.powerUpTimer = powerUpWait(this, true);
     if (opts.platforms) placePlatforms(this, opts.platforms);
+    if (opts.mines) placeMines(this, opts.mines);
     if (opts.convoy) placeConvoy(this, opts.convoy);
   }
 
@@ -410,7 +421,7 @@ export class World {
     return best;
   }
 
-  /** Things an enemy weapon can damage: ships, platforms, transports and drones not owned by `owner`'s side (bar a drone launched in this same turn). */
+  /** Things an enemy weapon can damage: ships, platforms, transports, mines and drones not owned by `owner`'s side (bar a drone launched in this same turn). */
   hostileTargets(owner: Ship): Target[] {
     const out: Target[] = [];
     for (const s of this.ships) if (s.alive && s.side !== owner.side) out.push(s);
@@ -439,6 +450,7 @@ export class World {
     together(this, () => { for (const p of this.projectiles) if (p.alive) updateProjectile(this, p); });
     together(this, () => { for (const d of this.drones) if (d.alive) updateDrone(this, d); });
     together(this, () => updatePlatforms(this));
+    together(this, () => updateMines(this));
     updateConvoys(this);
     followSight(this.sight, this.arena, framed(this), this.camera, this.dt);
     moveAsteroids(this);
@@ -451,6 +463,7 @@ export class World {
     this.projectiles = this.projectiles.filter((p) => p.alive);
     this.drones = this.drones.filter((d) => d.alive);
     this.platforms = this.platforms.filter((p) => p.alive);
+    this.mines = this.mines.filter((m) => m.alive);
     this.transports = this.transports.filter((t) => t.alive);
     this.asteroids = this.asteroids.filter((a) => a.alive);
     this.walls = this.walls.filter((w) => w.alive);

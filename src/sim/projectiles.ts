@@ -96,7 +96,7 @@ export function updateProjectile(world: World, p: Projectile): void {
 function proximityTripped(world: World, p: Projectile): boolean {
   const reach = proximityOf(p);
   if (!reach || p.age <= world.game.combat.projectileArmTime || sparesOwnerYet(world, p)) return false;
-  return world.hostileTargets(p.owner).some((t) => world.arena.distance(p, t) < reach + t.r);
+  return world.hostileTargets(p.owner).some((t) => t.kind !== 'mine' && world.arena.distance(p, t) < reach + t.r);
 }
 
 /** Does this bomb's proximity trigger still wait, because its blast would catch the ship that threw it? */
