@@ -377,6 +377,10 @@
     "ship": {
      "$ref": "#/definitions/ShipId"
     },
+    "moves": {
+     "$ref": "#/definitions/Count",
+     "minimum": 1
+    },
     "fit": {
      "$ref": "#/definitions/FlagshipFit"
     },
@@ -390,6 +394,7 @@
    "required": [
     "name",
     "ship",
+    "moves",
     "fit",
     "multiply",
     "escorts"

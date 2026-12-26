@@ -2,8 +2,8 @@
 // rules are in src/campaign.ts, what there is to say and do in src/campaign-words.ts, and the map's picture in
 // src/campaign-map.ts. MatchFlow (src/match-flow.ts) runs it.
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ComponentProps, MouseEvent, ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
@@ -24,6 +24,16 @@ import type { Result } from './ui.tsx';
 
 type GameProps = { g: Game };
 type MapProps = GameProps & { c: Campaign };
+
+/** Milliseconds in which nobody can have read what has come up. */
+const TOO_SOON = 400;
+/** The most time between the two clicks of a double one, and how far apart they may be, in pixels: a finger doesn't come down twice in quite the same place. */
+const DOUBLE = { ms: 500, px: 30 };
+/** A click with the mouse or a finger: where, when, and what `there` was at that spot before it did anything. */
+interface Click<T> { x: number; y: number; at: number; there: T }
+/** Is this the second click of a double one, or the third of three? (`detail` counts them by the system's own idea of a double click, and is 0 for a key.) */
+const isAgain = (e: MouseEvent, last: Click<unknown> | null): last is NonNullable<typeof last> =>
+  !!last && e.detail > 0 && (e.detail > 1 || e.timeStamp - last.at < DOUBLE.ms) && Math.hypot(e.clientX - last.x, e.clientY - last.y) < DOUBLE.px;
 
 /** A ship's picture, or room for it until it is drawn. */
 const ShipPicture = ({ g, s, className }: GameProps & { s: ShipConfig; className: string }) => {
@@ -63,7 +73,7 @@ export function CampaignPanel({ g }: GameProps) {
         <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5 phone:gap-0.5 phone:text-xs">
           <li>Every campaign has a new map, and takes an hour or so. It is saved after every step, so stop whenever you like.</li>
           <li>You fly the first ship of your fleet{wing > 1 && `, and up to ${wing - 1 === 1 ? 'one more flies' : `${wing - 1} more fly`} with you`}. Crew you lose stays lost until the ark sends more.</li>
-          <li>Whatever you do raises the alarm. When it is full, the flagship comes.</li>
+          <li>Whatever you do raises the alarm. When it is full, the flagship and every patrol come after you, to where they last saw you.</li>
         </ul>)}
     </Panel>);
 }
@@ -87,17 +97,57 @@ export function campaignNews(g: Game): string {
 
 const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id), g.config.campaign.quests.list) : '');
 
+type List = NonNullable<Game['list']> | 'improvements' | 'probe';
+/** The buttons of the map's panel that open its lists. */
+const OPENERS: Record<List, string> = { ships: 'map-build', ark: 'map-ark', ace: 'map-ace', market: 'map-trade', rival: 'map-trade-ships', improvements: 'map-improve', probe: 'map-aim' };
+
+/**
+ * The map's panel starts at its top for another hex or list, and not where the last one was scrolled to. Where the focus goes:
+ * a button that opens or closes a list of the panel goes as it does so, and so does one that picks something from it. If it had
+ * the focus, that goes to the list's first button, which closes it, or back to the button that opened it. (A mouse gives no
+ * button the focus: see mountUi.) Where that one has gone too, "Build ships" is as good: from nowhere, Enter would end the turn.
+ * (A probe's panel only gives it back: Space is to send the probe, and a second Enter is not.)
+ */
+function usePanel(g: Game) {
+  const panel = useRef<HTMLElement>(null), list: List | null = g.list ?? (g.improving !== null ? 'improvements' : g.probing ? 'probe' : null), was = useRef(list);
+  const had = panel.current?.contains(document.activeElement) ? document.activeElement : null; // (before this is drawn)
+  const showing = g.campaign && `${list} ${g.cursor.row} ${g.cursor.col}`;
+  useLayoutEffect(() => { panel.current?.scrollTo(0, 0); }, [showing]); // (before the focus moves, which scrolls to where it goes)
+  useLayoutEffect(() => {
+    const closed = list ? null : was.current;
+    was.current = list;
+    if (!had || had.isConnected || list === 'probe' || !(list || closed)) return;
+    const to = closed ? document.getElementById(OPENERS[closed]) ?? document.getElementById(OPENERS.ships) : panel.current?.querySelector('button');
+    to?.focus();
+  });
+  return panel;
+}
+
 export function CampaignScreen({ g }: GameProps) {
-  const c = g.campaign, trading = g.list === 'rival', last = useRef({ trading, at: -Infinity });
+  const c = g.campaign, trading = g.list === 'rival', last = useRef({ trading, at: -Infinity }), clicked = useRef<Click<string>>(null), panel = usePanel(g);
   // (The panel moves as the list to trade a ship from opens or closes: the second click of a double one is not for what comes up under it.)
   useLayoutEffect(() => { if (last.current.trading !== trading) last.current = { trading, at: performance.now() }; }, [trading]);
   if (!c) return null;
+  // What a click at a spot would do. If the first click of a double one has changed that, the second is not for the button that has come up there, such as "End turn" where "Move here" was.
+  const now = JSON.stringify([c.state.turn, c.state.fleet]);
+  const at = (x: number, y: number) => { const b = document.elementFromPoint(x, y)?.closest('button'); return b ? [now, b.id, b.ariaLabel, b.textContent].join() : ''; };
+  const mayClick = (e: MouseEvent): boolean => {
+    if (performance.now() - last.current.at < TOO_SOON) return false;
+    if (!e.detail) return true;
+    const before = clicked.current;
+    if (isAgain(e, before) && before.there && before.there !== at(before.x, before.y)) {
+      before.at = e.timeStamp; // (a third is no more for it than the second)
+      return false;
+    }
+    clicked.current = { x: e.clientX, y: e.clientY, at: e.timeStamp, there: at(e.clientX, e.clientY) };
+    return true;
+  };
   return (
     <div id="campaign" className="absolute inset-0 flex flex-col bg-space">
       <TopBar g={g} c={c} />
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
-        <aside id="map-panel" onClickCapture={(e) => { if (performance.now() - last.current.at < TOO_SOON) e.stopPropagation(); }} className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
+        <aside ref={panel} id="map-panel" onClickCapture={(e) => { if (!mayClick(e)) e.stopPropagation(); }} className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
           {g.list === 'ships' ? <BuildList g={g} c={c} /> : g.list === 'ark' ? <ArkList g={g} c={c} /> : g.list === 'ace' && c.newAce ? <AcePanel g={g} c={c} /> : g.list === 'market' && marketOf(c) ? <MarketPanel g={g} c={c} /> : g.list === 'rival' && shipTrade(c) ? <TradePanel g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
@@ -114,7 +164,7 @@ function TopBar({ g, c }: MapProps) {
       <span className="whitespace-nowrap">Turn <b className="text-lg phone:text-md">{turn}</b></span>
       <Amount id="map-metal" n={metal} each={income.metal} label="metal" className="text-gold" />
       <Amount id="map-crew" n={crew} each={income.crew} label="crew" className="text-crew" />
-      <span id="map-alarm" className="flex items-center gap-2 whitespace-nowrap" title="When it is full, the flagship comes for you.">Alarm
+      <span id="map-alarm" className="flex items-center gap-2 whitespace-nowrap" title="When it is full, the flagship leaves home to hunt you down.">Alarm
         <span className="block h-2 w-28 overflow-hidden rounded-sm bg-track phone:w-16"><span className="block h-full bg-muted" style={{ width: `${(100 * alarm) / max}%` }} /></span>
         {Math.floor(alarm)} of {max}
       </span>
@@ -123,7 +173,7 @@ function TopBar({ g, c }: MapProps) {
 }
 
 function GalaxyMap({ g, c }: MapProps) {
-  const canvas = useRef<HTMLCanvasElement>(null), room = useRef<HTMLDivElement>(null), painter = useRef<MapPainter>(null), size = useRef<MapSize>(null);
+  const canvas = useRef<HTMLCanvasElement>(null), room = useRef<HTMLDivElement>(null), painter = useRef<MapPainter>(null), size = useRef<MapSize>(null), clicked = useRef<Click<{ left: number; top: number }>>(null);
   const { cursor } = g;
   /** Keep a hex in view on a map that is larger than its room. */
   const reveal = (h: typeof cursor, middle = false) => {
@@ -153,7 +203,10 @@ function GalaxyMap({ g, c }: MapProps) {
     <div ref={room} id="map-room" className="flex min-h-0 min-w-0 flex-1 overflow-auto">
       <canvas ref={canvas} id="map" role="img" aria-label="Map of the galaxy" className="m-auto block flex-none cursor-pointer"
               onClick={(e) => {
-                const box = e.currentTarget.getBoundingClientRect(), h = hexAt(c.rules.map, size.current!, e.clientX - box.left, e.clientY - box.top, placesWithFact(c));
+                // (The first click of a double one may have scrolled the map to keep its hex in view: the second is for what was there before that.)
+                const there = isAgain(e, clicked.current) ? clicked.current.there : e.currentTarget.getBoundingClientRect();
+                clicked.current = { x: e.clientX, y: e.clientY, at: e.timeStamp, there };
+                const h = hexAt(c.rules.map, size.current!, e.clientX - there.left, e.clientY - there.top, placesWithFact(c));
                 if (h) g.pointAt(h);
               }}
               onDoubleClick={() => { if (!g.probing && c.canMove(g.cursor)) g.onMap((x) => x.move(g.cursor)); }} />
@@ -177,7 +230,7 @@ const mapKeys = ({ steering: [one, ...rest] }: Game): KeyCode[] =>
 
 /** What is known of the hex under the cursor, what can be done, and the fleet. */
 function HexPanel({ g, c }: MapProps) {
-  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id)), actions = actionsAt(c, g.cursor), why = whyNot(c, g.cursor), said = news(g), boss = sameHex(g.cursor, c.state.flagship);
+  const { title, text, facts, ships } = hexInfo(c, g.cursor, (id) => g.shipById(id)), actions = actionsAt(c, g.cursor), why = whyNot(c, g.cursor), said = news(g), boss = !!ships[0] && 'flagship' in ships[0];
   return (
     <>
       <div id="hex-info">
@@ -254,6 +307,19 @@ function QuestList({ g, c }: MapProps) {
 /** The small buttons of the fleet. */
 const SMALL = 'px-1.5 py-0.5 text-xs whitespace-nowrap phone:text-2xs';
 
+/**
+ * Sends people from the ark: `need` of them, if it has that many. It goes once nobody is needed (or `offered` says so), but not
+ * from under the keyboard's focus: a second Enter would end the turn.
+ */
+function CrewButton({ need, has, offered = need > 0, label = 'Crew', title, className, onClick, ...props }: Omit<ComponentProps<typeof Button>, 'onClick'> & { need: number; has: number; offered?: boolean; label?: string; onClick: () => void }) {
+  const [kept, keep] = useState(false), off = !need || !has;
+  if (!offered && !kept) return null;
+  return (
+    <Button {...props} title={need ? title : undefined} className={cx(SMALL, 'aria-disabled:opacity-45', className)} disabled={off && !kept} aria-disabled={(off && kept) || undefined}
+            onBlur={(e) => { if (e.currentTarget !== document.activeElement /* the window lost it, which gives it back */) keep(false); }}
+            onClick={(e) => { if (off) return; keep(e.currentTarget === document.activeElement); onClick(); }}>{need ? `${label} +${Math.min(need, has)}` : 'Full'}</Button>);
+}
+
 /** The fleet: who flies, who waits in reserve, and the crew each ship has left. */
 function FleetList({ g, c }: MapProps) {
   const { fleet, crew } = c.state, { wing } = c.rules, short = fleet.map((f) => c.shortOf(f)).filter((n) => n > 0), all = short.reduce((sum, n) => sum + n, 0);
@@ -262,7 +328,7 @@ function FleetList({ g, c }: MapProps) {
       <div className="flex items-center justify-between gap-2">
         <ListHeading>Your fleet, {fleet.length > c.ark.docks ? `${fleet.length} ships, ${c.ark.docks} docks` : `${fleet.length} of ${c.ark.docks} docks`}</ListHeading>
         {/* (No taller than the line it is on, so that the ships below stay where they are when it comes and goes.) */}
-        {short.length > 1 && !c.state.battle && <Button id="map-crew-all" className={cx(SMALL, '-my-1')} disabled={!crew} title={`Send up to ${all} people from the ark, to the first ships of your fleet first`} onClick={() => g.onFleet((x) => x.fillAll())}>Crew all +{Math.min(all, crew)}</Button>}
+        {!c.state.battle && <CrewButton id="map-crew-all" label="Crew all" className="-my-1" need={all} offered={short.length > 1} has={crew} title={`Send up to ${all} people from the ark, to the first ships of your fleet first`} onClick={() => g.onFleet((x) => x.fillAll())} />}
       </div>
       {fleet.length === 0 && <p className="m-0">{shipsLeft(c) ? 'No others. Build some.' : 'No ships. Build some.'}</p>}
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
@@ -288,7 +354,7 @@ function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: st
         {(perk || c.improvementsOf(s.id).length > 0) && <div className="mt-0.5 leading-none"><Improvements c={c} id={s.id} own={perk} /></div>}
       </div>
       <span data-no-tip className="flex flex-none gap-1">
-        {short > 0 && !c.state.battle && <Button className={SMALL} disabled={!c.state.crew} title={`Send up to ${short} people from the ark`} onClick={() => g.onFleet((x) => x.fill(f))}>Crew +{Math.min(short, c.state.crew)}</Button>}
+        {!c.state.battle && <CrewButton need={short} has={c.state.crew} title={`Send up to ${short} people from the ark`} onClick={() => g.onFleet((x) => x.fill(f))} />}
         {!first && !c.state.battle && <Button className={SMALL} title="Put this ship first: the one you fly" onClick={() => g.onFleet((x) => x.lead(f))}>Lead</Button>}
       </span>
     </Card>);
@@ -468,9 +534,6 @@ function TradePanel({ g, c }: MapProps) {
     </>);
 }
 
-/** Milliseconds in which nobody can have read a list. */
-const TOO_SOON = 400;
-
 const aceText = (name: string) => `${name} is an ace. Pick a perk that is all its own. It is lost with the ship, so bring it home.`;
 
 /** A ship has won enough battles: which perk does it get? */
@@ -564,20 +627,32 @@ export const CampaignOver = ({ g }: GameProps) => <p id="battle-news" className=
  * And, held for a moment, opens a gate to leave the battle through.
  */
 export function ArkBar({ g }: GameProps) {
-  const { world, arkKey, retreatKey } = g, help = g.mayAskArk ? g.setup?.help : undefined, look = 'bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
+  const { world, arkKey, retreatKey } = g, help = g.mayAskArk ? g.setup?.help : undefined, open = !!help && g.help === 'asked', since = useRef(0), pressed = useRef<number>(undefined), look = 'pointer-events-auto bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
+  // (The list comes up under the finger that opened it, but on a phone: the second tap of a double one is not for what the ark does once.)
+  // When it was pressed counts, not when the page got round to the click.
+  useLayoutEffect(() => { since.current = performance.now(); pressed.current = undefined; }, [open]);
   if (!world) return null;
   const next = nextInReserve(world);
   const names: Record<HelpKind, string> | undefined = help && { crate: help.crate.name, volley: 'Volley', reserve: next ? `Send in ${next.name}` : world.leaving !== null ? 'Reserve stays home' : 'No reserve left' };
   const letter = (code: string | undefined) => !g.touchUi && code && <small> ({keyLabel(code)})</small>;
+  // (By touch there is no room for the name of the ship in reserve, and on a phone for no more than two words about it.)
+  const reserve = next ? 'Reserve' : <>{world.leaving !== null ? 'Reserve stays' : 'No reserve'}<span className="phone:[display:none]">{world.leaving !== null ? ' home' : ' left'}</span></>;
+  const helpButton = (kind: HelpKind) => names && <Button key={kind} data-keep-clear id={`btn-help-${kind}`} className={cx(look, 'phone:max-w-full phone:truncate')} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onPointerDown={(e) => { pressed.current = e.timeStamp; }} onClick={() => { if ((pressed.current ?? performance.now()) - since.current > TOO_SOON) g.callArk(kind); }}>{kind === 'reserve' && g.touchUi ? reserve : names[kind]}{letter(g.helpKey(HELP_KINDS.indexOf(kind)))}</Button>;
+  // On a phone they are at the top edge, on both sides of the pause button, clear of the ships' boxes (`besideArk` in ui.tsx keeps those narrow enough): one under the other where there is no room for two. Elsewhere all in a row.
+  const beside = (column: string) => g.touchUi ? cx('contents phone:row-start-1 phone:flex phone:max-w-[max(116px,50vw-220px)] phone:flex-wrap phone:gap-1.5', column) : 'contents';
+  const left = beside('phone:col-start-1 phone:justify-end');
   return (
-    <div id="ark-bar" data-keep-clear role="group" aria-label="The ark" className={cx('absolute left-1/2 z-11 flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap phone:gap-1.5',
+    <div id="ark-bar" role="group" aria-label="The ark" className={cx('pointer-events-none absolute left-1/2 z-11 flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap',
                                                                                              // (Clear of the ships' boxes, or of the sound button.)
-                                                                                             g.touchUi ? 'top-26 max-w-[calc(100vw-35rem)] phone:top-16 phone:max-w-[calc(100vw-21rem)]' : 'bottom-3 max-w-[calc(100vw-9rem)]')}
+                                                                                             g.touchUi ? 'top-26 max-w-[calc(100vw-35rem)] phone:top-2.5 phone:grid phone:max-w-none phone:grid-cols-[1fr_56px_1fr] phone:items-start phone:gap-0' : 'bottom-3 max-w-[calc(100vw-9rem)] phone:gap-1.5')}
          // (A click leaves no focus on them, or Space and Enter would press them in the fight.)
          onMouseDown={(e) => e.preventDefault()}>
-      {names && g.help === 'asked' && HELP_KINDS.map((kind, i) => <Button key={kind} id={`btn-help-${kind}`} className={look} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{kind === 'reserve' && next && g.touchUi ? 'Reserve' /* (there is no room for its name) */ : names[kind]}{letter(g.helpKey(i))}</Button>)}
-      {names && <Button id="btn-ark" className={look} aria-expanded={g.help === 'asked'} onClick={() => g.askArk()}>{g.help === 'asked' ? 'Not now' : 'Call the ark'}{letter(arkKey)}</Button>}
-      {!(names && g.help === 'asked') && g.mayRetreat && <HoldButton g={g} action="retreat" hotkey={retreatKey && keyLabel(retreatKey)} id="btn-retreat" className={look}>Retreat</HoldButton>}
+      <div className={left}>{open && <>{helpButton('crate')}{helpButton('volley')}</>}</div>
+      <div className={beside('phone:col-start-3')}>
+        {open && helpButton('reserve')}
+        {names && <Button id="btn-ark" data-keep-clear className={cx(look, g.touchUi && 'phone:order-first phone:min-w-23' /* (as wide open as shut, and in the same place: a double tap calls nothing) */)} aria-expanded={open} onClick={() => g.askArk()}>{open ? 'Not now' : 'Call the ark'}{letter(arkKey)}</Button>}
+      </div>
+      <div className={left}>{!open && g.mayRetreat && <HoldButton g={g} action="retreat" hotkey={retreatKey && keyLabel(retreatKey)} data-keep-clear id="btn-retreat" className={look}>Retreat</HoldButton>}</div>
     </div>);
 }
 

@@ -133,9 +133,10 @@ test('a campaign is counted as it begins, and once as it ends', async () => {
   game.setMode('campaign');
   for (const end of ['won', 'lost']) {
     game.newCampaign(7);
-    const { state, rules } = game.campaign!;
-    Object.assign(state, { alarm: rules.alarm.max, fleet: end === 'won' ? state.fleet : [], escorts: state.escorts.slice(0, 2) });
-    game.onMap((c) => c.attackFlagship());
+    const { state, rules } = game.campaign!, { row, col } = state.ark;
+    Object.assign(state, { alarm: rules.alarm.max, fleet: end === 'won' ? state.fleet : [], places: [], terrain: [], escorts: state.escorts.slice(0, 2), flagship: { row, col: col + 1 }, hunt: { goal: { row, col } } });
+    game.onMap((c) => c.endTurn()); // (the flagship catches the ark)
+    if (end === 'won') game.startBattle();
     if (end === 'won') p.destroy(...game.world!.sides.flatMap((side, i) => (side ? [i] : [])));
     assert.equal(game.state, 'over');
   }
