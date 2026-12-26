@@ -235,6 +235,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `crewPerSecond` | `1` | Boarders: crew killed per second while latched on. |
 | `helmMultiplier` | `1` | Boarders: multiplies the thrust and turn rate of the ship they are latched on to. More of them don't make it worse. |
 | `limpet` |  | Limpets: what each one on a hull does to the ship, for the rest of its fight: { turnMultiplier, thrustMultiplier, maxSpeedMultiplier, most }. They multiply, up to `most` on one ship; any more fall off. A shield keeps them off. |
+| `recall` | `false` | Fighters: with no more to launch, the key calls those that are out back to circle the ship, where they shoot down missiles and drones that come near, and sends them at the enemy again. That costs no energy. |
 | `droneRadius` | `7` | Size of each drone. |
 | `speed` | `260` | Drone flying speed (a decoy's launch speed). |
 | `turnRate` | `180` | Drone turn rate, in degrees per second. |
@@ -307,6 +308,7 @@ An instant turn, such as a 180° flip, or an instant reversal of course.
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `rotate` | `180` | Degrees it turns the ship (counterclockwise). |
 | `velocity` | `"keep"` | "keep" drifts on as before, "rotate" turns the velocity with the ship (a 180 reverses course), "reverse" flies back the way it came whatever the ship's turn (with a turn of 0 the nose stays put), "stop" stops dead. |
+| `tear` |  | What it leaves where it was used: a tear in spacetime, { radius, duration, most, pace, color }. Enemy ships, shots and drones in it move at `pace` times their speed, for `duration` seconds. With `most` of them open, the oldest closes as another opens. Leave out for none. |
 
 ### `transform`
 
@@ -324,6 +326,7 @@ Flips between two modes on each press. The second mode multiplies thrust, top sp
 | `damageMultiplier` | `1` | Multiplies the damage of the ship's abilities. |
 | `lifetimeMultiplier` | `1` | Multiplies the `lifetime` of the shots the ship fires in the second mode, and so how far they fly. |
 | `modes` | `["Fighter","Guardian"]` | The names of the two modes: [first, second]. |
+| `sideShield` |  | A shield on one side of the ship in the second mode: { soaks, middle, arc }. It soaks up that much damage from what hits it there, with whatever else a hit it soaks up whole would do, and is whole again each time the ship changes to that mode. `middle` and `arc` are in degrees: where its middle is, counterclockwise from the nose, and how far round the ship it goes. Blasts, lightning that leaps on to the ship, fire and crashes get round it. Leave out for none. |
 
 ### `improbability`
 

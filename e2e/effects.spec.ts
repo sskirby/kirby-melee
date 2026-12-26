@@ -74,11 +74,11 @@ test('every ability, status, hazard, power-up and gate is drawn without an error
       play(0.05);
       draw();
     }
-    // A manoeuvre that turns the ship, which only a mod's does.
+    // A manoeuvre that turns the ship, which only a mod's does, and leaves a tear, which only a signature of the campaign does.
     const turner = ids.findIndex((_, i) => k.config.ships[i].secondary?.type === 'maneuver');
     match(turner, 1);
     const [pilot] = k.world!.ships;
-    pilot.cfg = { ...pilot.cfg, secondary: { ...pilot.cfg.secondary, rotate: 90 } as typeof pilot.cfg.secondary };
+    pilot.cfg = { ...pilot.cfg, secondary: { ...pilot.cfg.secondary, rotate: 90, tear: { radius: 100, duration: 5, most: 1, pace: 0.5, color: '#a98bff' } } as typeof pilot.cfg.secondary };
     k.world!.useAbility(pilot, 'secondary');
     draw();
     for (let seed = 100; bodies.size < 3 && seed < 600; seed++) match(0, seed);

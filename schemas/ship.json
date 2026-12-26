@@ -1192,6 +1192,9 @@
     },
     "limpet": {
      "$ref": "#/definitions/LimpetConfig"
+    },
+    "recall": {
+     "type": "boolean"
     }
    },
    "required": [
@@ -1458,12 +1461,50 @@
       "reverse",
       "stop"
      ]
+    },
+    "tear": {
+     "$ref": "#/definitions/TearConfig"
     }
    },
    "required": [
     "type"
    ],
    "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "TearConfig": {
+   "type": "object",
+   "properties": {
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "duration": {
+     "$ref": "#/definitions/Positive"
+    },
+    "most": {
+     "$ref": "#/definitions/Count",
+     "minimum": 1
+    },
+    "pace": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 1
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    }
+   },
+   "required": [
+    "radius",
+    "duration",
+    "most",
+    "pace",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "What a maneuver leaves behind: a tear in spacetime that enemy ships, shots and drones move through at this `pace` (1 is as fast as ever).",
    "patternProperties": {
     "^_": {}
    }
@@ -1518,12 +1559,40 @@
     },
     "lifetimeMultiplier": {
      "$ref": "#/definitions/Positive"
+    },
+    "sideShield": {
+     "$ref": "#/definitions/SideShieldConfig"
     }
    },
    "required": [
     "type"
    ],
    "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "SideShieldConfig": {
+   "type": "object",
+   "properties": {
+    "soaks": {
+     "$ref": "#/definitions/Count",
+     "minimum": 1
+    },
+    "middle": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "arc": {
+     "$ref": "#/definitions/Degrees"
+    }
+   },
+   "required": [
+    "soaks",
+    "middle",
+    "arc"
+   ],
+   "additionalProperties": false,
+   "description": "A shield on one side of the hull in the second mode: `middle` is where its middle is, counterclockwise from the nose, and `arc` how far it goes round.",
    "patternProperties": {
     "^_": {}
    }

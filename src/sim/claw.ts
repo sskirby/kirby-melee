@@ -17,6 +17,7 @@ import { damage, damageShip, destroyAsteroid, evades, shotBy } from './damage.ts
 import { orbitVelocity, take } from './power-ups.ts';
 import { afterTurns, isLoose, isOwn } from './common.ts';
 import { structures } from './platforms.ts';
+import { paceOf } from './fields.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Asteroid, Point, PowerUp, Projectile, Ship } from '../entities.ts';
@@ -58,7 +59,8 @@ export function updateClaw(world: World, p: Projectile): void {
   }
   // Reeled in by the ship, so however fast that flies the claw gets there: not even the top speed of all things (World.integrate) holds it back.
   p.vx = o.vx + (dx / d) * speed; p.vy = o.vy + (dy / d) * speed;
-  arena.shift(p, p.vx * world.dt, p.vy * world.dt);
+  const dt = world.dt * paceOf(world, p);
+  arena.shift(p, p.vx * dt, p.vy * dt);
 }
 
 /** The claw goes on round its ship, until its turns are done or it has nothing left to whirl. */
