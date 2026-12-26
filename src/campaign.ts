@@ -7,7 +7,7 @@
 //
 // Pure TypeScript with no DOM, so the tests and tools run it in Node.
 
-import { improved, improvementsOf, onlyRare, perksOf, takes, type Improvement } from './improvements.ts';
+import { improved, improvementsOf, perksOf, takes, type Improvement } from './improvements.ts';
 import { suits, upgraded, withUpgrade } from './gauntlet.ts';
 import { hexDistance, hexesOf, hexToward, wayTo, sameHex, type Hex } from './hex.ts';
 import { placesInTeam, starters } from './sides.ts';
@@ -903,7 +903,7 @@ export class Campaign {
     const at = this.foughtAt(cause);
     if (at && this.isTrial(at.place, at.option)) {
       const beaten = theirs[0] > 0 ? [] : at.place.guards[at.option], learnt = this.scan(beaten);
-      return both({ ...nothing(), blueprints: learnt, ...this.scanned(beaten) }, settleTrial(this, at.place, ours[0] > 0 && beaten.length > 0, () => this.gain(at.place, at.option, beaten)))!;
+      return both({ ...nothing(), blueprints: learnt, ...this.scanned(beaten) }, settleTrial(this, at.place, ours[0] > 0, () => this.gain(at.place, at.option, beaten)))!;
     }
     const convoy = at && this.kindOf(at.place).options[at.option].guards!.convoy, { lost, rescued, ...home } = this.comeHome(ours, flew, convoy ? held && stopped > 0 : held || theirs.every((n) => !(n > 0)));
     const beaten = (at ? at.place.guards[at.option] : this.escorts).filter((_, i) => !(theirs[at ? i : i + 1] > 0));
@@ -1117,7 +1117,7 @@ export class Campaign {
     const { state, rules: { blueprints: { choices } } } = this, rng = this.rngFor(IMPROVEMENT_SEED);
     for (let i = 0; i < count; i++) {
       const open = this.improvements.filter((one) => this.anyTakes(one)), scarce = rare ? open.filter((one) => this.rules.blueprints.rare.includes(one.id)) : [];
-      const drawn = shuffled(scarce.length ? scarce : open.filter((one) => !onlyRare(this.rules, one.id)), rng).slice(0, choices);
+      const drawn = shuffled(scarce.length ? scarce : open, rng).slice(0, choices);
       if (drawn.length) (state.offers ??= []).push(drawn.map((one) => one.id));
     }
   }
@@ -1450,9 +1450,9 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
     const q = quests.find((one) => one.id === id), fight = q && rules.quests.list.find((one) => one.id === id)!.steps[q.step].fight;
     return !!fight && (fleet || fight.fly === 'ship') && (!!fight.ship || !!q.guards?.length);
   };
-  const fought = (cause: Cause): boolean => cause === 'flagship' ? fleet : 'quest' in cause ? foughtFor(cause.quest) : fleet && ('caughtBy' in cause
-    ? s.places.some((p) => p.goal && sameHex(p, cause.caughtBy) && kind(p)?.moves && fightOf(p) >= 0)
-    : !!here && !here.held && here.guards[cause.option]?.length > 0);
+  const fought = (cause: Cause): boolean => cause === 'flagship' ? fleet : 'quest' in cause ? foughtFor(cause.quest) : ('caughtBy' in cause
+    ? fleet && s.places.some((p) => p.goal && sameHex(p, cause.caughtBy) && kind(p)?.moves && fightOf(p) >= 0)
+    : !!here && !here.held && here.guards[cause.option]?.length > 0 && (fleet || (here.guards[cause.option].length === 1 && isTrial(kind(here)!, cause.option))));
   return s.version === 1 && s.width === width && [s.seed, s.turn, s.moved, s.battles].every(count) && [s.metal, s.crew, s.alarm].every(amount)
     && typeof s.acted === 'boolean' && [undefined, true].includes(s.busy) && [s.ark, s.from, s.flagship].every(onMap)
     && shipIds(s.fleet.map((f) => f.id)) && s.fleet.every((f) => Number.isFinite(f.crew) && f.crew > 0)

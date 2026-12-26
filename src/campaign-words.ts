@@ -111,8 +111,8 @@ export function factOf(c: Campaign, place: Place): { text: string; tone: 'ours' 
   const [raider] = c.raidersOf(place);
   if (raider) return { text: `Raid in ${c.turnsOf(raider)}`, tone: 'danger' };
   if (place.held) return eachTurn ? { text: `+${goodsText(eachTurn)}`, tone: 'ours' } : null;
-  const n = guardsOf(c, place).length;
-  if (n && !captainOf(c, place) && trialOf(c, place) < 0) return { text: shipsText(n), tone: 'danger' };
+  const n = guardsOf(c, place).length - (captainOf(c, place) || trialOf(c, place) >= 0 ? 1 : 0); // (who is no danger)
+  if (n) return { text: shipsText(n), tone: 'danger' };
   if (!c.isKnown(place)) return null;
   const gives = options.map((o) => (o.guards ? '' : goodsText(o.gives ?? {}))).find(Boolean);
   return gives ? { text: gives.split(/,| and /)[0], tone: 'goods' } : null;

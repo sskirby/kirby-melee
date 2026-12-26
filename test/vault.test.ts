@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame } from './bare-game.ts';
 import { Campaign, type Outcome, parseCampaign } from '../src/campaign.ts';
-import { actionsAt, factOf, hexInfo, outcomeText } from '../src/campaign-words.ts';
+import { actionsAt, factOf, goodsText, hexInfo, outcomeText } from '../src/campaign-words.ts';
 import { loadConfig } from '../src/config.ts';
 import { tweakedReadJson } from '../src/tweaks.ts';
 import { readJson } from './helpers.ts';
@@ -70,6 +70,9 @@ test('without a ship of its own the ark can take the trial', () => {
   assert.deepEqual(actionsAt(c, c.state.ark).map((a) => [a.id, a.fights]), [['option-0', true]]);
   assert.equal(c.act(0), 'battle');
   assert.equal(c.battle!.teamFleets[0].length, 1);
+  assert.deepEqual(parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades)?.battle, c.battle, 'and go on with it later');
+  vault(c).guards[0].push('iron_swarm');
+  assert.equal(parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades), null, 'but fight nobody else');
 });
 
 test('once no blueprint can take a rare one, another improvement is offered', () => {
@@ -80,12 +83,33 @@ test('once no blueprint can take a rare one, another improvement is offered', ()
   assert.ok(c.choices.length && c.choices.every((one) => one.id !== 'ram'));
 });
 
-test('an improvement that is only rare is found nowhere else', () => {
-  const only = (r: CampaignConfig) => { r.blueprints.upgrades = ['reactor', 'battery']; r.blueprints.rare = ['ram']; };
-  assert.deepEqual(tried(3, 0, only).c.choices.map((one) => one.id), ['ram']);
-  const { c } = tried(3, 0, (r, k) => { only(r); k.options[0].gives = { improvements: 1 }; });
-  assert.ok(c.choices.length && c.choices.every((one) => one.id !== 'ram'));
+test('an upgrade that somebody took out of the campaign does not come back at a vault', () => {
+  const { c } = tried(3, 0, (r) => { r.blueprints.upgrades = ['reactor', 'battery', 'ram']; });
+  assert.deepEqual(c.choices.map((one) => one.id), ['ram']);
 });
+
+test('more than one ship there is a battle for the fleet', () => {
+  const c = campaign(true);
+  vault(c).guards[0].push('iron_swarm');
+  c.act(0);
+  assert.deepEqual([c.battle!.teamFleets[0].length, c.foeName], [3, true]);
+});
+
+test('the scan of the ship that was beaten is in the news, and what it makes a blueprint of', () => {
+  const { c, came, id } = tried(3, 0), name = shipById(id)!.name;
+  assert.match(text(c, came), new RegExp(`Scans: ${name} 1 of 2`));
+  const again = campaign(true);
+  again.state.scans = { [vault(again).guards[0][0]]: 1 };
+  again.act(0);
+  assert.match(text(again, again.settle([[3], [0]], 1)), new RegExp(`You can now build the ${name}`));
+});
+
+test('another option at the same place is as dangerous as ever', () => {
+  const c = campaign(false, (_, k) => { k.options.push({ name: 'Rob it', guards: { ships: [2, 2], score: [10, 20], skill: 'normal', hazards: 'low' }, gives: { metal: 20 } }); });
+  assert.equal(factOf(c, vault(c))!.text, '2 ships');
+});
+
+test('several rare improvements are counted', () => assert.equal(goodsText({ rareImprovements: 2 }), '2 rare improvements of a blueprint'));
 
 test('from afar one sees which ship it is and that nothing is at stake, but not what there is to win', () => {
   const c = campaign(false), at = vault(c), [id] = at.guards[0], { ships: there, facts } = hexInfo(c, at, shipById);
@@ -97,14 +121,15 @@ test('from afar one sees which ship it is and that nothing is at stake, but not 
 
 test('what makes no sense for a trial is pointed out, and is a battle like any other', async () => {
   const kind = structuredClone(shipped.places.find((p) => p.id === 'vault')!), [option] = kind.options;
-  const over = async (guards: object, more = {}) => {
-    const said: string[] = [], places = [...shipped.places.filter((p) => p.id !== 'vault'), { ...kind, ...more, options: [{ ...option, guards: { ...option.guards!, ...guards } }] }];
+  const over = async (guards: object, more = {}, does = {}) => {
+    const said: string[] = [], places = [...shipped.places.filter((p) => p.id !== 'vault'), { ...kind, ...more, options: [{ ...option, ...does, guards: { ...option.guards!, ...guards } }] }];
     await loadConfig(tweakedReadJson(readJson, { 'config/campaign.json': { places } } as never), (ps) => said.push(...ps.map((p) => `${p.where} ${p.message}`)));
     return said.join('\n');
   };
   assert.equal(await over({}), '');
-  for (const odd of [{ duel: false }, { ships: [0, 1] }, { ships: [2, 2] }, { chance: 0.5 }, { same: true }, { joins: true }, { convoy: { transports: 2 } }, { holdOut: { seconds: 30, first: 5, every: 5 } }]) assert.match(await over(odd), /guards\.lends needs/, JSON.stringify(odd));
+  for (const odd of [{ duel: false }, { ships: [0, 1] }, { ships: [2, 2] }, { ships: [1, 2] }, { multiply: { crew: 2 } }, { platforms: 2 }, { ambush: true }, { chance: 0.5 }, { same: true }, { joins: true }, { convoy: { transports: 2 } }, { holdOut: { seconds: 30, first: 5, every: 5 } }]) assert.match(await over(odd), /guards\.lends needs/, JSON.stringify(odd));
   assert.match(await over({}, { moves: 1 }), /guards\.lends needs/);
+  assert.match(await over({}, {}, { holds: true }), /guards\.lends needs/);
   const c = campaign(true, (_, k) => { k.options[0].guards!.holdOut = { seconds: 30, first: 5, every: 5 }; });
   c.act(0);
   assert.deepEqual([c.battle!.teamFleets[0].map((s) => s.id), c.foeName], [c.state.fleet.slice(0, 1).map((s) => s.id), true]);
@@ -126,6 +151,7 @@ test('in the real game: the panel, the trial by its own name, and how it went', 
     game.startsIn = 0;
     p.strike(passes ? 1 : 0);
     p.tick(300);
+    assert.match(p.html('id="over"'), passes ? /color:var\(--color-crew\)[^>]*>Trial/ : /color:var\(--color-muted\)[^>]*>Trial/);
     assert.match(p.text('over'), passes ? /Trial passed.*None of your ships was at stake\..*You passed the trial/ : /Trial failed.*None of your ships was at stake\..*shuts for good/);
   }
 });
