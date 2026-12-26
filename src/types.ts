@@ -662,7 +662,7 @@ export interface CampaignGuards {
 }
 
 /** What something at a place brings. */
-export type PlaceGift = CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
+export type PlaceGift = CampaignGoods & { blueprints?: Count; improvements?: Count; rareImprovements?: Count; refits?: Count; plans?: Count };
 /** What stopping a whole convoy brings: ace pilots too. */
 export type ConvoyGift = PlaceGift & { aces?: Count };
 
@@ -683,6 +683,7 @@ export type PlaceGuards = CampaignGuards & {
   convoy?: ConvoyGuard;
   duel?: boolean;
   joins?: boolean;
+  lends?: boolean;
   /** They are those of the option before. */
   same?: boolean;
 };
@@ -838,7 +839,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market' | 'rival';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market' | 'rival' | 'vault';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -1078,6 +1079,8 @@ export interface CampaignConfig {
     signatures: Count;
     /** @uniqueItems true */
     upgrades: string[];
+    /** @uniqueItems true */
+    rare: string[];
   };
   improvements: CampaignImprovement[];
   signatures: CampaignSignature[];

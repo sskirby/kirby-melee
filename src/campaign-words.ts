@@ -9,6 +9,7 @@ import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { choose, cardOf, handsFull, hasFoes, hasSpot, lend, mayFight, mayLend, oddityOf, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
 import { isOfUse, marketOf, onTheTable, type Lot } from './market.ts';
 import { captainOf, duelOf, placesToTell, type RivalNews, shipTrade } from './rival.ts';
+import { trialOf } from './vault.ts';
 import { listed } from './util.ts';
 import { guardsOwner, surelyGuarded, type Campaign, type DominionNews, type Outcome, type Place, type Scanned } from './campaign.ts';
 import type { CampaignGift, CampaignOption, CampaignQuest, ConvoyGift, ShipConfig } from './types.ts';
@@ -24,8 +25,9 @@ const slowText = (moves: number, turns: number): string => `goes ${moves ? `only
 export const scansText = ({ has, needs }: Scanned): string => `${has} of ${needs}`;
 
 /** What something brings, in words: "20 metal and 1 blueprint". '' for nothing. */
-export const goodsText = ({ metal = 0, crew = 0, blueprints = 0, improvements = 0, refits = 0, plans = 0, aces = 0 }: CampaignGift & ConvoyGift): string =>
+export const goodsText = ({ metal = 0, crew = 0, blueprints = 0, improvements = 0, rareImprovements = 0, refits = 0, plans = 0, aces = 0 }: CampaignGift & ConvoyGift): string =>
   listed([metal && `${metal} metal`, crew && `${crew} crew`, blueprints && `${blueprints} blueprint${blueprints === 1 ? '' : 's'}`, improvements && `${improvements === 1 ? 'an improvement' : `${improvements} improvements`} of a blueprint`,
+    rareImprovements && `${rareImprovements === 1 ? 'a rare improvement' : `${rareImprovements} rare improvements`} of a blueprint`,
     plans && `the plans of ${plans === 1 ? 'a rare part' : `${plans} rare parts`} for the ark`, refits && `${refits === 1 ? 'a rare part' : `${refits} rare parts`} for the ark, fitted for free`, aces && `${aces === 1 ? 'an ace pilot' : `${aces} ace pilots`}`].filter((s): s is string => !!s));
 
 /** One line about a thing the ark can do: what it brings, and who is in the way as far as the player may know. */
@@ -38,7 +40,7 @@ export function optionText(c: Campaign, place: Place, option: CampaignOption, i:
   const more = [told && `${told === 1 ? 'one place' : `${told} places`} marked on your map`, option.uncovers && `a look at everything within ${hexesText(option.uncovers)}`].filter((s): s is string => !!s);
   const gives = transports > 1 ? listed([each && `${each} for each of the ${transports} transports that you stop`, goodsText(all) && `${goodsText(all)} if you stop them all`, ...more].filter(Boolean)) : listed([each, goodsText(all), ...more].filter(Boolean));
   const slow = option.slows && option.slows.moves < c.ark.moves && `but the ark ${slowText(option.slows.moves, option.slows.turns)}`;
-  const danger = !guards ? '' : surelyGuarded(c.kindOf(place).options, i) ? (n ? transports ? `escorted by ${shipsText(n)}` : `${shipsText(n)} to ${guards.holdOut ? `hold off for ${guards.holdOut.seconds} seconds${guards.holdOut.toTheEnd ? '' : ', or beat'}` : 'beat'}${place.weak ? ', short of crew' : ''}` : 'its guards are gone') : 'perhaps an ambush';
+  const danger = !guards ? '' : c.isTrial(place, i) ? 'if you win' : surelyGuarded(c.kindOf(place).options, i) ? (n ? transports ? `escorted by ${shipsText(n)}` : `${shipsText(n)} to ${guards.holdOut ? `hold off for ${guards.holdOut.seconds} seconds${guards.holdOut.toTheEnd ? '' : ', or beat'}` : 'beat'}${place.weak ? ', short of crew' : ''}` : 'its guards are gone') : 'perhaps an ambush';
   return [gives, slow, danger].filter(Boolean).join(', ');
 }
 
@@ -52,6 +54,12 @@ const guardedByCaptain = (c: Campaign, place: Place, i: number): boolean => duel
 function captainFacts(c: Campaign, place: Place): [string, string][] {
   const captain = captainOf(c, place), ship = c.ships.find((s) => s.id === captain?.id), perk = captain && c.perkOf(captain);
   return ship ? [['Flies', `the ${ship.name}${perk ? `: ${lowerFirst(perk.description)}` : ''}`]] : [];
+}
+
+/** What a trial is about, as a fact for the panel. */
+function trialFacts(c: Campaign, place: Place): [string, string][] {
+  const [id] = place.guards[trialOf(c, place)] ?? [], ship = c.ships.find((s) => s.id === id);
+  return ship ? [['A duel', `You are lent the ${ship.name}, and so are they. None of your ships is at stake.`]] : [];
 }
 
 /** The transports of a convoy, as a fact for the panel. */
@@ -71,9 +79,9 @@ function platformFacts(c: Campaign, place: Place): [string, string][] {
 function battleFacts(c: Campaign, place: Place): [string, string][] {
   const { options } = c.kindOf(place), left = options.flatMap(({ guards }, i) => (guards && place.guards[i].length && surelyGuarded(options, i) ? [guards] : [])), crew = left.find((g) => g.multiply?.crew)?.multiply!.crew;
   return [
-    ...(options.some((_, i) => c.isDuel(place, i) && !guardedByCaptain(c, place, i) && surelyGuarded(options, i)) ? [['A duel', 'Only the first ship of your fleet flies.'] as [string, string]] : []),
+    ...(options.some((_, i) => c.isDuel(place, i) && !guardedByCaptain(c, place, i) && !c.isTrial(place, i) && surelyGuarded(options, i)) ? [['A duel', 'Only the first ship of your fleet flies.'] as [string, string]] : []),
     ...(crew && !(captainOf(c, place) && c.isKnown(place)) ? [['Its crew', crew < 1 ? 'fewer than usual' : `${crew} times as many as usual`] as [string, string]] : []),
-    ...convoyFacts(c, place), ...platformFacts(c, place),
+    ...trialFacts(c, place), ...convoyFacts(c, place), ...platformFacts(c, place),
   ];
 }
 
@@ -103,8 +111,8 @@ export function factOf(c: Campaign, place: Place): { text: string; tone: 'ours' 
   const [raider] = c.raidersOf(place);
   if (raider) return { text: `Raid in ${c.turnsOf(raider)}`, tone: 'danger' };
   if (place.held) return eachTurn ? { text: `+${goodsText(eachTurn)}`, tone: 'ours' } : null;
-  const n = guardsOf(c, place).length;
-  if (n && !captainOf(c, place)) return { text: shipsText(n), tone: 'danger' };
+  const n = guardsOf(c, place).length - (captainOf(c, place) ? 1 : 0) - options.filter((_, i) => c.isTrial(place, i)).length; // (who are no danger)
+  if (n) return { text: shipsText(n), tone: 'danger' };
   if (!c.isKnown(place)) return null;
   const gives = options.map((o) => (o.guards ? '' : goodsText(o.gives ?? {}))).find(Boolean);
   return gives ? { text: gives.split(/,| and /)[0], tone: 'goods' } : null;
@@ -305,7 +313,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
       came.came && outcomeText(came.came, shipById, questsAll),
     ].filter(Boolean).join(' ');
   }
-  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, chasers = [], saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed, probes, swapped, rival, told } = came;
+  const { metal, crew, blueprints, lost, scanned = [], offer, joined = [], weakened, quests = [], swung, blocked, through, probe, met, chasers = [], saved, aces = [], gone = [], fitted = [], plans = [], convoy, noShipFor, uncovered, slowed, probes, swapped, rival, told, trial } = came;
   const names = (ids: string[]) => listed(ids.map((id) => shipById(id)?.name ?? id)), goods = goodsText({ metal, crew });
   return [
     through && (through === 'gate' ? 'The ark came out of the other gate.' : 'The ark came out of another black hole.'),
@@ -322,6 +330,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     }),
     ...afterArk(chasers),
     rival && rivalText(rival, names),
+    trial && (trial === 'passed' ? 'You passed the trial.' : 'The vault has seen enough, and shuts for good.'),
     told && `${told.name} marked ${told.marked === 1 ? 'a place' : `${told.marked} places`} on your map${told.gone ? ', and flew on' : ''}.`,
     joined.length > 0 && `The ${names(joined)} is yours.`,
     weakened && `Those who guard ${weakened} are short of crew now.`,
@@ -349,6 +358,9 @@ function rivalText({ name, how, gave }: RivalNews, names: (ids: string[]) => str
   if (how === 'joined') return `${name} flies for you now, and the ${names([gave!])} is theirs.`;
   return { won: `${name} lost, and flies for you now.`, lost: `${name} won, and flew on with what is left of your ship.`, neither: `Neither ship came home. That was the last of ${name}.` }[how];
 }
+
+/** How a trial went, for the headline of its result. */
+export const trialResult = (passed: boolean): { title: string; sub: string } => ({ title: passed ? 'Trial passed' : 'Trial failed', sub: 'None of your ships was at stake.' });
 
 /** How a battle went, for the headline of its result. `questLost`: it was the battle of a quest, which has failed. */
 export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held = false, convoy = false, questLost = false): { title: string; sub: string } {

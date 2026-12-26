@@ -234,6 +234,13 @@
       "type": "string"
      },
      "uniqueItems": true
+    },
+    "rare": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "uniqueItems": true
     }
    },
    "required": [
@@ -241,7 +248,8 @@
     "room",
     "choices",
     "signatures",
-    "upgrades"
+    "upgrades",
+    "rare"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -1449,6 +1457,9 @@
     "improvements": {
      "$ref": "#/definitions/Count"
     },
+    "rareImprovements": {
+     "$ref": "#/definitions/Count"
+    },
     "refits": {
      "$ref": "#/definitions/Count"
     },
@@ -1917,7 +1928,8 @@
     "refugees",
     "nest",
     "market",
-    "rival"
+    "rival",
+    "vault"
    ],
    "description": "How a place looks on the map."
   },
@@ -1997,6 +2009,9 @@
      "type": "boolean"
     },
     "joins": {
+     "type": "boolean"
+    },
+    "lends": {
      "type": "boolean"
     },
     "same": {
@@ -2131,6 +2146,9 @@
     "improvements": {
      "$ref": "#/definitions/Count"
     },
+    "rareImprovements": {
+     "$ref": "#/definitions/Count"
+    },
     "refits": {
      "$ref": "#/definitions/Count"
     },
@@ -2157,6 +2175,9 @@
      "$ref": "#/definitions/Count"
     },
     "improvements": {
+     "$ref": "#/definitions/Count"
+    },
+    "rareImprovements": {
      "$ref": "#/definitions/Count"
     },
     "refits": {

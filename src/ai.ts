@@ -105,6 +105,8 @@ const HOLD_START_ENERGY = 4;
 const WEB_FACING_AWAY = fromDegrees(70);
 /** Web one that is further off than we like to fight only with the energy for this many shots of the main weapon to spare. */
 const WEB_SHOTS_TO_SPARE = 3;
+/** ...and hold it until only that of so many is left, or the web would flicker. */
+const WEB_SHOTS_TO_KEEP = 2;
 /** Don't fold in behind an enemy until this long after the start, to give a person time to look up before the first hit. */
 const FOLD_HOLD_BACK = 3;
 /** Jump to an enemy only from beyond this distance (or well beyond where the jump would land us, if that is further): nearer, we may as well fly. */
@@ -1052,7 +1054,9 @@ export class AIPilot {
     // (One that opens a well should hit: it does its damage then, and opens there anyway.)
     if (!ab.well && arena.distance(shot, target) <= near + target.r) return true;
     // (Past it: as near as it will come, if both keep drifting as they do now.)
-    return !!(ab.zone || ab.well) && timeOfClosestApproach(arena.dx(shot, target), arena.dy(shot, target), target.vx - shot.vx, target.vy - shot.vy) <= 0;
+    const past = timeOfClosestApproach(arena.dx(shot, target), arena.dy(shot, target), target.vx - shot.vx, target.vy - shot.vy) <= 0;
+    // (Nor is a well past an enemy that draws away ahead of it: it would open on our own nose.)
+    return ab.well ? past && !within(normAngle(arena.bearing(shot, target) - courseOf(shot)), QUARTER_TURN) : !!ab.zone && past;
   }
 
   /** Fire (or keep holding) a projectile weapon? */
@@ -1146,7 +1150,7 @@ export class AIPilot {
 
     const bomb = this.thrownNow(ab);
     const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
-    const drifting = (b: Moving, r: number, falls: boolean, left = Infinity, ship = false) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left, ship });
+    const drifting = (b: Moving & { speed?: number }, r: number, falls: boolean, left = Infinity, ship = false) => ({ speed: b.speed, x: b.x, y: b.y, vx: b.vx, vy: b.vy, reach: r + ab.radius, falls, left, ship });
     const inTheWay = [
       drifting(w.centralBody, w.centralBody.r, false),
       ...shots.map((p) => drifting(p, p.r + SHOT_TOUCH_ROOM, p.gravity, p.lifetime ? p.lifetime - p.age : Infinity)),
@@ -1251,7 +1255,7 @@ export class AIPilot {
     // Both grip the enemy itself, never the decoy we may be aiming at.
     const gap = this.world.arena.distance(s, enemy);
     // A web that reaches further than we like to fight leaves the energy for our guns until they are near.
-    if (!ab.pullForce && gap > sit.preferredRange && s.energy < (s.cfg.primary?.energyCost ?? 0) * WEB_SHOTS_TO_SPARE) return false;
+    if (!ab.pullForce && gap > sit.preferredRange && s.energy < (s.cfg.primary?.energyCost ?? 0) * (s.channel === ab ? WEB_SHOTS_TO_KEEP : WEB_SHOTS_TO_SPARE)) return false;
     if (!ab.pullForce) return gap < ab.range && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY);
     if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
