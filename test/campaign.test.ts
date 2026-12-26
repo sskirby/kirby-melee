@@ -1121,7 +1121,8 @@ test('computers can play the shipped campaign to its end', () => {
     const had = c.state.fleet.length, jobs = c.state.quests?.map((q) => q.id) ?? [];
     playTurn(c, (battle) => flyBattle(game, battle));
     // (The ship of a quest needs no dock.)
-    const got = jobs.filter((id) => shipped.quests.list.find((q) => q.id === id)?.gives?.ship && !c.state.quests?.some((q) => q.id === id)).length;
+    const givesShip = (id: string) => shipped.quests.list.some(({ id: its, gives, steps }) => its === id && [gives, ...steps.flatMap((step) => step.choose?.map((end) => end.gives) ?? [])].some((g) => g?.ship));
+    const got = jobs.filter((id) => givesShip(id) && !c.state.quests?.some((q) => q.id === id)).length;
     assert.ok(c.state.metal >= 0 && c.state.crew >= 0 && c.state.fleet.length <= Math.max(c.ark.docks, had) + got);
     assert.ok(parseCampaign(JSON.stringify(c.state), shipped, ships, upgrades), `turn ${c.state.turn} can be kept`);
     const on = c.state.places.map((p) => `${p.row} ${p.col}`);

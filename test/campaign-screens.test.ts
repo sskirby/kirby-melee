@@ -922,7 +922,7 @@ test('a quest\'s hex says who is there now, and that a battle takes ships', asyn
   // Once the ark is there it is about the quest first.
   Object.assign(c.state, { ark: quest.at, seen: [quest.at.row * c.rules.map.width + quest.at.col] });
   p.game.render();
-  assert.match(p.text('hex-info'), /^Old friends.*Attack the patrol ?20 metal, \d ships? to beat/);
+  assert.match(p.text('hex-info'), /^Old friends.*Attack the patrol ?30 metal, \d ships? to beat/);
   c.state.ark = { row: 0, col: 0 };
   c.state.places = c.state.places.filter((x) => x !== patrol);
   c.state.ark = quest.at;
