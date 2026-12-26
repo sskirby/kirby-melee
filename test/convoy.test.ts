@@ -391,6 +391,8 @@ test('a convoy that got away is gone, with nothing won but scans', () => {
   assert.match(outcomeText(came, ship, campaign.quests.list), /^Every transport got away\./);
   assert.deepEqual(c.state.ark, ark);
   assert.equal(battleResult(c, 'lost', true, true).title, 'The convoy got away');
+  c.state.fleet = [{ id: 'mire_leech', crew: 1 }];
+  assert.deepEqual(battleResult(c, 'drawn', false, true), { title: 'Nobody is left', sub: 'The ark falls back.' });
 });
 
 test('with every ship of the ark\'s lost, those stopped are still won, and the convoy is off', () => {
