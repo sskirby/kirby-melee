@@ -13,6 +13,7 @@ import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
 import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
+import { hullId } from './flagship.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Ability, AreaAbility, BeamAbility, BlinkAbility, ChannelAbility, Color, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
@@ -510,10 +511,10 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
  */
 function dive(world: World, s: Ship, ab: BlinkAbility, path: Ray, distance: number): void {
   const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => isLoose(p) && p.owner.side !== s.side)];
-  for (const t of pool) {
-    if (!t.alive) continue;
-    const entry = path.entry(t, t.r + s.r * 0.7, distance);
-    if (entry === null) continue;
+  const met = pool.flatMap((t) => { const entry = t.alive ? path.entry(t, t.r + s.r * 0.7, distance) : null; return entry === null ? [] : [{ t, entry }]; });
+  for (const { t, entry } of met) {
+    // (Of a flagship, what it comes to first.)
+    if (met.some((o) => o.t !== t && hullId(o.t) === hullId(t) && (o.entry < entry || (o.entry === entry && o.t.id < t.id)))) continue;
     const { x: hx, y: hy } = path.pointAt(entry);
     afterTurns(world, () => {
       if (t.kind === 'projectile') shootDown(world, t, hx, hy);
