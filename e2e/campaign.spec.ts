@@ -481,9 +481,15 @@ test('the second click of a double one is not for what the first has brought und
     const { x, y, width, height } = (await page.locator(id).boundingBox())!;
     for (let i = 0; i < times; i++) { if (i) await page.waitForTimeout(every); await page.mouse.click(x + width / 2, y + height / 2); }
   };
-  // Nor do a slow double click or three quick ones, or a double tap beside a finger that rests on the screen, which browsers send no click for.
+  // Nor do a slow double click, by the system's idea of one too, or three quick ones, or a double tap beside a finger that rests on the screen, which browsers send no click for.
   await start();
   await press('#map-move', 2, 420);
+  expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+  await start();
+  await page.locator('#map-move').click();
+  await page.waitForTimeout(550);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
   expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
   await start();
   await press('#map-move', 3, 280);
@@ -508,6 +514,10 @@ test('the second click of a double one is not for what the first has brought und
   const [one, two, three] = await fleet();
   await page.locator('#fleet').getByRole('button', { name: 'Lead' }).last().dblclick();
   expect(await fleet()).toEqual([three, one, two]);
+  await start(); // (two of one kind)
+  await page.evaluate(() => { const g = window.kirbyMelee, { state } = g.campaign!; state.fleet = [{ id: 'iron_swarm', crew: 8 }, { id: 'iron_swarm', crew: 7 }]; g.render(); });
+  await page.locator('#fleet').getByRole('button', { name: 'Lead' }).dblclick();
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.map((f) => f.crew))).toEqual([7, 8]);
   await start();
   await page.evaluate(() => { const g = window.kirbyMelee, { state } = g.campaign!; state.quests = [{ id: 'trojan-freighter', step: 0, at: state.ark, until: 20 }]; g.pointAt(state.ark); });
   await page.locator('[id^=map-lend]').first().dblclick();

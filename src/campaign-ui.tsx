@@ -129,8 +129,8 @@ export function CampaignScreen({ g }: GameProps) {
   useLayoutEffect(() => { if (last.current.trading !== trading) last.current = { trading, at: performance.now() }; }, [trading]);
   if (!c) return null;
   // What a click at a spot would do. If the first click of a double one has changed that, the second is not for the button that has come up there, such as "End turn" where "Move here" was.
-  const { turn, fleet } = c.state, order = fleet.map((f) => f.id).join();
-  const at = (x: number, y: number) => { const b = document.elementFromPoint(x, y)?.closest('button'); return b ? [turn, order, b.id, b.ariaLabel, b.textContent].join() : ''; };
+  const now = JSON.stringify([c.state.turn, c.state.fleet]);
+  const at = (x: number, y: number) => { const b = document.elementFromPoint(x, y)?.closest('button'); return b ? [now, b.id, b.ariaLabel, b.textContent].join() : ''; };
   const mayClick = (e: MouseEvent): boolean => {
     if (performance.now() - last.current.at < TOO_SOON) return false;
     if (!e.detail) return true;
@@ -209,7 +209,7 @@ function GalaxyMap({ g, c }: MapProps) {
                 const h = hexAt(c.rules.map, size.current!, e.clientX - there.left, e.clientY - there.top, placesWithFact(c));
                 if (h) g.pointAt(h);
               }}
-              onDoubleClick={() => { clicked.current = null; if (!g.probing && c.canMove(g.cursor)) g.onMap((x) => x.move(g.cursor)); }} />
+              onDoubleClick={() => { if (!g.probing && c.canMove(g.cursor)) g.onMap((x) => x.move(g.cursor)); }} />
     </div>);
 }
 
