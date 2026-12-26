@@ -74,7 +74,7 @@ test('a campaign goes on where it was after the page is closed, and one that can
 test('a battle that the player flies counts down from 3 with everything standing still, then says Go!', async () => {
   const { p, c } = await campaign({ countdown: true });
   const fight = (crewFlies = false) => {
-    c.state.alarm = c.rules.alarm.max; // the flagship is there
+    c.state.ark = { ...c.state.flagship };
     p.game.onMap((x) => x.attackFlagship(), crewFlies);
     return p.game.world!;
   };
@@ -123,7 +123,7 @@ test('the countdown lasts as long as the config says, and is no part of the play
     const p = await openGame({ tweaks: { 'config/campaign.json': { countdown } }, countdown: true });
     p.game.setMode('campaign');
     p.game.newCampaign(7);
-    p.game.campaign!.state.alarm = p.game.campaign!.rules.alarm.max;
+    p.game.campaign!.state.ark = { ...p.game.campaign!.state.flagship };
     p.game.onMap((x) => x.attackFlagship(), false);
     return p;
   };
@@ -282,11 +282,6 @@ test('End turn takes holding for no battle, and can be held soon after coming to
   assert.ok(p.game.choosing && c.state.battle);
   assert.equal(p.all('id="map-end"').length, 0);
   assert.equal(p.game.holdButton('endTurn'), false);
-  c.state.battle = null;
-  c.state.alarm = c.rules.alarm.max;
-  p.game.render();
-  assert.equal(p.all('id="map-end"').length, 0);
-  assert.equal(p.game.holdButton('endTurn'), false, 'nor with the flagship here');
 });
 
 test('a way through a black hole is no work that is left to do', async () => {
@@ -963,7 +958,7 @@ test('a duel that is won is won, even if both ships are gone; and docks don\'t k
   assert.equal(c.state.quests[0].step, 2);
 });
 
-test('names stand in all of a quest\'s texts and buttons, and a called-off quest is told', async () => {
+test('names stand in all of a quest\'s texts and buttons', async () => {
   const { p, c } = await campaign(), call = arkAt(p, c, 'call'), planet = c.state.places.find((x) => c.kindOf(x).look === 'planet')!, card = c.rules.quests.list.find((q) => q.id === 'last-duel')!;
   c.state.terrain = []; // (what else is there would be told too)
   card.steps[1].fight!.name = 'Win the {ship} at {place}';
@@ -978,9 +973,6 @@ test('names stand in all of a quest\'s texts and buttons, and a called-off quest
   assert.equal(p.text('map-quest-last-duel-0'), `Give the Kharr Raptor to ${planet.name} (Space)`);
   p.game.onMap((x) => x.endTurn());
   assert.match(p.text('map-news'), new RegExp(`The last duel: The Kharr Raptor has left ${planet.name}\\.`));
-  Object.assign(c.state, { quests: [{ ...q, until: 99 }], alarm: c.rules.alarm.max - 0.1, battle: null });
-  p.game.onMap((x) => x.endTurn());
-  assert.match(p.text('map-news'), /The last duel: too late, the flagship is coming\./);
 });
 
 test('a call says why it can\'t be answered', async () => {
@@ -1046,7 +1038,25 @@ test('the flagship beaten wins the campaign, and the next one is new', async () 
   assert.equal(p.game.campaign!.state.turn, 1);
 });
 
-test('the alarm full and no ship left: the ark is lost without a battle', async () => {
+test('the map tells that the flagship hunts the ark, where it is headed, and that it has caught it', async () => {
+  const { p, c } = await campaign(), { row, col } = c.state.ark, told = () => p.text('hex-info');
+  Object.assign(c.state, { places: [], terrain: [], alarm: c.rules.alarm.max, flagship: { row, col: col + 4 }, spotted: { row, col } });
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('map-news'), /The alarm is full: the flagship has left home to hunt you down!/);
+  p.game.pointAt(c.state.flagship);
+  assert.match(told(), /^The flagship ?The alarm is full, and it hunts the ark\..*Headed for ?the ark, 4 turns away/);
+  assert.match(p.text('map-end'), /^End turn/);
+  p.game.pointAt(c.state.ark);
+  for (let i = 0; i < 4; i++) { assert.equal(c.state.battle, null); p.game.onMap((x) => x.endTurn()); }
+  assert.match(p.text('map-news'), /The flagship has caught the ark!/);
+  assert.match(told(), /^Caught! ?The flagship has caught the ark\./);
+  assert.equal([...p.html('id="hex-info"').matchAll(/Scans: \d of 2/g)].length, c.state.escorts.filter((id) => c.scansOf(id)).length, 'it can not be scanned here either');
+  assert.match(p.buttons('map-panel')[0], /^Fly the battle/);
+  p.press('Space');
+  assert.deepEqual([p.game.state, c.state.battle], ['playing', 'flagship']);
+});
+
+test('the flagship catches an ark with no ship left: it is lost without a battle', async () => {
   const { p, c } = await campaign(), cues: string[] = [];
   p.game.playResult = (cue) => cues.push(cue);
   arkAt(p, c, 'planet'); // a battle before it, which isn't what the result is about
@@ -1054,12 +1064,12 @@ test('the alarm full and no ship left: the ark is lost without a battle', async 
   lose(p, ...p.game.world!.ships.keys());
   p.tick(60);
   p.press('Enter');
-  const { state } = p.game.campaign!;
-  Object.assign(state, { alarm: c.rules.alarm.max, fleet: [] });
+  const { state } = p.game.campaign!, { row, col } = state.ark;
+  Object.assign(state, { alarm: c.rules.alarm.max, fleet: [], places: [], terrain: [], flagship: { row, col: col + 1 }, hunt: { goal: { row, col } } });
   p.game.render();
   let cleared = false;
   p.game.renderer.reset = () => { cleared = true; };
-  p.press('Space');
+  p.press('Enter');
   assert.ok(cleared, 'the ships of the last battle are gone from behind the result');
   assert.match(p.text('over'), /^The ark is lost/);
   assert.doesNotMatch(p.text('over'), /Your fleet|Watch replay/);

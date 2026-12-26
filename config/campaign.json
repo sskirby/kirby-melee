@@ -247,6 +247,7 @@
   "flagship": {
     "name": "Dominion flagship",
     "ship": "dominion_wedge",
+    "moves": 1,
     "fit": {
       "size": 180, "radius": 76, "mass": 900, "crewPerPart": 8,
       "hp": { "nose": 8, "battery": 8, "hangar": 8, "engines": 8 },

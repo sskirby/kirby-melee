@@ -13,7 +13,7 @@ import { isOfUse, marketOf, onTheTable, type Lot } from './market.ts';
 import { captainOf, duelOf, placesToTell, type RivalNews, shipTrade } from './rival.ts';
 import { trialOf } from './vault.ts';
 import { listed } from './util.ts';
-import { guardsOwner, surelyGuarded, type Campaign, type DominionNews, type FleetShip, type Outcome, type Place, type Scanned } from './campaign.ts';
+import { guardsOwner, surelyGuarded, type Campaign, type DominionNews, type FleetShip, type Mover, type Outcome, type Place, type Scanned } from './campaign.ts';
 import type { CampaignGift, CampaignOption, CampaignQuest, ConvoyGift, ShipConfig } from './types.ts';
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -103,12 +103,12 @@ export function guardsOf(c: Campaign, place: Place): string[] {
 export const HEADED = 'Headed for';
 
 /** Where ships that go about are headed, in words: "Iron Shoal, 2 turns away". '' if they stay where they are. A place is named once it is seen. */
-export function headingText(c: Campaign, patrol: Place): string {
-  const { goal } = patrol, turns = c.turnsOf(patrol);
-  if (!goal || !c.patrols.includes(patrol)) return '';
-  const { ark, trail } = c.state, there = c.placeAt(goal), stays = there && !c.kindOf(there).moves, hunts = !c.kindOf(patrol).peaceful;
-  const to = patrol.raid ? there!.name : sameHex(goal, ark) ? (hunts ? 'the ark' : 'where the ark is') : hunts && trail && sameHex(goal, trail) ? 'where it last saw the ark' : c.isSeen(goal) ? stays ? there.name : 'empty space' : 'unexplored space';
-  return turns ? `${to}, ${turnsText(turns)} away` : patrol.raid ? to : '';
+export function headingText(c: Campaign, patrol: Mover): string {
+  const { goal } = patrol, turns = c.turnsOf(patrol), own = 'kind' in patrol ? patrol : null; // (null: the flagship)
+  if (!goal || (own && !c.patrols.includes(own))) return '';
+  const { ark, trail } = c.state, there = c.placeAt(goal), stays = there && !c.kindOf(there).moves, hunts = !own || !c.kindOf(own).peaceful;
+  const to = own?.raid ? there!.name : sameHex(goal, ark) ? (hunts ? 'the ark' : 'where the ark is') : hunts && trail && sameHex(goal, trail) ? 'where it last saw the ark' : c.isSeen(goal) ? stays ? there.name : 'empty space' : 'unexplored space';
+  return turns ? `${to}, ${turnsText(turns)} away` : own?.raid ? to : '';
 }
 
 /** The fact written over a place on the map. */
@@ -138,7 +138,7 @@ export interface HexInfo {
   quest?: boolean;
 }
 
-function headedFacts(c: Campaign, place: Place): [string, string][] {
+function headedFacts(c: Campaign, place: Mover): [string, string][] {
   const heading = headingText(c, place);
   return heading ? [[HEADED, heading]] : [];
 }
@@ -198,11 +198,12 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
 function knownOf(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
   const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), lies = terrainFacts(c, at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
   if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: lies, ships: named(c.battle!.teamFleets[1].map((s) => s.id)) };
-  if (sameHex(at, state.flagship)) {
-    const { flagship } = c, { escorts, rebels } = c, weak = state.places.filter((p) => c.weakens(p)), held = weak.filter((p) => p.held).length;
+  const caught = state.battle === 'flagship' && !sameHex(state.ark, state.flagship) && sameHex(at, state.ark);
+  if (caught || sameHex(at, state.flagship)) {
+    const { flagship, hunter } = c, { escorts, rebels } = c, weak = state.places.filter((p) => c.weakens(p)), held = weak.filter((p) => p.held).length;
     return {
-      title: 'The flagship', text: `${c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'}${escorts.length ? ' Its shield holds until its escorts are beaten.' : ''}`,
-      facts: [['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : []), ...(rebels.length ? [['On your side', `${rebels.length} rebel ship${rebels.length === 1 ? '' : 's'}`] as [string, string]] : []), ...lies],
+      title: caught ? 'Caught!' : 'The flagship', text: `${caught ? 'The flagship has caught the ark. Beat it, and the galaxy is free.' : c.hunted ? 'The alarm is full, and it hunts the ark. Beat it, and the galaxy is free.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'}${escorts.length ? ' Its shield holds until its escorts are beaten.' : ''}`,
+      facts: [...(hunter && !caught ? headedFacts(c, hunter) : []), ['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : []), ...(rebels.length ? [['On your side', `${rebels.length} rebel ship${rebels.length === 1 ? '' : 's'}`] as [string, string]] : []), ...lies],
       ships: [flagship, ...named(escorts)] as ShipConfig[],
     };
   }
@@ -246,10 +247,9 @@ export interface MapAction { id: string; label: string; /** Leads to a battle, a
 
 /** What can be done about this hex now. The first is what Space does. `probing`: the player is picking a way for a probe. */
 export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
-  const { state } = c, here = sameHex(at, state.ark), attack: MapAction = { id: 'flagship', label: c.hunted ? 'Meet the flagship' : 'Attack the flagship', fights: true, run: (x) => x.attackFlagship() };
+  const { state } = c, here = sameHex(at, state.ark), attack: MapAction = { id: 'flagship', label: 'Attack the flagship', fights: true, run: (x) => x.attackFlagship() };
   if (state.over) return [];
   if (state.battle) return [{ id: 'battle', label: c.caughtBy ? 'Fight them off' : 'Fly the battle', fights: true, run: () => null }];
-  if (c.hunted) return [attack];
   if (probing) return here || !c.canProbe ? [] : [{ id: 'probe', label: 'Send it this way', run: (x) => x.sendProbe(x.probeTo(at)) }];
   const foes = c.knownFoesAt(at);
   if (c.canMove(at)) return [{ id: 'move', label: foes === 'flagship' ? attack.label : foes ? c.kindOf(foes).options.find((_, i) => foes.guards[i].length)!.name : 'Move here', fights: !!foes, run: (x) => x.move(at) }];
@@ -310,7 +310,7 @@ export function marketNews(c: Campaign): string {
 }
 
 export const END_TURN: MapAction = { id: 'end', label: 'End turn', run: (c) => c.endTurn() };
-export const mayEndTurn = (c: Campaign): boolean => !c.hunted && !c.state.battle && !c.state.over;
+export const mayEndTurn = (c: Campaign): boolean => !c.state.battle && !c.state.over;
 /** Could the ark still do something where it is this turn, other than go on or trade? Then ending the turn takes holding the button, so that nobody skips it by mistake. */
 export const hasWorkLeft = (c: Campaign): boolean => mayEndTurn(c) && actionsAt(c, c.state.ark).some((a) => a.id !== 'through' && a.opens !== 'market');
 
@@ -322,7 +322,7 @@ export const probeWayText = (c: Campaign, at: Hex): string => (sameHex(at, c.sta
 
 /** Why there is no button for a hex, where the player may wonder. */
 export function whyNot(c: Campaign, at: Hex): string {
-  const { state } = c, here = sameHex(at, state.ark), last = c.canAttackFlagship && !c.hunted && !state.fleet.length;
+  const { state } = c, here = sameHex(at, state.ark), last = c.canAttackFlagship && !state.fleet.length;
   const quests = here && c.canDoQuests ? questsHere(c) : [];
   if (here && (last || (c.options.some((_, i) => c.needsShips(i)) && !quests.some((q) => mayFight(c, q))) || quests.some((q) => lacksShip(c, q)))) return 'You have no ships to fight with. Build one first.';
   const poor = quests.find((q) => stepOf(c, q).give && !mayGive(c, q));
@@ -346,6 +346,7 @@ const afterArk = (chasers: readonly string[]): string[] => chasers.map((name) =>
 export function outcomeText(came: Outcome | DominionNews, shipById: (id: string) => ShipConfig | undefined, questsAll: readonly CampaignQuest[]): string {
   if ('taken' in came) {
     return [
+      came.hunt && 'The alarm is full: the flagship has left home to hunt you down!',
       came.taken.length > 0 && `The Dominion took ${listed(came.taken)} back.`,
       ...came.raids.map(({ place, turns }) => `Raiders are headed for ${place}: ${turnsText(turns)} away.`),
       ...afterArk(came.chasers ?? []),
@@ -365,7 +366,7 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     ...quests.flatMap(({ id, how, back, ship, place, rounds, heard }) => {
       const card = questsAll.find((q) => q.id === id);
       if (!card) return [];
-      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : heard ? `it is ${hexesText(heard.away)} away, and could come from ${heard.left === 1 ? 'only one hex' : hexesText(heard.left)}.` : '', left: 'you walked away.', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
+      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : heard ? `it is ${hexesText(heard.away)} away, and could come from ${heard.left === 1 ? 'only one hex' : hexesText(heard.left)}.` : '', left: 'you walked away.', done: 'done.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
       return [said && `${card.name}: ${said}`, back && `The ${names([back])} is back.`];
     }),
     ...afterArk(chasers),

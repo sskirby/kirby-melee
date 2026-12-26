@@ -1153,6 +1153,7 @@ export interface CampaignConfig {
   flagship: {
     name: string;
     ship: ShipId;
+    moves: Count;
     fit: FlagshipFit;
     multiply: UpgradeStats;
     escorts: CampaignGuards;
