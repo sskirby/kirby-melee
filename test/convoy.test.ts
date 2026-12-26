@@ -536,3 +536,16 @@ test('an escort\'s decoy draws seekers from it, but a transport close by still c
   assert.equal(w.quarryOf(s, at), t);
   assert.equal(w.quarryOf(s, at, true), marlin);
 });
+
+test('boarders and leeches fly past a transport, at the ship that escorts it', () => {
+  for (const id of ['ravager_hulk', 'shard_lattice']) {
+    const w = battle(1, { ours: [byId(id), B] }), [s] = w.ships, escort = w.ships.find((e) => e.side === 1)!;
+    until(w, () => w.transports.length === 1);
+    s.energy = 99;
+    assert.ok(w.useAbility(s, 'secondary'));
+    const [d] = w.drones, [t] = w.transports;
+    Object.assign(t, { x: -200, y: 900 }); Object.assign(escort, { x: 500, y: 900 }); Object.assign(d, { x: 0, y: 900, vx: 0, vy: 100 });
+    run(w, 0.3);
+    assert.ok(d.vx > 0, id);
+  }
+});
