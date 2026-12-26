@@ -867,6 +867,8 @@ test('migration 37: tweaked places of the campaign pay what they do now, but for
     : ['patrol', 'raiders'].includes(p.id) ? { ...p, options: p.options.map((o) => ({ ...o, gives: { metal: 20 } })) } : p);
   const migrated = (list: object[]) => migrateTweaks({ [file]: { places: list as Json[] } }, 36).files;
   assert.deepEqual(migrated(places.map(before)), { [file]: { places } });
+  // (The first campaign had half as many people, which were doubled without a migration.)
+  assert.deepEqual(migrated(places.map(before).map((p) => (p.eachTurn?.crew ? { ...p, eachTurn: { crew: p.eachTurn.crew / 2 } } : p))), { [file]: { places } });
   const own = places.map((p) => (p.id === 'colony' ? { ...p, eachTurn: { crew: 12 } } : p.id === 'reactor' ? { ...p, eachTurn: { crew: 8, metal: 1 } } : p.id === 'patrol' ? { ...p, options: p.options.map((o) => ({ ...o, gives: { metal: 25 } })) } : p));
   assert.deepEqual(migrated(own), { [file]: { places: own } });
 });

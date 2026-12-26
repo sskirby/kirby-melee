@@ -469,6 +469,12 @@ test('what a place gives is not told until the ark has been there, on the map or
   assert.deepEqual(kept.state.places.filter((x) => kept.isKnown(x)).map((x) => x.name), [wreck.name]);
 });
 
+test('a held place that gives two kinds of goods has only the first over it, so that the words of two side by side don\'t meet', async () => {
+  const { c } = await campaign(), colony = c.state.places.find((p) => p.kind === 'colony')!;
+  colony.held = true;
+  assert.deepEqual(factOf(c, colony), { text: '+2 metal', tone: 'ours' });
+});
+
 test('a battle won: the ships that are lost are gone, crew stays as it is, and the planet is held', async () => {
   const { p, c } = await campaign(), planet = arkAt(p, c, 'planet'), foes = planet.guards[0].length;
   p.press('Space');

@@ -787,13 +787,13 @@ function newSignature(one: Json): Json {
   return out;
 }
 
-/** For migration 37: what a place gives from then on, unless the player had changed that. */
+/** For migration 37: what a place gives from then on, unless the player had changed that. (The people were doubled once, without a migration.) */
 function newPay(place: Json): Json {
   if (!isObj(place)) return place;
-  const only = (goods: Json | undefined, what: string, amount: number) => isObj(goods) && Object.keys(goods).length === 1 && goods[what] === amount;
+  const only = (goods: Json | undefined, what: string, ...amounts: Json[]) => isObj(goods) && Object.keys(goods).length === 1 && amounts.includes(goods[what]);
   const { id, eachTurn, options } = place;
-  if (WORLDS.includes(id) && only(eachTurn, 'crew', 8)) return { ...place, eachTurn: { metal: 2, crew: 3 } };
-  if (id === 'colony' && only(eachTurn, 'crew', 10)) return { ...place, eachTurn: { metal: 2, crew: 4 } };
+  if (WORLDS.includes(id) && only(eachTurn, 'crew', 4, 8)) return { ...place, eachTurn: { metal: 2, crew: 3 } };
+  if (id === 'colony' && only(eachTurn, 'crew', 5, 10)) return { ...place, eachTurn: { metal: 2, crew: 4 } };
   if ((id !== 'patrol' && id !== 'raiders') || !Array.isArray(options)) return place;
   return { ...place, options: options.map((o) => (isObj(o) && only(o.gives, 'metal', 20) ? { ...o, gives: { metal: 30 } } : o)) };
 }
