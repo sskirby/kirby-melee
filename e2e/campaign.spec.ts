@@ -31,6 +31,7 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#map-aim-off').click();
   await page.locator('#map-move').click();
   expect(await ark()).toEqual(to);
+  await page.waitForTimeout(450); // (sooner, it would be the second click of a double one)
   await page.locator('#map-end').click();
   // The button that was clicked doesn't take the Space that is meant for the map, and nothing scrolls by it: not the map either,
   // which Tab goes to where it is larger than its room.
@@ -444,6 +445,59 @@ test('by keyboard on the map, a button that goes leaves the focus somewhere usef
   await page.locator('#fleet li').nth(2).getByRole('button', { name: 'Crew +2' }).click();
   await expect(page.locator('#fleet').getByText(/Full|Crew/)).toHaveCount(0);
   expect(await turn()).toBe(now);
+});
+
+test('the second click of a double one is not for what the first has brought under it, and the panel shows another hex from its top', async ({ page }) => {
+  await noPixels(page);
+  await page.setViewportSize({ width: 700, height: 500 }); // where the map is larger than its room
+  await openGame(page);
+  /** The ark in the middle of an open galaxy without a place in it, or with a mine beside the ark. */
+  const start = (mine = false) => page.evaluate((mine) => {
+    const g = window.kirbyMelee;
+    g.setMode('campaign');
+    g.newCampaign(7);
+    const { state, rules } = g.campaign!, { names } = rules.places.find((p) => p.id === 'mine')!, ark = { row: 4, col: 6 };
+    Object.assign(state, { terrain: [], ark, from: ark, noticed: [], seen: Array.from({ length: rules.map.width * rules.map.height }, (_, i) => i) });
+    state.places = mine ? [{ row: 4, col: 7, kind: 'mine', name: names[0], held: false, guards: [['iron_swarm']] }] : [];
+    g.pointAt({ row: 4, col: 7 });
+  }, mine);
+  const now = () => page.evaluate(() => { const g = window.kirbyMelee, { ark, turn, battle } = g.campaign!.state; return { ark, turn, fights: g.state !== 'between' || !!battle }; });
+
+  // "Move here" only moves: it doesn't end the turn as well, or attack the mine.
+  for (const mine of [false, true]) {
+    await start(mine);
+    await page.locator('#map-move').dblclick();
+    expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+  }
+  // Once there has been time to read what the button under the mouse is now, it works.
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: '(Space)' }).click();
+  expect(await now()).not.toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+
+  // A hex by the edge of the room: the first click scrolls the map to show all of it, and the ark still goes to that one.
+  await start();
+  const room = page.locator('#map-room'), to = { row: 6, col: 6 }, scrolled = () => room.evaluate((r) => r.scrollTop);
+  await room.evaluate((r) => { r.scrollTop = 0; });
+  const { x, y } = await spot(page, to);
+  await page.mouse.dblclick(x, y);
+  expect(await scrolled()).toBeGreaterThan(20);
+  expect((await now()).ark).toEqual(to);
+
+  // For another hex the panel starts at its top, where that one's buttons are, however far it was scrolled down.
+  await start();
+  const panel = page.locator('#map-panel'), down = () => panel.evaluate((p) => p.scrollTop);
+  await panel.evaluate((p) => { p.scrollTop = 9999; });
+  expect(await down()).toBeGreaterThan(50);
+  await page.waitForTimeout(450);
+  const other = await spot(page, { row: 4, col: 5 });
+  await page.mouse.click(other.x, other.y);
+  await expect(page.locator('#map-move')).toBeInViewport({ ratio: 1 });
+  expect(await down()).toBe(0);
+  // What changes nothing about that leaves it where it is.
+  await panel.evaluate((p) => { p.scrollTop = 9999; });
+  const far = await down();
+  await page.locator('#who-flies button').last().click();
+  expect(await down()).toBe(far);
 });
 
 test('the map shows its ships and places, and fits beside its panel on a computer and a phone', async ({ page }) => {

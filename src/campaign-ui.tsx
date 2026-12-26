@@ -3,7 +3,7 @@
 // src/campaign-map.ts. MatchFlow (src/match-flow.ts) runs it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, MouseEvent, ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
@@ -24,6 +24,16 @@ import type { Result } from './ui.tsx';
 
 type GameProps = { g: Game };
 type MapProps = GameProps & { c: Campaign };
+
+/** Milliseconds in which nobody can have read what has come up. */
+const TOO_SOON = 400;
+/** How far apart the two clicks of a double one may be, in pixels: a finger doesn't come down twice in quite the same place. */
+const SAME_PLACE = 30;
+interface Click { x: number; y: number; at: number }
+const NO_CLICK: Click = { x: 0, y: 0, at: -Infinity };
+const clickOf = ({ clientX: x, clientY: y, timeStamp: at }: MouseEvent): Click => ({ x, y, at });
+/** Is this the second click of a double one, with the mouse or a finger? (`detail` is 0 for one by a key.) */
+const isSecond = (e: MouseEvent, { x, y, at }: Click): boolean => e.detail > 0 && e.timeStamp - at < TOO_SOON && Math.hypot(e.clientX - x, e.clientY - y) < SAME_PLACE;
 
 /** A ship's picture, or room for it until it is drawn. */
 const ShipPicture = ({ g, s, className }: GameProps & { s: ShipConfig; className: string }) => {
@@ -92,14 +102,17 @@ type List = NonNullable<Game['list']> | 'improvements' | 'probe';
 const OPENERS: Record<List, string> = { ships: 'map-build', ark: 'map-ark', ace: 'map-ace', market: 'map-trade', rival: 'map-trade-ships', improvements: 'map-improve', probe: 'map-aim' };
 
 /**
- * A button that opens or closes a list of the panel goes as it does so, and so does one that picks something from it. If it had
+ * The map's panel starts at its top for another hex or list, and not where the last one was scrolled to. Where the focus goes:
+ * a button that opens or closes a list of the panel goes as it does so, and so does one that picks something from it. If it had
  * the focus, that goes to the list's first button, which closes it, or back to the button that opened it. (A mouse gives no
  * button the focus: see mountUi.) Where that one has gone too, "Build ships" is as good: from nowhere, Enter would end the turn.
  * (A probe's panel only gives it back: Space is to send the probe, and a second Enter is not.)
  */
-function useFocusInLists(g: Game) {
+function usePanel(g: Game) {
   const panel = useRef<HTMLElement>(null), list: List | null = g.list ?? (g.improving !== null ? 'improvements' : g.probing ? 'probe' : null), was = useRef(list);
   const had = panel.current?.contains(document.activeElement) ? document.activeElement : null; // (before this is drawn)
+  const showing = g.campaign && `${list} ${g.cursor.row} ${g.cursor.col}`;
+  useLayoutEffect(() => { panel.current?.scrollTo(0, 0); }, [showing]); // (before the focus moves, which scrolls to where it goes)
   useLayoutEffect(() => {
     const closed = list ? null : was.current;
     was.current = list;
@@ -111,16 +124,24 @@ function useFocusInLists(g: Game) {
 }
 
 export function CampaignScreen({ g }: GameProps) {
-  const c = g.campaign, trading = g.list === 'rival', last = useRef({ trading, at: -Infinity }), panel = useFocusInLists(g);
+  const c = g.campaign, trading = g.list === 'rival', last = useRef({ trading, at: -Infinity }), clicked = useRef({ ...NO_CLICK, offered: '' }), panel = usePanel(g);
   // (The panel moves as the list to trade a ship from opens or closes: the second click of a double one is not for what comes up under it.)
   useLayoutEffect(() => { if (last.current.trading !== trading) last.current = { trading, at: performance.now() }; }, [trading]);
   if (!c) return null;
+  // What the panel's buttons are for. If a click changes that, the second one of a double click is not for the button that has come up under it, such as an attack where "Move here" was.
+  const { turn, ark, acted, battle, quests } = c.state, offered = JSON.stringify([turn, ark, g.cursor, acted, battle, quests?.map((q) => [q.id, q.step]), g.list, g.improving, g.probing]);
+  const mayClick = (e: MouseEvent): boolean => {
+    if (performance.now() - last.current.at < TOO_SOON) return false;
+    if (isSecond(e, clicked.current)) return clicked.current.offered === offered;
+    if (e.detail) clicked.current = { ...clickOf(e), offered };
+    return true;
+  };
   return (
     <div id="campaign" className="absolute inset-0 flex flex-col bg-space">
       <TopBar g={g} c={c} />
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
-        <aside ref={panel} id="map-panel" onClickCapture={(e) => { if (performance.now() - last.current.at < TOO_SOON) e.stopPropagation(); }} className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
+        <aside ref={panel} id="map-panel" onClickCapture={(e) => { if (!mayClick(e)) e.stopPropagation(); }} className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
           {g.list === 'ships' ? <BuildList g={g} c={c} /> : g.list === 'ark' ? <ArkList g={g} c={c} /> : g.list === 'ace' && c.newAce ? <AcePanel g={g} c={c} /> : g.list === 'market' && marketOf(c) ? <MarketPanel g={g} c={c} /> : g.list === 'rival' && shipTrade(c) ? <TradePanel g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
@@ -146,7 +167,7 @@ function TopBar({ g, c }: MapProps) {
 }
 
 function GalaxyMap({ g, c }: MapProps) {
-  const canvas = useRef<HTMLCanvasElement>(null), room = useRef<HTMLDivElement>(null), painter = useRef<MapPainter>(null), size = useRef<MapSize>(null);
+  const canvas = useRef<HTMLCanvasElement>(null), room = useRef<HTMLDivElement>(null), painter = useRef<MapPainter>(null), size = useRef<MapSize>(null), clicked = useRef(NO_CLICK);
   const { cursor } = g;
   /** Keep a hex in view on a map that is larger than its room. */
   const reveal = (h: typeof cursor, middle = false) => {
@@ -176,10 +197,13 @@ function GalaxyMap({ g, c }: MapProps) {
     <div ref={room} id="map-room" className="flex min-h-0 min-w-0 flex-1 overflow-auto">
       <canvas ref={canvas} id="map" role="img" aria-label="Map of the galaxy" className="m-auto block flex-none cursor-pointer"
               onClick={(e) => {
+                // (The first click of a double one may have moved the map to keep its hex in view: the second is for that hex too, not for what is under it now.)
+                if (e.detail > 1 || isSecond(e, clicked.current)) return;
+                clicked.current = clickOf(e);
                 const box = e.currentTarget.getBoundingClientRect(), h = hexAt(c.rules.map, size.current!, e.clientX - box.left, e.clientY - box.top, placesWithFact(c));
                 if (h) g.pointAt(h);
               }}
-              onDoubleClick={() => { if (!g.probing && c.canMove(g.cursor)) g.onMap((x) => x.move(g.cursor)); }} />
+              onDoubleClick={() => { clicked.current = NO_CLICK; if (!g.probing && c.canMove(g.cursor)) g.onMap((x) => x.move(g.cursor)); }} />
     </div>);
 }
 
@@ -503,9 +527,6 @@ function TradePanel({ g, c }: MapProps) {
       </CardList>
     </>);
 }
-
-/** Milliseconds in which nobody can have read a list. */
-const TOO_SOON = 400;
 
 const aceText = (name: string) => `${name} is an ace. Pick a perk that is all its own. It is lost with the ship, so bring it home.`;
 
