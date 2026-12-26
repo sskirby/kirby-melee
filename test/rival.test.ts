@@ -146,7 +146,7 @@ test('what makes no sense for a captain is pointed out', async () => {
   assert.equal(await over([talk, trade, fight]), '');
   assert.match(await over([talk, trade]), /\[1\]\.trades does nothing without a captain/);
   assert.match(await over([{ ...fight, guards: { ...fight.guards!, duel: false } }]), /\[0\]\.guards\.joins needs a place without `moves`, `duel`/);
-  for (const odd of [{ chance: 0.5 }, { ships: [0, 1] }, { ships: [1, 2] }, { holdOut: { seconds: 30, first: 5, every: 5 } }, { convoy: { transports: 2 } }]) assert.match(await over([{ ...fight, guards: { ...fight.guards!, ...odd } }]), /\[0\]\.guards\.joins needs/, JSON.stringify(odd));
+  for (const odd of [{ chance: 0.5 }, { ships: [0, 1] }, { ships: [1, 2] }, { holdOut: { seconds: 30, first: 5, every: 5 } }, { convoy: { transports: 2 } }, { same: true }]) assert.match(await over([{ ...fight, guards: { ...fight.guards!, ...odd } }]), /\[0\]\.guards\.joins needs/, JSON.stringify(odd));
   assert.match(await over([talk, trade, fight], { moves: 1 }), /\[2\]\.guards\.joins needs/);
   assert.match(await over([fight, { name: 'Rob', gives: { metal: 9 }, guards: { ...fight.guards!, joins: false, same: true } }]), /\[0\]\.guards\.joins needs/);
   assert.match(await over([fight, fight]), /\[1\]\.guards\.joins does nothing, as the place has a captain already/);
@@ -156,7 +156,7 @@ test('what makes no sense for a captain is pointed out', async () => {
   assert.match(await over([{ ...trade, guards: { ...fight.guards!, joins: false } }, fight]), /\[0\]\.trades does nothing with guards/);
   assert.match(await over([{ ...talk, quest: true }]), /\[0\]\.tells does nothing beside a quest/);
   const { market } = shipped.places.find((p) => p.id === 'market')!.options.find((o) => o.market)!;
-  assert.equal(await over([{ name: 'Market', market, tells: 3, trades: true }]).then((s) => s.match(/does nothing beside a market/g)?.length), 2);
+  assert.equal(await over([{ name: 'Market', market, tells: 3, trades: true }]).then((s) => s.split('\n').map((line) => /does nothing beside a market/.test(line)).join()), 'true,true');
 });
 
 /** The same as `met`, with the place changed first. */
@@ -178,6 +178,7 @@ test('where the duel is not one with a captain, it is a battle like any other', 
 test('another option with `joins` is fought against its own guards', () => {
   const c = metWith((k) => { k.options.push({ ...structuredClone(k.options[DUEL]), name: 'Raid' }); }), three = ['torch_corvette', 'torch_corvette', 'torch_corvette'];
   rival(c).guards.push(three);
+  assert.match(hexInfo(c, c.state.ark, shipById).facts.find(([what]) => what === 'Raid')![1], /^3 ships to beat/);
   assert.equal(c.act(3), 'battle');
   assert.deepEqual([c.battle!.teamFleets[1].map((s) => s.id), c.foeName], [three, true]);
 });
@@ -188,6 +189,13 @@ test('an option that tells of places can bring more, and says so', () => {
   for (const p of c.state.places) c.uncover(p);
   assert.equal(fact(), '20 metal');
   assert.equal(actionsAt(c, c.state.ark)[0].id, 'option-0');
+  const guarded = metWith((k) => { Object.assign(k.options[TALK], { guards: { ships: [2, 2], score: [10, 20], skill: 'normal', hazards: 'low' } }); });
+  rival(guarded).guards[TALK] = ['torch_corvette', 'torch_corvette'];
+  for (const p of guarded.state.places) guarded.uncover(p);
+  const [{ id, fights }] = actionsAt(guarded, guarded.state.ark);
+  assert.deepEqual([id, fights], ['option-0', true]);
+  const held = metWith((k) => { k.options[TALK].holds = true; });
+  assert.match(text(held, held.act(TALK) as Outcome), /marked 3 places on your map\.$/, 'and who stays there does not fly on');
 });
 
 test('of a convoy that got away nobody tells anything', () => {
