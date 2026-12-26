@@ -35,6 +35,8 @@ export const spoolLook = (ab: TeleportAbility): 'fold' | 'jump' => (ab.destinati
 
 /** How strong a shield's bubble is round a cloaked ship, next to an uncloaked one. */
 const CLOAKED_SHIELD = 0.15;
+/** How strongly the bubble round the flagship flares when it is hit, next to another ship's: it is so big, and hit so often, that it would be a white disc. */
+const HUGE_SHIELD_FLARE = 0.2;
 
 // ---------------------------------------------------------------- shaders
 
@@ -315,7 +317,7 @@ export class AbilityFx {
       }
       if (e.type === 'deflect') {
         const layer = this.auras.get(e.id)?.layers.get('shield');
-        if (layer?.obj.visible) layer.mats[0].uniforms.uHit.value = 1;
+        if (layer?.obj.visible) layer.mats[0].uniforms.uHit.value = world.ships.some((s) => s.id === e.id && s.flagship) ? HUGE_SHIELD_FLARE : 1;
       }
     }
   }

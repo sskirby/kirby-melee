@@ -4,6 +4,7 @@ import { afterTurns, isCloaked, isLoose, isNew, type BeamSpec, type BeamTarget }
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
+import { hullId, isShieldedHull } from './flagship.ts';
 import { killDrone } from './drones.ts';
 import { evades, damage, damageAsteroid, isGuarded, together, BEAM } from './damage.ts';
 import { bankCourse } from './gear.ts';
@@ -65,8 +66,9 @@ function shine(
       break;
     }
     const t = h.t;
-    if (met.has(t.id)) {
-      if (ab.pierces || passes.has(t.id)) continue;
+    const id = hullId(t)!;
+    if (met.has(id)) {
+      if (ab.pierces || passes.has(id)) continue;
       stopT = h.at; on = t;
       if (t.kind === 'asteroid') stopped = t;
       break;
@@ -75,7 +77,7 @@ function shine(
     // A ship behind a holo-field may not be where the beam thinks it is.
     if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { met.add(h.t.id); dodged.add(h.t.id); continue; }
     if (!ab.pierces) { stopT = h.at; on = t; if (t.kind === 'asteroid') stopped = t; }
-    met.add(h.t.id);
+    met.add(id);
     // (A held beam does no damage between its ticks.)
     const line = { x: ray.x, y: ray.y, angle, length: h.at, on: placeOf(t) };
     if (t.kind === 'projectile' || dmg > 0) afterTurns(world, () => beamHit(world, s, ab, t, dmg, mult, hx, hy, line));
@@ -116,10 +118,11 @@ function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, Cen
   if (t.kind === 'asteroid') { damageAsteroid(world, t, dmg); return; }
   damage(world, t, dmg, x, y, s, { ...BEAM, beam: line });
   applyStatus(world, t, ab.status, ab.color);
-  if (t.kind !== 'ship' || isGuarded(t)) return;
+  const of = t.kind === 'part' ? t.owner : t; // (its parts are the flagship's too)
+  if (of.kind !== 'ship' || isGuarded(of)) return;
   if (ab.energyDrain) {
-    t.energy = Math.max(0, t.energy - ab.energyDrain * mult);
-    world.emit({ type: 'drain', id: t.id, x, y, color: ab.color });
+    of.energy = Math.max(0, of.energy - ab.energyDrain * mult);
+    world.emit({ type: 'drain', id: of.id, x, y, color: ab.color });
   }
   // Crew stolen, from a ship it destroys too, comes too late to save the thief from a shot, beam or bomb in the same step.
   if (ab.crewStolen) afterTurns(world, () => {
@@ -150,7 +153,7 @@ function touches(ray: Ray, t: BeamTarget, ab: Pick<BeamSpec, 'look' | 'range'>, 
 }
 
 /** What an arc leaves from: a thing that lightning struck, or the place where it struck the central body. */
-type ArcSource = Point & { id?: number; r: number };
+type ArcSource = Point & { id?: number; kind?: string; r: number };
 
 /** Stands for the central body, which has no id, among the ids of what a beam has hit. */
 const CENTRAL_BODY = -1;
@@ -173,7 +176,7 @@ export const arcGap = (world: World, from: Point & { r: number }, to: Point & { 
 export function chainArc(world: World, s: Ship, ab: BeamSpec, from: ArcSource, dmg: number, met: Set<number>, dodged: ReadonlySet<number>): void {
   let last: Point = from;
   for (const next of arcs(world, s, ab.chain!, from, [...dodged, ...met])) {
-    met.add(next.id);
+    met.add(hullId(next)!);
     const dx = world.arena.dx(last, next), dy = world.arena.dy(last, next);
     world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
     // An arc can miss a ship behind a holo-field too, and leaps on from there all the same.
@@ -191,18 +194,18 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: ArcSource, d
 
 /** What a chain beam that hit `from` arcs on to, in turn: each time the nearest thing it hasn't hit yet, passing over these ids. */
 function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, from: ArcSource, passOver: Iterable<number>): Generator<Target | Asteroid | Projectile> {
-  const done = new Set<number | undefined>([from.id, ...passOver]);
+  const done = new Set<number | undefined>([hullId(from), ...passOver]);
   let last = from, reach = chain.range;
   for (let j = 0; j < chain.jumps; j++) {
     let next: Target | Asteroid | Projectile | null = null, nd = Infinity;
     const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...world.projectiles.filter((p) => p.shootable && !isNew(world, p) && isLoose(p) && p.owner.side !== s.side)];
     for (const t of pool) {
-      if (!t.alive || done.has(t.id) || isCloaked(t)) continue;
+      if (!t.alive || done.has(hullId(t)) || isCloaked(t)) continue;
       const d = arcGap(world, last, t);
       if (d < reach && d < nd && !bodyBetween(world, last, t)) { nd = d; next = t; }
     }
     if (!next) return;
-    done.add(next.id);
+    done.add(hullId(next));
     yield next;
     last = next;
     reach *= chain.rangeFactor ?? 1;
@@ -218,7 +221,7 @@ export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians,
   const from = hit.t.kind === 'centralBody' ? { ...ray.pointAt(hit.at), r: 0 } : hit.t;
   // What the beam goes through itself, no arc goes to.
   const pierced = new Set<number>();
-  if (ab.pierces) for (const { t } of hits) { if (t.kind === 'centralBody') break; pierced.add(t.id); }
+  if (ab.pierces) for (const { t } of hits) { if (t.kind === 'centralBody') break; pierced.add(hullId(t)!); }
   for (const next of arcs(world, s, ab.chain, from, pierced)) if (isTarget(next)) return true;
   return false;
 }
@@ -251,7 +254,7 @@ export function autoTargets(world: World, s: Ship, ab: BeamAbility): (Projectile
   const inReach = <T extends Projectile | Target>(list: T[]): T[] => {
     const found: { t: T; d: number }[] = [];
     for (const t of list) {
-      if (!t.alive || isNew(world, t) || ('side' in t ? t.side : t.owner.side) === s.side || isCloaked(t)) continue;
+      if (!t.alive || isNew(world, t) || ('side' in t ? t.side : t.owner.side) === s.side || isCloaked(t) || isShieldedHull(t)) continue;
       const d = world.arena.distance(s, t) - t.r;
       if (d <= ab.range) found.push({ t, d });
     }
@@ -301,7 +304,7 @@ export function trackedTarget(world: World, s: Ship, ab: ChannelAbility): { targ
   const half = times(toRadians(ab.trackArc), 0.5);
   let best: { target: Target; aim: Radians } | null = null, bestShip = false, bestD = Infinity;
   for (const t of world.hostileTargets(s)) {
-    if (isCloaked(t)) continue;
+    if (isCloaked(t) || isShieldedHull(t)) continue;
     const d = world.arena.distance(s, t), off = normAngle(world.arena.bearing(s, t) - s.angle);
     const aim = radians(clamp(off, -half, half));
     if (!touches(fromNose(world, s, turned(s.angle, aim)), t, { look: ab.look ?? HELD_LOOK, range: ab.range }, ab.width)) continue;

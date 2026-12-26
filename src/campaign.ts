@@ -752,9 +752,10 @@ export class Campaign {
 
   /** The flagship as it is now, weaker for every place held that keeps it strong. */
   get flagship(): FittedShip {
-    const { ship, multiply } = this.rules.flagship;
+    const { name, ship, fit, multiply } = this.rules.flagship, of = this.shipOf(ship) ?? cheapest(this.ships);
     const weaker = this.state.places.flatMap((p) => (p.held ? this.kindOf(p).weakens ?? [] : []));
-    return [multiply, ...weaker].reduce<FittedShip>(upgraded, this.shipOf(ship) ?? cheapest(this.ships));
+    const huge = { ...of, name, radius: fit.radius, mass: fit.mass, model: { ...of.model, type: 'flagship', scale: fit.size / fit.radius }, flagship: fit };
+    return [multiply, ...weaker].reduce<FittedShip>(upgraded, huge);
   }
 
   /** The place that a battle is about, and which of its options. Null for the flagship and for a quest. */

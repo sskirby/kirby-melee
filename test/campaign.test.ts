@@ -331,9 +331,9 @@ test('ships that come from reserve have the crew they had left too', () => {
 test('each place that weakens the flagship does so while it is held', () => {
   const c = there({ places: [place({ options: [{ name: 'Free', holds: true }], weakens: { crew: 0.5 } })] }), wedge = shipById(ships, shipped.flagship.ship);
   const strong = c.flagship;
-  assert.equal(strong.crew, wedge.crew * shipped.flagship.multiply.crew!);
+  assert.equal(strong.crew, Math.round(wedge.crew * shipped.flagship.multiply.crew!));
   c.act(0);
-  assert.equal(c.flagship.crew, strong.crew / 2);
+  assert.equal(c.flagship.crew, Math.round(strong.crew / 2));
 });
 
 test('when the alarm is full the flagship comes: only building is left, and losing is the end', () => {

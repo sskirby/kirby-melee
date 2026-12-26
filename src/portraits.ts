@@ -43,7 +43,7 @@ export class Portraits {
   }
 
   /** A ship from above, its nose up. Null until it is drawn. */
-  ship(cfg: ShipConfig): Portrait | null { return this.get(`ship ${cfg.id}`, () => shipModel(cfg)); }
+  ship(cfg: ShipConfig): Portrait | null { return this.get(`ship ${cfg.id} ${cfg.model.type}` /* (the flagship has the id of the ship it is made from) */, () => shipModel(cfg)); }
 
   /** An asteroid. */
   rock(i: number): Portrait | null { return this.get(`rock ${i % ROCKS.length}`, () => rockModel(i % ROCKS.length)); }
