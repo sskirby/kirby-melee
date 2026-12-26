@@ -239,6 +239,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `droneRadius` | `7` | Size of each drone. |
 | `speed` | `260` | Drone flying speed (a decoy's launch speed). |
 | `turnRate` | `180` | Drone turn rate, in degrees per second. |
+| `sides` |  | Where drones leave the ship, and the way they set off, in degrees anticlockwise from the nose: [90, -90] is left and right, [180] the back. They take turns. Without it they leave beside the nose, straight ahead. (A decoy always flies off ahead.) |
 | `fireCooldown` | `0.7` | Fighters: seconds between shots. |
 | `drainPerSecond` | `4` | Leeches: energy drained per second while latched on, even through a shield. |
 | `drainTime` | `6` | Leeches: seconds they stay latched on. |

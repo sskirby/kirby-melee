@@ -10,7 +10,7 @@ import type { Drone, Ship } from '../src/sim.ts';
 import { damage } from '../src/sim/damage.ts';
 import { statMultiplier } from '../src/sim/ships.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
-import { angleOf, fromDegrees, normAngle, QUARTER_TURN, radians, within } from '../src/angles.ts';
+import { angleOf, fromDegrees, normAngle, QUARTER_TURN, radians, toDegrees, within } from '../src/angles.ts';
 import { aimAgainstDrift, courseOf } from '../src/motion.ts';
 import { cos, sin } from '../src/trig.ts';
 
@@ -344,7 +344,7 @@ test('a drone on its way home flies round the planet rather than into it', () =>
     for (const d of w.drones) {
       w.arena.place(d, body.x + body.r + 150, body.y + across);
       d.returning = true;
-      d.vx = -d.ab.speed;
+      d.vx = -d.ab.speed; d.vy = 0;
     }
     hold(w, 6, [{}], s, t);
     assert.equal(s.crew, s.crewMax, `${id}, ${across} to the side: everyone is home`);
@@ -358,7 +358,7 @@ test('a drone comes home to a ship right beside the planet', () => {
     w.arena.placeFrom(s, body, fromDegrees(place), body.r + s.r + 1);
     t.x = 1500; t.y = 1000;
     w.useAbility(s, 'secondary');
-    for (const d of w.drones) { w.arena.place(d, body.x + body.r + 300, body.y); d.returning = true; d.vx = -d.ab.speed; }
+    for (const d of w.drones) { w.arena.place(d, body.x + body.r + 300, body.y); d.returning = true; d.vx = -d.ab.speed; d.vy = 0; }
     hold(w, 8, [{}], s, t);
     assert.equal(s.crew, s.crewMax, `ship at ${place} degrees`);
   }
@@ -450,19 +450,32 @@ test('a fighter holds its fire while its bolt would fall short', () => {
   assert.equal(fires(550, 150, 0), false, 'a fast fighter');
 });
 
-test('drones set off straight ahead of their ship, whichever way it faces, and get to an enemy right in front of it', () => {
-  for (const id of ['mire_leech', 'bastion_carrier', 'ravager_hulk', 'shard_lattice', 'hive_kraken']) for (const facing of [0, 90, 180, 270]) {
+test('drones leave by the sides of their ship in turn, or beside its nose, set off that way, and find the enemy', () => {
+  const ways = { mire_leech: [180], bastion_carrier: [90, -90], ravager_hulk: [90, -90], hive_kraken: [90, -90, 180], shard_lattice: [0] };
+  for (const [id, sides] of Object.entries(ways)) for (const facing of [0, 90, 180, 270]) {
     const { w, s, t } = duel(id, 'talon_interceptor', { rules: weightless });
     s.y = 1100;
     s.angle = fromDegrees(facing);
-    w.arena.placeFrom(t, s, s.angle, 120);
+    w.arena.placeFrom(t, s, s.angle, 300);
     s.energy = 99;
     assert.ok(w.useAbility(s, 'secondary'));
+    assert.deepEqual(w.drones.map((d) => (Math.round(toDegrees(normAngle(courseOf(d) - s.angle))) + 360) % 360), sides.map((a) => (a + 360) % 360), `${id} facing ${facing}`);
+    for (const d of w.drones) assert.ok(w.arena.dx(s, d) * d.vx + w.arena.dy(s, d) * d.vy > 0, `${id} facing ${facing}: on that side of it`);
     const crew = t.crew, landed = () => t.limpets || t.crew < crew || w.drones.some((d) => d.attached);
-    for (const d of w.drones) assert.ok(Math.abs(normAngle(courseOf(d) - s.angle)) < 1e-6, `${id} facing ${facing}`);
-    for (let i = 0; i < 2 / w.dt && !landed(); i++) w.step([{}, {}]);
+    for (let i = 0; i < 4 / w.dt && !landed(); i++) w.step([{}, {}]);
     assert.ok(landed(), `${id} facing ${facing} gets there`);
   }
+});
+
+test('drones launched one by one take turns at the sides, and more than there are sides leave next to each other', () => {
+  const [one, five] = [1, 5].map((count) => duel('mire_leech', 'talon_interceptor', { rules: weightless, aCfg: withAbility('ravager_hulk', 'secondary', { count, maxActive: 5 }) }));
+  for (let i = 0; i < 3; i++) { one.s.energy = 99; one.s.cd.secondary = 0; assert.ok(one.w.useAbility(one.s, 'secondary')); }
+  assert.deepEqual(one.w.drones.map((d) => Math.sign(d.vy)), [1, -1, 1]);
+  five.s.energy = 99;
+  assert.ok(five.w.useAbility(five.s, 'secondary'));
+  const ds = five.w.drones;
+  assert.equal(ds.length, 5);
+  ds.forEach((d, i) => ds.slice(0, i).forEach((e) => assert.ok(five.w.arena.distance(d, e) >= d.r + e.r)));
 });
 
 test('boarders that let go of a ship at rest set off away from its hull', () => {

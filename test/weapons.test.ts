@@ -1143,7 +1143,7 @@ test('no weapon or drone that seeks a target goes for a cloaked ship', () => {
     w.step([{ secondary: true }]);
     const d = w.drones[0], from = courseOf(d);
     run(w, 0.3);
-    return courseOf(d) - from > 0.1;
+    return Math.abs(normAngle(courseOf(d) - from)) > 0.1;
   };
   const seekers: Record<string, (cloak: number) => boolean> = {
     leech: latching('shard_lattice'),

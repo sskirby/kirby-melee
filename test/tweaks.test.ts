@@ -698,6 +698,19 @@ test('migration 34: a lifetime that a player gave the Kestrel\'s gunpod still co
   assert.deepEqual(migrateTweaks(none, 33).files, none, 'and one that was removed stays gone');
 });
 
+test('migration 35: a gun that a player gave the Hulk in place of its drones still fires ahead', async () => {
+  const file = 'config/ships/ravager_hulk.json';
+  const sides = async (secondary: Record<string, Json>) => {
+    const { files, warnings } = migrateTweaks({ [file]: { secondary } }, 34);
+    assert.deepEqual(warnings, []);
+    const { ships } = await loadConfig(tweakedReadJson(fsRead, files), () => {});
+    return (ships.find((s) => s.id === 'ravager_hulk')!.secondary as unknown as Record<string, Json>).sides;
+  };
+  assert.equal(await sides({ type: 'projectile' }), undefined);
+  assert.deepEqual(await sides({ type: 'projectile', sides: [180] }), [180]);
+  assert.deepEqual(await sides({ count: 1 }), [90, -90]);
+});
+
 test('a migration that throws removes the tweaks with a warning', () => {
   const r = migrateTweaks({ x: 1 }, 1, [{ note: 'broken', run: () => { throw new Error('boom'); } }]);
   assert.deepEqual(r.files, {});
