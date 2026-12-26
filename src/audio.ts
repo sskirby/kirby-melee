@@ -178,8 +178,8 @@ function* whatIsComing(world: World): Generator<Coming> {
     if (spool) yield { key: spoolKey(id), event: 'spool', x, left: spool.t };
   }
   for (const h of world.hazards) if (h.phase === 'warning') yield { key: warningKey(h.type), event: `hazard.${h.type}.warning`, x: h.x, left: h.t };
-  // (Once the fight is decided they go back to closed, in silence.)
-  if (world.endTimer === null) for (const g of world.gates) if (g.t > 0) yield { key: `gate:${g.player}`, event: 'gate.opening', x: g.x, left: g.t };
+  // (Those that go back to closed do so in silence: all of them once the fight is decided, or one whose side is leaving.)
+  if (world.endTimer === null) for (const g of world.gates) if (g.t > 0 && (g.exit || world.sides[g.player] !== world.leaving)) yield { key: `gate:${g.player}`, event: 'gate.opening', x: g.x, left: g.t };
 }
 /** Seconds a build-up takes to fade when it is cut short, and how near its end it counts as finished. */
 const BUILD_UP_FADE = 0.05;

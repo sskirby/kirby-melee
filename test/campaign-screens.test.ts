@@ -456,7 +456,7 @@ test('the panel tells what is known of a hex, and no more', async () => {
 test('what a place gives is not told until the ark has been there, on the map or in the panel', async () => {
   const { p, c } = await campaign(), told = /\d+ (metal|crew|blueprint)|fifth|Then every turn/;
   c.state.seen.push(...hexesOf(c.rules.map).keys());
-  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length && x.kind !== 'rival' /* who is no danger */), 'a click over the others is one on the hex behind');
+  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length && !['rival', 'vault'].includes(x.kind) /* which are no danger */), 'a click over the others is one on the hex behind');
   for (const place of c.state.places) {
     p.game.pointAt(place);
     assert.ok(p.text('hex-info').startsWith(place.name));
@@ -612,6 +612,21 @@ test('why a blueprint can\'t take an improvement', async () => {
   c.state.offers = [['mass']];
   p.game.showImprovements('mass');
   assert.match(p.text('improve-ships'), /Starwing Brawler.*Has it already/);
+});
+
+test('a signature says whose it is, and is offered to no other blueprint', async () => {
+  const { p, c } = await campaign();
+  c.state.offers = [['signature:chrome_raider', 'engine']];
+  p.game.showImprovements('');
+  assert.match(p.text('campaign'), /Proximity fuses for the Chrome Raider/);
+  assert.doesNotMatch(p.html('id="improve-signature:chrome_raider"'), /<svg/, 'with its picture for an icon');
+  assert.match(p.html('id="improve-engine"'), /<svg/);
+  assert.match(p.text('announcer'), /Proximity fuses, only for the Chrome Raider: Blast Shells/);
+  p.game.showImprovements('signature:chrome_raider');
+  assert.match(p.text('improve-ships'), /Chrome Raider/);
+  assert.doesNotMatch(p.text('improve-ships'), /Iron Swarm/);
+  p.game.improve('chrome_raider');
+  assert.match(p.text('fleet'), /Proximity fuses/);
 });
 
 test('what a station gives, once the ark has been there', async () => {

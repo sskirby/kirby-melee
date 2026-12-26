@@ -407,6 +407,10 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'improbable-cargo') ? list : [...list, IMPROBABLE_CARGO])),
   },
   {
+    note: 'some maps of the campaign have a vault with a trial',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'vault') ? places : [...places, VAULT])),
+  },
+  {
     note: 'the Mire Leech launches limpets (a summon) in place of its mines (a projectile)',
     run: (m) => {
       const file = 'config/ships/mire_leech.json', special = getAt(m.files[file], ['secondary']);
@@ -422,8 +426,6 @@ export const MIGRATIONS: Migration[] = [
     },
   },
 ];
-
-
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
 
@@ -559,6 +561,14 @@ const SHOWER_SEASON: Json = {
   ],
   gives: { crew: 30 },
   failed: 'Nobody answers from the shower any more.',
+};
+
+/** The vault, as it first came. */
+const VAULT: Json = {
+  id: 'vault', look: 'vault', names: ['Quiet Vault', 'Sealed Vault', 'Patient Vault'], count: 1, where: [0.3, 0.9], alarm: 0, rare: true,
+  fromAfar: 'A door in a rock as old as the stars, and light behind it. In front of it hangs a ship that nobody has built for a thousand years.',
+  description: '"Show us that you can fly, and not only what you fly." Whoever built this is long gone. The door opens for one trial, and then never again.',
+  options: [{ name: 'Take the trial', guards: { ships: [1, 1], score: [0, 100], from: ['concord_explorer', 'golden_improbability', 'psion_arbiter', 'singularity_frigate', 'polite_disagreement', 'umbral_weaver', 'hex_bloom', 'dawnstar_battleship'], skill: 'normal', hazards: 'low', duel: true, lends: true }, gives: { rareImprovements: 1 } }],
 };
 
 /** The rival captain, as they first came. */

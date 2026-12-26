@@ -467,6 +467,7 @@ export interface ControlsConfig {
   mode?: KeyCode;
   replay?: KeyCode;
   ark?: KeyCode;
+  retreat?: KeyCode;
   settings?: KeyCode;
 }
 
@@ -662,7 +663,7 @@ export interface CampaignGuards {
 }
 
 /** What something at a place brings. */
-export type PlaceGift = CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
+export type PlaceGift = CampaignGoods & { blueprints?: Count; improvements?: Count; rareImprovements?: Count; refits?: Count; plans?: Count };
 /** What stopping a whole convoy brings: ace pilots too. */
 export type ConvoyGift = PlaceGift & { aces?: Count };
 
@@ -683,6 +684,7 @@ export type PlaceGuards = CampaignGuards & {
   convoy?: ConvoyGuard;
   duel?: boolean;
   joins?: boolean;
+  lends?: boolean;
   /** They are those of the option before. */
   same?: boolean;
 };
@@ -819,6 +821,13 @@ export interface AmbushConfig {
   away: Positive;
 }
 
+/** The gate that a side leaves a fight through (src/sim/way-out.ts). */
+export interface WayOutConfig {
+  away: Positive;
+  openSeconds: Positive;
+  radius: Positive;
+}
+
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
 export interface CampaignHelp {
   crate: { name: string; crewShare: NonNegative; seconds: Positive; color: Color };
@@ -838,7 +847,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market' | 'rival';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market' | 'rival' | 'vault';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -998,6 +1007,17 @@ export interface CampaignImprovement {
   room: number;
 }
 
+/** What a signature changes about an ability: any of its settings, for an ability of this type only. */
+export interface SignatureChange { type: AbilityType; [setting: string]: Json }
+
+/** The improvement that only the blueprint of one ship can get: something new that the ship can do. */
+export interface CampaignSignature {
+  ship: string;
+  name: string;
+  description: string;
+  change: { primary?: SignatureChange; secondary?: SignatureChange };
+}
+
 /** Something that makes the ark better, for good. */
 export interface CampaignRefit {
   /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
@@ -1044,6 +1064,7 @@ export interface CampaignConfig {
   /** @asType integer @minimum 1 @maximum 3 */
   wing: number;
   countdown: NonNegative;
+  retreat: WayOutConfig;
   alarm: { max: Positive; eachTurn: NonNegative };
   patrols: { sight: Count; huntFrom: NonNegative };
   raids: {
@@ -1064,10 +1085,14 @@ export interface CampaignConfig {
     room: Count;
     /** @asType integer @minimum 1 @maximum 6 */
     choices: number;
+    signatures: Count;
     /** @uniqueItems true */
     upgrades: string[];
+    /** @uniqueItems true */
+    rare: string[];
   };
   improvements: CampaignImprovement[];
+  signatures: CampaignSignature[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
   mines: MineConfig;

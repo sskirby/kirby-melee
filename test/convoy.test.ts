@@ -18,8 +18,8 @@ import { arcsOnTo } from '../src/sim/beams.ts';
 import { damageShip, together } from '../src/sim/damage.ts';
 import { structures } from '../src/sim/platforms.ts';
 import { goOff } from '../src/sim/projectiles.ts';
-import type { CampaignConfig } from '../src/types.ts';
-import { byId, calm, run, weightless } from './arena.ts';
+import type { CampaignConfig, ShipConfig } from '../src/types.ts';
+import { byId, calm, run, weightless, withAbility } from './arena.ts';
 import { openGame } from './bare-game.ts';
 import { flyBattle } from './campaign-player.ts';
 import { ability, readJson } from './helpers.ts';
@@ -170,8 +170,8 @@ test('a saved world counts the convoy, and must have its lists', () => {
 });
 
 /** One of each ability that asks for a ship: this pilot of it, close to a transport, with the escort far off or close by. */
-function besideTransport(id: string, foeNear: boolean): { w: World; me: World['ships'][0]; pilot: AIPilot } {
-  const w = battle(1, { ours: [byId(id), B], spec: { ...spec, speed: 1, hp: 1e6 } });
+function besideTransport(ship: string | ShipConfig, foeNear: boolean): { w: World; me: World['ships'][0]; pilot: AIPilot } {
+  const w = battle(1, { ours: [typeof ship === 'string' ? byId(ship) : ship, B], spec: { ...spec, speed: 1, hp: 1e6 } });
   until(w, () => w.transports.length > 0);
   const [t] = w.transports, [me, mate, foe] = w.ships;
   w.arena.place(me, t.x, t.y - 130);
@@ -185,10 +185,11 @@ test('a computer pilot keeps from a transport what does nothing to it', () => {
   const useless = ships.flatMap((s) => (['primary', 'secondary'] as const).filter((slot) => {
     const ab = s[slot];
     return !!ab && ((ab.type === 'summon' && ['boarder', 'leech', 'limpet', 'decoy'].includes(ab.drone)) || (ab.type === 'area' && !ab.subvert) || (ab.type === 'projectile' && !!ab.tether) || (ab.type === 'channel' && !(ab.damagePerSecond > 0) && !ab.trail));
-  }).map((slot) => [s.id, slot] as const));
-  assert.ok(useless.length >= 5, `${useless}`);
-  for (const [id, slot] of useless) {
-    const { w, me, pilot } = besideTransport(id, false);
+  }).map((slot) => [s, slot] as const));
+  useless.push([withAbility('concord_explorer', 'secondary', { subvert: true }), 'secondary']); // (it pushes, but not a transport)
+  assert.ok(useless.length >= 5, `${useless.map(([s]) => s.id)}`);
+  for (const [ship, slot] of useless) {
+    const { w, me, pilot } = besideTransport(ship, false);
     let used = 0;
     for (let k = 0; k < 120 * 6; k++) {
       const input = pilot.update();
@@ -196,7 +197,7 @@ test('a computer pilot keeps from a transport what does nothing to it', () => {
       if (input[slot]) used++;
       w.step([input, {}, {}]);
     }
-    assert.equal(used, 0, `${id} ${slot}`);
+    assert.equal(used, 0, `${ship.id} ${slot}`);
   }
 });
 

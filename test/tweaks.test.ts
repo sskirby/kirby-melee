@@ -611,6 +611,14 @@ test('migration 28: tweaked quests of the campaign get the improbable cargo', as
   assert.deepEqual(migrateTweaks(files, 27).files, files, 'and those that have it keep their own');
 });
 
+test('migration 29: tweaked places of the campaign get the vault', async () => {
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, vault = places.filter((p) => p.id === 'vault');
+  const old = places.filter((p) => p.id !== 'vault') as unknown as Json[], { files } = migrateTweaks({ [file]: { places: old } }, 28), problems: string[] = [];
+  const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
+  assert.deepEqual([campaign.places, problems], [[...old, ...vault], []]);
+  assert.deepEqual(migrateTweaks(files, 28).files, files, 'and those that have it keep their own');
+});
+
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
   const file = 'config/ships/concord_explorer.json';
   const load = async (primary: Record<string, Json>) => {
@@ -628,16 +636,16 @@ test('migration 12: a gun of another type that a player gave the Concord Explore
   assert.equal((await load({ type: 'blink', damage: null, duration: null, range: null, width: null, look: null })).energyCost, 4);
 });
 
-test('migration 28: tweaks to the Mire Leech\'s mines are dropped, and what they share with its limpets is kept', async () => {
+test('migration 29: tweaks to the Mire Leech\'s mines are dropped, and what they share with its limpets is kept', async () => {
   const file = 'config/ships/mire_leech.json';
-  const { files, warnings } = migrateTweaks({ [file]: { crew: 30, secondary: { energyCost: 3, damage: 9, drift: { maxSpeed: 300 } } } }, 28);
+  const { files, warnings } = migrateTweaks({ [file]: { crew: 30, secondary: { energyCost: 3, damage: 9, drift: { maxSpeed: 300 } } } }, 29);
   assert.deepEqual([files, warnings.length], [{ [file]: { crew: 30, secondary: { energyCost: 3 } } }, 2]);
   assert.match(warnings[0], /secondary\.limpet/);
-  assert.deepEqual(migrateTweaks({ [file]: { secondary: { damage: 5 } } }, 28).files, {});
+  assert.deepEqual(migrateTweaks({ [file]: { secondary: { damage: 5 } } }, 29).files, {});
 
   // A special of another type that a player gave it stays as it was.
   const load = async (secondary: Record<string, Json>) => {
-    const moved = migrateTweaks({ [file]: { secondary } }, 28), problems: string[] = [];
+    const moved = migrateTweaks({ [file]: { secondary } }, 29), problems: string[] = [];
     const { ships } = await loadConfig(tweakedReadJson(fsRead, moved.files), (found) => problems.push(...found.map((p) => p.where)));
     assert.deepEqual([moved.warnings, problems], [[], []]);
     return ships.find((s) => s.id === 'mire_leech')!.secondary as unknown as Record<string, Json>;
