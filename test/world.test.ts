@@ -32,6 +32,18 @@ test('ships that start orbiting stay in orbit for 10 seconds when idle', () => {
   assert.ok(Math.abs(w.arena.distance(w.ships[0], w.centralBody) - r0) < r0 * 0.05);
 });
 
+test('a shot flies at the speed it is made for, and what its ship adds to that takes it no further than the top speed', () => {
+  const flies = (speed: number, forward: number) => {
+    const { w, s } = duel('red_marlin', 'dominion_wedge', { rules: weightless, aCfg: withAbility('red_marlin', 'primary', { speed, holdCharge: undefined }) });
+    s.vx = Math.cos(s.angle) * forward; s.vy = Math.sin(s.angle) * forward;
+    w.useAbility(s, 'primary');
+    w.step([{}, {}]);
+    return Math.round(Math.hypot(w.projectiles[0].vx, w.projectiles[0].vy));
+  };
+  const top = config.physics.absoluteMaxSpeed;
+  assert.deepEqual([flies(700, 0), flies(700, 300), flies(top + 150, 0), flies(top + 150, 300)], [700, top, top + 150, top + 150]);
+});
+
 test('ships wrap across the arena edge', () => {
   const w = new World(still, [ships[0]], { seed: 1 });
   const s = w.ships[0];

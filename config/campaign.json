@@ -52,7 +52,7 @@
     { "ship": "shard_lattice", "name": "Finer facets", "description": "Burst Crystals break into twelve shards", "change": { "primary": { "type": "projectile", "burst": { "count": 12 } } } },
     { "ship": "paradox_box", "name": "Out of time", "description": "Nothing can hurt it for 1.5 seconds after a Rewind", "change": { "secondary": { "type": "rewind", "invulnerableTime": 1.5 } } },
     { "ship": "red_marlin", "name": "Hot plasma", "description": "The Plasma Cannon's shots fly half as fast again", "change": { "primary": { "type": "projectile", "speed": 1050 } } },
-    { "ship": "torch_corvette", "name": "Tungsten core", "description": "The Keel Railgun shoots through everything in its way", "change": { "secondary": { "type": "projectile", "pierces": true } } },
+    { "ship": "torch_corvette", "name": "Tungsten core", "description": "The Keel Railgun shoots through everything in its way but the central body", "change": { "secondary": { "type": "projectile", "pierces": true } } },
     { "ship": "singularity_frigate", "name": "Hand on the trigger", "description": "The Singularity flies on while the key is held, and opens when it is let go", "change": { "secondary": { "type": "projectile", "burstOnRelease": true, "lifetime": 2 } } },
     { "ship": "scrap_krusha", "name": "Bigga klaw", "description": "The Grabba Klaw is twice as big", "change": { "secondary": { "type": "projectile", "radius": 14 } } },
     { "ship": "dawnstar_battleship", "name": "Fast capacitors", "description": "The Wave Cannon charges in 0.9 seconds", "change": { "secondary": { "type": "beam", "chargeTime": 0.9 } } },

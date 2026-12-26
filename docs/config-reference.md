@@ -343,7 +343,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `physics.timestep` | Seconds of game time per simulation step (0.008333 is 120 steps a second). Smaller is more precise and costs more. |
 | `physics.gravitationalConstant` | Gravity's strength: the central body's pull is this times its mass, over the distance squared. |
 | `physics.gravitySoftening` | Softens gravity close to the centre: the pull is worked out as if the distance were √(distance² + this²), so nothing gets an endless kick passing through the middle. |
-| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain. |
+| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain and a shot whose own `speed` is higher, which goes no faster than that. |
 | `arena` | The arena's size. It wraps around: fly off one edge and you come back on the opposite one. |
 | `arena.width` | Arena width. |
 | `arena.height` | Arena height. |
@@ -780,7 +780,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `improvements[].build.metal` | The metal. |
 | `improvements[].build.crew` | The crew. The ship still flies with all of its own, or with as large a part as the ark has people for. |
 | `improvements[].room` | How much of a blueprint's room it takes: other improvements take 1. |
-| `signatures` | Improvements that only one ship's blueprint can get, one for each ship: something new that it can do. They take the room of 1. One for a ship that is not in the ship list is left out. |
+| `signatures` | Improvements that only one ship's blueprint can get, at most one for each ship: something new that it can do. They take the room of 1. One for a ship that is not in the ship list is left out. |
 | `signatures[].ship` | The id of the ship. |
 | `signatures[].name` | What it is called. |
 | `signatures[].description` | What the player reads about it. |

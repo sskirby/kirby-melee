@@ -77,7 +77,7 @@ export const CAMPAIGN_DOCS: FileDocs = {
     'improvements[].build.metal': 'The metal.',
     'improvements[].build.crew': 'The crew. The ship still flies with all of its own, or with as large a part as the ark has people for.',
     'improvements[].room': 'How much of a blueprint\'s room it takes: other improvements take 1.',
-    signatures: 'Improvements that only one ship\'s blueprint can get, one for each ship: something new that it can do. They take the room of 1. One for a ship that is not in the ship list is left out.',
+    signatures: 'Improvements that only one ship\'s blueprint can get, at most one for each ship: something new that it can do. They take the room of 1. One for a ship that is not in the ship list is left out.',
     'signatures[].ship': 'The id of the ship.',
     'signatures[].name': 'What it is called.',
     'signatures[].description': 'What the player reads about it.',
