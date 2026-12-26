@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, ODD, oddText, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, ODD, oddText, outcomeText, PROBE_TEXT, probeWayText, scansText, trialResult, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
 import { buy, canBuy, canPay, isOfUse, marketOf, onTheTable, swapGoods, swapPlans, type Lot } from './market.ts';
 import { shipTrade } from './rival.ts';
 import { listed } from './util.ts';
@@ -545,6 +545,7 @@ export function campaignResult(g: Game): Result | null {
   const c = g.campaign;
   if (!c) return null;
   const [winner] = g.world?.winners() ?? [], news = g.campaignNews, quest = !!news && 'won' in news, questLost = !!news && 'quests' in news && !!news.quests?.some((q) => q.how === 'failed');
+  if (news && 'trial' in news) return { ...trialResult(news.trial === 'passed'), color: news.trial === 'passed' ? 'var(--color-crew)' : 'var(--color-muted)' };
   const went = quest || winner === 0 ? 'won' : winner ? 'lost' : 'drawn', good = (c.state.over ?? went) === 'won';
   // (Of our own, not of those who joined in. Only ships that flew into the way out have left: `held` sends off those of the others.)
   const gotAway = went !== 'won' && !c.state.over && !g.world?.held && !!g.world?.ships.some((s, i) => s.side === 0 && s.left && !g.world!.joins?.[i]);
