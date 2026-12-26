@@ -558,6 +558,16 @@ test('a decoy far off draws seekers from its own ship only, not from another ene
   assert.equal(w.quarryOf(t, at), w.drones[0]);
 });
 
+test('a ship\'s own seekers ignore its decoy, and an enemy that is cloaked beside them draws them less than another\'s decoy', () => {
+  const w = new World(weightless, [byId('red_marlin'), byId('talon_interceptor'), byId('kharr_raptor')], { seed: 2 });
+  const [s, t, cloaked] = w.ships;
+  assert.ok(w.useAbility(s, 'secondary'));
+  const [decoy] = w.drones;
+  Object.assign(decoy, { x: -900, y: 900 }); Object.assign(t, { x: 0, y: -900 }); Object.assign(cloaked, { x: 0, y: 800, cloak: 5 });
+  assert.equal(w.quarryOf(s, decoy), t);
+  assert.equal(w.quarryOf(t, { x: 0, y: 850 }), decoy);
+});
+
 test('between two ships with decoys on each other\'s side, a seeker keeps to one decoy', () => {
   const w = new World(weightless, [byId('bastion_carrier'), byId('red_marlin'), byId('red_marlin')], { seed: 2, sides: [0, 1, 1] });
   const [s, a, b] = w.ships;
