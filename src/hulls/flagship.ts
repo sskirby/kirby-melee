@@ -124,6 +124,13 @@ export const flagship: HullBuilder = (m, k) => {
     torn(wounds.hangar, [0.25, side * 0.01], [0.25, side * (halfAt(0.25) - 0.02)], [1, 0]);
   }
 
+  // What still holds the nose when the hangar behind it is gone: bare girders.
+  const keel = k.moving(new THREE.Group());
+  g.add(keel);
+  for (const y of [-0.09, 0, 0.09]) k.mesh(new THREE.BoxGeometry(0.4, 0.028, 0.035), y ? metal : burnt, [0.42, y, 0], keel);
+  for (let i = 0; i < 6; i++) k.mesh(new THREE.BoxGeometry(0.014, 0.21, 0.02), burnt, [0.28 + i * 0.056, 0, 0], keel).rotation.z = i % 2 ? 0.5 : -0.5;
+  for (let i = 0; i < 7; i++) k.mesh(new THREE.IcosahedronGeometry(0.008 + k.rng() * 0.008, 0), embers, [0.28 + k.rng() * 0.28, (k.rng() - 0.5) * 0.18, 0.02], keel);
+
   // A battery on each stern corner: armour all round the well that its guns stand in.
   for (const [name, side] of [['port', 1], ['starboard', -1]] as const) {
     const corner = parts[name], at = (line: Line): Line => line.map(([x, y]) => [x, side * y]);
@@ -154,6 +161,7 @@ export const flagship: HullBuilder = (m, k) => {
         parts[name].visible = !lost.includes(name);
         wounds[name].visible = !parts[name].visible;
       }
+      keel.visible = !parts.hangar.visible && parts.nose.visible;
       wounds.nose.visible &&= parts.hangar.visible; // (it is on the hangar, and goes with it)
       embers.opacity = 0.6 + 0.4 * wave(time, PI * 3);
     },

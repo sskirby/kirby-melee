@@ -405,9 +405,10 @@ export class World {
   enemyOf(ship: { side: number } & Point, from: Point = ship): Ship | null {
     let best: Ship | null = null, bestD = Infinity;
     const isEnemy = (s: Ship) => s !== ship && s.alive && s.side !== ship.side;
-    const seen = this.ships.some((s) => isEnemy(s) && s.cloak <= 0), open = this.ships.some((s) => isEnemy(s) && !isBehindEscorts(s));
+    const open = this.ships.some((s) => isEnemy(s) && !isBehindEscorts(s)), isWorthIt = (s: Ship) => isEnemy(s) && !(open && isBehindEscorts(s));
+    const seen = this.ships.some((s) => isWorthIt(s) && s.cloak <= 0);
     for (const s of this.ships) {
-      if (!isEnemy(s) || (seen && s.cloak > 0) || (open && isBehindEscorts(s))) continue;
+      if (!isWorthIt(s) || (seen && s.cloak > 0)) continue;
       const d = this.arena.distance(from, s);
       if (d < bestD) { bestD = d; best = s; }
     }

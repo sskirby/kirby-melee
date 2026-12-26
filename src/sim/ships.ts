@@ -231,7 +231,8 @@ export function updateDots(world: World, s: Ship): void {
 }
 
 /** Put a status effect ({ kind, duration }) on a ship that a hit got through to. */
-export function applyStatus(world: World, t: Target, st: StatusConfig | null | undefined, color: Color): void {
+export function applyStatus(world: World, at: Target, st: StatusConfig | null | undefined, color: Color): void {
+  const t = at.kind === 'part' ? at.owner : at; // (what hits a part of the flagship works on all of it)
   if (!st || t.kind !== 'ship' || !t.alive || isGuarded(t)) return;
   t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
   if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; endBursts(t); t.spool = null; }

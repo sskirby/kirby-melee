@@ -71,9 +71,24 @@ export function updateDrone(world: World, d: Drone): void {
   fly(world, d);
 }
 
+/** How far in from where it touched the hull a drone latches on, as a share of the way out from the ship's middle. */
+const LATCHED_AT = 0.8;
+/** Latch on to the hull here. */
+export function latchTo(world: World, d: Drone, s: Ship): void {
+  d.offX = world.arena.dx(s, d) * LATCHED_AT; d.offY = world.arena.dy(s, d) * LATCHED_AT;
+  if (s.flagship) [d.offX, d.offY] = rotated(d.offX, d.offY, s.angle, -1);
+}
+
+/** Turned by an angle, or back by it (`way` -1). */
+const rotated = (x: number, y: number, angle: Radians, way = 1): [number, number] => { const c = cos(angle), n = sin(angle) * way; return [x * c - y * n, x * n + y * c]; };
+
+/** Where it is on the hull, from the ship's middle. A flagship is so long that it takes along what is on it as it turns. */
+const placeOn = (d: Drone, t: Ship): [number, number] => (t.flagship ? rotated(d.offX!, d.offY!, t.angle) : [d.offX!, d.offY!]);
+
 /** Stay where it latched on to the hull, moving with the ship. */
 function ride(world: World, d: Drone, t: Ship): void {
-  world.arena.place(d, t.x + d.offX!, t.y + d.offY!);
+  const [x, y] = placeOn(d, t);
+  world.arena.place(d, t.x + x, t.y + y);
   d.vx = t.vx; d.vy = t.vy;
 }
 
@@ -97,8 +112,8 @@ function goHome(world: World, d: Drone, t: Ship): void {
 /** Come off the hull it latched on to, and push clear so it isn't still touching it. */
 function letGo(world: World, d: Drone, t: Ship): void {
   d.attached = null;
-  const off = t.r + d.r + 6;
-  let away = angleOf(d.offX!, d.offY!);
+  const [x, y] = placeOn(d, t), off = (t.flagship ? Math.max(t.r, hypot(x, y) / LATCHED_AT) : t.r) + d.r + 6;
+  let away = angleOf(x, y);
   world.arena.placeFrom(d, t, away, off);
   // With the central body nearer than the drone's turning circle is wide, off the side away from it instead.
   if (world.arena.touching(d, world.centralBody, (2 * d.ab.speed) / Math.max(1e-6, toRadians(d.ab.turnRate)))) {

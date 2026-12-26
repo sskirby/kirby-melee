@@ -2,19 +2,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AIPilot } from '../src/ai.ts';
-import { normAngle, radians } from '../src/angles.ts';
+import { degrees, normAngle, radians } from '../src/angles.ts';
 import { Campaign } from '../src/campaign.ts';
 import { hexInfo, holdText } from '../src/campaign-words.ts';
 import { loadConfig } from '../src/config.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { World } from '../src/sim.ts';
+import { trackedTarget } from '../src/sim/beams.ts';
 import { damage } from '../src/sim/damage.ts';
 import { hullReach, isPartGuarded, PART_NAMES, type PartName } from '../src/sim/flagship.ts';
 import { statMultiplier } from '../src/sim/ships.ts';
 import { byId, hold, run, weightless } from './arena.ts';
 import { worldOf } from './campaign-player.ts';
-import { readJson } from './helpers.ts';
-import type { FittedShip, FlagshipFit, ShipConfig } from '../src/types.ts';
+import { ability, readJson } from './helpers.ts';
+import type { Ship } from '../src/entities.ts';
+import type { BeamAbility, ChannelAbility, FittedShip, FlagshipFit, ShipConfig } from '../src/types.ts';
 
 const { game, ships, campaign, gauntlet: { upgrades } } = await loadConfig(readJson);
 const shipped = Campaign.start(campaign, ships, 1, upgrades).flagship, fit = shipped.flagship!;
@@ -91,9 +93,9 @@ test('badly damaged it gets its shield back for a moment, launches fighters, and
   assert.ok(b.shield > fit.rage.shieldSeconds - 0.1);
   still(w, 0.5);
   assert.equal(w.drones.filter((d) => d.type === 'fighter').length, fit.hangar.count);
-  still(w, fit.rage.shieldSeconds);
+  part('nose').rest = 0;
+  for (let i = 0; i < fit.rage.shieldSeconds / w.dt; i++) { b.energy = b.cfg.energy.max; still(w, w.dt); assert.equal(part('nose').aim, 0, 'an enemy right ahead'); }
   assert.equal(b.shield, 0);
-  assert.equal(part('nose').aim, 0);
   still(w, 25);
   assert.ok(w.drones.filter((d) => d.alive).length <= fit.hangar.maxActive);
   assert.equal(b.flagship!.phase, 3, 'it stays so');
@@ -176,6 +178,21 @@ test('desperate, it hurts whoever it runs into, once at a time, and its own esco
   };
   const [calm, angry] = [ram(2), ram(3)];
   assert.equal(angry - calm, fit.rage.ramDamage);
+  for (const at of ['nose', 'middle'] as const) {
+    const { w, s, b, part } = facing({ mine: byId('basilica_dreadnought') }), [p, side] = at === 'nose' ? [part('nose'), 0] : [b, 1];
+    still(w, 0.1);
+    quiet(w);
+    b.crew = 10; b.flagship!.phase = 3; b.flagship!.launch = 1000;
+    let hits = 0;
+    for (let i = 0; i < 10; i++) { // (it is pressed against it for a sixth of a second)
+      Object.assign(s, { x: p.x + (side ? 0 : p.r + s.r - 1), y: p.y + (side ? p.r + s.r - 1 : 0), vx: side ? 0 : -200, vy: side ? -200 : 0 });
+      if (at === 'middle') for (const one of w.parts) one.alive = false;
+      const { crew } = s;
+      w.step([{}]);
+      if (crew - s.crew >= fit.rage.ramDamage) hits++;
+    }
+    assert.equal(hits, 1, `once with its ${at}`);
+  }
   const { w, b, e, part } = facing({ escort: true });
   Object.assign(e, { x: part('nose').x + part('nose').r + e.r + 5, y: 0 });
   b.vx = 200;
@@ -243,20 +260,33 @@ test('a flagship goes along in a snapshot, and is part of what two games compare
   }
 });
 
-test('its pilot holds its fire behind the escorts, and goes for the enemy once it is desperate', () => {
-  const w = new World(weightless, [byId('concord_explorer'), shipped, byId('chrome_raider')], { seed: 2, sides: [0, 1, 1] }), [s, b, e] = w.ships, pilot = new AIPilot(w, b, 'hard');
-  for (const ship of w.ships) { ship.vx = ship.vy = 0; ship.invuln = 0; }
-  Object.assign(b, { x: 700, y: 0, angle: radians(0) });
-  Object.assign(s, { x: 1100, y: 100 });
-  for (let i = 0; i < 120; i++) { const input = pilot.update(); assert.ok(!input.primary && !input.secondary); w.step([{}, input]); }
-  beat(w, e);
-  b.crew = 10;
-  w.step([{}]);
-  Object.assign(b, { x: 700, y: 0, vx: 0, vy: 0, angle: radians(Math.PI / 2) });
-  Object.assign(s, { x: 1300, y: 0 });
-  const from = w.arena.distance(b, s);
-  for (let i = 0; i < 240; i++) w.step([{}, pilot.update()]);
-  assert.ok(w.arena.distance(b, s) < from - 100, 'it closes in');
+test('its pilot cruises behind the escorts and holds its fire, and goes for the enemy once it is desperate', () => {
+  const flown = (phase: 1 | 2 | 3) => {
+    const w = new World(weightless, [byId('concord_explorer'), shipped, byId('chrome_raider')], { seed: 2, sides: [0, 1, 1] }), [s, b, e] = w.ships, pilot = new AIPilot(w, b, 'hard');
+    for (const ship of w.ships) { ship.vx = ship.vy = 0; ship.invuln = 0; }
+    w.step([{}]);
+    if (phase > 1) beat(w, e);
+    if (phase > 2) b.crew = 10;
+    w.step([{}]);
+    b.shield = phase === 1 ? 1 : 0;
+    let fired = 0, thrust = 0, off = Infinity;
+    Object.assign(b, { x: 700, y: 0, vx: 0, vy: 0, angle: radians(0) });
+    for (let i = 0; i < 180; i++) {
+      Object.assign(s, { x: b.x + 180 * 1.25 * Math.cos(b.angle) + 120 * Math.cos(b.angle), y: b.y + 345 * Math.sin(b.angle), vx: 0, vy: 0, crew: s.cfg.crew });
+      const input = pilot.update();
+      if (input.primary || input.secondary) fired++;
+      if (input.thrust) thrust++;
+      off = Math.abs(normAngle(w.arena.bearing(b, s) - b.angle));
+      w.step([{}, input]);
+      b.energy = b.cfg.energy.max;
+    }
+    return { fired, thrust, off };
+  };
+  const [behind, open, desperate] = [flown(1), flown(2), flown(3)];
+  assert.equal(behind.fired, 0, 'an enemy right in front of it, behind its shield');
+  assert.ok(open.fired > 0, 'and with its shield down');
+  assert.ok(desperate.thrust > 150, `full thrust at it: ${desperate.thrust}`);
+  assert.ok(open.thrust < desperate.thrust && behind.thrust < desperate.thrust, `${behind.thrust} ${open.thrust} ${desperate.thrust}`);
 });
 
 test('pilots go for the escorts first, as nothing hurts the flagship, and then for it', () => {
@@ -279,4 +309,148 @@ test('a campaign ends with that battle: the flagship first, then its escorts, an
   assert.match(hexInfo(c, c.state.flagship, (id) => ships.find((s) => s.id === id)).text, /shield holds until its escorts/);
   c.settle([[1], [0, 0, 0]], 1);
   assert.equal(c.state.over, 'won');
+});
+
+test('a battle with one ship of each side at a time can be won: there is no seat for its escorts while it flies', () => {
+  const c = Campaign.start({ ...campaign, wing: 1 }, ships, 3, upgrades);
+  c.state.alarm = campaign.alarm.max;
+  c.attackFlagship();
+  const w = worldOf(game, c.battle!), b = w.ships.find((s) => s.flagship)!;
+  run(w, 5);
+  assert.equal(b.flagship!.phase, 2);
+  assert.equal(b.shield, 0);
+});
+
+test('the words don\'t speak of escorts or a shield that aren\'t there', () => {
+  const { w, e } = facing({ escort: true });
+  damage(w, e, 1000, e.x, e.y);
+  assert.equal(holdText(w), 'Shield down: shoot it apart', 'before the flagship takes notice');
+  const c = Campaign.start(campaign, ships, 3, upgrades), text = () => hexInfo(c, c.state.flagship, (id) => ships.find((s) => s.id === id)).text;
+  assert.match(text(), /shield/);
+  c.state.escorts = [];
+  assert.doesNotMatch(text(), /shield/);
+});
+
+test('whatever hits an area, pierces or arcs hurts the hull once, at the nearest part', () => {
+  const lost = ({ w, b }: Pick<ReturnType<typeof facing>, 'w' | 'b'>) => b.cfg.crew - b.crew + w.parts.reduce((sum, p) => sum + p.maxHp - p.hp, 0);
+  const tough = { hp: { nose: 1000, battery: 1000, hangar: 1000, engines: 1000 } };
+  for (const [id, slot, most] of [
+    ['nova_ascendant', 'secondary', ability(byId('nova_ascendant'), 'secondary', 'projectile').explode!.damage],
+    ['teardrop_probe', 'secondary', ability(byId('teardrop_probe'), 'secondary', 'blink').pathDamage],
+    ['dawnstar_battleship', 'secondary', 4 * ability(byId('dawnstar_battleship'), 'secondary', 'beam').damage /* (with all of its energy) */],
+    ['chrome_raider', 'primary', ability(byId('chrome_raider'), 'primary', 'projectile').explode!.damage],
+  ] as const) {
+    const all = facing({ mine: byId(id), change: tough }), { w, s, b } = all;
+    still(w, 0.1);
+    quiet(w);
+    Object.assign(s, { x: b.x + 130, y: b.y + 330, angle: radians(-Math.PI / 2 - 0.4), energy: s.cfg.energy.max });
+    const shots = new Set<number>();
+    let last = 0, biggest = 0;
+    for (let i = 0; i < 5 / w.dt; i++) {
+      hold(w, w.dt, [{ [slot]: i < 100 }], ...w.ships);
+      for (const p of w.projectiles) shots.add(p.id);
+      const now = lost(all);
+      biggest = Math.max(biggest, now - last);
+      last = now;
+    }
+    assert.ok(biggest > 0, `${id} hits`);
+    assert.ok(biggest <= most, `${id} took ${biggest} at once, ${most} a hit`);
+  }
+});
+
+test('a storm that covers the hull hurts it once a tick, and a light wall as often as any ship', () => {
+  const { w, s, b } = facing({ change: { hp: { nose: 1000, battery: 1000, hangar: 1000, engines: 1000 } } }), left = () => b.crew + w.parts.reduce((sum, p) => sum + p.hp, 0);
+  still(w, 0.1);
+  const full = left();
+  w.add(w.zones, { id: w.nextId++, kind: 'zone', owner: s, x: b.x + 60, y: b.y, vx: 0, vy: 0, look: 'storm', radius: 400, dps: 3, damage: 0, shredsShots: false, t: 2, duration: 2, acc: {}, hit: {}, color: '#ffffff', alive: true });
+  still(w, 2.2);
+  assert.ok(Math.abs(full - left() - 6) <= 1, `three a second for two seconds: ${full - left()}`);
+  const before = left();
+  for (let i = 0; i < 40; i++) w.add(w.walls, { id: w.nextId++, kind: 'wall', owner: s, x: b.x - 100 + i * 8, y: b.y + 40, dx: 8, dy: 0, damage: 3, t: 5, duration: 5, color: '#ffffff', alive: true });
+  still(w, 0.3);
+  assert.equal(before - left(), 3);
+});
+
+test('what works on a ship works on it through its parts: corrosion, status effects, drained energy and stolen crew', () => {
+  const did = (id: string, slot: 'primary' | 'secondary', seen: (b: Ship, s: Ship) => boolean) => {
+    const { w, s, b, part } = facing({ mine: byId(id), change: { hp: { nose: 1000, battery: 1000, hangar: 1000, engines: 1000 } } }), p = part('nose');
+    still(w, 0.1);
+    quiet(w);
+    Object.assign(s, { x: p.x + p.r + s.r + 60, y: p.y, angle: radians(Math.PI), crew: Math.ceil(s.cfg.crew / 2) });
+    let ok = false;
+    for (let i = 0; i < 4 / w.dt && !ok; i++) { s.energy = s.cfg.energy.max; p.rest = 1000; hold(w, w.dt, [{ [slot]: i % 80 < 70 }], ...w.ships); ok = seen(b, s); }
+    return ok;
+  };
+  assert.ok(ships.some((cfg) => (['primary', 'secondary'] as const).some((slot) => did(cfg.id, slot, (b) => b.dots.length > 0))), 'corrosion');
+  assert.ok(did('formic_breaker', 'primary', (b) => b.status.freeze > 0), 'frozen');
+  assert.ok(did('mire_leech', 'primary', (_, s) => s.crew > Math.ceil(s.cfg.crew / 2)), 'crew stolen');
+});
+
+test('weapons that aim by themselves pass over it while it is behind its escorts', () => {
+  const nova = facing({ mine: byId('nova_ascendant'), escort: true }), concord = facing({ escort: true });
+  for (const { s, b, e } of [nova, concord]) { Object.assign(s, { x: b.x + 420, y: 0, angle: radians(Math.PI) }); Object.assign(e, { x: s.x - 40, y: 190 }); }
+  const gun = nova.s.cfg.primary as BeamAbility, lance = nova && (['primary', 'secondary'] as const).map((slot) => concord.s.cfg[slot]).find((ab) => ab?.type === 'channel') as ChannelAbility;
+  assert.deepEqual(nova.w.autoTargets(nova.s, gun), [nova.e]);
+  Object.assign(concord.e, { x: concord.s.x - 330, y: 60 });
+  assert.equal(trackedTarget(concord.w, concord.s, { ...lance, trackArc: degrees(60) })?.target, concord.e);
+  beat(nova.w, nova.e);
+  assert.notDeepEqual(nova.w.autoTargets(nova.s, gun), [], 'and then find it');
+});
+
+test('a ship that has got in among its parts comes out again, wherever that was', () => {
+  for (const id of ['teardrop_probe', 'umbral_weaver', 'concord_explorer']) {
+    for (let x = -118; x <= 182; x += 20) for (let y = -78; y <= 82; y += 20) {
+      const { w, s, b } = facing({ mine: byId(id) });
+      still(w, 0.1);
+      quiet(w);
+      Object.assign(s, { x: b.x + x, y: b.y + y, vx: 0, vy: 0, crew: s.cfg.crew });
+      hold(w, 2.5, [{}], b);
+      assert.ok(w.arena.distance(s, b) > s.r + b.r - 1 && w.parts.every((p) => w.arena.distance(s, p) > p.r), `${id} from ${x}, ${y}`);
+    }
+  }
+});
+
+test('fighters that were turned leave room for new ones', () => {
+  const { w, s, b } = facing();
+  still(w, 0.1);
+  b.crew = 10;
+  still(w, 0.2);
+  for (const d of w.drones) { assert.equal(d.owner, b); d.launcher = b; d.owner = s; }
+  b.flagship!.launch = 0;
+  for (let i = 0; i < 3; i++) { still(w, 0.1); b.flagship!.launch = 0; }
+  assert.ok(w.drones.filter((d) => d.owner === b).length >= fit.hangar.maxActive - 1);
+});
+
+test('its escorts only bump into its middle too', () => {
+  const { w, b, e } = facing({ escort: true });
+  Object.assign(e, { x: b.x, y: b.y + b.r + e.r + 5, vy: -400 });
+  run(w, 0.2);
+  assert.equal(e.crew, e.cfg.crew);
+  assert.ok(e.vy > 0, 'it bounced');
+});
+
+test('with only cloaked escorts left, there is still somebody to fight', () => {
+  const { w, s, e } = facing({ escort: true });
+  e.cloak = 5;
+  assert.equal(w.enemyOf(s), e);
+});
+
+test('a drone that latched on to its nose goes along as it turns, and lets go at the hull', () => {
+  const carrier = ships.find((cfg) => (['primary', 'secondary'] as const).some((slot) => { const ab = cfg[slot]; return ab?.type === 'summon' && ab.drone === 'boarder'; }))!, slot = carrier.primary?.type === 'summon' ? 'primary' : 'secondary';
+  const { w, s, b, part } = facing({ mine: carrier }), nose = part('nose');
+  still(w, 0.1);
+  quiet(w);
+  Object.assign(s, { x: nose.x + 200, y: 0, angle: radians(Math.PI) });
+  w.useAbility(s, slot);
+  const [d] = w.drones;
+  Object.assign(d, { x: nose.x, y: nose.y + nose.r });
+  w.step([{}]);
+  assert.equal(d.attached, b);
+  b.angle = radians(Math.PI / 2);
+  w.step([{}]);
+  assert.ok(w.arena.distance(d, nose) < nose.r + d.r, 'still on it');
+  d.drain = 0;
+  w.step([{}]);
+  assert.equal(d.attached, null);
+  assert.ok(w.arena.distance(d, b) > w.arena.distance(nose, b), 'not at its middle');
 });

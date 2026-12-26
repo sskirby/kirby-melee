@@ -475,7 +475,7 @@ export class AIPilot {
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
     // Of two held abilities the primary's runs, so let go of it for a secondary that burns.
     if (out.secondary && s.cfg.primary?.type === 'channel' && !(s.cfg.primary.damagePerSecond > 0) && s.cfg.secondary?.type === 'channel' && s.cfg.secondary.damagePerSecond > 0) out.primary = false;
-    if (s.flagship && enemy) this.flyFlagship(s.flagship, sit, steer, enemy, out);
+    if (s.flagship && enemy) this.flyFlagship(s.flagship, sit, steer, enemy);
     if (sit.thrustOverride) steer.thrust = true;
     if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
@@ -498,9 +498,8 @@ export class AIPilot {
     return out;
   }
 
-  /** What is special about flying the flagship: behind its shield it holds its fire, and once it is desperate it goes straight for the enemy, to run into them. */
-  flyFlagship({ phase }: FlagshipState, sit: Situation, steer: Steering, enemy: Ship, out: Input): void {
-    if (phase === 1) out.primary = out.secondary = false;
+  /** What is special about flying the flagship: once it is desperate it goes straight for the enemy, to run into them. */
+  flyFlagship({ phase }: FlagshipState, sit: Situation, steer: Steering, enemy: Ship): void {
     if (phase !== 3 || sit.danger) return;
     const s = this.ship, w = this.world, dx = w.arena.dx(s, enemy), dy = w.arena.dy(s, enemy);
     steer.heading = aimAgainstDrift(dx, dy, s.vx - enemy.vx, s.vy - enemy.vy, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier'));

@@ -1320,6 +1320,11 @@ test('a part of the flagship that is shot off is gone from its hull, with its gu
   play(k, 2);
   assert.notEqual(hull(), whole);
   assert.ok(!k.renderer.views.has(port.id));
+  const wedge = k.shipById(k.campaign!.rules.flagship.ship)!, asked: string[] = [], get = (k.portraits as any).get;
+  (k.portraits as any).get = (key: string) => { asked.push(key); return null; };
+  k.portraits.ship(wedge); k.portraits.ship(k.campaign!.flagship);
+  (k.portraits as any).get = get;
+  assert.notEqual(asked[0], asked[1], 'its picture is not that of the ship it is made from');
   assert.equal(flames(), 0);
 });
 

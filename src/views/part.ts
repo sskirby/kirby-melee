@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { normAngle } from '../angles.ts';
 import { approach, clamp01 } from '../curves.ts';
 import { freeTree } from '../dispose.ts';
 import { BEAM_HEIGHT } from '../fx/beams.ts';
@@ -68,7 +69,7 @@ export class PartView implements EntityView<Part> {
   update(e: Part, world: World, frameDt: number): void {
     const { gun, line, charge } = this;
     if (gun) {
-      const off = Math.atan2(Math.sin(e.angle - gun.rotation.z), Math.cos(e.angle - gun.rotation.z));
+      const off = normAngle(e.angle - gun.rotation.z);
       gun.rotation.z = e.aim > 0 ? e.angle : gun.rotation.z + approach(0, off, SWING_RATE, frameDt);
     }
     const aiming = e.aim > 0;

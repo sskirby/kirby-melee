@@ -19,7 +19,7 @@ import { lastFlown } from './gates.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { summon } from './abilities.ts';
 import type { World } from '../sim.ts';
-import type { Part, PartKind, Point, Ship } from '../entities.ts';
+import type { Part, PartKind, Point, Ship, Target } from '../entities.ts';
 import type { FlagshipFit, StatMultipliers, SummonAbility } from '../types.ts';
 
 /** Where a part is on the hull: ahead of the flagship's middle and to its left, and how big, as shares of the hull's `size` (src/hulls/flagship.ts draws them there). `faces`: the middle of what a battery can fire at, in degrees from the nose. */
@@ -56,6 +56,7 @@ export const isBehindEscorts = (s: Ship): boolean => s.flagship?.phase === 1;
 /** How many ships of its side still fight or have yet to come, but for itself. */
 export function escortsLeft(world: World, s: Ship): number {
   const side = world.ships.filter((o) => o.side === s.side);
+  if (side.length < 2) return 0; // (no seat for them while it flies)
   return side.filter((o) => o !== s && o.alive).length + Math.max(0, world.fleets[s.player].length - 1 - lastFlown(side));
 }
 
@@ -192,8 +193,34 @@ function launchFighters(world: World, s: Ship): void {
   f.launch = drain(f.launch, world.dt);
   if (f.launch > 0) return;
   f.launch = hangar.every;
-  const out = world.drones.filter((d) => d.alive && d.type === 'fighter' && (d.launcher ?? d.owner) === s).length, count = Math.min(hangar.count, hangar.maxActive - out);
+  const out = world.drones.filter((d) => d.alive && d.type === 'fighter' && d.owner === s /* (those that were turned are the enemy's) */).length, count = Math.min(hangar.count, hangar.maxActive - out);
   if (count > 0) summon(world, s, fighters(s.cfg.flagship!, count));
+}
+
+/** Is this the flagship or a part of it, while its escorts keep its shield up? Nothing that aims by itself aims at it then. */
+export const isShieldedHull = (t: { kind: string }): boolean => (t.kind === 'ship' ? isBehindEscorts(t as Ship) : t.kind === 'part' && isBehindEscorts((t as Part).owner));
+
+/** Which hull a thing belongs to, by its id: a part to its flagship. Whatever hits an area, pierces or arcs hurts a hull once, however many parts it has. */
+export const hullId = (t: { kind?: string; id?: number }): number | undefined => (t.kind === 'part' ? (t as Part).owner.id : t.id);
+
+/** These things without those of a flagship's middle and parts that something at `at` is further from than another: it hits the nearest. */
+export function oncePerHull<T extends Target>(world: World, at: Point, things: T[]): T[] {
+  if (!world.parts.length) return things;
+  const far = (t: T) => world.arena.distance(at, t) - t.r;
+  return things.filter((t) => !things.some((o) => o !== t && hullId(o) === hullId(t) && (far(o) < far(t) || (far(o) === far(t) && o.id < t.id))));
+}
+
+/** How fast a ship is pushed out that has got in among the parts. */
+const PUSHED_OUT = 260;
+/** That is, this deep in one of them, in its own radii. */
+const DEEP = 0.4;
+/** Is this ship inside the flagship's hull, as after a blink? Its middle and its parts would push it to and fro for ever. */
+export const isInHull = (world: World, o: Ship, s: Ship): boolean => !!s.flagship && o !== s && world.parts.some((p) => p.alive && p.owner === s && world.arena.distance(o, p) < p.r + o.r * DEEP);
+/** Send it out of there, straight away from the middle. */
+export function pushOut(world: World, o: Ship, s: Ship): void {
+  const out = world.arena.bearing(s, o);
+  o.vx = s.vx + cos(out) * PUSHED_OUT;
+  o.vy = s.vy + sin(out) * PUSHED_OUT;
 }
 
 /** A part that runs out of armour is gone, with some of the crew. */

@@ -4,12 +4,12 @@ import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { isLoose, LATCHING } from './common.ts';
 import { clawsCatch } from './claw.ts';
 import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
-import { killDrone } from './drones.ts';
+import { killDrone, latchTo } from './drones.ts';
 import { glowsBurn } from './beams.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, together } from './damage.ts';
 import { banks, builtInRam } from './gear.ts';
-import { flagshipRam, partsOffBody, spendFlagshipRam, touchesHull } from './flagship.ts';
+import { flagshipRam, hullId, isInHull, partsOffBody, pushOut, spendFlagshipRam, touchesHull } from './flagship.ts';
 import { structures } from './platforms.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -114,9 +114,11 @@ function shipsBump(world: World, ships: Ship[]): void {
   for (let i = 0; i < ships.length; i++) {
     for (let j = i + 1; j < ships.length; j++) {
       const a = ships[i], b = ships[j];
+      if (isInHull(world, a, b) || isInHull(world, b, a)) continue; // (platformsBump sends it out)
       const sp = bounce(world, a, b, world.game.collisions.restitution);
       if (sp <= 0) continue;
       world.emit({ type: 'bump', x: a.x, y: a.y, speed: sp });
+      if (a.side === b.side && (a.flagship || b.flagship)) continue; // (its own escorts only bump into it)
       const dmg = collisionDamage(world, sp);
       // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent. Allies only bump.
       // Behind a built-in ram, not even another ship's ramming hurts.
@@ -161,6 +163,7 @@ function platformsBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
     const by = p.kind === 'part' ? p.owner : null;
     for (const s of ships) {
       if (!s.alive || !p.alive || s === by) continue;
+      if (by && isInHull(world, s, by)) { pushOut(world, s, by); continue; }
       const sp = bounce(world, s, p, world.game.collisions.restitution);
       if (sp <= 0) continue;
       world.emit({ type: 'bump', x: s.x, y: s.y, speed: sp });
@@ -200,7 +203,7 @@ function dronesLatchOn(world: World, ships: Ship[]): void {
         break;
       }
       d.attached = s;
-      d.offX = world.arena.dx(s, d) * 0.8; d.offY = world.arena.dy(s, d) * 0.8;
+      latchTo(world, d, s);
       d.drain = d.type === 'boarder' ? d.ab.boardTime : d.ab.drainTime;
       d.acc = 0;
       world.emit({ type: d.type === 'boarder' ? 'board' : 'impact', id: s.id, x: d.x, y: d.y, color: d.color });
@@ -282,11 +285,12 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const d of structures(world)) {
-    if (!d.alive || d.side === p.owner.side || p.hits?.has(d.id) || !world.arena.touching(p, d)) continue;
+    if (!d.alive || d.side === p.owner.side || p.hits?.has(hullId(d)!) || !world.arena.touching(p, d)) continue;
     if (p.explode || p.flak) { goOff(world, p); break; }
     damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
-    if (p.pierces) { p.hits!.add(d.id); continue; }
-    if (p.returns) { p.returning = true; (p.hits ??= new Set()).add(d.id); break; } // (`hitId` is for ships: it may touch both)
+    if (d.kind === 'part') afflict(world, d.owner, p);
+    if (p.pierces) { p.hits!.add(hullId(d)!); continue; }
+    if (p.returns) { p.returning = true; (p.hits ??= new Set()).add(hullId(d)!); break; } // (`hitId` is for ships: it may touch both)
     endShot(world, p);
     break;
   }

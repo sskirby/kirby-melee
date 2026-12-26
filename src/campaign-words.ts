@@ -123,7 +123,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
   if (sameHex(at, state.flagship)) {
     const { flagship } = c, weak = state.places.filter((p) => c.kindOf(p).weakens), held = weak.filter((p) => p.held).length;
     return {
-      title: 'The flagship', text: `${c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'} Its shield holds until its escorts are beaten.`,
+      title: 'The flagship', text: `${c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'}${state.escorts.length ? ' Its shield holds until its escorts are beaten.' : ''}`,
       facts: [['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : []), ...lies],
       ships: [flagship, ...named(state.escorts)] as ShipConfig[],
     };
@@ -283,6 +283,6 @@ export function holdText(world: World | null | undefined): string {
 function flagshipText(world: World | null | undefined): string {
   const boss = world?.ships.find((s) => s.flagship);
   if (!world || !boss?.alive || world.endTimer !== null) return '';
-  const escorts = escortsLeft(world, boss);
-  return ['', `Shielded: beat its ${escorts === 1 ? 'last escort' : `${escorts} escorts`}`, 'Shield down: shoot it apart', 'Desperate: don\'t get rammed'][boss.flagship!.phase];
+  const { phase } = boss.flagship!, escorts = escortsLeft(world, boss);
+  return ['', `Shielded: beat its ${escorts === 1 ? 'last escort' : `${escorts} escorts`}`, 'Shield down: shoot it apart', 'Desperate: don\'t get rammed'][phase === 1 && !escorts ? 2 : phase]; // (the last escort can go before the flagship has noticed)
 }
