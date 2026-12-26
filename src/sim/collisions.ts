@@ -3,7 +3,7 @@
 import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { isLoose, LATCHING } from './common.ts';
 import { clawsCatch } from './claw.ts';
-import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
+import { shootDown, goOff, endShot, afflict, stopShot, ricochet, push, spendOnShot, isArmedMine, setOffMine } from './projectiles.ts';
 import { clampOn, killDrone, latchTo } from './drones.ts';
 import { glowsBurn } from './beams.ts';
 import { collideWalls } from './fields.ts';
@@ -266,7 +266,11 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
     stopShot(world, p);
     return;
   }
-  if (p.triggerRadius || p.fuse) return; // mines go off by proximity, fused bombs on their timer
+  if (isArmedMine(world, p)) {
+    const a = world.solidAsteroids().find((a) => a.held?.side !== p.owner.side && world.arena.touching(p, a));
+    if (a) { setOffMine(world, p); damageAsteroid(world, a, p.damage); return; }
+  }
+  if (p.triggerRadius || p.fuse) return; // but for rocks, mines go off by proximity, fused bombs on their timer
   for (const s of ships) {
     if (!s.alive || !p.alive) continue;
     if (s.side === p.owner.side && (p.noFriendly || !combat.friendlyFire || s !== p.owner || p.age < combat.projectileArmTime)) continue;
