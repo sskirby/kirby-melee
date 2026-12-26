@@ -385,8 +385,8 @@ test('its key has to be held for a moment, and then whoever flies into the gate 
 test('those that stay can win it, and then it is no retreat', async () => {
   const { p, world } = await flown();
   p.game.retreat();
-  p.tick(60 * openSeconds + 10);
   const [a] = world.ships, gate = wayOutOf(world, 0)!;
+  gate.t = 0; // (at once: the others would be there too by the time it opens)
   world.arena.place(a, gate.x, gate.y);
   p.tick(5);
   assert.ok(a.left);
@@ -398,7 +398,7 @@ test('those that stay can win it, and then it is no retreat', async () => {
 test('the headline is about the convoy that got through, or the fleet that was lost, though a ship got out', async () => {
   const { p, world } = await flown(), spec = campaign.convoys;
   p.game.retreat();
-  p.tick(60 * openSeconds + 10);
+  wayOutOf(world, 0)!.t = 0; // (at once: the others would be there too by the time it opens)
   into(world, world.ships[0]);
   p.tick(2);
   Object.assign(world, { convoys: [{ id: 9001, kind: 'convoy', side: 1, spec, x: 0, y: 1300, angle: 0, length: 3400, count: 3, sent: 3, caught: 0, away: 3, t: 0 }] });
@@ -409,7 +409,7 @@ test('the headline is about the convoy that got through, or the fleet that was l
   const q = await flown(), [a, ...rest] = q.world.ships;
   Object.assign(q.world, { joins: [1] });
   q.p.game.retreat();
-  q.p.tick(60 * openSeconds + 10);
+  wayOutOf(q.world, 0)!.t = 0;
   for (const s of rest) if (s.side === 0) { s.invuln = 0; q.world.damageShip(s, 9999); }
   into(q.world, a);
   q.p.tick(60 * 4);
