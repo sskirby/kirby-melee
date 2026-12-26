@@ -127,14 +127,19 @@ function ride(world: World, d: Drone, t: Ship): void {
   d.vx = t.vx; d.vy = t.vy;
 }
 
-/** A latched boarder fights through the enemy's decks, then goes home with whoever is left (at once, if the ship blows up). */
+/** A latched boarder fights through the enemy's decks, then goes home with whoever is left (at once, if the ship blows up), and with those it took captive. */
 function board(world: World, d: Drone, t: Ship): void {
   if (!t.alive) { goHome(world, d, t); return; }
   const dt = world.dt;
   ride(world, d, t);
   d.acc += d.ab.crewPerSecond * dt;
   const whole = Math.floor(d.acc);
-  if (whole > 0) { d.acc -= whole; damageShip(world, t, whole, d.x, d.y, null, undefined, true); }
+  if (whole > 0) {
+    const before = t.crew;
+    d.acc -= whole;
+    damageShip(world, t, whole, d.x, d.y, null, undefined, true);
+    if (d.ab.captives && t.crew < before) d.captives = (d.captives ?? 0) + before - t.crew;
+  }
   d.drain -= dt;
   if (d.drain <= 0) goHome(world, d, t);
 }
@@ -304,7 +309,7 @@ export function flyHome(world: World, d: Drone): void {
 
 export function dock(world: World, d: Drone): void {
   const s = d.owner;
-  const crew = d.ab.crewFromShip ? Math.max(0, Math.round(d.crew)) : 0;
+  const crew = (d.ab.crewFromShip ? Math.max(0, Math.round(d.crew)) : 0) + (d.captives ?? 0);
   s.crew = Math.min(s.crewMax, s.crew + crew);
   d.alive = false;
   world.emit({ type: 'dock', id: s.id, x: d.x, y: d.y, crew, color: d.color });

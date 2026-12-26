@@ -46,6 +46,9 @@ export class DecoyView implements EntityView<Drone> {
   }
 }
 
+/** As the crew that a ship gets back when a drone docks. */
+const CAPTIVE_COLOR = '#7dff8a';
+
 /** The size a shot is drawn at: a flak shell may be smaller than it hits, as its cloud is what matters. */
 export const shotSize = (p: Projectile): number => p.r * (p.flak?.shellScale ?? 1);
 
@@ -68,6 +71,8 @@ export class PropView implements EntityView<Drone | Projectile> {
   owner?: Color;
   /** The parts that spin, blink or twitch (see animateParts). */
   moving?: THREE.Object3D[];
+  /** How many captives it is drawn with, each a pod in tow. */
+  pods = 0;
 
   constructor(host: ViewHost, e: Drone | Projectile) {
     this.host = host;
@@ -117,7 +122,18 @@ export class PropView implements EntityView<Drone | Projectile> {
     } else {
       this.obj.rotation.set(0, 0, e.angle);
     }
+    if (e.kind === 'drone' && (e.captives ?? 0) !== this.pods) this.tow(e.captives ?? 0);
     if (this.moving) animateParts(this.moving, world.time, frameDt, e.id);
+  }
+
+  /** Hang a pod behind the drone for each of its captives. */
+  tow(captives: number): void {
+    for (; this.pods < captives; this.pods++) {
+      const pod = new THREE.Mesh(this.host.geo.bolt, this.host.material(CAPTIVE_COLOR, 'glow'));
+      pod.position.x = -1.9 - this.pods * 0.95;
+      pod.scale.setScalar(0.34);
+      this.obj.add(pod);
+    }
   }
 
   /** Make the meshes again in the colours `e` has now, where the old ones were. */
@@ -127,6 +143,7 @@ export class PropView implements EntityView<Drone | Projectile> {
     this.color = e.color;
     this.owner = this.ownerOf(e);
     this.obj = this.make(e);
+    this.pods = 0;
     this.obj.position.copy(old.position);
     this.obj.rotation.copy(old.rotation);
     freeTree(old);

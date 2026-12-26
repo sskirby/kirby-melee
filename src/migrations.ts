@@ -449,6 +449,13 @@ export const MIGRATIONS: Migration[] = [
       else if (special !== null && isObj(patch) && typeof getAt(patch, ['primary', 'lifetime']) === 'number') patch.secondary = { ...(isObj(special) ? special : {}), lifetimeMultiplier: 1 };
     },
   },
+  {
+    note: 'the Ravager Hulk\'s signature is that its boarders take captives, and boarders no longer have a setting for the helm of the ship they are on (helmMultiplier)',
+    run: (m) => {
+      for (const slot of ['primary', 'secondary']) m.drop('config/ships/*.json', `${slot}.helmMultiplier`, 'boarders no longer slow a ship down');
+      m.transform('config/campaign.json', 'signatures', (list) => (!Array.isArray(list) ? list : list.map((s) => (getAt(s, ['change', 'secondary', 'helmMultiplier']) === undefined ? s : KIDNAPPERS))));
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -733,6 +740,12 @@ const TOURNAMENT: Json = {
 const MIRE_MINES: Json = {
   name: 'Spore Mine', energyCost: 8, speed: 0, inheritVelocity: true, inheritFraction: 0.8, muzzles: [{ x: -36, y: 0 }], damage: 6, lifetime: 0, radius: 7, mass: 2.4, gravity: true,
   drift: { acceleration: 200, maxSpeed: 150 }, look: 'mine', shootable: true, triggerRadius: 80, maxActive: 5,
+};
+
+/** The signature of migration 35. */
+const KIDNAPPERS: Json = {
+  ship: 'ravager_hulk', name: 'Kidnappers', description: 'Boarders carry off the crew they take, who join yours when the drones dock. Those on a drone that is shot down are lost',
+  change: { secondary: { type: 'summon', captives: true } },
 };
 
 /** The quest of migration 32. */

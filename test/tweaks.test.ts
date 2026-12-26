@@ -698,6 +698,17 @@ test('migration 34: a lifetime that a player gave the Kestrel\'s gunpod still co
   assert.deepEqual(migrateTweaks(none, 33).files, none, 'and one that was removed stays gone');
 });
 
+test('migration 35: the setting for a boarded ship\'s helm goes, and a list of signatures with the old one gets the new one', () => {
+  const file = 'config/ships/ravager_hulk.json', signature = (change: Json) => ({ ship: 'ravager_hulk', name: 'Jammed helm', description: 'x', change: { secondary: { type: 'summon', ...(change as object) } } });
+  const other = { ship: 'iron_swarm', name: 'Mine', description: 'y', change: { secondary: { type: 'buff', kamikaze: 3 } } };
+  const { files, warnings } = migrateTweaks({ [file]: { crew: 40, secondary: { helmMultiplier: 0.2 } }, 'config/campaign.json': { signatures: [signature({ helmMultiplier: 0.5 }), other] } }, 34);
+  assert.deepEqual([files[file], warnings.length], [{ crew: 40 }, 1]);
+  assert.match(warnings[0], /helmMultiplier/);
+  const { signatures: [taken, kept] } = files['config/campaign.json'] as { signatures: Json[] };
+  assert.deepEqual([taken.name, taken.change, kept], ['Kidnappers', { secondary: { type: 'summon', captives: true } }, other]);
+  assert.deepEqual(migrateTweaks({ 'config/campaign.json': { signatures: [signature({ crewPerSecond: 2 })] } }, 34).files, { 'config/campaign.json': { signatures: [signature({ crewPerSecond: 2 })] } });
+});
+
 test('a migration that throws removes the tweaks with a warning', () => {
   const r = migrateTweaks({ x: 1 }, 1, [{ note: 'broken', run: () => { throw new Error('boom'); } }]);
   assert.deepEqual(r.files, {});

@@ -149,24 +149,6 @@ test('Deep cloak: beams go through the cloaked ship, held ones too, and shots hi
   assert.ok(lance.t.crew < lance.t.cfg.crew, 'once it is seen they hit it');
 });
 
-test('Jammed helm: a ship with boarders aboard turns and speeds up half as fast, however many there are, until they go', () => {
-  const [plain, jammed] = both('ravager_hulk', (aCfg) => {
-    const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg, rules: weightless });
-    t.crew = t.crewMax = 1000;
-    /** How far it turns, and what it gains, in a tenth of a second. */
-    const helm = () => { t.vx = t.vy = 0; const from = t.angle = 0 as Ship['angle']; run(w, 0.1, [{}, { left: true, thrust: true }]); return [t.angle - from, Math.hypot(t.vx, t.vy)]; };
-    const free = helm();
-    s.x = t.x - s.r - t.r - 40;
-    run(w, 2, [{ secondary: true }]);
-    assert.equal(w.drones.filter((d) => d.attached === t).length > 1, true, 'more than one is aboard');
-    const aboard = helm();
-    w.drones.length = 0;
-    const after = helm();
-    return [aboard, after].map((now) => now.map((v, i) => Number((v / free[i]).toFixed(2))));
-  });
-  assert.deepEqual([plain, jammed], [[[1, 1], [1, 1]], [[0.5, 0.5], [1, 1]]]);
-});
-
 test('Kamikaze: the enemy ship that it dies ramming takes 8 more, and nobody does if it lives, dies otherwise, or hits a friend', () => {
   const crash = (aCfg: ReturnType<typeof signed>, crew: number, { shield = 0, side = 1 } = {}) => {
     const { w, s, t } = duel('iron_swarm', 'dominion_wedge', { aCfg, rules: weightless });
@@ -673,5 +655,307 @@ test('what these leave on a ship or in the world comes along in a snapshot and c
 test('a setting of these that is left out changes nothing', () => {
   const { w, s } = duel('talon_interceptor', 'dominion_wedge', { aCfg: withAbility('talon_interceptor', 'secondary', {}) });
   const p = shot(w, s, 'secondary', {});
-  assert.deepEqual([p.piercesRocks, p.hitPoints, p.hits, s.helm], [false, 1, null, 1]);
+  assert.deepEqual([p.piercesRocks, p.hitPoints, p.hits], [false, 1, null]);
+});
+
+test('Kidnappers: boarders carry off the crew they kill, who join their ship as the drones dock, as far as it has room', () => {
+  const [plain, kidnap] = both('ravager_hulk', (aCfg) => {
+    const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg, rules: weightless });
+    s.crew = 20; t.x = s.r + t.r + 40;
+    run(w, 0.1, [{ secondary: true }]);
+    assert.equal(s.crew, 14, 'six of its own are on the way');
+    run(w, 11);
+    assert.equal(w.drones.length, 0, 'they are home again');
+    return [t.cfg.crew - t.crew, s.crew];
+  });
+  assert.deepEqual(plain, [6, 20]);
+  assert.deepEqual(kidnap, [6, 26]);
+});
+
+/** A boarder with captives aboard, on its way home over this distance. */
+const homeward = (captives: number, away = 100) => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: signed('ravager_hulk'), rules: weightless });
+  t.x = 1200;
+  run(w, 0.02, [{ secondary: true }]);
+  const [d, other] = w.drones;
+  other.alive = false;
+  Object.assign(d, { x: s.x + away, y: s.y, returning: true, captives, vx: -330, vy: 0 });
+  return { w, s, t, d };
+};
+
+test('Kidnappers: captives fill only the room there is, are lost with their drone, and go to whoever turns it', () => {
+  const full = homeward(3);
+  full.s.crew = full.s.crewMax - 4;
+  run(full.w, 1);
+  assert.equal(full.s.crew, full.s.crewMax);
+  const shotDown = homeward(3), crew = shotDown.s.crew;
+  shotDown.w.damage(shotDown.d, 9);
+  run(shotDown.w, 1);
+  assert.equal(shotDown.s.crew, crew);
+  const turned = homeward(3);
+  Object.assign(turned.d, { owner: turned.t, launcher: turned.s, x: turned.t.x + 100 });
+  turned.t.crew = 10;
+  run(turned.w, 1);
+  assert.equal(turned.t.crew, 16);
+});
+
+test('Kidnappers: nobody is taken who wasn\'t there, or from behind a shield', () => {
+  const taken = (them: Partial<Ship>) => {
+    const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: signed('ravager_hulk'), rules: weightless });
+    t.x = s.r + t.r + 30;
+    run(w, 0.02, [{ secondary: true }]);
+    run(w, 0.5);
+    Object.assign(t, them);
+    for (const d of w.drones) d.acc = 2.999;
+    run(w, 0.05);
+    return w.drones.map((d) => d.captives ?? 0);
+  };
+  assert.deepEqual([taken({}), taken({ shield: 9 }), taken({ crew: 4 })], [[3, 3], [0, 0], [3, 1]]);
+});
+
+/** An Ark far from its enemy, with an enemy shot and a drone near it and another shot further off. */
+const besieged = (aCfg: ReturnType<typeof signed>, apart = 1000) => {
+  const { w, s, t } = duel('ragnarok_ark', 'bastion_carrier', { aCfg, rules: weightless });
+  t.x = apart;
+  run(w, 0.02, [{}, { secondary: true }]);
+  const [drone] = w.drones;
+  Object.assign(drone, { x: s.x + 120, y: s.y });
+  const near = shot(w, t, 'primary', { x: s.x - 150, y: s.y, vx: 0, vy: 0 }), far = shot(w, t, 'primary', { x: s.x, y: s.y + 400, vx: 0, vy: 0 });
+  return { w, s, t, drone, near, far };
+};
+
+test('Flak charge: with no enemy in range it goes off beside the Ark, and clears the shots and drones near it', () => {
+  const [plain, flak] = both('ragnarok_ark', (aCfg) => {
+    const { w, s, drone, near, far } = besieged(aCfg), before = s.energy;
+    run(w, 0.02, [{ secondary: true }]);
+    return [drone.alive, near.alive, far.alive, Math.round(before - s.energy), w.projectiles.some((p) => p.owner === s)];
+  });
+  assert.deepEqual([plain, flak], [[true, true, true, 0, false], [false, false, true, 12, false]]);
+  const close = besieged(signed('ragnarok_ark'), 500);
+  run(close.w, 0.02, [{ secondary: true }]);
+  assert.deepEqual([close.near.alive, close.w.projectiles.some((p) => p.owner === close.s)], [true, true], 'in range it is beamed over as ever');
+});
+
+test('Flak charge: only a new press sets it off, with the energy for it, and boarders on the hull go too', () => {
+  const { w, s, near, t } = besieged(signed('ragnarok_ark'));
+  s.prev = { secondary: true };
+  run(w, 0.3, [{ secondary: true }]);
+  assert.ok(near.alive, 'a key held since the enemy was in range wastes nothing');
+  s.energy = 5;
+  run(w, 0.02); run(w, 0.02, [{ secondary: true }]);
+  assert.ok(near.alive);
+  s.energy = 32;
+  const boarder = { ...w.drones[0], id: w.nextId++, type: 'boarder' as const, owner: t, attached: s, offX: 20, offY: 0, alive: true };
+  w.drones.push(boarder);
+  run(w, 0.02); run(w, 0.02, [{ secondary: true }]);
+  assert.deepEqual([near.alive, boarder.alive], [false, false]);
+});
+
+test('the computer sets off a Flak charge for a shot or drone near it, not for one further off', () => {
+  const sets = (aCfg: ReturnType<typeof signed>, at: number) => {
+    const { w, s, near, drone, far } = besieged(aCfg);
+    w.drones = w.drones.filter((d) => d !== drone);
+    far.alive = false;
+    near.x = s.x - at;
+    return !!new AIPilot(w, s).update().secondary;
+  };
+  assert.deepEqual(both('ragnarok_ark', (cfg) => sets(cfg, 100)), [false, true]);
+  assert.equal(sets(signed('ragnarok_ark'), 400), false);
+});
+
+/** A Fold Navigator that has just folded in behind its enemy, and where from. */
+const folded = (aCfg = signed('fold_navigator')) => {
+  const { w, s, t } = duel('fold_navigator', 'dominion_wedge', { aCfg, rules: weightless });
+  t.x = 900;
+  const from = { x: s.x, y: s.y };
+  run(w, 0.05, [{ secondary: true }]);
+  run(w, 0.7);
+  assert.ok(w.arena.distance(s, from) > 500, 'it is over there');
+  return { w, s, t, from };
+};
+
+test('Round trip: pressing again within three seconds folds back to where it came from, for no energy', () => {
+  const [plain, trip] = both('fold_navigator', (aCfg) => {
+    const { w, s, from } = folded(aCfg);
+    s.energy = 3;
+    Object.assign(s, { vx: 30, vy: 0 });
+    run(w, 0.05, [{ secondary: true }]);
+    run(w, 0.7);
+    return [w.arena.distance(s, from) < 10, Math.round(s.vx), w.zones.length, s.energy > 3];
+  });
+  assert.deepEqual([plain, trip], [[false, 30, 0, true], [true, 30, 0, true]]);
+});
+
+test('Round trip: the way back closes after three seconds, once it is used, and only a new press takes it', () => {
+  const held = folded();
+  held.s.prev = { secondary: true };
+  run(held.w, 1, [{ secondary: true }]);
+  assert.equal(held.s.spool, null, 'a key still down does not');
+  assert.ok(isPowered(held.w, held.s, 'secondary'));
+  held.s.energy = 0;
+  assert.ok(isPowered(held.w, held.s, 'secondary'), 'nor is there any need of energy');
+  const late = folded();
+  run(late.w, 3.1);
+  assert.equal(late.w.zones.length, 0);
+  late.s.energy = 30;
+  run(late.w, 0.05, [{ secondary: true }]);
+  assert.deepEqual([!!late.s.spool, late.s.spool?.back], [true, undefined], 'by then it is a fold of its own');
+  const last = folded();
+  last.w.zones[0].t = 0.05;
+  run(last.w, 0.03, [{ secondary: true }]);
+  run(last.w, 0.7);
+  assert.ok(last.w.arena.distance(last.s, last.from) < 10, 'one begun in time gets there');
+  last.s.energy = 30;
+  run(last.w, 0.05, [{ secondary: true }]);
+  assert.equal(last.s.spool?.back, undefined, 'and there is no way back from the way back');
+});
+
+test('Round trip: with a singularity on the way back by now, it comes out beside that, and a shutdown stops the drive', () => {
+  const { w, s, from } = folded();
+  run(w, 0.05, [{ secondary: true }]);
+  w.solidBodies = () => [w.centralBody, { kind: 'well', x: from.x + 5, y: from.y, r: 40 } as unknown as ReturnType<typeof w.solidBodies>[number]];
+  run(w, 0.58);
+  const [, well] = w.solidBodies();
+  assert.ok(w.arena.distance(s, well) >= 40 + s.r && w.arena.distance(s, well) < 40 + s.r + 40);
+  const shut = folded();
+  run(shut.w, 0.05, [{ secondary: true }]);
+  shut.s.spool = null;
+  run(shut.w, 1);
+  assert.ok(shut.w.arena.distance(shut.s, shut.from) > 500);
+});
+
+test('the computer folds back once it has no energy left to shoot, or has a shot coming at it, and never by holding the key', () => {
+  const back = (set: (at: ReturnType<typeof folded>) => void) => { const at = folded(); at.s.energy = 30; set(at); return !!new AIPilot(at.w, at.s).update().secondary; };
+  assert.deepEqual([back(() => {}), back(({ s }) => { s.energy = 1; }), back(({ s }) => { s.energy = 1; s.prev = { secondary: true }; })], [false, true, false]);
+  assert.equal(back(({ w, s, t }) => { shot(w, t, 'primary', { x: s.x + 60, y: s.y, vx: s.vx - 400, vy: s.vy }); }), true);
+});
+
+/** A Polite Disagreement with this many knives round it. */
+const knives = (aCfg: ReturnType<typeof signed>, many = 6, apart = 900) => {
+  const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { aCfg, rules: weightless });
+  t.x = apart;
+  for (let i = 0; i < many; i++) { s.energy = 32; s.cd.primary = 0; useAbility(w, s, 'primary'); run(w, 0.02); }
+  s.energy = 32;
+  return { w, s, t, out: w.projectiles.filter((p) => p.owner === s) };
+};
+
+test('Last word: the Effector sends every circling knife at the enemy at once, from out of their reach', () => {
+  const [plain, word] = both('polite_disagreement', (aCfg) => {
+    const { w, s, t, out } = knives(aCfg);
+    run(w, 0.02, [{ secondary: true }]);
+    const off = out.filter((p) => p.launched).length;
+    run(w, 3);
+    return [out.length, off, t.crew < t.cfg.crew, s.alive];
+  });
+  assert.deepEqual([plain, word], [[6, 0, false, true], [6, 6, true, true]]);
+});
+
+test('Last word: they stay where they are if there is nobody to see, and go for a decoy', () => {
+  const cloaked = knives(signed('polite_disagreement'));
+  cloaked.t.cloak = 5;
+  run(cloaked.w, 0.02, [{ secondary: true }]);
+  assert.equal(cloaked.out.some((p) => p.launched), false);
+  const { w, s, t, out } = knives(signed('polite_disagreement'));
+  const decoy = { id: w.nextId++, kind: 'drone', type: 'decoy', owner: t, ab: { crewFromShip: false }, orbitWay: 1, x: s.x, y: s.y + 700, vx: 0, vy: 0, angle: 0, r: 20, mass: 1, crew: 9, life: 9, fireCd: 0, acc: 0, drain: 0, attached: null, alive: true, color: '#fff', returning: false } as unknown as Drone;
+  w.drones.push(decoy);
+  run(w, 0.02, [{ secondary: true }]);
+  assert.ok(out.every((p) => p.launched && p.vy > 200), 'up to the decoy');
+});
+
+test('the computer has the Last word with a full battery and enough knives, at an enemy they can get to', () => {
+  const throws = (cfg: ReturnType<typeof signed>, many = 6, apart = 700, energy = 32, them: Partial<Ship> = {}) => {
+    const { w, s, t } = knives(cfg, many, apart);
+    s.energy = energy;
+    Object.assign(t, them);
+    return !!new AIPilot(w, s).update().secondary;
+  };
+  assert.deepEqual(both('polite_disagreement', (cfg) => throws(cfg)), [false, true]);
+  const cfg = signed('polite_disagreement');
+  assert.deepEqual([throws(cfg, 2), throws(cfg, 6, 1300), throws(cfg, 6, 700, 18), throws(cfg, 6, 700, 32, { shield: 9 })], [false, false, false, false]);
+});
+
+/** A Kraken flying at a rock, which is this many radians off its nose. */
+const feeding = (aCfg: ReturnType<typeof signed>, off = 0, set: { crew?: number; hp?: number } = {}) => {
+  const { w, s, t } = duel('hive_kraken', 'dominion_wedge', { aCfg, rules: weightless });
+  t.x = 1200;
+  Object.assign(s, { crew: set.crew ?? 10, angle: -off, vx: 250, vy: 0 });
+  const rock = w.spawnAsteroid({ x: s.x + s.r + 45, y: s.y, r: 34, vx: 0, vy: 0 });
+  rock.hp = set.hp ?? rock.hp;
+  run(w, 0.3);
+  return { w, s, rock };
+};
+
+test('Rock eater: a rock that touches its nose is eaten whole, for a crew for each health it had, and doesn\'t slow it', () => {
+  const [plain, eater] = both('hive_kraken', (cfg) => { const { w, s, rock } = feeding(cfg); return [rock.alive, s.crew > 10, s.vx === 250, w.asteroids.some((a) => a.alive && a.r < 34)]; });
+  assert.deepEqual([plain, eater], [[true, false, false, false], [false, true, true, false]]);
+  assert.equal(feeding(signed('hive_kraken')).s.crew, 13);
+  assert.equal(feeding(signed('hive_kraken'), 0, { hp: 1 }).s.crew, 11);
+  const full = feeding(signed('hive_kraken'), 0, { crew: 27 });
+  assert.deepEqual([full.rock.alive, full.s.crew], [false, 28], 'no more than it has room for');
+});
+
+test('Rock eater: only in front, from one side of the nose to the other', () => {
+  const side = feeding(signed('hive_kraken'), Math.PI / 2);
+  assert.deepEqual([side.rock.alive, side.s.crew], [true, 8], 'the knock hurts as ever');
+  assert.deepEqual([feeding(signed('hive_kraken'), 0.9).rock.alive, feeding(signed('hive_kraken'), 1.2).rock.alive], [false, true], '60 degrees either way');
+});
+
+test('the computer in a Rock eater goes for a rock near it when it is short of crew, and turns aside from none ahead', () => {
+  const steers = (aCfg: ReturnType<typeof signed>, crew: number) => {
+    const { w, s, t } = duel('hive_kraken', 'dominion_wedge', { aCfg, rules: weightless });
+    Object.assign(s, { crew, x: 0, y: 900, angle: 0 });
+    t.x = 1300; t.y = 900;
+    w.spawnAsteroid({ x: 0, y: 1150, r: 30, vx: 0, vy: 0 });
+    return !!new AIPilot(w, s).update().left;
+  };
+  assert.deepEqual(both('hive_kraken', (cfg) => steers(cfg, 12)), [false, true]);
+  assert.equal(steers(signed('hive_kraken'), 28), false);
+  const danger = (aCfg: ReturnType<typeof signed>) => {
+    const { w, s, t } = duel('hive_kraken', 'dominion_wedge', { aCfg, rules: weightless });
+    Object.assign(s, { x: 0, y: 900, angle: 0, vx: 200 });
+    t.x = 1300; t.y = 900;
+    w.spawnAsteroid({ x: 105, y: 900, r: 30, vx: 0, vy: 0 });
+    const { left, right } = new AIPilot(w, s).update();
+    return !!(left || right);
+  };
+  assert.deepEqual(both('hive_kraken', danger), [true, false]);
+});
+
+test('Seeker pods: the missiles leave toward the nearest enemy, whichever way the ship points, and ahead if there is none to see', () => {
+  const leaves = (aCfg: ReturnType<typeof signed>, them: Partial<Ship> = {}) => {
+    const { w, s, t } = duel('hex_bloom', 'dominion_wedge', { aCfg, rules: weightless });
+    Object.assign(t, { x: s.x, y: s.y + 500, ...them });
+    useAbility(w, s, 'primary');
+    const [p] = w.projectiles;
+    return [Math.round(p.vx), Math.round(p.vy), Math.round(p.x - s.x), Math.round(p.y - s.y)];
+  };
+  assert.deepEqual(both('hex_bloom', (cfg) => leaves(cfg)), [[320, 0, 36, 0], [0, 320, 0, 36]]);
+  assert.deepEqual(leaves(signed('hex_bloom'), { cloak: 5 }), [320, 0, 36, 0]);
+});
+
+test('the computer fires Seeker pods without its nose on the enemy', () => {
+  const fires = (aCfg: ReturnType<typeof signed>) => {
+    const { w, s, t } = duel('hex_bloom', 'dominion_wedge', { aCfg, rules: weightless });
+    Object.assign(t, { x: s.x, y: s.y + 400 });
+    return !!new AIPilot(w, s).update().primary;
+  };
+  assert.deepEqual(both('hex_bloom', fires), [false, true]);
+});
+
+test('captives and the way back come along in a snapshot and count in its fingerprint', () => {
+  const { w, s } = folded();
+  run(w, 0.05, [{ secondary: true }]);
+  const other = duel('fold_navigator', 'dominion_wedge', { aCfg: signed('fold_navigator'), rules: weightless }).w;
+  loadWorld(other, JSON.parse(JSON.stringify(saveWorld(w))));
+  assert.deepEqual([other.zones[0].look, other.ships[0].spool?.back], ['fold', s.spool!.back]);
+  const hash = hashWorld(w);
+  s.spool!.back = { x: 1, y: 2 };
+  assert.notEqual(hashWorld(w), hash);
+  const caught = homeward(2), before = hashWorld(caught.w);
+  caught.d.captives = 3;
+  assert.notEqual(hashWorld(caught.w), before);
+});
+
+test('every ship has a signature, one that fits it as the game ships it', () => {
+  assert.deepEqual(ships.map((s) => s.id).filter((id) => !signatures.some((one) => one.ship === id)), []);
 });

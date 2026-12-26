@@ -432,6 +432,12 @@
      "type": "string",
      "const": "enemy"
     },
+    "flakAtHome": {
+     "$ref": "#/definitions/Positive"
+    },
+    "aimsItself": {
+     "type": "boolean"
+    },
     "zone": {
      "type": "object",
      "properties": {
@@ -1060,6 +1066,9 @@
     },
     "behindDistance": {
      "$ref": "#/definitions/NonNegative"
+    },
+    "wayBack": {
+     "$ref": "#/definitions/NonNegative"
     }
    },
    "required": [
@@ -1183,9 +1192,8 @@
     "boardTime": {
      "$ref": "#/definitions/NonNegative"
     },
-    "helmMultiplier": {
-     "$ref": "#/definitions/NonNegative",
-     "maximum": 1
+    "captives": {
+     "type": "boolean"
     },
     "crewFromShip": {
      "type": "boolean"
@@ -1352,6 +1360,9 @@
      "type": "boolean"
     },
     "subvert": {
+     "type": "boolean"
+    },
+    "throwsKnives": {
      "type": "boolean"
     },
     "status": {

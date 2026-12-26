@@ -17,7 +17,7 @@ import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, courseOf, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { canRecall, foldSpot, isPowered } from './sim/abilities.ts';
 import { EMPTY_INPUT, isLoose, isOwn } from './sim/common.ts';
-import { arcGap, arcsOnTo, behindBody, lightPasses, stopsOnBody, trackedTarget } from './sim/beams.ts';
+import { arcGap, arcsOnTo, behindBody, inRange, lightPasses, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { shipsToCome } from './sim/gates.ts';
@@ -25,7 +25,8 @@ import { hullReach, isBehindEscorts, isInNoseLine } from './sim/flagship.ts';
 import { isAimedAt, structures } from './sim/platforms.ts';
 import { wayOutOf } from './sim/way-out.ts';
 import { goalOf, shareOfPush, towerOf } from './sim/tug.ts';
-import { paceOf, wallDist } from './sim/fields.ts';
+import { paceOf, wallDist, wayBackOf } from './sim/fields.ts';
+import { bites } from './sim/gear.ts';
 import type { TearConfig } from './abilities/maneuver.ts';
 import { Ray } from './ray.ts';
 import { isGuarded } from './sim/damage.ts';
@@ -80,6 +81,12 @@ const ASTEROID_LOOK_AHEAD = 0.6;
 const MINE_LOOK_AHEAD = 3;
 /** Turn to a mine and shoot it only if we are this many seconds from it; otherwise there is just time to go round it. */
 const MINE_SHOOT_TIME = 1.2;
+/** A ship that eats rocks goes after one when it is short of this many crew... */
+const HUNGRY = 3;
+/** ...that it can get to within this many seconds, out of a fight... */
+const ROCK_TIME = 2.5;
+/** ...with this much room between it and the central body there. */
+const ROCK_ROOM = 150;
 /** Count it as a hit if we'd pass this close to an asteroid's surface. */
 const ASTEROID_CLEARANCE = 8;
 /** Shoot an asteroid in the way if it is this close to dead ahead. */
@@ -137,6 +144,14 @@ const EFFECTOR_SPARE_ENERGY = 0.6;
 const DRONE_THREAT = 2;
 /** Set such an area off when at least this many threats are inside the area. */
 const AREA_THREATS = 2;
+/** It throws the knives that circle it at an enemy out of their reach once it has this many... */
+const KNIVES_TO_THROW = 5;
+/** ...and the enemy is within this share of how far they can fly. */
+const KNIFE_REACH = 0.6;
+/** It does so only with this share of its battery full, as it has to make new ones after that. */
+const KNIFE_ENERGY = 0.85;
+/** With no enemy in range, it sets off its charge beside itself for a shot or drone within this share of what that clears. */
+const FLAK_SHARE = 0.7;
 /** Set off an area that disables the enemy's ship once it is inside this share of the radius, so that it doesn't slip out... */
 const AREA_STATUS_REACH = 0.9;
 /** ...and one that pushes the enemy away only from nearer still, where the push is worth its energy. */
@@ -176,7 +191,7 @@ const TELEPORT_ENEMY_DISTANCE = 320;
 const REWIND_FALL_SHARE = 0.8;
 /** All that a ship can be up to, and a transport never is. */
 const AT_REST = {
-  alive: true, shield: 0, invuln: 0, arriving: 0, cloak: 0, buff: null, boost: null, charging: null, sweep: null, spool: null, channel: null, tether: null, holdCharge: null, helm: 1,
+  alive: true, shield: 0, invuln: 0, arriving: 0, cloak: 0, buff: null, boost: null, charging: null, sweep: null, spool: null, channel: null, tether: null, holdCharge: null,
   status: { invert: 0, scramble: 0, freeze: 0, shutdown: 0 }, prev: EMPTY_INPUT,
 } satisfies Partial<Ship>;
 /** Seconds ahead that it foresees where a drifting wreck will be. */
@@ -492,7 +507,7 @@ export class AIPilot {
 
     const wayOut = s.side === w.leaving ? wayOutOf(w, s.side) : undefined;
     const wreck = wayOut ? null : this.wreckToFetch(), haul = wayOut || wreck ? null : this.haulTo();
-    if (!wayOut && !haul) sit.fetch = wreck ?? this.powerUpToFetch();
+    if (!wayOut && !haul) sit.fetch = wreck ?? this.powerUpToFetch() ?? this.rockToEat();
     this.avoidCentralBody(sit, steer);
     if (!sit.danger) this.avoidSingularities(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
@@ -517,7 +532,7 @@ export class AIPilot {
     if (sit.ramming && enemy && !wayOut && !sit.fromBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body or a singularity
 
     // A fold keeps our facing and drift: from the moment we press it, turn the way the enemy will face, and catch up with them that way.
-    const fold = s.spool?.ab ?? SLOTS.map((slot) => (out[slot] ? s.cfg[slot] : null)).find((ab) => ab?.type === 'teleport');
+    const fold = s.spool?.back ? null : s.spool?.ab ?? SLOTS.map((slot) => (out[slot] ? s.cfg[slot] : null)).find((ab) => ab?.type === 'teleport');
     if (fold?.destination === 'behindEnemy' && enemy && !sit.danger) {
       const facing = steer.heading = this.facingAfter(enemy, s.spool?.t ?? fold.spoolTime);
       const speedThatWay = (e: Moving) => speedToward(e.vx, e.vy, cos(facing), sin(facing), 1);
@@ -735,6 +750,7 @@ export class AIPilot {
       if (t < 0 || t > (a.kind === 'mine' ? MINE_LOOK_AHEAD : ASTEROID_LOOK_AHEAD)) continue;
       const reach = a.kind !== 'mine' ? a.r : a.fuse > 0 ? a.spec.blast : a.spec.trigger;
       if (!(separationAfter(dx, dy, rvx, rvy, t) < reach + s.r + ASTEROID_CLEARANCE)) continue;
+      if (a.kind === 'asteroid' && bites(w, s, a)) continue; // (it does us good)
       sit.danger = sit.asteroid = true;
       const toAsteroid = angleOf(dx, dy), ahead = within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE);
       if (a.kind === 'mine') {
@@ -829,6 +845,24 @@ export class AIPilot {
     return turned(angleOf(aimX, aimY), this.aimError);
   }
 
+  /** Where to meet a rock to eat, when we are short of crew and can be there in a moment; null if there is none, or nothing to eat it with. */
+  rockToEat(): Point | null {
+    const w = this.world, s = this.ship, { maw } = s.cfg.gear ?? {};
+    if (!maw || s.crewMax - s.crew < HUNGRY) return null;
+    const enemy = this.visibleEnemy(), fighting = !!enemy && w.arena.distance(s, enemy) < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * FETCH_ENEMY_RANGES;
+    const speed = Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
+    let best: Point | null = null, soonest = fighting ? FETCH_TIME_FIGHTING : ROCK_TIME;
+    for (const a of w.solidAsteroids()) {
+      const time = Math.max(0, w.arena.distance(s, a) - s.r - a.r) / speed;
+      if (a.held || time > soonest) continue;
+      const meet = { x: a.x, y: a.y };
+      w.arena.shift(meet, a.vx * time, a.vy * time);
+      if (!w.clearOfBodies(meet, s.r + ROCK_ROOM)) continue;
+      best = meet; soonest = time;
+    }
+    return best;
+  }
+
   /** Is there the energy to throw this storm, and none of ours in flight? (Without the reserve that want() keeps, so that we are lined up by the time there is that too.) */
   canThrow(storm: ProjectileAbility): boolean {
     const s = this.ship;
@@ -906,6 +940,8 @@ export class AIPilot {
     // or changes how we fly and hit from then on.
     const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) && ab.type !== 'transform' ? shotCost(other) * RESERVE_SHOTS : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
+    // (Nor does the way back from a jump, which takes a new press as well.)
+    if (ab.type === 'teleport' && wayBackOf(this.world, s, ab)) return !s.prev[slot] && this.wantWayBack(sit, other);
     // (Calling fighters back or sending them out again costs nothing, and takes a new press.)
     if (ab.type === 'summon' && canRecall(this.world, s, ab)) return !s.prev[slot] && !!s.recalled !== this.wantGuard();
     if (affordable && this.burnsAtOnce(ab)) return false;
@@ -1133,11 +1169,25 @@ export class AIPilot {
     return enemy.crew <= ab.kamikaze || !w.ships.some((o) => o.side === s.side && ((o !== s && o.alive) || shipsToCome(w, o) > 0));
   }
 
+  /** Jump back to where we came from? Once there is no energy left to shoot with here, or to get away from a shot, a fall or a rock. */
+  wantWayBack(sit: Situation, other: Ability | undefined): boolean {
+    return this.incoming(JUMP_WARNING) || sit.danger || (isWeapon(other) && this.ship.energy < shotCost(other));
+  }
+
+  /** Are enough knives circling us, and the enemy near enough for them to get to but not for them to go by themselves, to throw them all at once? */
+  wantKnives(enemy: Ship): boolean {
+    const w = this.world, s = this.ship, knives = w.projectiles.filter((p) => p.alive && p.owner === s && p.orbit && !p.launched);
+    if (knives.length < KNIVES_TO_THROW || enemy.cloak > 0 || isGuarded(enemy)) return false;
+    const { orbit, speed } = knives[0], gap = w.arena.distance(s, enemy);
+    return gap > orbit!.strikeRange && gap < speed * (orbit!.strikeTime || Infinity) * KNIFE_REACH;
+  }
+
   /** Set off a field around us, with the energy for it? */
   wantArea(ab: AreaAbility, sit: Situation): boolean {
     const s = this.ship;
     const { enemy, distance } = sit;
     if (ab.status) return !!enemy && distance < ab.radius * AREA_STATUS_REACH + enemy.r;
+    if (ab.throwsKnives && enemy && s.energy >= s.cfg.energy.max * KNIFE_ENERGY && this.wantKnives(enemy)) return true;
     // Turning shots around is worth it behind a shield too; clearing them away isn't.
     const threats = this.threatsWithin(ab.radius, !ab.subvert);
     if (threats >= AREA_THREATS || (ab.subvert && threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY)) return true;
@@ -1210,6 +1260,7 @@ export class AIPilot {
       if (s.heldShot[slot]) return false;
       return affordable && !!enemy && distance < range * CHARGE_START_RANGES && sit.aimedWithin(CHARGE_START_AIM);
     }
+    if (ab.spawnAt === 'enemy' && affordable && ab.flakAtHome && !inRange(w, s, w.enemyOf(s), ab.range ?? 0)) return !s.prev[slot] && this.threatsWithin(s.r + ab.flakAtHome * FLAK_SHARE, true) >= 1;
     if (ab.spawnAt === 'enemy') return affordable && !!enemy && distance < (ab.range ?? 0);
     if (ab.orbit) return affordable && !!enemy && distance < ORBIT_SHOT_DISTANCE;
     if (ab.explode?.hurtsOwner && enemy && distance < ab.explode.radius + s.r + OWN_BLAST_ROOM) return false; // too close to throw a nova
@@ -1233,7 +1284,7 @@ export class AIPilot {
     const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r, off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, size) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
     if (this.hitsHarderSoon(distance) && s.energy < s.cfg.energy.max) return false; // the energy is worth more there, unless the battery is full
-    return distance < range && (within(off, tolerance) || this.willTrip(ab, enemy)) && !this.bombsUs(ab, enemy);
+    return distance < range && (within(off, tolerance) || !!ab.aimsItself || this.willTrip(ab, enemy)) && !this.bombsUs(ab, enemy);
   }
 
   /** Are we on our way in, to change there to a mode that hits harder? */

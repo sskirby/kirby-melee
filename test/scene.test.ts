@@ -18,10 +18,11 @@ import { damage } from '../src/sim/damage.ts';
 import { callWayOut, wayOutOf } from '../src/sim/way-out.ts';
 import { framed } from '../src/framing.ts';
 import type { GateView } from '../src/views/gate.ts';
+import type { PropView } from '../src/views/props.ts';
 import type { HulkView } from '../src/views/hulk.ts';
 import { damageTransport } from '../src/sim/convoy.ts';
 import { TEAR_CLOSES } from '../src/sim/fields.ts';
-import { FireView, TearView } from '../src/views/fields.ts';
+import { FireView, FoldView, TearView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
 import type { Drone, Limpet, PowerUp, Projectile, Ship } from '../src/entities.ts';
@@ -1111,6 +1112,41 @@ test('a tear in spacetime is drawn where a pivot left it, rips open and closes',
   assert.ok(open.value < 0.4);
   play(k, 10);
   assert.ok(!k.renderer.views.has(z.id));
+});
+
+test('the way back from a fold is drawn where the ship was, its ring runs out, and it goes once it is used', async () => {
+  const { game: k } = await openGame(), { signatures } = k.config.campaign;
+  const fold = withChange(k.config.ships.find((s) => s.id === 'fold_navigator')!, signatures.find((s) => s.ship === 'fold_navigator')!.change);
+  k.newWorld([fold, k.config.ships[0]], [true, true], 2);
+  k.setRendering(true);
+  const w = k.world!, [s] = w.ships;
+  w.useAbility(s, 'secondary');
+  while (s.spool) k.tick(1 / 60);
+  const [z] = w.zones, view = k.renderer.views.get(z.id)!;
+  assert.ok(view instanceof FoldView);
+  const { left } = (view.obj as Mesh<never, ShaderMaterial>).material.uniforms, first = left.value;
+  play(k, 60);
+  assert.ok(first > 0.95 && Math.abs(first - left.value - 1 / 3) < 0.03, `${first}, ${left.value}`);
+  s.prev = {};
+  w.useAbility(s, 'secondary');
+  play(k, 60);
+  assert.ok(!k.renderer.views.has(z.id));
+});
+
+test('a boarding drone tows a pod for each captive, also in the colours of whoever turns it', async () => {
+  const { game: k } = await openGame(), hulk = k.config.ships.find((s) => s.id === 'ravager_hulk')!;
+  k.newWorld([hulk, k.config.ships[0]], [true, true], 2);
+  k.setRendering(true);
+  const w = k.world!;
+  w.useAbility(w.ships[0], 'secondary');
+  k.tick(1 / 60);
+  const [d] = w.drones, view = k.renderer.views.get(d.id) as PropView, plain = view.obj.children.length, pods = () => view.obj.children.length - plain;
+  d.captives = 2;
+  k.tick(1 / 60);
+  assert.equal(pods(), 2);
+  d.captives = 3; d.owner = w.ships[1];
+  k.tick(1 / 60);
+  assert.equal(pods(), 3);
 });
 
 test('a shield on one side is drawn on that side of the hull, flares when it is hit, gets fainter and goes when it is used up', async () => {
