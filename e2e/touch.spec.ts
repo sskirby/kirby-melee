@@ -141,6 +141,57 @@ test('the practice range\'s buttons are clear of the panels on a small tablet to
   }
 });
 
+test('in a battle of the campaign the ark\'s buttons are at the top edge, beside the pause button and clear of the ships\' boxes', async ({ page }) => {
+  await noPixels(page);
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.resolve(); }); // (a window that fills the screen can't be given another size)
+  await openGame(page);
+  /** A battle against the flagship (three ships a side), or a duel, with the longest names there are. */
+  const fight = (duel: boolean) => page.evaluate((duel) => {
+    const g = window.kirbyMelee;
+    if (g.state !== 'menu') g.quitMatch();
+    g.setMode('campaign');
+    g.newCampaign(7);
+    const c = g.campaign!, id = g.config.ships.map((s) => s.id).sort((a, b) => g.config.ships.find((s) => s.id === b)!.name.length - g.config.ships.find((s) => s.id === a)!.name.length)[0];
+    c.state.fleet = Array.from({ length: 4 }, () => ({ ...c.state.fleet[0], id }));
+    c.state.alarm = c.rules.alarm.max;
+    c.state.escorts.length = 2;
+    g.onMap((x) => x.attackFlagship());
+    if (duel) {
+      const { help, world } = g, long = g.config.ships.find((s) => s.id === id)!;
+      g.newWorld([long, long], [true, false], 5, { wayOut: world!.wayOut, help: g.setup!.help });
+      g.help = help;
+    }
+    g.startsIn = 0;
+    for (const s of g.world!.ships) s.invuln = 999;
+    g.tick(1 / 60);
+  }, duel);
+  /** The ark's buttons that lie over something or reach past the top row's two lines, and how many there are. */
+  const checked = () => page.evaluate(() => {
+    const box = (el: Element) => el.getBoundingClientRect(), buttons = [...document.querySelectorAll('#ark-bar button')], others = [...document.querySelectorAll('#hud [data-keep-clear], #touch-pause')];
+    const over = (a: DOMRect, b: DOMRect) => b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
+    return { count: buttons.length, pause: others.length > 2 && !!document.querySelector('#touch-pause'), lowest: Math.max(...buttons.map((b) => box(b).bottom)), covered: buttons.flatMap((b) => [...others, ...buttons].filter((o) => o !== b && over(box(o), box(b))).map((o) => `${b.id} and ${o.id || o.className.slice(0, 12)}`)) };
+  });
+  for (const duel of [false, true]) {
+    await fight(duel);
+    for (const [width, height] of [[863, 360], [844, 390], [667, 375], [568, 320]]) {
+      await page.setViewportSize({ width, height });
+      const at = `${duel ? 'duel' : 'three a side'} at ${width}x${height}`, shut = await checked();
+      expect({ ...shut, lowest: 0 }, at).toEqual({ count: 2, pause: true, lowest: 0, covered: [] });
+      expect(shut.lowest, `${at}: in the top row`).toBeLessThan(55);
+      await page.getByRole('button', { name: 'Call the ark' }).tap();
+      const open = await checked();
+      expect({ ...open, lowest: 0 }, `${at}, asked`).toEqual({ count: 4, pause: true, lowest: 0, covered: [] });
+      expect(open.lowest, `${at}: one row, or two where it is narrow`).toBeLessThan(width > 800 ? 55 : 95);
+      await page.getByRole('button', { name: 'Not now' }).tap();
+    }
+  }
+  // Short on the screen, whole for a screen reader. The pause button between them can still be tapped.
+  await page.getByRole('button', { name: 'Call the ark' }).tap();
+  await expect(page.getByRole('button', { name: 'Repair crate' })).toHaveText('Crate');
+  await page.locator('#touch-pause').tap();
+  await expect(page.locator('#pause')).toBeVisible();
+});
+
 test('an ability button stays held until the last finger on it lifts', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {

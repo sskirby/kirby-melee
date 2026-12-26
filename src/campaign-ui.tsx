@@ -564,20 +564,30 @@ export const CampaignOver = ({ g }: GameProps) => <p id="battle-news" className=
  * And, held for a moment, opens a gate to leave the battle through.
  */
 export function ArkBar({ g }: GameProps) {
-  const { world, arkKey, retreatKey } = g, help = g.mayAskArk ? g.setup?.help : undefined, look = 'bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
+  const { world, arkKey, retreatKey } = g, help = g.mayAskArk ? g.setup?.help : undefined, look = 'pointer-events-auto bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
   if (!world) return null;
   const next = nextInReserve(world);
   const names: Record<HelpKind, string> | undefined = help && { crate: help.crate.name, volley: 'Volley', reserve: next ? `Send in ${next.name}` : world.leaving !== null ? 'Reserve stays home' : 'No reserve left' };
   const letter = (code: string | undefined) => !g.touchUi && code && <small> ({keyLabel(code)})</small>;
+  /** What it says by touch, where there is no room for the whole name. */
+  const short: Record<HelpKind, string> = { crate: 'Crate', volley: 'Volley', reserve: next ? 'Reserve' : 'No reserve' };
+  const open = !!names && g.help === 'asked';
+  const helpButton = (kind: HelpKind) => names && <Button key={kind} id={`btn-help-${kind}`} className={look} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{g.touchUi ? short[kind] : names[kind]}{letter(g.helpKey(HELP_KINDS.indexOf(kind)))}</Button>;
+  // On a phone they are at the top edge, on both sides of the pause button, clear of the ships' boxes (`besideArk` in ui.tsx keeps those narrow enough): one under the other where there is no room for two. Elsewhere all in a row.
+  const beside = (column: string) => g.touchUi ? cx('contents phone:row-start-1 phone:flex phone:max-w-[max(116px,50vw-236px)] phone:flex-wrap phone:gap-1.5', column) : 'contents';
+  const left = beside('phone:col-start-1 phone:justify-end');
   return (
-    <div id="ark-bar" data-keep-clear role="group" aria-label="The ark" className={cx('absolute left-1/2 z-11 flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap phone:gap-1.5',
+    <div id="ark-bar" data-keep-clear role="group" aria-label="The ark" className={cx('pointer-events-none absolute left-1/2 z-11 flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap',
                                                                                              // (Clear of the ships' boxes, or of the sound button.)
-                                                                                             g.touchUi ? 'top-26 max-w-[calc(100vw-35rem)] phone:top-16 phone:max-w-[calc(100vw-21rem)]' : 'bottom-3 max-w-[calc(100vw-9rem)]')}
+                                                                                             g.touchUi ? 'top-26 max-w-[calc(100vw-35rem)] phone:top-2.5 phone:grid phone:max-w-none phone:grid-cols-[1fr_56px_1fr] phone:items-start phone:gap-0' : 'bottom-3 max-w-[calc(100vw-9rem)] phone:gap-1.5')}
          // (A click leaves no focus on them, or Space and Enter would press them in the fight.)
          onMouseDown={(e) => e.preventDefault()}>
-      {names && g.help === 'asked' && HELP_KINDS.map((kind, i) => <Button key={kind} id={`btn-help-${kind}`} className={look} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{kind === 'reserve' && next && g.touchUi ? 'Reserve' /* (there is no room for its name) */ : names[kind]}{letter(g.helpKey(i))}</Button>)}
-      {names && <Button id="btn-ark" className={look} aria-expanded={g.help === 'asked'} onClick={() => g.askArk()}>{g.help === 'asked' ? 'Not now' : 'Call the ark'}{letter(arkKey)}</Button>}
-      {!(names && g.help === 'asked') && g.mayRetreat && <HoldButton g={g} action="retreat" hotkey={retreatKey && keyLabel(retreatKey)} id="btn-retreat" className={look}>Retreat</HoldButton>}
+      <div className={left}>{open && <>{helpButton('crate')}{helpButton('volley')}</>}</div>
+      <div className={beside('phone:col-start-3')}>
+        {open && helpButton('reserve')}
+        {names && <Button id="btn-ark" className={look} aria-expanded={open} onClick={() => g.askArk()}>{open ? 'Not now' : 'Call the ark'}{letter(arkKey)}</Button>}
+      </div>
+      <div className={left}>{!open && g.mayRetreat && <HoldButton g={g} action="retreat" hotkey={retreatKey && keyLabel(retreatKey)} id="btn-retreat" className={look}>Retreat</HoldButton>}</div>
     </div>);
 }
 

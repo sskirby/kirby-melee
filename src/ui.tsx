@@ -1303,7 +1303,7 @@ function Hud({ g, hidden, low }: GameProps & { hidden: boolean; low: boolean }) 
   const labelled = g.touchUi || g.replay ? [] : g.playersHere();
   if (g.fightCrowd && g.world) return <CrowdHud g={g} hidden={hidden} low={low} labelled={labelled} />;
   return (
-    <div id="hud" className={cx('pointer-events-none absolute inset-x-2.5 flex items-start justify-between', low ? 'top-15 phone:top-13' : 'top-2.5')} hidden={hidden}>
+    <div id="hud" className={cx('pointer-events-none absolute inset-x-2.5 flex items-start justify-between', besideArk(g), low ? 'top-15 phone:top-13' : 'top-2.5')} hidden={hidden}>
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
         const tag = ship ? playerTag(g, i) : '';
@@ -1320,6 +1320,9 @@ function Hud({ g, hidden, low }: GameProps & { hidden: boolean; low: boolean }) 
       <RunLine g={g} />
     </div>);
 }
+
+/** In a battle of the campaign the boxes leave room on a phone for the ark's buttons beside the pause button (ArkBar): for all of the battle, so that they don't change as those go. */
+const besideArk = (g: Game) => g.touchUi && !!(g.setup?.help || g.world?.wayOut) && 'phone:[--least:130px] phone:[--widest:max(130px,min(50vw-10rem,12rem))]';
 
 /** The boxes of a melee: those of whoever flies from this screen as in a duel, the others small under one another on the right. A spectator has two small ones on each side. */
 function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; low: boolean; labelled: number[] }) {
@@ -1339,7 +1342,7 @@ function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; l
       </HudPanel>);
   };
   return (
-    <div id="hud" className={cx('pointer-events-none absolute inset-x-2.5 flex items-start justify-between', low ? 'top-15 phone:top-13' : 'top-2.5')} hidden={hidden}>
+    <div id="hud" className={cx('pointer-events-none absolute inset-x-2.5 flex items-start justify-between', besideArk(g), low ? 'top-15 phone:top-13' : 'top-2.5')} hidden={hidden}>
       <div className="flex flex-col items-start gap-1.5 phone:gap-1">{left.map((i, k) => box(i, false, !k))}</div>
       <div className="flex flex-col items-end gap-1.5 phone:gap-1">{right.map((i, k) => box(i, true, !k))}</div>
       <RunLine g={g} />
@@ -1359,7 +1362,7 @@ const EdgePointer = ({ id, brief }: { id: string; brief?: boolean }) => (
 function HudPanel({ i, color, right = i > 0, small, spare, children }: { i: number; color: Color; right?: boolean; small?: boolean; spare?: boolean; children: ReactNode }) {
   const edge = right ? 'border-r-3 border-r-(--pc) text-right' : 'border-l-3 border-l-(--pc)';
   return (
-    <div data-keep-clear className={cx(`p${i} rounded-md border border-line bg-space/60 px-2 ${small ? 'w-[230px] py-1 phone:w-[130px]' : 'w-[260px] py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px]'} phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge, spare && '[@media(max-height:600px)]:[display:none]')}
+    <div data-keep-clear className={cx(`p${i} rounded-md border border-line bg-space/60 px-2 ${small ? 'w-[230px] py-1 phone:w-[130px]' : 'w-[260px] py-1.5 phone:w-max phone:max-w-(--widest,calc(50vw-36px)) phone:min-w-(--least,150px)'} phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge, spare && '[@media(max-height:600px)]:[display:none]')}
          style={playerColor(color)}>
       {children}
     </div>);
