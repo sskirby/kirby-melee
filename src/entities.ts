@@ -348,10 +348,10 @@ export interface Hazard extends Point {
   alive: boolean;
 }
 
-/** A rock on a claw (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. `firm`: the jaws shut on it, so it stays just there. */
+/** A rock or power-up on a claw (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. `firm`: the jaws shut on it, so it stays just there. */
 export interface Hold { by: number; side: number; x: number; y: number; firm?: boolean }
 
-/** Something for the ships to fight over: whichever touches it first has it (src/sim/power-ups.ts). */
+/** Something for the ships to fight over: whichever touches it first, or catches it with a claw, has it (src/sim/power-ups.ts). */
 export interface PowerUp extends Moving {
   id: number;
   kind: 'powerUp';
@@ -364,6 +364,8 @@ export interface PowerUp extends Moving {
   t: number;
   duration: number;
   alive: boolean;
+  /** Hanging on to a claw (src/sim/claw.ts). */
+  held?: Hold;
   /** Somebody sent it (src/ark-help.ts): it is none of those that come by themselves, and doesn't keep them away. */
   sent?: boolean;
 }
