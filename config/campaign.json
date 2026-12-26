@@ -96,7 +96,7 @@
         "id": "borrowed-wings", "name": "Borrowed wings", "ship": "new", "score": [18, 28], "turns": 5,
         "text": "\"Our pilot is hurt, and they are coming for our {ship}. Can any of you fly one? Save it, and it is yours.\"",
         "steps": [
-          { "text": "Fly the {ship}, alone. If it lives, it joins your fleet.", "fight": { "name": "Fly it", "fly": "ship", "guards": { "chance": 1, "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "low" } } }
+          { "text": "Fly the {ship}, alone. If it wins, it joins your fleet.", "fight": { "name": "Fly it", "fly": "ship", "guards": { "chance": 1, "ships": [1, 2], "score": [14, 20], "skill": "normal", "hazards": "low" } } }
         ],
         "gives": { "ship": true },
         "failed": "The {ship} is gone."
