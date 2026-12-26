@@ -10,6 +10,7 @@ import { continueSalvo, endBursts, chargeBeam, chargeShot, useAbility, release, 
 import { updateGear } from './gear.ts';
 import { fireBeam } from './beams.ts';
 import { flagshipMultiplier } from './flagship.ts';
+import { paceOf } from './fields.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Ability, Color, Input, ProjectileAbility, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
@@ -205,7 +206,7 @@ export function flyOn(world: World, body: Moving, gravity: boolean, dt = world.d
     const dx = world.arena.dx(body, world.centralBody), dy = world.arena.dy(body, world.centralBody);
     const distance = hypot(dx, dy), falling = speedToward(body.vx, body.vy, dx, dy, distance);
     const steepness = falling > 0 ? (falling / speedOf(body) - ORBITING) / (1 - ORBITING) : 0;
-    if (steepness > 0) kick(body, dx, dy, pullPerDistance(world.GM, distance * distance, world.game.physics.gravitySoftening) * extra * steepness * dt);
+    if (steepness > 0) kick(body, dx, dy, pullPerDistance(world.GM, distance * distance, world.game.physics.gravitySoftening) * extra * steepness * dt * paceOf(world, body));
   }
   world.integrate(body, gravity, dt);
 }

@@ -10,7 +10,7 @@ import { quarryOf } from './drones.ts';
 import { bankOff, banks, canBank, swing } from './gear.ts';
 import { countActive } from './abilities.ts';
 import { updateClaw } from './claw.ts';
-import { flakHits } from './fields.ts';
+import { flakHits, paceOf } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, isGuarded, shotBy, together, BLAST } from './damage.ts';
 import { structures } from './platforms.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -71,8 +71,9 @@ export function updateProjectile(world: World, p: Projectile): void {
   }
   if (p.tether) {
     // As fast as its chain is let out, however fast the ship flies after it: not held back by the top speed of all things, nor on its way home (updateClaw).
-    if (p.gravity) world.applyGravity(p, dt);
-    world.arena.shift(p, p.vx * dt, p.vy * dt);
+    const slowed = dt * paceOf(world, p);
+    if (p.gravity) world.applyGravity(p, slowed);
+    world.arena.shift(p, p.vx * slowed, p.vy * slowed);
   } else world.integrate(p, p.gravity);
   if (p.vx || p.vy) p.angle = courseOf(p);
 
@@ -97,7 +98,7 @@ export function setOffMine(world: World, p: Projectile): void {
   p.alive = false;
   world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.triggerRadius, color: p.color, debris: true, what: 'mine' });
   const caught = world.hostileTargets(p.owner).filter((u) => world.arena.distance(p, u) < p.triggerRadius + u.r);
-  for (const u of oncePerHull(world, p, caught)) damage(world, u, p.damage, p.x, p.y, p.owner);
+  for (const u of oncePerHull(world, p, caught)) damage(world, u, p.damage, p.x, p.y, p.owner, undefined, true);
 }
 
 /** Is an enemy near enough to set off this bomb's proximity trigger? */
