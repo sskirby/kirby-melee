@@ -16,7 +16,8 @@ export interface SpinConfig {
   degPerSecond: Degrees;
 }
 
-export interface SalvoConfig { count: Count; interval: Positive }
+/** A burst: so many volleys, this far apart (s), each turned this much further round from the nose than the one before. */
+export interface SalvoConfig { count: Count; interval: Positive; turn?: Degrees }
 
 export interface ProjectileAbility extends AbilityBase {
   type: 'projectile';
@@ -74,6 +75,9 @@ export function shotsPerUse(ab: ProjectileAbility): number {
   return (ab.maxActive ? Math.min(volley, ab.maxActive) : volley) * Math.max(1, ab.salvo?.count ?? 1) * (1 + (ab.burst?.count ?? 0));
 }
 
+/** How far round the ship the shots of one use go, in degrees: a fan, or a burst whose guns swivel, from each of its sides. */
+export const coverage = (ab: ProjectileAbility): number => Math.max(ab.spread ?? 0, Math.abs(ab.salvo?.turn ?? 0) * (ab.salvo?.count ?? 0) * (ab.sides?.length || 1));
+
 /** Does letting go of the key end its shots' flight? (A charged shot is only fired then, and a blast goes off in its own time.) */
 export const endsOnRelease = (ab: ProjectileAbility): boolean => !!ab.burstOnRelease && !ab.holdCharge && !ab.explode && !ab.flak && !!(ab.burst || ab.well || ab.zone);
 
@@ -83,7 +87,7 @@ export const proximityOf = ({ explode, fuse }: { explode?: ProjectileAbility['ex
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
 function sidesWords(sides: number[]): string {
   const named: Record<string, string> = { 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };
-  const words = sides.map((a) => named[a] ?? `${a}°`);
+  const words = sides.map((a) => named[a] ?? (a === 0 ? 'ahead' : `${a}°`));
   return sides.length === 2 && words.includes('left') && words.includes('right') ? 'broadsides' : words.join(', ');
 }
 
@@ -95,8 +99,8 @@ export const projectile = defineAbility<ProjectileAbility>({
     damage: { doc: 'Crew each shot kills on a hit. A shot with `explode` does only its blast\'s damage, unless a mine\'s `triggerRadius` sets it off.', card: (d, ab) => (d && (!ab.explode || ab.triggerRadius) ? [['Damage', d]] : []) },
     count: { doc: 'Shots per use, fanned out over `spread` or side by side `spacing` apart.', label: 'Shots' },
     salvo: {
-      doc: 'Fires a burst: { count, interval (s) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early.',
-      card: (b) => [['Burst of', b.count, 'rounds']],
+      doc: 'Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early.',
+      card: (b) => [['Burst of', b.count, 'rounds'], ...(b.turn ? [['Swivels', `${Math.abs(b.turn)}° a round`] as CardRow] : [])],
     },
     speed: { doc: 'Launch speed, added to the ship\'s own velocity when inheritVelocity is on.', label: 'Speed' },
     lifetime: {

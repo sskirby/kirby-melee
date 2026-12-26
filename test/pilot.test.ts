@@ -605,6 +605,14 @@ test('every type of ability, and every ship\'s special one, has a row above', ()
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
 });
 
+test('the computer fires its spiral at whatever is in reach, on any side, and turns its nose to the enemy for the railgun', () => {
+  const at = (setup: Setup) => { const it = scene(byId('torch_corvette')); setup(it); return think(it); };
+  for (const off of [0, 90, 160, -90]) assert.equal(at(enemyAt(200, off)).primary, true, `${off} degrees off the nose`);
+  assert.equal(at(enemyAt(350)).primary, false);
+  const { left, right } = at(enemyAt(200, 170));
+  assert.deepEqual([left, right], [true, false], 'the nose, not the tail gun');
+});
+
 test('the computer holds its railgun until an enemy is near enough to be worth the energy, however far the slug flies', () => {
   const fires = (distance: number) => { const at = scene(byId('torch_corvette')); enemyAt(distance)(at); return think(at).secondary; };
   assert.equal(fires(1000), true);

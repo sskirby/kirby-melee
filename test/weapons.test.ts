@@ -271,6 +271,34 @@ test('the gauss flayer drains energy as well as crew', () => {
   assert.ok(t.energy <= t.cfg.energy.max - (ability(s.cfg, 'primary', 'beam').energyDrain ?? 0) + 0.1);
 });
 
+test('one press of the PDCs fires 8 bullets from the nose and 8 from the tail, each 20 degrees further round than the last', () => {
+  const { w, s } = duel('torch_corvette', 'iron_swarm', { rules: weightless });
+  const { salvo, energyCost } = ability(s.cfg, 'primary', 'projectile');
+  const shots = new Map<number, { way: number; ahead: number; step: number }>(), before = s.energy;
+  for (let i = 0; i < 0.45 / w.dt; i++) {
+    w.step([{ primary: i === 0 }]);
+    for (const p of w.projectiles) if (p.owner === s && !shots.has(p.id)) shots.set(p.id, { way: Math.round(toDegrees(courseOf(p)) + 360) % 360, ahead: p.x - s.x - p.vx * p.age, step: i });
+  }
+  const nose = [...shots.values()].filter((p) => p.ahead > 0), tail = [...shots.values()].filter((p) => p.ahead < 0);
+  assert.deepEqual(nose.map((p) => p.way), [0, 20, 40, 60, 80, 100, 120, 140]);
+  assert.deepEqual(tail.map((p) => p.way), [180, 200, 220, 240, 260, 280, 300, 320]);
+  assert.deepEqual(nose.map((p) => p.step), tail.map((p) => p.step), 'both cannons fire together');
+  assert.equal(new Set(nose.map((p) => p.step)).size, salvo!.count, 'one bullet after another');
+  assert.ok(s.energy > before - energyCost, 'paid for once');
+  shots.clear();
+  run(w, 0.5);
+  w.step([{ primary: true }]);
+  assert.deepEqual(w.projectiles.filter((p) => p.owner === s).map((p) => Math.round(toDegrees(courseOf(p)) + 360) % 360), [0, 180], 'the next press starts from the nose and the tail again');
+});
+
+test('swivelling guns turn along with the ship, and to the right with a negative turn', () => {
+  const aCfg = withAbility('torch_corvette', 'primary', { sides: null, salvo: { count: 3, interval: 0.05, turn: -30 } });
+  const { w, s } = duel('torch_corvette', 'iron_swarm', { aCfg, rules: weightless });
+  s.angle = radians(Math.PI / 2);
+  run(w, 0.2, [{ primary: true }]);
+  assert.deepEqual(w.projectiles.map((p) => Math.round(toDegrees(courseOf(p)))), [90, 60, 30]);
+});
+
 test('the keel railgun kicks the ship backwards', () => {
   const { w, s } = duel('torch_corvette', 'iron_swarm');
   s.angle = radians(Math.PI / 2);

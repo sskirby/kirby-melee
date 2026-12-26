@@ -199,13 +199,14 @@ function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
   return middle;
 }
 
-export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1): void {
+export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1, round = 0): void {
   if (ab.spawnAt === 'enemy') { beamIn(world, s, ab, mult); return; }
   if (ab.orbit) {
     spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: freeOrbitPlace(world, s, ab) });
     return;
   }
-  const aside = swing(s, ab);
+  // (The guns of a burst with `turn` swivel where they stand, a step for each round before this one.)
+  const aside = radians(swing(s, ab) + toRadians(times(ab.salvo?.turn ?? degrees(0), round)));
   const noseX = cos(s.angle), noseY = sin(s.angle);
   const count = ab.count ?? 1;
   const spread = toRadians(ab.spread ?? degrees(0));
