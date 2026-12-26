@@ -1041,12 +1041,13 @@ test('the flagship beaten wins the campaign, and the next one is new', async () 
 test('the map tells that the flagship hunts the ark, where it is headed, and that it has caught it', async () => {
   const { p, c } = await campaign(), { row, col } = c.state.ark, told = () => p.text('hex-info');
   Object.assign(c.state, { places: [], terrain: [], alarm: c.rules.alarm.max, flagship: { row, col: col + 4 }, spotted: { row, col } });
+  p.game.pointAt(c.state.flagship);
+  assert.match(told(), /^The flagship ?The alarm is full: it leaves home/);
   p.game.onMap((x) => x.endTurn());
   assert.match(p.text('map-news'), /The alarm is full: the flagship has left home to hunt you down!/);
   p.game.pointAt(c.state.flagship);
-  assert.match(told(), /^The flagship ?The alarm is full, and it hunts the ark\..*Headed for ?the ark, 4 turns away/);
+  assert.match(told(), /^The flagship ?It has left home, and it hunts the ark\..*Headed for ?the ark, 4 turns away/);
   assert.match(p.text('map-end'), /^End turn/);
-  p.game.pointAt(c.state.ark);
   for (let i = 0; i < 4; i++) { assert.equal(c.state.battle, null); p.game.onMap((x) => x.endTurn()); }
   assert.match(p.text('map-news'), /The flagship has caught the ark!/);
   assert.match(told(), /^Caught! ?The flagship has caught the ark\./);

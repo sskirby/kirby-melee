@@ -202,7 +202,7 @@ function knownOf(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | un
   if (caught || sameHex(at, state.flagship)) {
     const { flagship, hunter } = c, { escorts, rebels } = c, weak = state.places.filter((p) => c.weakens(p)), held = weak.filter((p) => p.held).length;
     return {
-      title: caught ? 'Caught!' : 'The flagship', text: `${caught ? 'The flagship has caught the ark. Beat it, and the galaxy is free.' : c.hunted ? 'The alarm is full, and it hunts the ark. Beat it, and the galaxy is free.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'}${escorts.length ? ' Its shield holds until its escorts are beaten.' : ''}`,
+      title: caught ? 'Caught!' : 'The flagship', text: `${caught ? 'The flagship has caught the ark. Beat it, and the galaxy is free.' : hunter ? 'It has left home, and it hunts the ark. Beat it, and the galaxy is free.' : c.hunted ? 'The alarm is full: it leaves home to hunt the ark as this turn ends. Beat it, and the galaxy is free.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'}${escorts.length ? ' Its shield holds until its escorts are beaten.' : ''}`,
       facts: [...(hunter && !caught ? headedFacts(c, hunter) : []), ['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : []), ...(rebels.length ? [['On your side', `${rebels.length} rebel ship${rebels.length === 1 ? '' : 's'}`] as [string, string]] : []), ...lies],
       ships: [flagship, ...named(escorts)] as ShipConfig[],
     };
@@ -411,7 +411,7 @@ export const trialResult = (passed: boolean): { title: string; sub: string } => 
 export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held = false, convoy = false, questLost = false, retreated = false, towed: number | null = null): { title: string; sub: string } {
   const { over, turn, battles, fleet } = c.state, left = shipsLeft(c);
   if (over === 'won') return { title: 'The galaxy is free!', sub: `The flagship is beaten, on turn ${turn}, after ${battles} battle${battles === 1 ? '' : 's'}.` };
-  if (over === 'lost') return { title: 'The ark is lost', sub: `The flagship caught it on turn ${turn}.` };
+  if (over === 'lost') return { title: 'The ark is lost', sub: `The flagship finished it on turn ${turn}.` };
   if (retreated) return { title: 'You got away', sub: `${shipsText(left)} left. The ark falls back.` };
   if (towed !== null) return { title: towed === 0 ? (went === 'won' ? 'Towed away' : 'Battle lost') : towed < 0 ? 'It burned up' : 'They got the wreck', sub: `${shipsText(left)} left.${towed < 0 ? ' The ark falls back.' : ''}` };
   if (held && convoy) return { title: went === 'won' ? 'Convoy stopped' : 'The convoy got away', sub: `${shipsText(left)} left.` };

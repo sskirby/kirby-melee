@@ -249,7 +249,7 @@ export const CAMPAIGN_DOCS: FileDocs = {
     dominion: 'The ships the Dominion flies.',
     flagship: 'The Dominion\'s flagship. Beating it wins the campaign.',
     'flagship.ship': 'The ship it is a stronger copy of.',
-    'flagship.moves': 'How many hexes a turn it goes once the alarm is full. 0: it stays at home.',
+    'flagship.moves': 'How many hexes a turn it goes once the alarm is full.',
     'flagship.name': 'What it is called in battle.',
     'flagship.fit': 'What makes it more than a big ship: a hull in parts, each with armour and guns of its own, and a battle in three phases. First it is behind its shield for as long as it has escorts, and only its nose gun fires. Then the shield is down, and all its guns fire. Badly damaged, it launches fighters and tries to ram.',
     'flagship.fit.size': 'How big its hull is: the nose is 1.25 times this far from the middle.',

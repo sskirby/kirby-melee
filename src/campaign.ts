@@ -132,6 +132,8 @@ export interface CampaignState {
   flagship: Hex;
   /** The flagship has left home, as the alarm was full once, and is headed there. */
   hunt?: { goal: Hex };
+  /** Where it was before that. */
+  home?: Hex;
   /** Who flies with the flagship (ids). */
   escorts: string[];
   /** The rebels (ids) that are left to join in the battle against it. All that there were at first, if left out. */
@@ -460,7 +462,7 @@ export class Campaign {
   }
 
   /** The alarm is full, or was: the flagship goes after the ark, and doesn't go home again. */
-  get hunted(): boolean { return this.rules.flagship.moves > 0 && (!!this.state.hunt || this.state.alarm >= this.rules.alarm.max); }
+  get hunted(): boolean { return !!this.state.hunt || this.state.alarm >= this.rules.alarm.max; }
   /** May the player do anything on the map now? */
   private get free(): boolean { return !this.state.over && !this.state.battle; }
 
@@ -946,11 +948,11 @@ export class Campaign {
       const [flagship, ...escorts] = theirs;
       // (It wins the campaign even if nobody lives to see it, or an escort does.)
       if (!(flagship > 0)) state.over = 'won';
-      else if (this.hunted && !state.fleet.length) state.over = 'lost';
+      else if (this.hunted && !this.allShips.length) state.over = 'lost';
       else { const { length } = this.escorts; state.escorts = state.escorts.filter((_, i) => i >= length || escorts[i] > 0); } // (not those that stayed away)
       if (rebels.length < this.rebels.length) state.rebels = rebels;
       // (Nobody builds anything any more once it is over.)
-      return state.over ? { metal: 0, crew: rescued, blueprints: [], lost, ...home } : both(none(), sameHex(state.ark, state.flagship) ? this.fallBack() : this.getAway(state.flagship) /* (it had caught the ark) */)!;
+      return state.over ? { metal: 0, crew: rescued, blueprints: [], lost, ...home } : both(none(), this.shakeOff())!;
     }
     const { place, option } = at!, guards = place.guards[option];
     if (this.captainFought(at!)) {
@@ -1072,6 +1074,12 @@ export class Campaign {
     const { state } = this, next = this.near(state.ark).filter((h) => !this.isTaken(h)).sort((a, b) => hexDistance(b, from) - hexDistance(a, from))[0];
     if (next) state.from = state.ark = next;
     return this.look();
+  }
+
+  /** The ark leaves the flagship behind after a battle: out of its reach for a turn, if it hunts. */
+  private shakeOff(): Outcome | null {
+    const { state } = this, back = sameHex(state.ark, state.flagship) ? this.fallBack() : null;
+    return this.hunted && hexDistance(state.ark, state.flagship) < 2 ? both(back, this.getAway(state.flagship)) : back;
   }
 
   private fallBack(): Outcome | null {
@@ -1224,7 +1232,7 @@ export class Campaign {
   get patrols(): Place[] { return this.state.places.filter((p) => this.kindOf(p).moves && fightOf(p) >= 0); }
 
   /** The flagship, once it has left home. */
-  get hunter(): Hunter | null { const { flagship, hunt } = this.state; return hunt && this.hunted ? { ...flagship, ...hunt } : null; }
+  get hunter(): Hunter | null { const { flagship, hunt } = this.state; return hunt ? { ...flagship, ...hunt } : null; }
   /** How many hexes a turn they go. */
   speedOf(ships: Hex): number { return (isPatrol(ships) ? this.kindOf(ships).moves : this.rules.flagship.moves) ?? 1; }
 
@@ -1291,7 +1299,7 @@ export class Campaign {
         if (p.after) this.uncover(p);
       }
     }
-    this.flagshipMoves();
+    came = both(came, this.flagshipMoves());
     if (!state.battle) came = both(came, this.drift()); // (a battle is fought where it began)
     this.sendRaiders();
     const chasers = state.battle ? [] : sendChasers(this);
@@ -1304,19 +1312,21 @@ export class Campaign {
     return news;
   }
 
-  /** The flagship goes after the ark. If it catches it, that is the last battle, or the end if there is no ship left to fly it. */
-  private flagshipMoves(): void {
+  /** The flagship goes after the ark. If it catches it, that is the last battle, or the end if there is no ship left to fly it. Returns what came of quests: ships that are away for them come back if there is no other. */
+  private flagshipMoves(): Outcome | null {
     const { state, hidden } = this;
     for (let left = this.rules.flagship.moves; left > 0 && this.hunter; left--) {
       const next = this.wayOf(this.hunter)[0], meets = [state.flagship, next].some((h) => h && sameHex(h, state.ark));
       if (meets && !hidden) {
-        if (state.battle) return; // (it waits its turn)
+        if (state.battle) return null; // (it waits its turn)
+        const quests = state.fleet.length ? [] : questsOf(this).filter((q) => q.entered || q.lent).map((q) => fail(this, q, 'left'));
         if (state.fleet.length) this.begin('flagship'); else state.over = 'lost';
-        return;
+        return quests.length ? { ...nothing(), quests } : null;
       }
-      if (!next || this.isTaken(next)) return;
+      if (!next || this.isTaken(next)) return null;
       Object.assign(state.flagship, { row: next.row, col: next.col });
     }
+    return null;
   }
 
   /** Storms go on, after everybody else: the ways that were on the map are the ways that were gone. */
@@ -1366,7 +1376,7 @@ export class Campaign {
       if (p.after) continue; // (they know, see `look`)
       if (p.raid && this.placeAt(p.goal!)?.held) continue;
       if (p.raid) { p.raid = false; p.goal = undefined; }
-      if (hunters.includes(p) && (wanted || this.hunted || state.alarm >= huntFrom) && state.trail) { p.goal = { ...state.trail }; continue; }
+      if (hunters.includes(p) && (wanted || this.hunted || state.alarm >= huntFrom) && state.trail && this.canReach(p, state.trail)) { p.goal = { ...state.trail }; continue; }
       const inTheWay = (h: Hex) => !hunters.includes(p) && sameHex(h, ark); // (for one that waits until the ark is gone)
       if (p.goal && !inTheWay(p.goal) && !this.isTaken(p.goal) && !this.keepsOut(p.goal) && this.wayOf(p).length) continue;
       p.goal = this.somewhere(p, inTheWay);
@@ -1377,10 +1387,16 @@ export class Campaign {
   private aimFlagship(): void {
     const { state } = this;
     // (As it sets out, all go to where the ark was seen last, however long ago that was.)
-    if (!state.hunt) state.trail ??= state.spotted;
-    if (state.trail) { state.hunt = { goal: { ...state.trail } }; return; }
+    if (!state.hunt) {
+      state.trail ??= state.spotted;
+      state.home = { ...state.flagship };
+    }
+    if (state.trail && this.canReach({ ...state.flagship, goal: state.trail }, state.trail)) { state.hunt = { goal: { ...state.trail } }; return; }
     if (!state.hunt || this.isTaken(state.hunt.goal) || !this.wayOf(this.hunter!).length) state.hunt = { goal: this.somewhere(state.flagship) };
   }
+
+  /** Is there a way for these ships to this hex? (Places and stars can shut one in, where only the ark gets to.) */
+  private canReach(ships: Mover, goal: Hex): boolean { return sameHex(ships, goal) || this.wayOf({ ...ships, goal }).length > 0; }
 
   /** A free hex, not too near, for ships that have nowhere to go. */
   private somewhere(from: Hex, not: (h: Hex) => boolean = () => false): Hex {
@@ -1558,7 +1574,7 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
       && (!p.goal || onMap(p.goal)) && (!p.raid || !!p.goal) && (p.after === undefined || quests.some((q) => q.id === p.after))
       && (p.quest === undefined || (callFits(p.quest, rules.quests.list, { count, amount, onMap, shipIds }) && kind(p)!.options.some((o) => o.quest))) && (p.market === undefined || stallsFit(p.market, { count, amount, shipIds, partIds })) && (p.weak === undefined || (p.weak > 0 && p.weak <= 1))
       && p.guards.every((g, i) => !g.length || !!kind(p)!.options[i].guards))
-    && [s.trail, s.spotted, s.hunt?.goal].every((h) => !h || onMap(h)) && (s.hunt === undefined || !!s.hunt.goal) && [null, 'won', 'lost'].includes(s.over)
+    && [s.trail, s.spotted, s.home, s.hunt?.goal].every((h) => !h || onMap(h)) && (s.hunt === undefined || !!s.hunt.goal) && [null, 'won', 'lost'].includes(s.over)
     && questsFit(quests, rules.quests.list, { count, amount, onMap, shipIds }) && (s.called ?? []).every((id) => typeof id === 'string') /* (the card of one may be gone since) */ && shipIds(s.wrecked ?? [])
     && terrainFits(s.terrain ?? [], rules.terrain) && (s.charted ?? []).every(count) && (s.swung === undefined || count(s.swung)) && (!s.slowed || (count(s.slowed.moves) && count(s.slowed.until))) && (s.probes === undefined || (count(s.probes.left) && count(s.probes.next) && count(s.probes.extra ?? 0) && (s.probes.extra ?? 0) <= s.probes.left))
     && (s.battle === null || fought(s.battle));

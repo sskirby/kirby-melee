@@ -378,7 +378,8 @@
      "$ref": "#/definitions/ShipId"
     },
     "moves": {
-     "$ref": "#/definitions/Count"
+     "$ref": "#/definitions/Count",
+     "minimum": 1
     },
     "fit": {
      "$ref": "#/definitions/FlagshipFit"

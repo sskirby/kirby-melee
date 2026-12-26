@@ -731,6 +731,38 @@ test('what is looked at for a signal is the nearest hex it could come from, whic
   assert.ok(elsewhere > 0);
 });
 
+test('a signal still can\'t come from the flagship\'s home once that has left it', () => {
+  const { c, q } = tracking(), [one, two] = couldBe(c, q).filter((h) => !sameHex(h, q.signal!));
+  Object.assign(c.state, { flagship: { ...one }, terrain: [], alarm: c.rules.alarm.max });
+  const before = couldBe(c, q);
+  assert.ok(!has(before, one));
+  c.endTurn();
+  assert.deepEqual(couldBe(c, q), before);
+  c.state.flagship = { ...two };
+  assert.deepEqual(couldBe(c, q), before, 'where it is now tells nothing');
+});
+
+test('the last ship is back from a quest when the flagship catches the ark, and it is lost only with every ship', () => {
+  const near = (c: Campaign) => { const { row, col } = c.state.ark; Object.assign(c.state, { places: [], noticed: [], terrain: [], alarm: c.rules.alarm.max, flagship: { row, col: col + 1 }, hunt: { goal: { row, col } } }); };
+  const at = entered(), { c } = at;
+  c.state.fleet = [c.state.fleet[0]];
+  round(at, 5);
+  assert.deepEqual(c.state.fleet, []);
+  near(c);
+  const news = c.endTurn() as { caught: unknown; came?: Outcome };
+  assert.deepEqual([news.caught, news.came!.quests, crews(c)], ['flagship', [{ id: 'tournament', how: 'left', back: 'iron_swarm' }], [5]]);
+  assert.ok(at.parse());
+  const { c: d, q } = on('trojan-freighter');
+  lend(d, q, 'chrome_raider');
+  near(d);
+  const catches = () => { d.endTurn(); return d.settle([d.state.fleet.map(() => 0), d.battle!.teamFleets[1].map(() => 9)]); };
+  catches();
+  assert.deepEqual([d.state.over, d.state.fleet], [null, []], 'one is still away');
+  near(d);
+  catches();
+  assert.equal(d.state.over, 'lost');
+});
+
 test('a signal can\'t come from the flagship, or a place that is uncovered, but from a nebula', () => {
   const { c, q } = tracking(), [one, two, three] = couldBe(c, q).filter((h) => !sameHex(h, q.signal!));
   c.state.flagship = one;

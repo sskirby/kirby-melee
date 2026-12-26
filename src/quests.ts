@@ -185,7 +185,7 @@ const hear = (c: Campaign, q: QuestState): void => { const { row, col } = c.stat
 
 /** The hexes that a signal could come from, as far as the player can know: those that all readings agree on, without anything there that the ark has seen. */
 export function couldBe(c: Campaign, { signal, readings = [], tried = [] }: QuestState): Hex[] {
-  const { flagship, hunt, places } = c.state, known = (h: Hex) => (!hunt && sameHex(h, flagship)) /* (once it goes about, that says nothing) */ || tried.some((t) => sameHex(t, h))
+  const { flagship, home = flagship, places } = c.state, known = (h: Hex) => sameHex(h, home) /* (where the flagship goes later says nothing) */ || tried.some((t) => sameHex(t, h))
     || places.some((p) => sameHex(p, h) && !c.kindOf(p).moves && (c.isSeen(p) || c.isNoticed(p))) || (c.isSeen(h) && c.terrainAt(h).some((t) => isSolid(t) && !t.drifts));
   return c.hexes.filter((h) => sameHex(h, signal!) || (readings.every((r) => hexDistance(r, h) === r.away) && !known(h)));
 }
