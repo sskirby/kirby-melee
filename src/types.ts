@@ -668,11 +668,29 @@ export interface ConvoyGuard {
   all?: ConvoyGift;
 }
 
+/** Who guards a place of the campaign's map. */
+export type PlaceGuards = CampaignGuards & {
+  /** The ships they are drawn from, if not the Dominion's. */
+  from?: ShipId[];
+  multiply?: UpgradeStats;
+  convoy?: ConvoyGuard;
+  duel?: boolean;
+  /** They are those of the option before. */
+  same?: boolean;
+};
+
 /** Something to do at a place of the campaign. */
 export interface CampaignOption {
   name: string;
-  guards?: CampaignGuards & { convoy?: ConvoyGuard };
+  guards?: PlaceGuards;
   gives?: PlaceGift;
+  /** Hexes around the place. */
+  uncovers?: Count;
+  slows?: {
+    moves: Count;
+    /** @asType integer @minimum 1 */
+    turns: number;
+  };
   holds?: boolean;
   quest?: boolean;
 }
@@ -746,7 +764,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -760,6 +778,8 @@ export interface CampaignPlace {
   fromAfar?: string;
   description: string;
   count: Count;
+  /** Only some maps have it (map.rare). */
+  rare?: boolean;
   /**
    * How far from the ark's start to the flagship: 0 is the start, 1 the flagship.
    * @minItems 2
@@ -779,6 +799,7 @@ export interface CampaignPlace {
   /** They look for nobody, and let the ark come to them. */
   peaceful?: boolean;
   gate?: boolean;
+  hears?: boolean;
 }
 
 /** What lies between the places of the campaign's map (src/terrain.ts). */
@@ -902,6 +923,7 @@ export interface CampaignConfig {
     /** @asType integer @minimum 5 @maximum 21 */
     height: number;
     spacing: Count;
+    rare: Count;
   };
   ark: {
     ship: ShipId;

@@ -391,6 +391,8 @@ test('a convoy that got away is gone, with nothing won but scans', () => {
   assert.match(outcomeText(came, ship, campaign.quests.list), /^Every transport got away\./);
   assert.deepEqual(c.state.ark, ark);
   assert.equal(battleResult(c, 'lost', true, true).title, 'The convoy got away');
+  c.state.fleet = [{ id: 'mire_leech', crew: 1 }];
+  assert.deepEqual(battleResult(c, 'drawn', false, true), { title: 'Nobody is left', sub: 'The ark falls back.' });
 });
 
 test('with every ship of the ark\'s lost, those stopped are still won, and the convoy is off', () => {
@@ -518,5 +520,35 @@ test('the transports are counted over the fight, and the result says how it went
     const world = p.game.world!;
     p.tickUntil(() => { for (const s of world.ships) s.invuln = 9999; for (const t of world.transports) t.hp = 9999; if (some && world.transports[0]) stop(world); return p.shows('over'); }, 6000);
     assert.match(p.html('id="over"'), some ? /Convoy stopped[^]*You stopped every transport/ : /The convoy got away[^]*Every transport got away/);
+  }
+});
+
+test('an escort\'s decoy draws seekers from it, but a transport close by still counts, and never for boarders and leeches', () => {
+  const w = battle(1, { theirs: [byId('red_marlin')] }), marlin = w.ships.find((s) => s.side === 1)!, [s] = w.ships;
+  until(w, () => w.transports.length === 1);
+  marlin.energy = 99;
+  assert.ok(w.useAbility(marlin, 'secondary'));
+  const [decoy] = w.drones, [t] = w.transports, at = { x: 0, y: 900 };
+  Object.assign(marlin, { x: 50, y: 900 }); Object.assign(decoy, { x: 1000, y: 900 }); Object.assign(t, { x: -300, y: 900 });
+  assert.equal(w.quarryOf(s, at), t);
+  assert.equal(w.quarryOf(s, at, true), decoy);
+  t.x = -600;
+  assert.equal(w.quarryOf(s, at), decoy);
+  decoy.alive = false; t.x = -20;
+  assert.equal(w.quarryOf(s, at), t);
+  assert.equal(w.quarryOf(s, at, true), marlin);
+});
+
+test('boarders and leeches fly past a transport, at the ship that escorts it', () => {
+  for (const id of ['ravager_hulk', 'shard_lattice']) {
+    const w = battle(1, { ours: [byId(id), B] }), [s] = w.ships, escort = w.ships.find((e) => e.side === 1)!;
+    until(w, () => w.transports.length === 1);
+    s.energy = 99;
+    assert.ok(w.useAbility(s, 'secondary'));
+    const [d] = w.drones, [t] = w.transports;
+    w.arena.place(d, t.x + 300, t.y); w.arena.place(escort, t.x + 800, t.y); Object.assign(d, { vx: 0, vy: 100 });
+    assert.equal(w.lureOf(s, d), t, 'the transport is nearer');
+    run(w, 0.3);
+    assert.ok(d.vx > 0, id);
   }
 });

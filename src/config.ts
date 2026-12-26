@@ -214,6 +214,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
   campaign.places.forEach((p, i) => p.options.forEach(({ guards }, k) => {
     if (guards?.convoy && guards.holdOut) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.holdOut`, message: 'does nothing with a convoy, which is what the battle is about', harmless: true });
     if (guards?.ambush && (guards.convoy || guards.holdOut)) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.ambush`, message: `does nothing with ${guards.convoy ? 'a convoy' : 'holdOut'}: a battle has one twist at a time`, harmless: true });
+    if (guards?.same && !p.options[k - 1]?.guards) problems.push({ where: `config/campaign.json: places[${i}].options[${k}].guards.same`, message: 'does nothing, as there is no option with guards before it', harmless: true });
   }));
   campaign.terrain.forEach((t, i) => {
     if (t.drifts && isSolid(t)) problems.push({ where: `config/campaign.json: terrain[${i}].drifts`, message: 'does nothing with blocks or leads: only what the ark can be in drifts', harmless: true });
@@ -240,7 +241,8 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     });
   });
   const { ark, start, dominion, flagship } = campaign;
-  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship]];
+  const named = [...start.ships.map((id, i) => [`start.ships[${i}]`, id]), ...dominion.map((id, i) => [`dominion[${i}]`, id]), ['ark.ship', ark.ship], ['flagship.ship', flagship.ship],
+    ...campaign.places.flatMap(({ options }, i) => options.flatMap(({ guards }, k) => (guards?.from ?? []).map((id, n) => [`places[${i}].options[${k}].guards.from[${n}]`, id])))];
   for (const [where, id] of named) {
     if (!ships.some((s) => s.id === id)) problems.push({ where: `config/campaign.json: ${where}`, message: `is "${id}", which is not a ship in the ship list`, harmless: true });
   }

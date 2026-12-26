@@ -120,6 +120,9 @@ test('whoever is aboard a derelict lies in wait, and so do those who guard a pla
 test('a place can do without the ambush of its nebula, and other battles in one have none', () => {
   const guards = (rules: CampaignConfig) => rules.places[0].options.find((o) => o.guards)!.guards!;
   assert.equal(fight(there('mine', 'nebula', (rules) => { guards(rules).ambush = false; })).ambush, undefined);
+  const post = there('listening-post', 'nebula');
+  post.state.places[0].guards = [[A.id]];
+  assert.equal(fight(post).ambush, undefined, 'a duel is as it is');
   const c = there('mine', 'nebula');
   c.state.alarm = c.rules.alarm.max;
   assert.ok(c.attackFlagship());

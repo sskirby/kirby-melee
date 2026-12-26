@@ -266,6 +266,9 @@ test('campaign settings that can not go together are pointed out, but can be pla
     'start.ships[0] is "somebody", which is not a ship in the ship list',
     'dominion[0] is "nobody", which is not a ship in the ship list',
     'flagship.ship is "ghost", which is not a ship in the ship list');
+  await said({ places: [{ ...a, options: [{ ...option, guards: { ...option.guards, from: ['iron_swarm', 'raft'], same: true } }] }, b, raiders] },
+    'places[0].options[0].guards.same does nothing, as there is no option with guards before it',
+    'places[0].options[0].guards.from[1] is "raft", which is not a ship in the ship list');
   await said({ raids: { by: 'mine' } }, 'raids.by is "mine", which is not a place with moves and guards, so no raiders come');
   const [star, hole] = campaign.terrain, [, ...oneGate] = campaign.places;
   await said({ terrain: [{ ...star, where: [1, 0] }, { ...hole, id: star.id }] }, 'terrain[0].where[0] (1) must not be more than terrain[0].where[1] (0)', 'terrain[1].id is the same as terrain[0].id, which is then used for both');
