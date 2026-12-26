@@ -204,7 +204,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     hitPoints: { doc: 'How many hits it takes to shoot it down (1 if left out), by shots or beams. A held beam or a cloud of flak hits it many times a second. What destroys all shots alike still does at once: a blast, a claw, a pulse, a solar flare or an ion jet.', card: (n) => (n > 1 ? [['Hits to shoot down', n]] : []) },
     stoppedByShots: { doc: 'Enemy shots can shoot it down, as with `shootable`, but solar flares and ion jets don\'t burn it up.' },
     destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
-    triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
+    triggerRadius: { doc: 'A mine: goes off when an enemy comes this close or an asteroid hits it, hurting every enemy within this distance, and that asteroid.' },
     maxActive: { doc: 'Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don\'t count, and stolen ones it turns back can take it past the limit.' },
     burstOnRelease: {
       doc: 'With burst, well or zone: one shot per press, which flies on while the key is held (for its `lifetime` at most). Letting go bursts it, or opens its well or zone, where it is. Letting go does nothing with holdCharge, explode or flak.',

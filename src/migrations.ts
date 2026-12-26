@@ -753,9 +753,9 @@ const bothSides = (shield: Json): Json => {
   return { soaks: shield.soaks, arc: shipped ? 120 : Math.min(180, Math.max(1, shield.arc / 2)) };
 };
 /** What two signatures were called until migration 35, and what they are now. */
-const RENAMED: Record<string, { from: string; name: string; description: string }> = {
-  ravager_hulk: { from: 'Jammed helm', name: 'Kidnappers', description: 'Boarders carry off the crew they take, who join yours when the drones dock. Those on a drone that is shot down are lost' },
-  variable_kestrel: { from: 'Guardian shield', name: 'Guardian shield', description: 'Shields on its left and right in Guardian mode soak up 3 damage, and are whole again after each change' },
+const RENAMED: Record<string, { from: { name: string; description: string }; name: string; description: string }> = {
+  ravager_hulk: { from: { name: 'Jammed helm', description: 'A ship with boarders aboard turns and speeds up half as fast' }, name: 'Kidnappers', description: 'Boarders carry off the crew they take, who join yours when the drones dock. Those on a drone that is shot down are lost' },
+  variable_kestrel: { from: { name: 'Guardian shield', description: 'A shield on its front and left in Guardian mode soaks up 3 damage, and is whole again after each change' }, name: 'Guardian shield', description: 'Shields on its left and right in Guardian mode soak up 3 damage, and are whole again after each change' },
 };
 /** A signature as migration 35 leaves it: a player's own settings stay. */
 function newSignature(one: Json): Json {
@@ -768,7 +768,9 @@ function newSignature(one: Json): Json {
   }
   for (const slot of sided) change[slot] = { ...change[slot], sideShield: bothSides(change[slot].sideShield) };
   const words = RENAMED[one.ship];
-  return { ...one, ...(words && words.from === one.name ? { name: words.name, description: words.description } : {}), change };
+  const out: Record<string, Json> = { ...one, change };
+  for (const key of ['name', 'description'] as const) if (words && one[key] === words.from[key]) out[key] = words[key];
+  return out;
 }
 
 /** The quest of migration 32. */

@@ -8,7 +8,8 @@ import { hexInfo } from '../src/campaign-words.ts';
 import { loadConfig } from '../src/config.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { bodiesIn, World } from '../src/sim.ts';
-import type { MineConfig } from '../src/types.ts';
+import { updateMines } from '../src/sim/mines.ts';
+import type { Count, MineConfig } from '../src/types.ts';
 import { byId, run, weightless } from './arena.ts';
 import { worldOf } from './campaign-player.ts';
 import { openGame } from './bare-game.ts';
@@ -92,22 +93,58 @@ test('a fuse that burns already is not lit again by a neighbour', () => {
   assert.equal(w.mines.length, 0);
 });
 
-test('drones in the blast are hurt, and rocks fly through the belt', () => {
+test('drones in the blast are hurt, but do not set one off by touching it', () => {
   const w = field(1, { a: byId('hive_kraken') }), [m] = w.mines, [me] = w.ships, slot = me.cfg.primary?.type === 'summon' ? 'primary' : 'secondary';
   run(w, 0.1, [{ [slot]: true }]);
   const [d] = w.drones;
   assert.ok(d);
-  const rock = w.spawnAsteroid({ r: 20, x: m.x - 60, y: m.y, vx: 200, vy: 0 });
-  run(w, 0.5);
   w.arena.place(d, m.x + m.r + 5, m.y);
   Object.assign(d, { vx: -60, vy: 0 });
   run(w, w.dt);
-  assert.ok(d.vx < 0, 'and so do drones');
-  assert.ok(Math.abs(rock.vx - 200) < 1 && w.arena.dx(m, rock) > 0 && m.alive && m.fuse === 0, 'through it');
+  assert.ok(d.vx < 0 && m.alive && m.fuse === 0, 'flies through it');
   m.fuse = w.dt / 2;
   w.arena.place(d, m.x + 20, m.y);
   run(w, w.dt);
   assert.equal(d.alive, false);
+});
+
+test('a rock that hits one sets it off at once, and the blast hurts the rock and the ships near it', () => {
+  const w = field(), [m] = w.mines, [me, foe] = w.ships;
+  w.arena.place(me, m.x, m.y + spec.blast + me.r - 2);
+  me.vx = me.vy = 0;
+  const rock = w.spawnAsteroid({ r: 40, x: m.x - m.r - 40 - 20, y: m.y, vx: 200, vy: 0 }), hp = rock.hp = 50;
+  m.fuse = 9; // (even with its fuse burning already)
+  run(w, 0.05);
+  assert.deepEqual([w.mines.length, rock.hp], [1, hp], 'only close');
+  run(w, 0.1);
+  assert.deepEqual([w.mines.length, rock.hp], [0, hp - spec.damage]);
+  assert.deepEqual([me.crew, foe.crew], [me.cfg.crew - spec.damage, foe.cfg.crew]);
+});
+
+test('a rock that is still growing in sets none off, and one that has just broken no second one', () => {
+  const w = field(2), [a, b] = w.mines, r = spec.radius + 10;
+  b.out = a.out; b.orbit = radians(a.orbit + (spec.radius * 2 + 4) / a.out);
+  run(w, w.dt);
+  const rock = w.spawnAsteroid({ r, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: 0, vy: 0 });
+  rock.hp = 1;
+  rock.presence = 0.5;
+  updateMines(w);
+  assert.deepEqual([a.alive, b.alive], [true, true], 'growing in');
+  rock.presence = undefined;
+  updateMines(w);
+  assert.deepEqual([a.alive, b.alive, b.fuse], [false, true, spec.fuseSeconds - w.dt], 'the second only by the blast');
+});
+
+test('none is laid on a rock', () => {
+  const rocky = { ...weightless, asteroids: { ...weightless.asteroids, count: [60, 60] as [Count, Count] } };
+  let laid = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const w = new World(rocky, [byId('chrome_raider'), byId('dominion_wedge')], { seed, mines: { count: 16, spec } });
+    assert.ok(w.asteroids.length > 40);
+    assert.ok(w.mines.every((m) => !w.asteroids.some((a) => w.arena.touching(m, a))), `${seed}`);
+    laid += w.mines.length;
+  }
+  assert.ok(laid > 100, `${laid}`);
 });
 
 test('nothing is set off once the fight is decided', () => {
@@ -116,6 +153,7 @@ test('nothing is set off once the fight is decided', () => {
   run(w, 0.1);
   assert.notEqual(w.endTimer, null);
   w.arena.place(w.ships[0], m.x, m.y);
+  w.spawnAsteroid({ r: 20, x: m.x, y: m.y, vx: 0, vy: 0 });
   run(w, 1);
   assert.equal(w.mines.length, 1);
 });

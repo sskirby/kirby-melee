@@ -1050,6 +1050,11 @@ test('the computer fires no Seeker pods at a cloaked ship, or for a rock ahead o
   assert.deepEqual([fires(() => {}), fires(({ t }) => { t.cloak = 5; })], [true, false]);
   const rock = ({ w, s, t }: ReturnType<typeof duel>) => { t.y = s.y + 1500; t.cloak = 5; s.vx = 200; w.spawnAsteroid({ x: s.x + 105, y: s.y, r: 30, vx: 0, vy: 0 }); };
   assert.equal(fires(rock), false);
+  const mine = ({ w, s, t }: ReturnType<typeof duel>) => {
+    t.y = s.y + 1500; t.cloak = 5; s.vx = 200;
+    w.mines.push({ id: w.nextId++, kind: 'mine', side: t.side, x: s.x + 450, y: s.y, vx: 0, vy: 0, r: 12, mass: 1, alive: true, hp: 1, orbit: s.angle, out: 0, fuse: 0, spec: shipped.campaign.mines });
+  };
+  assert.equal(fires(mine), false);
 });
 
 test('the computer on Easy takes the way back too while it saves its energy, and does not turn to fold in as it does', () => {
@@ -1057,15 +1062,16 @@ test('the computer on Easy takes the way back too while it saves its energy, and
   Object.assign(at.s, { energy: 1, angle: 0 });
   pilot.holdingFire = true; pilot.spent = 99;
   assert.equal(pilot.update().secondary, true);
-  const turns = (spool: boolean) => {
+  const turns = (back?: { x: number; y: number }) => {
     const { w, s, t } = folded();
-    Object.assign(s, { energy: 1, x: 0, y: 900, angle: 0, vx: 0, vy: 0 });
-    Object.assign(t, { x: 0, y: 1150, angle: -Math.PI / 2 });
-    if (spool) s.spool = { ab: ability(s.cfg, 'secondary', 'teleport'), t: 0.3, back: { x: 0, y: 0 } };
+    Object.assign(s, { energy: 1, x: 0, y: 900, angle: Math.PI / 2, vx: 0, vy: 0 });
+    Object.assign(t, { x: 300, y: 1100, angle: Math.PI, vx: 0, vy: 0 });
+    w.zones.length = 0;
+    s.spool = { ab: ability(s.cfg, 'secondary', 'teleport'), t: 0.3, ...(back ? { back } : {}) };
     const { left, right } = new AIPilot(w, s).update();
     return [left, right];
   };
-  assert.deepEqual([turns(false), turns(true)], [[true, false], [true, false]], 'its nose goes to the enemy');
+  assert.deepEqual([turns(), turns({ x: 0, y: 0 })], [[true, false], [false, true]], 'the way the enemy faces for a fold, and at the enemy on the way back');
 });
 
 test('the computer sets off a Flak charge whatever the enemy far away has up, also with a convoy to stop, and not for a claw', () => {
@@ -1094,4 +1100,17 @@ test('the computer in a Rock eater goes for no rock close to the planet, or a lo
   Object.assign(s, { crew: 12, x: 0, y: near + 200 }); t.x = 1300;
   w.spawnAsteroid({ x: 0, y: near, r: 30, vx: 0, vy: 0 });
   assert.equal(new AIPilot(w, s).rockToEat(), null);
+});
+
+test('the computer lets go of the key before each fold that leaves a way back', () => {
+  const { w, s, t } = duel('fold_navigator', 'dominion_wedge', { aCfg: signed('fold_navigator'), rules: weightless }), ab = ability(s.cfg, 'secondary', 'teleport');
+  const wants = (secondary: boolean) => {
+    const pilot = new AIPilot(w, s);
+    pilot.wantTeleport = () => true;
+    s.prev = { secondary };
+    return !!pilot.update().secondary;
+  };
+  t.x = s.x + 400;
+  assert.ok(ab.wayBack);
+  assert.deepEqual([wants(false), wants(true)], [true, false]);
 });
