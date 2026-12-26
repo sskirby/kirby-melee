@@ -697,6 +697,7 @@ test('what the ark has seen where a signal could come from leaves that hex out, 
   c.state.seen = c.state.seen.filter((i) => ![one, two, three, four].map(index).includes(i));
   c.state.seen.push(index(three));
   assert.deepEqual([one, two, three, four].map((h) => has(couldBe(c, q), h)), [false, true, false, true], 'the player can\'t know of the others');
+  c.state.seen.push(index(one));
   c.state.places = [{ ...one, kind: 'patrol', name: 'X', held: false, guards: [[]] }];
   assert.ok(has(couldBe(c, q), one));
   c.state.places = [];
