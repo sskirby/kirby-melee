@@ -1,6 +1,6 @@
 // Drones: flying, fighting, latching on, coming home and docking.
 
-import { QUARTER_TURN, angleOf, times, toRadians, turned, turnIn, type Radians } from '../angles.ts';
+import { QUARTER_TURN, angleOf, normAngle, times, toRadians, turned, turnIn, type Radians } from '../angles.ts';
 import { aimAgainstDrift, courseOf, setCourse, speedOf, speedToward, turnToward } from '../motion.ts';
 import { afterTurns, isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
@@ -138,10 +138,12 @@ function letGo(world: World, d: Drone, t: Ship): void {
   // With the central body or a singularity nearer than the drone's turning circle is wide, off the side away from it instead.
   const circle = (2 * d.ab.speed) / Math.max(1e-6, toRadians(d.ab.turnRate)), near = nearestFirst(world, d).filter((b) => world.arena.touching(d, b, circle));
   if (near.length) {
-    // (Between two of them, off a side that is clear of both, if there is one.)
-    const ways = near.map((b) => world.arena.bearing(b, t)), sides = near.length > 1 ? [QUARTER_TURN, times(QUARTER_TURN, -1)].map((by) => turned(ways[0], by)) : [];
-    const clear = (room: number) => [...ways, ...sides].find((way) => world.clearOfBodies(world.arena.pointFrom(t, way, off), d.r + room));
-    away = clear(circle) ?? clear(ROUND_BODY_ROOM) ?? ways[0];
+    // (Between two of them, off whichever side has the most room: straight away from one can be straight into the other. Where that is about the same, on the side nearer home.)
+    const ways = near.map((b) => world.arena.bearing(b, t));
+    if (near.length > 1) ways.push(turned(ways[0], QUARTER_TURN), turned(ways[0], times(QUARTER_TURN, -1)));
+    const home = world.arena.bearing(t, d.owner), fromHome = (way: Radians) => Math.abs(normAngle(way - home));
+    const room = (way: Radians) => { const at = world.arena.pointFrom(t, way, off); return Math.min(...near.map((b) => world.arena.distance(at, b) - b.r)); };
+    away = ways.sort((a, b) => fromHome(a) - fromHome(b)).reduce((best, way) => (room(way) > room(best) + d.r ? way : best));
     world.arena.placeFrom(d, t, away, off);
     setCourse(d, away, d.ab.speed);
   }
@@ -202,23 +204,26 @@ const nearestFirst = (world: World, d: Drone): SolidBody[] => world.solidBodies(
 
 /** Which way to fly to something (tx, ty) away: straight there, or past the edge of the central body or a singularity if that is in between. */
 function roundBodies(world: World, d: Drone, tx: number, ty: number): Radians {
-  for (const body of nearestFirst(world, d)) {
-    const round = pastEdge(world, d, tx, ty, body);
-    if (round !== null) return round;
-  }
-  return angleOf(tx, ty);
+  const straight = angleOf(tx, ty), bodies = nearestFirst(world, d).map((body) => edgesOf(world, d, tx, ty, body));
+  const first = bodies.find((b) => b.between);
+  if (!first) return straight;
+  // Past the side of the first in the way that the way there passes, unless another is there: then past the edge nearest to it that is clear of them all.
+  const off = (way: Radians, from: Radians) => Math.abs(normAngle(way - from));
+  const clear = (way: Radians) => bodies.every((b) => b.beyond || off(way, b.middle) >= b.aside - 1e-6);
+  const ways = [first.past, ...bodies.flatMap((b) => [turned(b.middle, b.aside), turned(b.middle, times(b.aside, -1))]).sort((a, b) => off(a, straight) - off(b, straight))];
+  return ways.find(clear) ?? first.past;
 }
 
-/** The way past the edge of this body to something (tx, ty) away; null if it isn't in between. */
-function pastEdge(world: World, d: Drone, tx: number, ty: number, body: SolidBody): Radians | null {
+/** How this body lies to a drone on its way to something (tx, ty) away: whether it is in between or beyond that, which way its middle is, how far aside of that its edge, and the way past the nearer edge. */
+function edgesOf(world: World, d: Drone, tx: number, ty: number, body: SolidBody) {
   const bx = world.arena.dx(d, body), by = world.arena.dy(d, body);
   const along = clamp((bx * tx + by * ty) / Math.max(1e-6, tx * tx + ty * ty), 0, 1);
-  if (along === 0) return null; // it is behind us
   const room = body.r + d.r + ROUND_BODY_ROOM;
-  if (hypot(bx - tx * along, by - ty * along) >= room) return null;
+  // (At along 0 it is behind us.)
+  const between = along > 0 && hypot(bx - tx * along, by - ty * along) < room, beyond = hypot(bx, by) - room > hypot(tx, ty);
   // Along the line that just touches a circle of that size round the body, on the side the way there passes.
-  const aside = angleOf(Math.sqrt(Math.max(0, bx * bx + by * by - room * room)), room);
-  return turned(angleOf(bx, by), times(aside, bx * ty - by * tx >= 0 ? 1 : -1));
+  const middle = angleOf(bx, by), aside = angleOf(Math.sqrt(Math.max(0, bx * bx + by * by - room * room)), room);
+  return { between, beyond, middle, aside, past: turned(middle, times(aside, bx * ty - by * tx >= 0 ? 1 : -1)) };
 }
 
 /** Head back to the mothership and dock on contact, returning the crew that came off a ship. */

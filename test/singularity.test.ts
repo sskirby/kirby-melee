@@ -17,6 +17,8 @@ import { partReach } from '../src/sim/flagship.ts';
 import { banks, layMine } from '../src/sim/gear.ts';
 import { reachOf } from '../src/sim/platforms.ts';
 import { wellView } from '../src/fx/fields.ts';
+import { WellView } from '../src/views/fields.ts';
+import type { ViewHost } from '../src/views/view.ts';
 import { arcsOnTo, fireBeam } from '../src/sim/beams.ts';
 import { fireProjectiles, openWell, spawnProjectile } from '../src/sim/projectiles.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
@@ -254,8 +256,8 @@ test('lightning that strikes it arcs on from there, and the pilot knows', () => 
   Object.assign(t, { x: 200, y: 500 }); // (on the side that was struck)
   const beam: BeamAbility = { ...ability(byId('psion_arbiter'), 'primary', 'beam'), range: 600, chain: { jumps: 1, range: 400 }, damage: 2 };
   assert.equal(arcsOnTo(w, s, beam, radians(0), 3, t), true);
-  // A sweep arcs on from it only once.
-  const hitSet = new Set<number>();
+  // A sweep arcs on from it only once, also if it has been over the central body (-1) before.
+  const hitSet = new Set([-1]);
   fireBeam(w, s, beam, radians(0), { hitSet });
   const crew = t.crew;
   assert.ok(crew < t.cfg.crew);
@@ -298,7 +300,7 @@ test('a boarder let go between the central body and a singularity is put down cl
   const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { rules: weightless });
   Object.assign(t, { x: w.centralBody.r + t.r + 60, y: 0 });
   Object.assign(s, { x: t.x, y: 700 });
-  const well = open(w, t, t.x + t.r + 30 + CORE, 0);
+  const well = open(w, t, t.x + t.r + 20, 0);
   well.t = 99;
   w.useAbility(s, 'secondary');
   const d = w.drones.find((one) => one.type === 'boarder')!;
@@ -307,10 +309,12 @@ test('a boarder let go between the central body and a singularity is put down cl
   w.step([]);
   assert.equal(d.attached, null);
   assert.ok(d.alive && w.clearOfBodies(d, d.r), `at ${d.x}, ${d.y}`);
+  run(w, 9);
+  assert.ok(w.events.some((e) => e.type === 'dock' && e.id === s.id));
 });
 
 test('a fighter on its way home round the central body doesn\'t dodge that into a singularity', () => {
-  for (const [dx, dy] of [[-250, 30], [-300, 30], [-200, 40]]) {
+  for (const [dx, dy] of [[-250, 30], [-300, 30], [-200, 40], [-150, 50], [25, 125], [-100, 100]]) {
     const { w, s, t } = duel('bastion_carrier', 'dominion_wedge', { rules: weightless });
     Object.assign(t, { x: 2000, y: -1200 });
     Object.assign(s, { x: 600, y: 0 });
@@ -384,4 +388,30 @@ test('the hole is drawn as big as it is, also while it opens and collapses', () 
     view.update(1, life);
     assert.ok(Math.abs(disc.material.uniforms.horizon.value * view.obj.scale.x - core) < 1e-9, `${life}`);
   }
+});
+
+test('the view draws a mod\'s singularity at its own size', () => {
+  const well = { ...open(scene().w, scene().t, 0, 0), r: 40 };
+  const view = new WellView({ root: { add() {} } } as unknown as ViewHost, well);
+  view.field.update(1, 0.5);
+  const [, disc] = view.obj.children as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
+  assert.ok(Math.abs(disc.material.uniforms.horizon.value * view.obj.scale.x - 40) < 1e-9);
+});
+
+test('the pilot blinks after an enemy far ahead, but not to right beside a singularity', () => {
+  const blinks = (hole: boolean) => {
+    const { w, s, t } = duel('umbral_weaver', 'dominion_wedge', { rules: weightless });
+    const { distance } = ability(s.cfg, 'secondary', 'blink');
+    Object.assign(s, { y: 900, energy: s.cfg.energy.max });
+    Object.assign(t, { x: distance + 700, y: 900 });
+    if (hole) open(w, t, distance, 900 + CORE + s.r + 60);
+    return new AIPilot(w, s).think().secondary;
+  };
+  assert.deepEqual([blinks(false), blinks(true)], [true, false]);
+});
+
+test('the pilot keeps as far from a singularity whatever the central body is', () => {
+  const { w, s, well } = scene(), pilot = new AIPilot(w, s), before = pilot.safeDistance(well);
+  w.theme = { ...w.theme, centralBody: { ...w.theme.centralBody, densityMultiplier: 2 } };
+  assert.equal(pilot.safeDistance(well), before);
 });
