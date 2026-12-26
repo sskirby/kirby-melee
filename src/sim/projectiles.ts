@@ -417,15 +417,15 @@ export function burstFlak(world: World, p: Projectile): void {
   flakHits(world, cloud);
 }
 
-/** A singularity: a short-lived pocket of gravity where the charge stopped, round a small black hole. */
+/** A singularity: a short-lived pocket of gravity where the charge stopped, round a small black hole. (It is there once all shots have had their go, or it would pull only at those that come after.) */
 export function openWell(world: World, p: Projectile): void {
   const w = p.well!;
   p.alive = false;
-  world.add(world.wells, {
+  afterTurns(world, () => world.add(world.wells, {
     id: world.nextId++, kind: 'well', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
     r: w.coreRadius ?? 0, GM: w.strength, radius: w.radius, softening: w.softening ?? 40, t: w.duration, duration: w.duration,
     color: p.color, alive: true,
-  });
+  }));
   world.emit({ type: 'well', x: p.x, y: p.y, radius: w.radius, color: p.color });
 }
 

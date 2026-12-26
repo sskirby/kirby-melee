@@ -1,4 +1,4 @@
-// A gate that a player's next ship comes through (src/sim/gates.ts). What it looks like: src/fx/gate.ts.
+// A gate that a player's next ship comes through (src/sim/gates.ts), or that their side leaves through (src/sim/way-out.ts). What it looks like: src/fx/gate.ts.
 
 import type * as THREE from 'three';
 import { freeTree } from '../dispose.ts';
@@ -17,7 +17,10 @@ export class GateView implements EntityView<Gate> {
     host.root.add(this.obj);
   }
 
-  update(e: Gate, world: World): void { this.portal.update(e.t, world.time); }
+  update(e: Gate, world: World): void {
+    if (e.exit && e.t === 0) this.portal.stand(1, world.time);
+    else this.portal.update(e.t, world.time);
+  }
 
   dispose(): void { freeTree(this.obj); }
 }

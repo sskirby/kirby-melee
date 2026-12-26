@@ -126,6 +126,7 @@ export function wellView(color: THREE.ColorRepresentation, radius: number, core 
       fade.value = Math.min(open, close);
       const s = Math.min(1, 0.35 + 0.65 * open) * (0.4 + 0.6 * close);
       g.scale.setScalar(extent * s);
+      horizon.value = (core || HORIZON) / (extent * (core ? s : 1)); // (a black hole is as big as what it stops, however small the glow)
     },
     dispose: () => freeTree(g),
   };

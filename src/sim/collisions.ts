@@ -62,7 +62,7 @@ export function rockDamage(world: World, s: Ship, a: Asteroid, speed: number): n
 
 /** Everything touching everything else, once per step, in this order. */
 export function collide(world: World): void {
-  const ships = world.ships.filter((s) => s.alive), solid = world.solidBodies(); // (a singularity that opens in this step is there from the next)
+  const ships = world.ships.filter((s) => s.alive), solid = world.solidBodies();
   for (const body of solid) bodyHits(world, body, ships);
   shipsBump(world, ships);
   const rocks = world.solidAsteroids().filter((a) => !a.held); // (what a claw carries bumps into nothing)

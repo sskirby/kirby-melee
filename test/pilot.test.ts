@@ -199,6 +199,10 @@ const rows: Row[] = [
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'does not start its beam on the last of its battery', press: both(enemyAt(300), energy(5)), leave: both(enemyAt(300), energy(4)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'holds its beam until the battery is dry', press: both(enemyAt(300), burning, energy(1)), leave: both(enemyAt(300), energy(1)) },
   { ship: { ...byId('dominion_wedge'), ai: { preferredRange: 50 } }, slot: 'secondary', type: 'channel', decision: 'does not try to pull in a cloaked ship it can see, which the beam cannot grip', press: enemyAt(200), leave: both(enemyAt(200), cloaked) },
+  { ship: withAbility('dominion_wedge', 'secondary', { drag: 1 }), slot: 'secondary', type: 'channel', decision: 'reels in with a tractor that slows too', press: enemyAt(600), leave: enemyAt(300) },
+  { ship: withAbility('stasis_warden', 'secondary', { range: 900 }), slot: 'secondary', type: 'channel', decision: 'webs an enemy far off only with the energy for its missiles to spare', press: both(enemyAt(700), energy(30)), leave: both(enemyAt(700), energy(15)) },
+  { ship: withAbility('stasis_warden', 'secondary', { range: 900 }), slot: 'secondary', type: 'channel', decision: 'holds that web until fewer are left', press: both(enemyAt(700), energy(15), burning), leave: both(enemyAt(700), energy(12), burning) },
+  { ship: withAbility('stasis_warden', 'secondary', { range: 900 }), slot: 'secondary', type: 'channel', decision: 'webs one close by without', press: both(enemyAt(400), energy(15)), leave: both(enemyAt(700), energy(15)) },
   { ship: 'dominion_wedge', slot: 'secondary', type: 'channel', decision: 'reels in an enemy only from beyond the range it likes', press: enemyAt(600), leave: enemyAt(300) },
 
   // Getting out of the way
@@ -301,6 +305,8 @@ const rows: Row[] = [
   { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns shots around once there are two worth it', press: both(energy(10), shotAt(80), shotAt(120)), leave: both(energy(10), shotAt(80)) },
   { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns a single shot around with energy to spare', press: shotAt(80), leave: both(shotAt(80), energy(15)) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away a close enemy', press: enemyAt(120), leave: enemyAt(300) },
+  { ship: withAbility('concord_explorer', 'secondary', { subvert: true }), slot: 'secondary', type: 'area', decision: 'pushes away a close enemy with a pulse that turns shots around too', press: enemyAt(120), leave: enemyAt(300) },
+  { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'does not try to push with one that only turns shots', press: shotAt(80), leave: enemyAt(120) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away two shots', press: both(shotAt(80), shotAt(120)), leave: shotAt(80) },
 
   // Shields: nothing gets through but a pull, a leech, or what waits for the end
@@ -362,6 +368,8 @@ const rows: Row[] = [
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches its decoy near a shielded enemy too', press: both(enemyAt(200), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
   { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'rams an enemy whose shield ends before it gets there', press: both(enemyAt(500), enemyShield(0.3)), leave: both(enemyAt(500), enemyShield(5)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps away from a shielded enemy too', press: both(enemyAt(250), crewLeft(0.3), enemyShield(5)), leave: both(enemyAt(250), crewLeft(0.6), enemyShield(5)) },
+  { ship: withAbility('singularity_frigate', 'secondary', { burstOnRelease: true, lifetime: 2 }), slot: 'secondary', type: 'projectile', decision: 'holds its singularity until it hits, and lets go of one that has missed', press: both(enemyAt(600), stormShortOfEnemyBy(60)), leave: both(enemyAt(600), stormBeside(20)) },
+  { ship: withAbility('singularity_frigate', 'secondary', { burstOnRelease: true, lifetime: 2 }), slot: 'secondary', type: 'projectile', decision: 'does not open its singularity on its own nose because the enemy draws away', press: both(enemyAt(600), stormShortOfEnemyBy(300), ({ t }) => { t.vx = 900; }), leave: both(enemyAt(600), stormBeside(20)) },
   { ship: 'shard_lattice', slot: 'primary', type: 'projectile', decision: 'does not let go of a crystal in flight because a shield comes up', press: both(enemyAt(600), crystalShortOfEnemyBy(300), enemyShield(5)), leave: both(enemyAt(600), crystalShortOfEnemyBy(80), enemyShield(5)) },
   { ship: withAbility('polite_disagreement', 'primary', { holdCharge: { maxTime: 1.5, drainPerSecond: 1, maxMultiplier: 3 } }), slot: 'primary', type: 'projectile', decision: 'goes on charging a knife when a shield comes up', press: both(enemyAt(400), enemyShield(5), charging(1)), leave: both(enemyAt(400), enemyShield(0.1), charging(1)) },
   { ship: withAbility('starwing_brawler', 'primary', { fuse: true, lifetime: 2 }), slot: 'primary', type: 'projectile', decision: 'judges a bomb on a timer by when it goes off', press: both(enemyAt(400), enemyShield(1.5)), leave: both(enemyAt(400), enemyShield(2.5)) },

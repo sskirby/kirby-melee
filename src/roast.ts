@@ -24,11 +24,12 @@ export function roasts(world: World, cfg: RoastsConfig): string[] {
     if (!lines.length) return;
     const rng = makeRng((world.seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0);
     const line = lines[Math.floor(rng() * lines.length)];
-    const told = line
+    const body = crash.what === 'singularity' ? SINGULARITY : world.theme.centralBody.name;
+    out.push(line
       .replaceAll('{ship}', s.cfg.name)
-      .replaceAll('{body}', crash.what === 'singularity' ? SINGULARITY : world.theme.centralBody.name)
-      .replaceAll('{speed}', String(Math.round(crash.speed)));
-    out.push(told[0].toUpperCase() + told.slice(1));
+      .replace(/(^|[.!?] )\{body\}/g, (_, before: string) => before + body[0].toUpperCase() + body.slice(1)) // (it starts a sentence)
+      .replaceAll('{body}', body)
+      .replaceAll('{speed}', String(Math.round(crash.speed))));
   });
   return out;
 }

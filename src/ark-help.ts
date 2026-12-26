@@ -38,7 +38,7 @@ function target(world: World): Ship | Transport | undefined {
 
 /** The ship that would come in early, if there is one left in reserve. */
 export function nextInReserve(world: World): ShipConfig | undefined {
-  const seat = spareSeat(world);
+  const seat = world.leaving === ARKS ? undefined : spareSeat(world);
   return seat && shipAfter(world, seat);
 }
 
@@ -69,10 +69,10 @@ export function crewCallsFor(world: World): HelpKind | null {
   return ship.alive && ship.crew <= ship.crewMax / 2 && canHelp(world, 'crate') ? 'crate' : null;
 }
 
-/** A repair crate drifts in ahead of the ship, or to a side of it if the central body is there. */
+/** A repair crate drifts in ahead of the ship, or to a side of it if the central body or a singularity is there. */
 function sendCrate(world: World, s: Ship, { name, crewShare, color, seconds }: CampaignHelp['crate']): void {
   const { arena, centralBody } = world, { radius } = world.game.powerUps;
-  const clear = (at: Point) => arena.distance(at, centralBody) > centralBody.r + radius + CRATE_ROOM;
+  const clear = (at: Point) => world.clearOfBodies(at, radius + CRATE_ROOM);
   const spots = [s.angle, turned(s.angle, QUARTER_TURN), turned(s.angle, HALF_TURN), normAngle(s.angle - QUARTER_TURN)].map((way) => arena.pointFrom(s, way, s.r + CRATE_AWAY));
   const { x, y } = spots.find(clear) ?? arena.pointFrom(s, arena.bearing(centralBody, s), s.r + CRATE_AWAY);
   const what = { name, weight: 1, color, crewShare };

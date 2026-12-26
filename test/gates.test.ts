@@ -6,7 +6,7 @@ import { AIPilot } from '../src/ai.ts';
 import { framed } from '../src/framing.ts';
 import { hashWorld, loadWorld, saveWorld, type WorldState } from '../src/netstate.ts';
 import { CLOSING_SECONDS, swapShip } from '../src/sim/gates.ts';
-import { afflict, spawnProjectile } from '../src/sim/projectiles.ts';
+import { afflict, openWell, spawnProjectile } from '../src/sim/projectiles.ts';
 import { normAngle, radians } from '../src/angles.ts';
 import { speedOf } from '../src/motion.ts';
 import type { SimEvent } from '../src/entities.ts';
@@ -445,4 +445,17 @@ test('in an endless fight mines go with the ship that laid them, swapped or lost
   lose(w, 0);
   run(w, waitSeconds + 0.1);
   assert.equal(w.projectiles.length, 0);
+});
+
+test('no gate opens on a singularity', () => {
+  const opensAt = (hole?: { x: number; y: number }) => {
+    const w = four();
+    lose(w, 1);
+    run(w, waitSeconds - openSeconds - 0.05);
+    if (hole) { openWell(w, spawnProjectile(w, w.ships[0], { ...hole, angle: radians(0), speed: 0, ab: ability(byId('singularity_frigate'), 'secondary', 'projectile') })); w.wells[0].GM = 0; }
+    run(w, 0.1);
+    return { w, x: w.gates[0].x, y: w.gates[0].y };
+  };
+  const { x, y } = opensAt(), other = opensAt({ x, y });
+  assert.ok(other.w.clearOfBodies(other, MARLIN.radius), `${other.x}, ${other.y}`);
 });

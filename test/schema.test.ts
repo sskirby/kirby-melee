@@ -294,7 +294,7 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said(quests({ ...duel, ship: 'raft' }), 'quests.list[0].ship is "raft", which is not a ship in the ship list, so the quest never comes up');
   await said(quests({ ...boat, gives: { ship: true } }), 'quests.list[0].ship is missing, but the quest speaks of one, so it never comes up');
   await said(quests({ ...duel, steps: [{ ...go, lend: 2 }, end, go] }),
-    'quests.list[0].steps[0] needs one of go, fight, lend and choose, so the quest never comes up',
+    'quests.list[0].steps[0] needs one of go, fight, lend, hold and choose, so the quest never comes up',
     'quests.list[0].steps[1].choose ends the quest, so the steps after it are never played');
   const egg = campaign.quests.list.find((q) => q.id === 'egg')!, to = (terrain: string) => quests({ ...egg, steps: [{ ...egg.steps[0], go: { distance: [2, 8], terrain } }] });
   await said(quests({ ...egg, chased: { by: 'mine', every: 2 } }), 'quests.list[0].chased.by is "mine", which is not a place with moves and guards, so nobody comes');
@@ -302,11 +302,28 @@ test('campaign settings that can not go together are pointed out, but can be pla
   const from = (id: string) => ({ ...option, guards: { ...option.guards, from: ['hive_kraken', id] } });
   await said({ places: [{ ...a, options: [from('krakn')] }, ...campaign.places.slice(1)] }, 'places[0].options[0].guards.from[1] is "krakn", which is not a ship in the ship list');
   await said(quests({ ...duel, steps: [{ text: '', fight: { name: '', guards: from('krakn').guards } }] }), 'quests.list[0].steps[0].fight.guards.from[1] is "krakn", which is not a ship in the ship list');
+  const cargo = campaign.quests.list.find((q) => q.id === 'improbable-cargo')!;
+  await said({ quests: { list: [cargo], oddities: [] } }, 'quests.list[0].odd does nothing without quests.oddities');
   await said(to('swamp'), 'quests.list[0].steps[0].go.terrain is "swamp", which is not in terrain, so the quest never comes up');
   await said(to('star'), 'quests.list[0].steps[0].go.terrain is "star", which the ark can\'t enter');
   await said(to('storm'), 'quests.list[0].steps[0].go.terrain is "storm", which drifts away from where the map marks it');
   await said({ flagship: { escorts: { ...campaign.flagship.escorts, from: ['krakn'] } } }, 'flagship.escorts.from[0] is "krakn", which is not a ship in the ship list');
   await said({ ark: { ship: 'raft' } }, 'ark.ship is "raft", which is not a ship in the ship list');
+});
+
+test('a signature that does not go with its ship is left out and pointed out, and the game can be played', async () => {
+  const file = 'config/campaign.json', one = { ship: 'talon_interceptor', name: 'Twins', description: 'Torpedoes in pairs', change: { secondary: { type: 'projectile', count: 2 } } };
+  const left = async (tweaks: TweakFiles, message: RegExp) => { assert.match(await harmless(tweaks), message); return (await load(tweaks)).campaign.signatures.length; };
+  assert.equal((await load({ [file]: { signatures: [one] } })).campaign.signatures.length, 1);
+  // The player gave the Talon a cloak in place of its torpedoes.
+  const cloak = { type: 'cloak', name: 'Cloak', energyCost: 6, color: '#88ffcc' }, talon = (await fsRead(TALON)).secondary;
+  assert.equal(await left({ [file]: { signatures: [one] }, [TALON]: { secondary: { ...Object.fromEntries(Object.keys(talon).map((k) => [k, null])), ...cloak } } }, /signatures\[\d+\] is for an ability of the type "projectile", and the ship has a secondary of the type "cloak", so there is none for it/), 0);
+  assert.equal(await left({ [file]: { signatures: [one, one] } }, /signatures\[1\]\.ship is the same as signatures\[0\]\.ship/), 1);
+  const other = (ship: string) => ({ [file]: { signatures: [{ ...one, ship }] } });
+  assert.equal(await left(other('talon_intercepter'), /signatures\[0\]\.ship is "talon_intercepter", which is not a ship.*did you mean "talon_interceptor"/), 0);
+  await loadConfig(tweakedReadJson(fsRead, other('raft')), (problems) => assert.fail(describeProblems(problems)));
+  assert.equal(await left({ [file]: { signatures: [{ ...one, change: { secondary: { type: 'projectile', count: -1 } } }] } }, /signatures\[0\] doesn't go with.*count/), 0);
+  assert.equal(await left({ [file]: { signatures: [{ ...one, change: { secondary: { type: 'projectile', count: 500, salvo: { count: 20, interval: 0.1 } } } }] } }, /signatures\[0\] doesn't go with.*shots/), 0);
 });
 
 test('a broken file is an error, even one the game can do without', async () => {

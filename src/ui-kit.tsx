@@ -141,7 +141,7 @@ export function Button({ big, selected, className, ...props }: ComponentProps<'b
  * `atOnce`: for now a click is enough, and does this. It stays the same button on the page, so it keeps the focus.
  * While `aria-disabled` it can't be held. `steady`: it is as wide then as before.
  */
-export function HoldButton({ g, action, hotkey, atOnce, steady, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc' | 'Enter'; atOnce?: () => void; steady?: boolean }) {
+export function HoldButton({ g, action, hotkey, atOnce, steady, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: string; atOnce?: () => void; steady?: boolean }) {
   const off = !!props['aria-disabled'], filled = g.holdProgress(action) * 100;
   const pressedBy = useRef<number>(undefined); // the pointer that holds it; none when a key does
   const wasHeld = useRef(false); // the press that is on, or was last, began as a hold: letting go of it is no click

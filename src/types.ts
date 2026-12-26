@@ -449,7 +449,7 @@ export interface QualityConfig {
 export interface RoastsConfig {
   /** Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half. */
   topSpeedFraction: number;
-  /** Lines for crashing into the central body / an asteroid. {ship}, {body} and {speed} are filled in. */
+  /** Lines for crashing into the central body (or a singularity) / an asteroid. {ship}, {body} and {speed} are filled in. */
   centralBody: string[];
   asteroid: string[];
 }
@@ -467,6 +467,7 @@ export interface ControlsConfig {
   mode?: KeyCode;
   replay?: KeyCode;
   ark?: KeyCode;
+  retreat?: KeyCode;
   settings?: KeyCode;
 }
 
@@ -662,7 +663,7 @@ export interface CampaignGuards {
 }
 
 /** What something at a place brings. */
-export type PlaceGift = CampaignGoods & { blueprints?: Count; improvements?: Count; refits?: Count; plans?: Count };
+export type PlaceGift = CampaignGoods & { blueprints?: Count; improvements?: Count; rareImprovements?: Count; refits?: Count; plans?: Count };
 /** What stopping a whole convoy brings: ace pilots too. */
 export type ConvoyGift = PlaceGift & { aces?: Count };
 
@@ -683,6 +684,7 @@ export type PlaceGuards = CampaignGuards & {
   convoy?: ConvoyGuard;
   duel?: boolean;
   joins?: boolean;
+  lends?: boolean;
   /** They are those of the option before. */
   same?: boolean;
 };
@@ -819,6 +821,13 @@ export interface AmbushConfig {
   away: Positive;
 }
 
+/** The gate that a side leaves a fight through (src/sim/way-out.ts). */
+export interface WayOutConfig {
+  away: Positive;
+  openSeconds: Positive;
+  radius: Positive;
+}
+
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
 export interface CampaignHelp {
   crate: { name: string; crewShare: NonNegative; seconds: Positive; color: Color };
@@ -838,7 +847,7 @@ export interface CampaignHelp {
 }
 
 /** How a place looks on the map. */
-export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market' | 'rival';
+export type PlaceLook = 'planet' | 'mine' | 'derelict' | 'wrecks' | 'station' | 'call' | 'patrol' | 'convoy' | 'gate' | 'shipyard' | 'listeningPost' | 'refugees' | 'nest' | 'market' | 'rival' | 'vault';
 
 /** A kind of place on the campaign's map. */
 export interface CampaignPlace {
@@ -929,13 +938,23 @@ export type CampaignGift = PlaceGift & {
   alarm?: NonNegative;
 };
 
-/** One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts). */
+/** An odd rule that battles have while a quest is on: what it does to every ship on both sides, and to the arena. */
+export interface CampaignOddity {
+  name: string;
+  text: string;
+  multiply?: Omit<UpgradeStats, 'crew'>;
+  setting?: { body?: CentralBodyKind; shower?: boolean; asteroids?: Positive };
+}
+
+/** One step of a quest: exactly one of `go`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
   go?: { distance: CountRange; terrain?: string };
   fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
   /** @asType integer @minimum 1 */
   lend?: number;
+  /** @asType integer @minimum 1 */
+  hold?: number;
   /**
    * @minItems 2
    * @maxItems 3
@@ -958,6 +977,8 @@ export interface CampaignQuest {
   /** @asType integer @minimum 1 */
   turns: number;
   hunted?: boolean;
+  /** Battles have one of `quests.oddities` while it is on. */
+  odd?: boolean;
   /** Which kind of place (id) comes after the ark, and after how many turns another one does. */
   chased?: {
     by: string;
@@ -984,6 +1005,17 @@ export interface CampaignImprovement {
   build: { metal: Positive; crew: Positive };
   /** @asType integer @minimum 1 */
   room: number;
+}
+
+/** What a signature changes about an ability: any of its settings, for an ability of this type only. */
+export interface SignatureChange { type: AbilityType; [setting: string]: Json }
+
+/** The improvement that only the blueprint of one ship can get: something new that the ship can do. */
+export interface CampaignSignature {
+  ship: string;
+  name: string;
+  description: string;
+  change: { primary?: SignatureChange; secondary?: SignatureChange };
 }
 
 /** Something that makes the ark better, for good. */
@@ -1032,6 +1064,7 @@ export interface CampaignConfig {
   /** @asType integer @minimum 1 @maximum 3 */
   wing: number;
   countdown: NonNegative;
+  retreat: WayOutConfig;
   alarm: { max: Positive; eachTurn: NonNegative };
   patrols: { sight: Count; huntFrom: NonNegative };
   raids: {
@@ -1052,10 +1085,14 @@ export interface CampaignConfig {
     room: Count;
     /** @asType integer @minimum 1 @maximum 6 */
     choices: number;
+    signatures: Count;
     /** @uniqueItems true */
     upgrades: string[];
+    /** @uniqueItems true */
+    rare: string[];
   };
   improvements: CampaignImprovement[];
+  signatures: CampaignSignature[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
   mines: MineConfig;
@@ -1072,7 +1109,7 @@ export interface CampaignConfig {
     /** @uniqueItems true */
     perks: string[];
   };
-  quests: { carried: Count; list: CampaignQuest[] };
+  quests: { carried: Count; oddities: CampaignOddity[]; list: CampaignQuest[] };
   dominion: ShipId[];
   flagship: {
     name: string;

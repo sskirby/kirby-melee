@@ -222,12 +222,17 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await clear([[568, 320, true]], '#hold-clock');
   await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); const { ships } = g.world!, were = ships.map(({ x, y }) => ({ x, y })); for (const s of ships) Object.assign(s, { x: 2300, y: 100 }); g.renderer.updateCamera(g.world!, 1, true); g.updateEdgePointers(); ships.forEach((s, i) => Object.assign(s, were[i])); });
   await expect(page.locator('#transport-pointer')).toContainText('Transport');
-  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { convoys: [], transports: [] }); g.render(); });
+  // (Or as ours are leaving it, with an arrow to the gate too.)
+  await page.evaluate(() => { const w = window.kirbyMelee.world!; Object.assign(w, { leaving: 0, gates: [{ id: 9003, kind: 'gate', exit: true, player: 0, x: 0, y: 1300, r: 70, t: 0 }] }); window.kirbyMelee.render(); });
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.renderer.view, { x: 2000, y: 0, h: 900 }); g.updateEdgePointers(); });
+  await expect(page.locator('#hold-clock')).toHaveText(/^Into the gate: \d to go\s1 to stop, 1 stopped, 1 got away$/);
+  await expect(page.locator('#gate-pointer')).toContainText('Gate');
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { convoys: [], transports: [], leaving: null, gates: [] }); g.render(); });
   await page.evaluate(() => { const g = window.kirbyMelee; g.touchUi = false; g.render(); });
   await page.setViewportSize(size);
   await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { holdOut: undefined }); g.render(); });
   await page.getByRole('button', { name: /^Send in / }).click();
-  await expect(page.locator('#ark-bar')).toHaveCount(0);
+  await expect(page.locator('#btn-ark')).toHaveCount(0);
   expect(await page.evaluate(() => [window.kirbyMelee.help, document.activeElement === document.body])).toEqual(['used', true]);
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!;
@@ -395,6 +400,11 @@ test('the map shows its ships and places, and fits beside its panel on a compute
     b.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [rests], changedTouches: [tap] }));
   });
   await expect(page.locator('#hex-info')).toContainText('Reach the liner');
+  // One that is only a matter of time has no mark, and pressing it shows the ark.
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = [{ id: 'improbable-cargo', ship: 'golden_improbability', step: 0, at: { row: 2, col: 9 }, until: 9, held: 9 }]; g.render(); });
+  await expect.poll(async () => { await tick(page, 8); return light({ row: 2, col: 9 }); }, { timeout: 30_000 }).toBeLessThan(90);
+  await page.locator('#quests button').click();
+  expect(await page.evaluate(() => { const g = window.kirbyMelee; return [g.mapCursor, g.campaign!.state.ark].map((h) => `${h!.row},${h!.col}`); })).toEqual(Array(2).fill(`${ark.row},${ark.col}`));
   await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = []; g.render(); });
 
   for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { AIPilot } from '../src/ai.ts';
 import { degrees, normAngle, radians } from '../src/angles.ts';
 import { Campaign, crewLeft, flewIn, parseCampaign, rebelsLeft } from '../src/campaign.ts';
+import { oddityOf } from '../src/quests.ts';
 import { nextInReserve, sendHelp } from '../src/ark-help.ts';
 import { hexInfo, holdText } from '../src/campaign-words.ts';
 import { loadConfig } from '../src/config.ts';
@@ -15,6 +16,7 @@ import { hullReach, isPartGuarded, PART_NAMES, type PartName } from '../src/sim/
 import { statMultiplier } from '../src/sim/ships.ts';
 import { byId, hold, run, weightless } from './arena.ts';
 import { worldOf } from './campaign-player.ts';
+import { openWell, spawnProjectile } from '../src/sim/projectiles.ts';
 import { ability, readJson } from './helpers.ts';
 import type { Ship } from '../src/entities.ts';
 import type { BeamAbility, ChannelAbility, FittedShip, FlagshipFit, ShipConfig } from '../src/types.ts';
@@ -231,6 +233,16 @@ test('it keeps all of its hull off the planet, and smashes rocks without a scrat
   Object.assign(rock, { x: 600, y: r.r + rock.r - 1, vx: 0, vy: -300 });
   rocky.step([{}]);
   assert.equal(r.crew, r.cfg.crew);
+});
+
+test('its hull bounces off a singularity too', () => {
+  const { w, s, b, part } = facing(), engines = part('engines');
+  const at = { x: engines.x - engines.r - 60, y: engines.y };
+  openWell(w, spawnProjectile(w, s, { ...at, angle: radians(0), speed: 0, ab: ability(byId('singularity_frigate'), 'secondary', 'projectile') }));
+  w.wells[0].GM = 0;
+  b.vx = -150;
+  for (let i = 0; i < 1 / w.dt; i++) { w.step([{}]); assert.ok(w.arena.distance(part('engines'), at) >= part('engines').r + w.wells[0].r - 5); }
+  assert.ok(b.vx > 0);
 });
 
 test('a flagship goes along in a snapshot, and is part of what two games compare', () => {
@@ -538,6 +550,12 @@ test('while the rebel world is held three rebel ships are on the player\'s side,
   const storm = green.battle!.ships.map((s) => s.energy.regenPerSecond);
   Object.defineProperty(green, 'setting', { value: { regen: 0.5 } });
   assert.deepEqual(green.battle!.ships.map((s) => s.energy.regenPerSecond), storm.map((n) => n / 2), 'an ion storm is one for them too');
+  const { battles } = c.state, thrusts = c.battle!.ships.map((s) => s.thrust);
+  c.state.odd = true;
+  while (oddityOf(c)!.name !== 'Slippery space') c.state.battles++;
+  assert.deepEqual(c.battle!.ships.map((s) => s.thrust), thrusts.map((n) => n * 2), 'and so is an odd rule');
+  delete c.state.odd;
+  c.state.battles = battles;
   assert.equal(parseCampaign(JSON.stringify({ ...c.state, rebels: ['nobody'] }), c.rules, ships, upgrades), null);
   c.settle([[1, 1, 1], [50, 0, 0, 5]], 3, false, 0, rebels.slice(1));
   const again = parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades)!;

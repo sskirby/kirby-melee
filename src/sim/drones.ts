@@ -1,6 +1,6 @@
 // Drones: flying, fighting, latching on, coming home and docking.
 
-import { angleOf, times, toRadians, turned, turnIn, type Radians } from '../angles.ts';
+import { QUARTER_TURN, angleOf, times, toRadians, turned, turnIn, type Radians } from '../angles.ts';
 import { aimAgainstDrift, courseOf, setCourse, speedOf, speedToward, turnToward } from '../motion.ts';
 import { afterTurns, isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
@@ -136,9 +136,12 @@ function letGo(world: World, d: Drone, t: Ship): void {
   let away = angleOf(x, y);
   world.arena.placeFrom(d, t, away, off);
   // With the central body or a singularity nearer than the drone's turning circle is wide, off the side away from it instead.
-  const near = world.solidBodies().find((b) => world.arena.touching(d, b, (2 * d.ab.speed) / Math.max(1e-6, toRadians(d.ab.turnRate))));
-  if (near) {
-    away = world.arena.bearing(near, t);
+  const circle = (2 * d.ab.speed) / Math.max(1e-6, toRadians(d.ab.turnRate)), near = nearestFirst(world, d).filter((b) => world.arena.touching(d, b, circle));
+  if (near.length) {
+    // (Between two of them, off a side that is clear of both, if there is one.)
+    const ways = near.map((b) => world.arena.bearing(b, t)), sides = near.length > 1 ? [QUARTER_TURN, times(QUARTER_TURN, -1)].map((by) => turned(ways[0], by)) : [];
+    const clear = (room: number) => [...ways, ...sides].find((way) => world.clearOfBodies(world.arena.pointFrom(t, way, off), d.r + room));
+    away = clear(circle) ?? clear(ROUND_BODY_ROOM) ?? ways[0];
     world.arena.placeFrom(d, t, away, off);
     setCourse(d, away, d.ab.speed);
   }
@@ -194,9 +197,12 @@ function boltReaches(d: Drone, target: Target, ax: number, ay: number, angle: Ra
   return distance - target.r <= speedToward(vx, vy, ax, ay, Math.max(distance, 1)) * FIGHTER_BOLT_LIFETIME;
 }
 
+/** The central body and the singularities, the nearest first. */
+const nearestFirst = (world: World, d: Drone): SolidBody[] => world.solidBodies().sort((a, b) => world.arena.distance(d, a) - a.r - world.arena.distance(d, b) + b.r);
+
 /** Which way to fly to something (tx, ty) away: straight there, or past the edge of the central body or a singularity if that is in between. */
 function roundBodies(world: World, d: Drone, tx: number, ty: number): Radians {
-  for (const body of world.solidBodies()) {
+  for (const body of nearestFirst(world, d)) {
     const round = pastEdge(world, d, tx, ty, body);
     if (round !== null) return round;
   }

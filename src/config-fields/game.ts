@@ -25,7 +25,7 @@ export const GAME_DOCS: FileDocs = {
     'physics.timestep': 'Seconds of game time per simulation step (0.008333 is 120 steps a second). Smaller is more precise and costs more.',
     'physics.gravitationalConstant': 'Gravity\'s strength: the central body\'s pull is this times its mass, over the distance squared.',
     'physics.gravitySoftening': 'Softens gravity close to the centre: the pull is worked out as if the distance were √(distance² + this²), so nothing gets an endless kick passing through the middle.',
-    'physics.absoluteMaxSpeed': 'Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain.',
+    'physics.absoluteMaxSpeed': 'Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain and a shot whose own `speed` is higher, which goes no faster than that.',
 
     arena: 'The arena\'s size. It wraps around: fly off one edge and you come back on the opposite one.',
     'arena.width': 'Arena width.',
@@ -36,9 +36,9 @@ export const GAME_DOCS: FileDocs = {
     'centralBody.mass': 'Its mass, which sets how hard it pulls (variety scales it with the size and the type\'s densityMultiplier).',
     'centralBody.x': 'Where its centre is, across.',
     'centralBody.y': 'Where its centre is, up.',
-    'centralBody.restitution': 'How bouncy it is when a ship hits it: 0 = dead stop, 1 = no speed lost.',
-    'centralBody.damagePerSpeed': 'Crew a ship loses per unit of speed it hits the central body at.',
-    'centralBody.minDamage': 'The least crew a ship loses when it hits the central body hard enough to hurt.',
+    'centralBody.restitution': 'How bouncy it is when a ship hits it (or the black hole of a singularity): 0 = dead stop, 1 = no speed lost.',
+    'centralBody.damagePerSpeed': 'Crew a ship loses per unit of speed it hits the central body, or a singularity, at.',
+    'centralBody.minDamage': 'The least crew a ship loses when it hits the central body, or a singularity, hard enough to hurt.',
     'centralBody.slingshot': 'The dashed ring around the central body: inside it, a ship falls faster, and its engine is stronger and may push it past its own top speed, so a dive and a burn at the bottom flings it out.',
     'centralBody.slingshot.radiusMultiplier': 'The zone\'s size, in central-body radii (1 or less = off; the ring is drawn for anything above 0).',
     'centralBody.slingshot.maxSpeedMultiplier': 'How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone\'s edge, so the closer you dive, the faster you leave.',
@@ -145,9 +145,9 @@ export const GAME_DOCS: FileDocs = {
     'collisions.minDamageSpeed': 'Nothing is hurt when the closing speed is under this.',
     'collisions.asteroidDamagePerImpulse': 'Ship against asteroid: crew lost (and rock hit points lost) = closing speed x reduced mass x this, where reduced mass = shipMass x rockMass / (shipMass + rockMass), so light ships and small rocks hurt less. Rounded, so a knock worth under half a crew does nothing.',
 
-    roasts: 'A joke in the end-of-round caption about a ship that flew itself to death into the central body or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in.',
+    roasts: 'A joke in the end-of-round caption about a ship that flew itself to death into the central body, a singularity or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in.',
     'roasts.topSpeedFraction': 'Only a crash at this share of the ship\'s own top speed (maxSpeed) or faster gets a roast, counting only the speed straight into what it hit: 0.5 = half.',
-    'roasts.centralBody': 'Lines for crashing into the central body.',
+    'roasts.centralBody': 'Lines for crashing into the central body, or into a singularity: {body} is then "the singularity".',
     'roasts.asteroid': 'Lines for crashing into an asteroid.',
 
     combat: 'Rules every ship fights by.',

@@ -8,6 +8,7 @@ import { factOf, guardsOf, optionText, outcomeText, placesWithFact } from '../sr
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { CampaignOption, Config } from '../src/types.ts';
+import { oddityOf } from '../src/quests.ts';
 import type { NetLink } from '../src/net.ts';
 import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
@@ -455,7 +456,7 @@ test('the panel tells what is known of a hex, and no more', async () => {
 test('what a place gives is not told until the ark has been there, on the map or in the panel', async () => {
   const { p, c } = await campaign(), told = /\d+ (metal|crew|blueprint)|fifth|Then every turn/;
   c.state.seen.push(...hexesOf(c.rules.map).keys());
-  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length && x.kind !== 'rival' /* who is no danger */), 'a click over the others is one on the hex behind');
+  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length && !['rival', 'vault'].includes(x.kind) /* which are no danger */), 'a click over the others is one on the hex behind');
   for (const place of c.state.places) {
     p.game.pointAt(place);
     assert.ok(p.text('hex-info').startsWith(place.name));
@@ -613,6 +614,21 @@ test('why a blueprint can\'t take an improvement', async () => {
   assert.match(p.text('improve-ships'), /Starwing Brawler.*Has it already/);
 });
 
+test('a signature says whose it is, and is offered to no other blueprint', async () => {
+  const { p, c } = await campaign();
+  c.state.offers = [['signature:chrome_raider', 'engine']];
+  p.game.showImprovements('');
+  assert.match(p.text('campaign'), /Proximity fuses for the Chrome Raider/);
+  assert.doesNotMatch(p.html('id="improve-signature:chrome_raider"'), /<svg/, 'with its picture for an icon');
+  assert.match(p.html('id="improve-engine"'), /<svg/);
+  assert.match(p.text('announcer'), /Proximity fuses, only for the Chrome Raider: Blast Shells/);
+  p.game.showImprovements('signature:chrome_raider');
+  assert.match(p.text('improve-ships'), /Chrome Raider/);
+  assert.doesNotMatch(p.text('improve-ships'), /Iron Swarm/);
+  p.game.improve('chrome_raider');
+  assert.match(p.text('fleet'), /Proximity fuses/);
+});
+
 test('what a station gives, once the ark has been there', async () => {
   const { p, c } = await campaign(), station = arkAt(p, c, 'station');
   station.guards = [[]];
@@ -687,6 +703,38 @@ test('the news names a Kraken that comes for the egg, and the panel says where i
   Object.assign(c.state, structuredClone(away), { places: [], turn: away.turn + 1 });
   p.game.onMap((x) => x.endTurn());
   assert.match(p.text('map-news'), /^The \w+ Kraken is after the ark!$/);
+});
+
+test('the odd rule of the next battle stands with the quest that brings it', async () => {
+  const { p, c } = await campaign(), call = arkAt(p, c, 'call');
+  call.quest = { id: 'improbable-cargo', ship: 'golden_improbability' };
+  p.game.render();
+  p.press('Space');
+  assert.match(p.text('quests'), new RegExp(`3 turns left ?Keep the cargo aboard.*Next battle: ${oddityOf(c)!.name}\\.`));
+  assert.match(p.text('hex-info'), /^Empty space/, 'there is nothing to do for it anywhere');
+  // Other quests say nothing of the rule.
+  const [cargo] = c.state.quests!, patrol = c.state.places.find((x) => c.kindOf(x).id === 'patrol')!;
+  c.state.quests!.push({ id: 'smugglers-run', step: 0, at: { row: 0, col: 0 }, until: 9 });
+  p.game.render();
+  assert.equal(p.text('quests').match(/Next battle/g)!.length, 1);
+  // The last turn is no reason to hurry.
+  cargo.held = c.state.turn + 1;
+  c.state.quests = [cargo];
+  p.game.render();
+  assert.match(p.text('quests'), /1 turn left/);
+  assert.ok(!p.html('id="quests"').includes('text-error'));
+  // Whoever is caught reads the rule before the fight.
+  const { row, col } = c.state.ark, rule = oddityOf(c)!;
+  c.state.places = [{ ...patrol, row, col: col + 1, goal: { row, col } }];
+  p.game.onMap((x) => x.endTurn());
+  assert.match(p.text('hex-info'), new RegExp(`^Caught!.*Odd rule ?${rule.name}\\. ${rule.text}`));
+  assert.ok(p.text('announcer').includes(`Odd rule: ${rule.name}.`), 'for screen readers too');
+  // The same for who runs into somebody unseen.
+  c.settle([c.state.fleet.map((s) => s.crew), [1]]);
+  Object.assign(c.state, { quests: [{ ...cargo, step: 0, held: c.state.turn + 2 }], seen: [], noticed: [], moved: 0, acted: false, ark: { row, col }, places: [{ ...patrol, row, col: col + 1 }] });
+  p.game.onMap((x) => x.move({ row, col: col + 1 }));
+  assert.ok(c.state.battle && !c.caughtBy);
+  assert.match(p.text('hex-info'), new RegExp(`^Patrol.*Odd rule ?${oddityOf(c)!.name}`));
 });
 
 test('lending a ship, and what the panel says of a quest that can\'t go on', async () => {

@@ -75,7 +75,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `drift` |  | Steers toward the enemy (or a decoy) by pushing itself that way: { acceleration, maxSpeed }. The push never takes it past maxSpeed; a faster launch keeps its speed only while it already heads for the enemy. |
 | `gravity` | `false` | The central body's and wells' gravity pulls the shot. |
 | `pierces` |  | Passes through everything it hits, hitting each thing once. |
-| `bounces` |  | Ricochets off the central body and asteroids this many times. |
+| `bounces` |  | Ricochets off the central body, singularities and asteroids this many times. |
 | `sides` |  | Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards. |
 | `burst` |  | Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }. |
 | `well` |  | Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening, coreRadius }. In its middle is a black hole of coreRadius, which ships, shots, beams, rocks and drones hit as they do the central body (none if left out: everything flies through). |
@@ -343,7 +343,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `physics.timestep` | Seconds of game time per simulation step (0.008333 is 120 steps a second). Smaller is more precise and costs more. |
 | `physics.gravitationalConstant` | Gravity's strength: the central body's pull is this times its mass, over the distance squared. |
 | `physics.gravitySoftening` | Softens gravity close to the centre: the pull is worked out as if the distance were √(distance² + this²), so nothing gets an endless kick passing through the middle. |
-| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain. |
+| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain and a shot whose own `speed` is higher, which goes no faster than that. |
 | `arena` | The arena's size. It wraps around: fly off one edge and you come back on the opposite one. |
 | `arena.width` | Arena width. |
 | `arena.height` | Arena height. |
@@ -352,9 +352,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.mass` | Its mass, which sets how hard it pulls (variety scales it with the size and the type's densityMultiplier). |
 | `centralBody.x` | Where its centre is, across. |
 | `centralBody.y` | Where its centre is, up. |
-| `centralBody.restitution` | How bouncy it is when a ship hits it: 0 = dead stop, 1 = no speed lost. |
-| `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body at. |
-| `centralBody.minDamage` | The least crew a ship loses when it hits the central body hard enough to hurt. |
+| `centralBody.restitution` | How bouncy it is when a ship hits it (or the black hole of a singularity): 0 = dead stop, 1 = no speed lost. |
+| `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body, or a singularity, at. |
+| `centralBody.minDamage` | The least crew a ship loses when it hits the central body, or a singularity, hard enough to hurt. |
 | `centralBody.slingshot` | The dashed ring around the central body: inside it, a ship falls faster, and its engine is stronger and may push it past its own top speed, so a dive and a burn at the bottom flings it out. |
 | `centralBody.slingshot.radiusMultiplier` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
@@ -455,9 +455,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `collisions.damagePerSpeed` | Ship against ship: crew lost = closing speed (how fast the two come together, along the line between their centres) x this, at least 1. |
 | `collisions.minDamageSpeed` | Nothing is hurt when the closing speed is under this. |
 | `collisions.asteroidDamagePerImpulse` | Ship against asteroid: crew lost (and rock hit points lost) = closing speed x reduced mass x this, where reduced mass = shipMass x rockMass / (shipMass + rockMass), so light ships and small rocks hurt less. Rounded, so a knock worth under half a crew does nothing. |
-| `roasts` | A joke in the end-of-round caption about a ship that flew itself to death into the central body or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. |
+| `roasts` | A joke in the end-of-round caption about a ship that flew itself to death into the central body, a singularity or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. |
 | `roasts.topSpeedFraction` | Only a crash at this share of the ship's own top speed (maxSpeed) or faster gets a roast, counting only the speed straight into what it hit: 0.5 = half. |
-| `roasts.centralBody` | Lines for crashing into the central body. |
+| `roasts.centralBody` | Lines for crashing into the central body, or into a singularity: {body} is then "the singularity". |
 | `roasts.asteroid` | Lines for crashing into an asteroid. |
 | `combat` | Rules every ship fights by. |
 | `combat.friendlyFire` | Whether a ship's own shots can hit it (once they are projectileArmTime old). |
@@ -570,6 +570,7 @@ The keyboard keys a player has until they pick others on the Settings page's Key
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `replay` | On the result screen: watch the end of the fight again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `ark` | In a battle of the campaign: call the ark for help, and then 1, 2 or 3 for which. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `retreat` | In a battle of the campaign: held for a second, a gate opens some way off for your ships to leave it through (campaign.json `retreat`). Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `settings` | On every screen but a fight: open the Settings page, and close it again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
 ## `config/sound.json`
@@ -686,7 +687,7 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].fit.swing` | The aim of the main gun swings from side to side in a sine wave, a step with each volley. The first goes straight. An upgrade with it isn't offered to a ship whose main gun has no aim to swing, such as knives that circle the ship. |
 | `upgrades[].fit.swing.angle` | How far to each side it swings, in degrees. |
 | `upgrades[].fit.swing.shots` | How many volleys (or beams) it takes to swing to both sides and back. |
-| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body. A shot that has bounced can't hurt the ship that fired it. Mines, tractor beams, and shots that open a storm or a gravity well do not. |
+| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids, the central body and singularities and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body and singularities. A shot that has bounced can't hurt the ship that fired it. Mines, tractor beams, and shots that open a storm or a gravity well do not. |
 | `upgrades[].fit.bankShot.bounces` | How many times a shot can do that. A beam does it once, a held one for as long as it is held. |
 | `upgrades[].fit.mineLayer` | Using the special leaves a mine behind the ship, which hangs where it was laid. |
 | `upgrades[].fit.mineLayer.damage` | Crew a mine kills on each enemy ship or drone near it when it goes off. |
@@ -728,6 +729,10 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `start.crew` | People aboard the ark, who crew new ships and take the place of those lost. |
 | `start.ships` | The ships of the fleet. Their blueprints are known too, so more of them can be built. |
 | `wing` | The most ships of each side that fight at the same time. The others wait in reserve. |
+| `retreat` | Leaving a battle, once in each: a gate opens some way off, and the ships that reach it get away. The reserve stays at home, and the ark falls back. Not in a duel with a captain (`joins`) or a trial (`lends`). |
+| `retreat.away` | How far from the ark's first ship the gate is. |
+| `retreat.openSeconds` | How long it takes to open. Then it stands open until the battle is over. |
+| `retreat.radius` | How big it is. |
 | `countdown` | How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. In the other modes, every fight of two people at one keyboard has it too. |
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
@@ -769,7 +774,9 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `blueprints.scans` | How many ships of a kind have to be beaten before the ark can build it: each gives one scan. |
 | `blueprints.room` | How many improvements a blueprint has room for. |
 | `blueprints.choices` | How many improvements there are to choose from each time. |
+| `blueprints.signatures` | How many of those are a signature (`signatures`) of a ship that the ark can build, if there are any left to get. The others never are, except where the improvement is a rare one (`gives.rareImprovements`). |
 | `blueprints.upgrades` | The gauntlet's upgrades that a blueprint can get: the `id` of each (gauntlet.json upgrades[]). One that isn't there is never offered. |
+| `blueprints.rare` | What a rare improvement is one of when there are too few signatures (`signatures`) to choose from: the `id` of each, as in `upgrades`. One that isn't in there either is never offered. |
 | `improvements` | More improvements, which only the campaign has. |
 | `improvements[].id` | A name for the game to tell it by: every improvement needs its own. |
 | `improvements[].name` | What it is called. |
@@ -779,6 +786,12 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `improvements[].build.metal` | The metal. |
 | `improvements[].build.crew` | The crew. The ship still flies with all of its own, or with as large a part as the ark has people for. |
 | `improvements[].room` | How much of a blueprint's room it takes: other improvements take 1. |
+| `signatures` | Improvements that only one ship's blueprint can get, at most one for each ship: something new that it can do. They take the room of 1. One for a ship that is not in the ship list is left out. |
+| `signatures[].ship` | The id of the ship. |
+| `signatures[].name` | What it is called. |
+| `signatures[].description` | What the player reads about it. |
+| `signatures[].change` | What is different about the ship's abilities. |
+| `signatures[].change.*` | The settings of its first ability (`primary`) or its special (`secondary`) that change, as in the ship's own file. The others stay as they are. `type` says which kind of ability they are for. If the ship's ability is of another type, or a setting doesn't go with it, the ship has no signature. |
 | `refits` | What makes the ark itself better. The player buys them with metal, each once. Rare ones have to be found. |
 | `refits[].id` | A name for the game to tell it by: every one needs its own. |
 | `refits[].name` | What it is called. |
@@ -856,18 +869,28 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `aces.perks` | The gauntlet's upgrades that can be a perk: the `id` of each (gauntlet.json upgrades[]). One that isn't there is never offered. A perk comes on top of what the ship's blueprint has, beyond an upgrade's `limit` too. |
 | `quests` | Short jobs for the ark, which calls on the map lead to (places[].options[].quest). |
 | `quests.carried` | How many the player can have at once. |
+| `quests.oddities` | Odd rules, for battles while a quest with `odd` is on. They take turns, in an order that is different in each campaign. They go for both sides. |
+| `quests.oddities[].name` | What it is called. |
+| `quests.oddities[].text` | What the player reads about it before the battle. |
+| `quests.oddities[].multiply` | What the stats of every ship are multiplied by. |
+| `quests.oddities[].multiply.*` | Multiplies this stat. |
+| `quests.oddities[].setting` | What is special about the arena. This counts before what the terrain or the place makes of it. |
+| `quests.oddities[].setting.body` | What is in the middle: "planet", "star" or "blackHole". |
+| `quests.oddities[].setting.shower` | The rocks fly in from outside, all one way. |
+| `quests.oddities[].setting.asteroids` | How many times as many rocks there are. |
 | `quests.list` | The quests. Each comes up once in a campaign at most. |
 | `quests.list[].id` | A name for the game to tell it by: every quest needs its own. |
 | `quests.list[].name` | What it is called. |
 | `quests.list[].text` | What the player reads before taking it on. In all of a quest's texts and buttons (not in its name) {ship} is the ship it is about, and {place} the place that it weakens. |
 | `quests.list[].ship` | The ship it is about: the `id` of one, "new" for any that can't be built yet, or "lost" for the last one the fleet has lost. Without such a ship the quest doesn't come up, nor if a ship named here can be built already. None, if left out. |
 | `quests.list[].score` | [min, max] balance score of a "new" ship. Any, if left out. |
-| `quests.list[].turns` | How many turns there are for it. A ship that is lent has as long as it takes. |
+| `quests.list[].turns` | How many turns there are for it. A ship that is lent, or something to hold on to, has as long as it takes. |
 | `quests.list[].hunted` | Every patrol knows where the ark is until the quest is over. |
+| `quests.list[].odd` | Every battle has one of the `oddities` until the quest is over. |
 | `quests.list[].chased` | Others come up near the ark as the quest is taken on and while it lasts, and go after it wherever it hides. If they beat it, or find it without a ship, the quest is over. |
 | `quests.list[].chased.by` | Who comes: the `id` of one of the places, one with `moves` and guards. |
 | `quests.list[].chased.every` | After how many turns another one comes. |
-| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `fight`, `lend` and `choose`. |
+| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `fight`, `lend`, `hold` and `choose`. |
 | `quests.list[].steps[].text` | What the player reads while this step is next. |
 | `quests.list[].steps[].go` | Go to a hex, which is marked on the map. |
 | `quests.list[].steps[].go.distance` | [nearest, furthest] it is, in hexes from the ark. |
@@ -893,6 +916,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].steps[].fight.ship` | The ship that the quest is about is one of those to beat. |
 | `quests.list[].steps[].fight.fly` | Who fights for the ark: only the "first" ship of the fleet, or only the "ship" that the quest is about. All of the fleet, if left out. |
 | `quests.list[].steps[].lend` | Lend a ship for this many turns. |
+| `quests.list[].steps[].hold` | Keep something aboard for this many turns, wherever the ark goes. |
 | `quests.list[].steps[].choose` | Choose how the quest ends. This has to be the last step. |
 | `quests.list[].steps[].choose[].name` | What the player reads on its button. |
 | `quests.list[].steps[].choose[].text` | What the player reads about it. |
@@ -965,7 +989,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `flagship.escorts.hazards` | How many hazards the last battle has: "low", "normal" or "high". |
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
-| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol", "convoy", "gate", "shipyard", "listeningPost", "refugees", "nest", "market" or "rival". |
+| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol", "convoy", "gate", "shipyard", "listeningPost", "refugees", "nest", "market", "rival" or "vault". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
@@ -984,6 +1008,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].guards.multiply.*` | Multiplies this stat of theirs. |
 | `places[].options[].guards.duel` | The first ship of your fleet fights alone, without help from the ark, if there is one of them. If more have come there since, such as raiders, the whole fleet does. |
 | `places[].options[].guards.joins` | They are no enemies, but one captain with a ship of their own, an ace by the name of the place. Whoever loses the duel joins the winner. Only with `duel` and one ship that is sure to be there, at a place that doesn't move, and without `same`, `holdOut` or `convoy`. |
+| `places[].options[].guards.lends` | It is a trial: the player is lent a ship just like that of the guard, and loses none of their own. Whoever fails finds the place gone. Only with `duel` and one ship that is sure to be there, at a place that doesn't move, and without `holds`, `same`, `joins`, `multiply`, `platforms`, `ambush`, `holdOut` or `convoy`. |
 | `places[].options[].guards.same` | They are the very ships that guard the option before this one: beating them for one is beating them for both. Their number, `score`, `from` and `chance` are that option's. |
 | `places[].options[].guards.skill` | How well computers fly them: "easy", "normal" or "hard". |
 | `places[].options[].guards.hazards` | How many hazards and rocks the battle has: "low", "normal" or "high". |
@@ -1010,6 +1035,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].gives.refits` | Rare improvements of the ark (refits[].rare), fitted at once and for nothing. |
 | `places[].options[].gives.plans` | Plans of rare improvements of the ark, which it can then buy. |
 | `places[].options[].gives.improvements` | Improvements for a blueprint. For each the player picks one of a few, and the blueprint that gets it. |
+| `places[].options[].gives.rareImprovements` | The same, but signatures of ships that the ark can build, as far as there are any left to get, and then rare ones (blueprints.rare). |
 | `places[].options[].uncovers` | Everything within this many hexes of the place is uncovered. |
 | `places[].options[].tells` | So many of the nearest places that the player hasn't seen are uncovered. |
 | `places[].options[].trades` | Give a ship of the fleet, whichever the player picks, for that of the captain there (`guards.joins` of another option). |
