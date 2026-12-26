@@ -68,7 +68,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `damage` | `1` | Crew each shot kills on a hit. A shot with `explode` does only its blast's damage, unless a mine's `triggerRadius` sets it off. |
 | `count` |  | Shots per use, fanned out over `spread` or side by side `spacing` apart. |
-| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
+| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, and last as long, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
@@ -235,6 +235,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `crewPerSecond` | `1` | Boarders: crew killed per second while latched on. |
 | `helmMultiplier` | `1` | Boarders: multiplies the thrust and turn rate of the ship they are latched on to. More of them don't make it worse. |
 | `limpet` |  | Limpets: what each one on a hull does to the ship, for the rest of its fight: { turnMultiplier, thrustMultiplier, maxSpeedMultiplier, most }. They multiply, up to `most` on one ship; any more fall off. A shield keeps them off. |
+| `recall` | `false` | Fighters: with no more to launch, the key calls those that are out back to circle the ship, where they shoot down missiles and drones that come near, and sends them at the enemy again. That costs no energy. |
 | `droneRadius` | `7` | Size of each drone. |
 | `speed` | `260` | Drone flying speed (a decoy's launch speed). |
 | `turnRate` | `180` | Drone turn rate, in degrees per second. |
@@ -307,10 +308,11 @@ An instant turn, such as a 180° flip, or an instant reversal of course.
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `rotate` | `180` | Degrees it turns the ship (counterclockwise). |
 | `velocity` | `"keep"` | "keep" drifts on as before, "rotate" turns the velocity with the ship (a 180 reverses course), "reverse" flies back the way it came whatever the ship's turn (with a turn of 0 the nose stays put), "stop" stops dead. |
+| `tear` |  | What it leaves where it was used: a tear in spacetime, { radius, duration, most, pace, color }. Enemy ships, shots and drones in it move at `pace` times their speed, for `duration` seconds. With `most` of them open, the oldest closes as another opens. Leave out for none. |
 
 ### `transform`
 
-Flips between two modes on each press. The second mode multiplies thrust, top speed, turning and the other ability's damage.
+Flips between two modes on each press. The second mode multiplies thrust, top speed, turning, and the other ability's damage and how long its shots last.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -322,7 +324,9 @@ Flips between two modes on each press. The second mode multiplies thrust, top sp
 | `thrustMultiplier` | `1` | Multiplies the ship's thrust. |
 | `maxSpeedMultiplier` | `1` | Multiplies the ship's top speed (under thrust). |
 | `damageMultiplier` | `1` | Multiplies the damage of the ship's abilities. |
+| `lifetimeMultiplier` | `1` | Multiplies the `lifetime` of the shots the ship fires in the second mode, and so how far they fly. |
 | `modes` | `["Fighter","Guardian"]` | The names of the two modes: [first, second]. |
+| `sideShield` |  | A shield on one side of the ship in the second mode: { soaks, middle, arc }. It soaks up that much damage from what hits it there, with whatever else a hit it soaks up whole would do, and is whole again each time the ship changes to that mode. `middle` and `arc` are in degrees: where its middle is, counterclockwise from the nose, and how far round the ship it goes. Blasts, lightning that leaps on to the ship, fire and crashes get round it. Leave out for none. |
 
 ### `improbability`
 
@@ -774,7 +778,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `terrain[].battle.body` | What they are fought around: a "star", a "blackHole" or a "planet". |
 | `terrain[].battle.asteroids` | Multiplies how many asteroids there are. |
 | `terrain[].battle.regen` | Multiplies how fast energy comes back, for every ship. |
-| `terrain[].battle.ambush` | Every battle for a place is an ambush (`ambushes`), unless it has platforms, mines, a convoy or a time to hold out. |
+| `terrain[].battle.ambush` | Every battle for a place is an ambush (`ambushes`), unless it has platforms, mines, a convoy, a wreck to tow or a time to hold out. |
 | `terrain[].battle.hazards` | How many hazards there are, in place of what the guards say: "low", "normal" or "high". |
 | `blueprints` | How the ark learns to build ships, and builds them better. |
 | `blueprints.scans` | How many ships of a kind have to be beaten before the ark can build it: each gives one scan. |
@@ -848,6 +852,18 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `convoys.every` | How many seconds later each of the others comes. |
 | `convoys.aside` | How far from the surface of the central body they pass it, if the arena has the room. |
 | `convoys.color` | Colour of their load, their way and their gates. |
+| `tugs` | A wreck to tow away (places[].options[].guards.tug), the line and the gates. A ship that comes close to it hooks it on. |
+| `tugs.radius` | How big the wreck is. |
+| `tugs.mass` | How heavy it is. A ship that tows it has as much more to push: the lighter the ship, the slower it speeds up. |
+| `tugs.height` | How far from the surface of the central body it drifts at the start. |
+| `tugs.reach` | How close to it a ship has to come to hook it on. |
+| `tugs.line` | How long the line is, from the edge of the ship. |
+| `tugs.snaps` | The line snaps when the ship is further away than this, as after a jump. |
+| `tugs.turnMultiplier` | How fast a ship turns while it tows, next to how it turns otherwise (0.05 to 1). |
+| `tugs.gate` | How big the gates are. |
+| `tugs.fallsFrom` | As `height`, for a wreck that falls (50 or more, or it burns up at once). |
+| `tugs.drag` | How much of its speed a wreck that falls loses each second, while nobody tows it (0 to 1). The more, the sooner it is down. |
+| `tugs.color` | Colour of its lights and of the arrow to it. |
 | `ambushes` | How ships that lie in wait come in (places[].options[].guards.ambush, terrain[].battle.ambush). |
 | `ambushes.after` | After how many seconds they come. |
 | `ambushes.warning` | How many of those their gates are open for everyone to see before that. |
@@ -922,7 +938,9 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].steps[].fight.guards.holdOut.first` | After how many seconds the first of them comes. 0: it is there from the start. |
 | `quests.list[].steps[].fight.guards.holdOut.every` | How many seconds later each of the others of the wing comes. The rest take the places of those that are destroyed. |
 | `quests.list[].steps[].fight.guards.holdOut.toTheEnd` | It goes on until the time is up, even with none of them left. Otherwise beating them all wins it. |
-| `quests.list[].steps[].fight.guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut` or a convoy. |
+| `quests.list[].steps[].fight.guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut`, a convoy or `tug`. |
+| `quests.list[].steps[].fight.guards.tug` | The battle is about a wreck (`tugs`): a ship hooks it on a line and tows it to a gate. Not with `holdOut` or a convoy. |
+| `quests.list[].steps[].fight.guards.tug.falls` | The wreck comes down on the central body, and only the player is after it: beating the guards doesn't end the battle. Otherwise each side has a gate, and the wreck is whose gate it goes through. Beating the others wins too. |
 | `quests.list[].steps[].fight.guards.setting` | What is special about the arena. |
 | `quests.list[].steps[].fight.guards.setting.shower` | The rocks fly in from outside, all one way. |
 | `quests.list[].steps[].fight.guards.setting.asteroids` | How many times as many rocks there are. |
@@ -1040,7 +1058,9 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].guards.convoy.transports` | How many transports. |
 | `places[].options[].guards.convoy.all` | What there is on top for stopping them all, as in `gives`. Nothing, if left out. |
 | `places[].options[].guards.convoy.all.aces` | Ace pilots: each takes over a ship of the fleet that has none. |
-| `places[].options[].guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut` or a convoy. |
+| `places[].options[].guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut`, a convoy or `tug`. |
+| `places[].options[].guards.tug` | The battle is about a wreck (`tugs`): a ship hooks it on a line and tows it to a gate. Not with `holdOut` or a convoy. |
+| `places[].options[].guards.tug.falls` | Does nothing at a place, only in a quest: there each side has a gate, and the wreck is whose gate it goes through. Beating the others wins too. |
 | `places[].options[].guards.setting` | What is special about the arena. |
 | `places[].options[].guards.setting.shower` | The rocks fly in from outside, all one way. |
 | `places[].options[].guards.setting.asteroids` | How many times as many rocks there are. |

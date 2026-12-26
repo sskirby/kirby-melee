@@ -596,7 +596,7 @@ function droneAt(distance: number, type: DroneType, returning = false): Setup {
     assert.ok(w.useAbility(t, 'secondary'));
     t.cfg = cfg;
     w.arena.placeFrom(w.drones[0], s, radians(0), distance);
-    w.drones[0].returning = returning;
+    Object.assign(w.drones[0], { vx: 0, vy: 0, returning });
   };
 }
 function crewLeft(share: number): Setup { return ({ s }) => { s.crew = Math.floor(s.crewMax * share); }; }
@@ -1011,6 +1011,35 @@ test('the computer pilot breaks off a ram to get clear of the central body', () 
   s.vx = 0; w.arena.placeFrom(t, s, fromDegrees(45), 400);
   const { left, thrust } = new AIPilot(w, s).think();
   assert.deepEqual([left, thrust], [true, true]);
+});
+
+test('a Kestrel on its way in fires only what its full battery would waste, and reaches less far as a Guardian', () => {
+  const fires = (distance: number, spent: number, ...setups: Setup[]) => {
+    const at = scene(byId('variable_kestrel'));
+    both(enemyAt(distance), ...setups)(at);
+    at.s.energy = at.s.cfg.energy.max - spent;
+    return think(at).primary;
+  };
+  assert.deepEqual([fires(600, 0), fires(600, 1), fires(900, 0)], [true, false, false]);
+  assert.deepEqual([fires(300, 1), fires(300, 1, asGuardian)], [true, true], 'close in it needs no full battery');
+  assert.equal(fires(600, 0, asGuardian), false, 'a Guardian\'s shots end before that');
+});
+
+test('a ship on its way in to a mode that hits no harder fires whatever its battery', () => {
+  const at = scene(withAbility('variable_kestrel', 'secondary', { damageMultiplier: 1 }));
+  enemyAt(600)(at);
+  at.s.energy = 10;
+  assert.equal(think(at).primary, true);
+});
+
+test('a Guardian leads an enemy only as far as its shots fly, a Fighter further', () => {
+  const lead = (...setups: Setup[]) => {
+    const at = scene(byId('variable_kestrel'));
+    both(enemyAt(800), ({ t }) => { t.vy = 200; }, ...setups)(at);
+    return new AIPilot(at.w, at.s).leadFor(at.s.cfg.primary, at.t);
+  };
+  const ahead = (seconds: number) => Math.atan2(200 * seconds, 800);
+  assert.ok(Math.abs(lead() - lead(asGuardian) - (ahead(1) - ahead(0.55))) < 1e-6);
 });
 
 test('the forecast of a fall knows how fast the ship turns now, and when a buff that ignores gravity runs out', () => {

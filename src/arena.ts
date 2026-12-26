@@ -48,6 +48,13 @@ export class Arena {
     return hypot(rx - lx * k, ry - ly * k);
   }
 
+  /** The point of a line segment (from `start`, along (lx, ly)) that is nearest to a point, on the copy of the arena that the point is on. */
+  nearestOnSegment(p: Point, start: Point, lx: number, ly: number): Point {
+    const rx = this.dx(start, p), ry = this.dy(start, p);
+    const k = clamp((rx * lx + ry * ly) / (lx * lx + ly * ly || 1), 0, 1);
+    return { x: p.x - (rx - lx * k), y: p.y - (ry - ly * k) };
+  }
+
   /** A difference in x made the short way round: into [-width/2, width/2]. */
   shortX(d: number): number { return d - this.width * Math.round(d / this.width); }
 

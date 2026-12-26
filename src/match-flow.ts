@@ -9,7 +9,7 @@
 import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadCoopRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveCoopRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen, type SeatChoice } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
-import { Campaign, crewLeft as crewLeftIn, flewIn, rebelsLeft, type DominionNews, type Outcome } from './campaign.ts';
+import { Campaign, howItWent, type DominionNews, type Outcome } from './campaign.ts';
 import { captainOf } from './rival.ts';
 import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
@@ -17,6 +17,7 @@ import { crewCallsFor, type HelpKind } from './ark-help.ts';
 import type { HoldOut } from './sim/hold-out.ts';
 import type { AmbushPlan } from './sim/ambush.ts';
 import type { ConvoyPlan } from './sim/convoy.ts';
+import type { TugPlan } from './sim/tug.ts';
 import type { Minefield } from './sim/mines.ts';
 import type { PlatformGuard } from './sim/platforms.ts';
 import { battleTheme, type BattleSetting } from './terrain.ts';
@@ -957,13 +958,13 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; mines?: Minefield; convoy?: ConvoyPlan; ambush?: AmbushPlan; wayOut?: WayOutConfig; holdOut?: HoldOut; arrivals?: number[]; joins?: (number | undefined)[]; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
+  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; mines?: Minefield; convoy?: ConvoyPlan; ambush?: AmbushPlan; wayOut?: WayOutConfig; tug?: TugPlan; holdOut?: HoldOut; arrivals?: number[]; joins?: (number | undefined)[]; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
     this.practice = !!start.practice;
     this.fightCrowd = null; // (startMelee and OnlineSession.beginMelee set it)
     const hazardLevel = start.hazards ?? this.hazardLevel, theme = battleTheme(this.config.game, hazardLevel, seed ??= Math.floor(Math.random() * 2 ** 32), start.setting);
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills, help: start.help,
-      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, mines: start.mines, convoy: start.convoy, ambush: start.ambush, wayOut: start.wayOut, holdOut: start.holdOut, arrivals: start.arrivals, joins: start.joins, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
+      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, mines: start.mines, convoy: start.convoy, ambush: start.ambush, wayOut: start.wayOut, tug: start.tug, holdOut: start.holdOut, arrivals: start.arrivals, joins: start.joins, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
@@ -1411,7 +1412,7 @@ export abstract class MatchFlow {
   }
 
   private endBattle(campaign: Campaign, world: World): void {
-    this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)], flewIn(world, 0), world.held, world.convoys[0]?.caught, rebelsLeft(world));
+    this.campaignNews = campaign.settle(...howItWent(world));
     this.campaigns.save(campaign);
     if (campaign.state.over) countEvent(`campaign/${campaign.state.over}`);
     this.showResult();

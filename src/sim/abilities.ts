@@ -8,11 +8,12 @@ import { abilityOfType } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
 import { letFly, whirledRocks } from './claw.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type JumpSpec } from './common.ts';
-import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
+import { shotLifetime, statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
 import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
+import { tearOpen } from './fields.ts';
 import { hullId } from './flagship.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
@@ -106,8 +107,9 @@ function endCloak(world: World, s: Ship): number {
 
 /** Fire a projectile weapon that has been paid for: one volley, or the first of a burst of them (salvo) if it is to be `whole`. */
 function fireShots(world: World, s: Ship, ab: ProjectileAbility, slot: Slot, mult: number, size = 1, whole = true): void {
-  fireProjectiles(world, s, ab, mult, size);
-  if (ab.salvo && ab.salvo.count > 1 && whole) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size };
+  const lifetime = shotLifetime(s, ab);
+  fireProjectiles(world, s, ab, mult, size, 0, lifetime);
+  if (ab.salvo && ab.salvo.count > 1 && whole) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size, lifetime };
 }
 
 /**
@@ -121,7 +123,7 @@ export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   burst.t -= world.dt;
   while (burst.left > 0 && burst.t <= 0) {
     if (allOut(world, s, ab) || !hasTarget(world, s, ab)) { burst.left = 0; break; }
-    fireProjectiles(world, s, ab, burst.mult, burst.size, ab.salvo!.count - burst.left);
+    fireProjectiles(world, s, ab, burst.mult, burst.size, ab.salvo!.count - burst.left, burst.lifetime);
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type });
     burst.left--;
     burst.t += ab.salvo!.interval;
@@ -146,7 +148,7 @@ function hasEnergyFor(s: Ship, ab: Ability): boolean {
 
 /**
  * Whether an ability answers its key as far as energy goes: it is running (which may take the battery down to
- * nothing), a held shot is out there to burst or open on release, a claw has rocks to let fly, or there is the energy to use it. One cut out for want of
+ * nothing), a held shot is out there to burst or open on release, a claw has rocks to let fly, fighters can be called back, or there is the energy to use it. One cut out for want of
  * energy doesn't, for as long as its key is still held. A beam that pays as it charges answers with less, but counts only with the energy to fire.
  */
 export function isPowered(world: World, s: Ship, slot: Slot): boolean {
@@ -154,6 +156,7 @@ export function isPowered(world: World, s: Ship, slot: Slot): boolean {
   if (!ab || s.channel === ab || s.holdCharge?.slot === slot || (s.charging?.slot === slot && s.charging.ab.firesOnRelease)) return true;
   if (ab.type === 'projectile' && ab.burstOnRelease && s.heldShot[slot] && countActive(world, s, ab)) return true;
   if (ab.type === 'projectile' && ab.tether && whirledRocks(world, s, ab).length) return true;
+  if (ab.type === 'summon' && canRecall(world, s, ab)) return true;
   if (s.prev[slot] && s.ranDry[slot]) return false;
   return paysByCharge(ab) ? s.energy >= ab.energyCost : hasEnergyFor(s, ab);
 }
@@ -194,9 +197,13 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     if (pressed && letFly(world, s, ab)) return true;
     if (s.tether) return false;
   }
+  if (ab.type === 'summon' && canRecall(world, s, ab)) {
+    if (pressed) recall(world, s, ab);
+    return pressed;
+  }
   if ((ab.type === 'projectile' || ab.type === 'summon') && allOut(world, s, ab)) return false;
   // Crewed drones take their crew from the ship, and a ship won't launch its last hands.
-  if (ab.type === 'summon' && ab.crewFromShip && s.crew <= ab.droneCrew * launchSize(world, s, ab)) return false;
+  if (ab.type === 'summon' && shortOfHands(world, s, ab)) return false;
   // A transformation flips once per press; holding the key doesn't flicker it.
   if (ab.type === 'transform' && !pressed) return false;
   // Shots that need a target (beamed onto the enemy, auto-aimed lasers) don't waste energy without one.
@@ -271,6 +278,7 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
         const c = cos(turn), sn = sin(turn);
         [s.vx, s.vy] = [s.vx * c - s.vy * sn, s.vx * sn + s.vy * c];
       }
+      if (ab.tear) tearOpen(world, s, ab.tear);
       world.emit({ type: 'impact', x: s.x, y: s.y, color: ab.color });
       break;
     }
@@ -278,6 +286,7 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
     case 'transform':
       s.mode = s.mode ? 0 : 1;
       s.modeAb = ab;
+      if (ab.sideShield) s.sideShield = s.mode ? ab.sideShield.soaks : 0;
       world.emit({ type: 'transform', id: s.id, x: s.x, y: s.y, mode: s.mode, color: ab.color });
       break;
     case 'improbability': improbable(world, s, ab); break;
@@ -308,6 +317,23 @@ export function countActive(world: World, s: Ship, ab: Ability): number {
   for (const p of world.projectiles) if (p.alive && isOwn(p, s, ab)) n++;
   for (const d of world.drones) if (d.alive && isOwn(d, s, ab)) n++;
   return n;
+}
+
+/** Would launching these take the ship's last hands? */
+const shortOfHands = (world: World, s: Ship, ab: SummonAbility): boolean => ab.crewFromShip && s.crew <= ab.droneCrew * launchSize(world, s, ab);
+
+/** Are there any of these out that aren't on their way home to dock? */
+const fightersOut = (world: World, s: Ship, ab: SummonAbility): boolean => world.drones.some((d) => d.alive && !d.returning && isOwn(d, s, ab));
+
+/** Does the key call the fighters back, or send them out again, as there are some out and no more can go? */
+export function canRecall(world: World, s: Ship, ab: SummonAbility): boolean {
+  return ab.recall && ab.drone === 'fighter' && fightersOut(world, s, ab) && (allOut(world, s, ab) || shortOfHands(world, s, ab));
+}
+
+/** Call the ship's fighters back to guard it, or send them at the enemy again. */
+function recall(world: World, s: Ship, ab: SummonAbility): void {
+  s.recalled = !s.recalled;
+  world.emit({ type: 'impact', x: s.x, y: s.y, color: ab.color });
 }
 
 /** Does the ship have as many of these shots or drones out as it may? */
@@ -581,6 +607,7 @@ function launchSize(world: World, s: Ship, ab: SummonAbility): number {
 }
 
 export function summon(world: World, s: Ship, ab: SummonAbility): void {
+  if (s.recalled && !fightersOut(world, s, ab)) s.recalled = false; // (new ones go for the enemy)
   const size = launchSize(world, s, ab);
   // Each goes to the side with fewer out, so that fighters circle both ways. (Those on their way home circle no more.)
   let balance = world.drones.reduce((sum, d) => (d.alive && !d.returning && isOwn(d, s, ab) ? sum + d.orbitWay : sum), 0);
@@ -591,11 +618,11 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
     const d: Drone = {
       id: world.nextId++, kind: 'drone', type: ab.drone, owner: s, ab, orbitWay,
       ...world.arena.pointFrom(s, a, s.r + 12),
-      vx: 0, vy: 0, angle: a, r: ab.droneRadius ?? 7, mass: 2,
+      vx: 0, vy: 0, angle: s.angle, r: ab.droneRadius ?? 7, mass: 2,
       crew: ab.droneCrew, life: ab.droneLifetime ?? 30, fireCd: 0.5 + i * 0.2, acc: 0,
       drain: ab.drainTime ?? 0, attached: null, alive: true, color: ab.color, returning: false,
     };
-    setCourse(d, a, ab.speed); // the way it points: from a standstill it would set off to the right of the arena, whichever way the ship faces
+    setCourse(d, s.angle, ab.speed); // straight ahead: from a standstill it would set off to the right of the arena, whichever way the ship faces
     if (ab.crewFromShip) s.crew -= ab.droneCrew;
     if (ab.drone === 'decoy') {
       // A decoy looks just like the ship and flies off ahead of it.

@@ -69,7 +69,10 @@
     { "ship": "golden_improbability", "name": "Crossed wires", "description": "The Point-of-View Gun swaps the enemy's two abilities as well", "change": { "primary": { "type": "beam", "status": { "kind": "scramble" } } } },
     { "ship": "kharr_raptor", "name": "Deep cloak", "description": "Beams go through it while it is cloaked", "change": { "secondary": { "type": "cloak", "beamsPass": true } } },
     { "ship": "ravager_hulk", "name": "Jammed helm", "description": "A ship with boarders aboard turns and speeds up half as fast", "change": { "secondary": { "type": "summon", "helmMultiplier": 0.5 } } },
-    { "ship": "iron_swarm", "name": "Kamikaze", "description": "A ship that it dies ramming takes 8 more damage", "change": { "secondary": { "type": "buff", "kamikaze": 8 } } }
+    { "ship": "iron_swarm", "name": "Kamikaze", "description": "A ship that it dies ramming takes 8 more damage", "change": { "secondary": { "type": "buff", "kamikaze": 8 } } },
+    { "ship": "variable_kestrel", "name": "Guardian shield", "description": "A shield on its front and left in Guardian mode soaks up 3 damage, and is whole again after each change", "change": { "secondary": { "type": "transform", "sideShield": { "soaks": 3, "middle": 60, "arc": 180 } } } },
+    { "ship": "starwing_brawler", "name": "Tears", "description": "Each pivot leaves a tear in spacetime that slows enemy ships, shots and drones. Three can be open at once", "change": { "secondary": { "type": "maneuver", "tear": { "radius": 110, "duration": 8, "most": 3, "pace": 0.35, "color": "#a98bff" } } } },
+    { "ship": "bastion_carrier", "name": "Fighter screen", "description": "With no more fighters to launch, the button calls them back to shoot down missiles and drones, and sends them out again", "change": { "secondary": { "type": "summon", "recall": true } } }
   ],
   "refits": [
     { "id": "sensors", "name": "Longer sensors", "icon": "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6.2 4.8 7.700 6.300A8 8 0 0 0 7.700 17.700L6.200 19.200A10.200 10.200 0 0 1 6.200 4.800zM17.800 4.800A10.200 10.200 0 0 1 17.800 19.200L16.300 17.700A8 8 0 0 0 16.300 6.300z", "description": "The ark uncovers one hex further around it", "metal": 12, "adds": { "sight": 1, "signals": 1 } },
@@ -88,6 +91,7 @@
   },
   "mines": { "radius": 16, "hp": 1, "height": 330, "width": 160, "orbitSpeed": 6, "trigger": 70, "fuseSeconds": 0.5, "blast": 110, "damage": 3, "color": "#ff9b3d" },
   "convoys": { "radius": 30, "hp": 20, "speed": 110, "first": 2, "every": 7, "aside": 400, "color": "#ffb84d" },
+  "tugs": { "radius": 46, "mass": 40, "height": 1000, "reach": 40, "line": 110, "snaps": 450, "turnMultiplier": 0.6, "gate": 110, "fallsFrom": 480, "drag": 0.02, "color": "#9fd0e8" },
   "ambushes": { "after": 5, "warning": 3, "away": 900 },
   "help": {
     "crate": { "name": "Repair crate", "crewShare": 0.5, "seconds": 20, "color": "#5fd68a" },
@@ -226,6 +230,16 @@
         ],
         "gives": { "rareImprovements": 1 },
         "failed": "The voice has got to zero."
+      },
+      {
+        "id": "tow-job", "name": "Tow job", "ship": "new", "score": [18, 26], "turns": 6,
+        "text": "\"Our engines are dead, and we are coming down. We are all in the lifeboats. Get the {ship} out of there, and you can have it.\"",
+        "steps": [
+          { "text": "Find the {ship} before it falls.", "go": { "distance": [2, 4] } },
+          { "text": "Fly close to it to hook it on a line, and tow it through your gate before it burns up. Somebody would rather see it fall.", "fight": { "name": "Throw it a line", "guards": { "ships": [1, 1], "score": [14, 20], "skill": "normal", "hazards": "low", "tug": { "falls": true } } } }
+        ],
+        "gives": { "ship": true },
+        "failed": "The {ship} is gone."
       }
     ]
   },
@@ -310,7 +324,7 @@
       "eachTurn": { "metal": 4 }, "alarm": 1
     },
     {
-      "id": "derelict", "look": "derelict", "names": ["Silent Hope", "Last Lantern", "Grey Pilgrim", "Long Farewell"], "count": 3, "where": [0, 0.9],
+      "id": "derelict", "look": "derelict", "names": ["Silent Hope", "Last Lantern", "Grey Pilgrim", "Long Farewell"], "count": 2, "where": [0, 0.9],
       "fromAfar": "A dead ship with its lights still on. What is left aboard?",
       "description": "A dead ship with its lights still on. Its plans may still be in there, and so may something else.",
       "options": [
@@ -370,6 +384,13 @@
       "description": "Transports full of prisoners, on their way to a camp. Shoot out their engines before they reach the far gate, and whoever is aboard is yours.",
       "options": [{ "name": "Stop the convoy", "guards": { "ships": [1, 2], "score": [14, 22], "skill": "normal", "hazards": "low", "convoy": { "transports": 3, "all": { "aces": 1 } } }, "gives": { "crew": 12 } }],
       "alarm": 1, "moves": 1, "peaceful": true
+    },
+    {
+      "id": "tug", "look": "derelict", "names": ["The Iron Whale", "Old Leviathan"], "count": 1, "where": [0.15, 0.85],
+      "fromAfar": "A dead giant, with ships of the Dominion all around it. Who gets to keep it?",
+      "description": "Too big to take apart out here. Hook it on a line and tow it through your gate, before they tow it through theirs.",
+      "options": [{ "name": "Tow it away", "guards": { "ships": [2, 2], "score": [14, 20], "skill": "normal", "hazards": "low", "tug": { "falls": false } }, "gives": { "metal": 40, "blueprints": 1 } }],
+      "alarm": 1
     },
     {
       "id": "listening-post", "look": "listeningPost", "names": ["The Big Ear", "Whisper Rock"], "count": 1, "where": [0.25, 0.75],

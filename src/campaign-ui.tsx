@@ -551,7 +551,7 @@ export function campaignResult(g: Game): Result | null {
   const went = quest || winner === 0 ? 'won' : winner ? 'lost' : 'drawn', good = (c.state.over ?? went) === 'won';
   // (Of our own, not of those who joined in. Only ships that flew into the way out have left: `held` sends off those of the others.)
   const gotAway = went !== 'won' && !c.state.over && !g.world?.held && !!g.world?.ships.some((s, i) => s.side === 0 && s.left && !g.world!.joins?.[i]);
-  return { ...battleResult(c, went, !!g.world?.held, !!g.world?.convoys.length, questLost, gotAway), color: good ? 'var(--color-crew)' : gotAway ? 'var(--color-gold)' : 'var(--color-muted)' };
+  return { ...battleResult(c, went, !!g.world?.held, !!g.world?.convoys.length, questLost, gotAway, g.world?.towedBy), color: good ? 'var(--color-crew)' : gotAway ? 'var(--color-gold)' : 'var(--color-muted)' };
 }
 
 /** What the battle brought and cost. */

@@ -715,7 +715,7 @@ test('the ghost signal is found by going there, whether the player knew or not, 
   at(side);
   const came = c.move(to) as Outcome;
   assert.deepEqual([came.quests, came.offer, c.state.quests], [[{ id: 'ghost-signal', how: 'done' }], true, []]);
-  assert.ok(c.choices.some((one) => c.rules.blueprints.rare.includes(one.id)));
+  assert.ok(c.choices.length && c.choices.every((one) => one.signature || c.rules.blueprints.rare.includes(one.id)), 'a ship\'s signature is as rare');
 });
 
 test('a signal can be a step before others, and a kept one that could not be is refused', () => {

@@ -6,7 +6,7 @@ import type { Radians } from './angles.ts';
 import type { PartName } from './sim/flagship.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, LimpetConfig, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig, MineConfig,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, LimpetConfig, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig, MineConfig, TugConfig,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -16,7 +16,7 @@ export interface Moving extends Point { vx: number; vy: number }
 /** A round body that collides. */
 export interface Body extends Moving {
   id: number;
-  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport' | 'mine' | 'part';
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport' | 'mine' | 'part' | 'hulk';
   r: number;
   mass: number;
   alive: boolean;
@@ -105,6 +105,16 @@ export interface Convoy extends Point {
   t: number;
 }
 
+/** A dead ship that two sides fight over, or that falls (src/sim/tug.ts). Shots go past it, and ships fly over it. */
+export interface Hulk extends Body {
+  kind: 'hulk';
+  spec: TugConfig;
+  angle: Radians;
+  /** The ship (id) that has it on its line, and how long that is. */
+  by: number | null;
+  length: number;
+}
+
 /** What a part of the flagship does. */
 export type PartKind = 'nose' | 'battery' | 'hangar' | 'engines';
 
@@ -145,6 +155,8 @@ export interface Limpet {
 }
 
 export interface Ship extends Body {
+  /** What is left of its turn rate while it has a wreck on its line (src/sim/tug.ts). */
+  towing?: number;
   kind: 'ship';
   /** Whose ship it is: its place in World.ships, and its player's colour and keys. */
   player: number;
@@ -176,7 +188,7 @@ export interface Ship extends Body {
   /** A sweeping beam: each target is hit once. */
   sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number; /** How far off its aim it goes, from a gun that swings. */ off?: Radians } | null;
   /** A burst of shots under way in each slot: the volleys still to come, and the time to the next. */
-  salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number } | null>;
+  salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number; lifetime: number } | null>;
   /** A jump drive spooling. */
   spool: { ab: TeleportAbility; t: number } | null;
   /** The ability being channelled this step (tractor beam, held beam, light wall). */
@@ -206,6 +218,10 @@ export interface Ship extends Body {
   /** Transforming ships: 0 = first mode, 1 = the other. */
   mode: number;
   modeAb?: TransformAbility;
+  /** How much more damage its side shield soaks up. Only on a ship that has changed to a mode with one. */
+  sideShield?: number;
+  /** Are its fighters called back to guard it? Only on a ship that has done so. */
+  recalled?: boolean;
   /** A shot being charged while its key is held. */
   holdCharge: { ab: ProjectileAbility; slot: Slot; t: number } | null;
   /** Where the light wall being laid got to. */
@@ -373,7 +389,7 @@ export interface Well extends Moving {
 export interface Zone extends Moving {
   id: number;
   kind: 'zone';
-  look: 'storm' | 'flak' | 'fire';
+  look: 'storm' | 'flak' | 'fire' | 'tear';
   owner: Ship;
   radius: number;
   dps: number;
@@ -385,6 +401,8 @@ export interface Zone extends Moving {
   duration: number;
   /** Damage owed to each target, by id, paid in whole crew. */
   acc: Record<number, number>;
+  /** A tear in spacetime: enemy ships, shots and drones whose middle is in it move at this share of their speed. */
+  pace?: number;
   /** Ids of the things the field has already hit once (with `damage`). */
   hit: Record<number, boolean>;
   color: Color;
@@ -466,6 +484,8 @@ export interface Gate {
   open?: number;
   /** The way out for its player's side (src/sim/way-out.ts): once open it stays so while the fight goes on, and nobody comes through. */
   exit?: true;
+  /** Where its player's side has to tow the wreck to (src/sim/tug.ts): open all along, and no ship comes or goes. */
+  goal?: true;
 }
 
 /** What an enemy weapon can hurt. */

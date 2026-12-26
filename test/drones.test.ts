@@ -11,7 +11,7 @@ import { damage } from '../src/sim/damage.ts';
 import { statMultiplier } from '../src/sim/ships.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { angleOf, fromDegrees, normAngle, QUARTER_TURN, radians, within } from '../src/angles.ts';
-import { aimAgainstDrift } from '../src/motion.ts';
+import { aimAgainstDrift, courseOf } from '../src/motion.ts';
 import { cos, sin } from '../src/trig.ts';
 
 test('summoned fighters appear and respect maxActive', () => {
@@ -450,20 +450,33 @@ test('a fighter holds its fire while its bolt would fall short', () => {
   assert.equal(fires(550, 150, 0), false, 'a fast fighter');
 });
 
-test('drones set off the way they leave the ship, whichever way it faces', () => {
+test('drones set off straight ahead of their ship, whichever way it faces, and get to an enemy right in front of it', () => {
   for (const id of ['mire_leech', 'bastion_carrier', 'ravager_hulk', 'shard_lattice', 'hive_kraken']) for (const facing of [0, 90, 180, 270]) {
     const { w, s, t } = duel(id, 'talon_interceptor', { rules: weightless });
+    s.y = 1100;
     s.angle = fromDegrees(facing);
-    w.arena.placeFrom(t, s, s.angle, 600);
+    w.arena.placeFrom(t, s, s.angle, 120);
     s.energy = 99;
     assert.ok(w.useAbility(s, 'secondary'));
-    const out = w.drones.map((d) => ({ d, x: w.arena.dx(s, d), y: w.arena.dy(s, d) }));
-    run(w, 0.1);
-    for (const { d, x, y } of out) {
-      const moved = (w.arena.dx(s, d) - x) * Math.cos(s.angle) + (w.arena.dy(s, d) - y) * Math.sin(s.angle);
-      assert.ok(moved > d.ab.speed * 0.05, `${id} facing ${facing}: ${moved} ahead`);
-    }
+    const crew = t.crew, landed = () => t.limpets || t.crew < crew || w.drones.some((d) => d.attached);
+    for (const d of w.drones) assert.ok(Math.abs(normAngle(courseOf(d) - s.angle)) < 1e-6, `${id} facing ${facing}`);
+    for (let i = 0; i < 2 / w.dt && !landed(); i++) w.step([{}, {}]);
+    assert.ok(landed(), `${id} facing ${facing} gets there`);
   }
+});
+
+test('boarders that let go of a ship at rest set off away from its hull', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { rules: weightless });
+  s.y = t.y = 1100;
+  w.arena.placeFrom(t, s, radians(0), 500);
+  s.energy = 99;
+  assert.ok(w.useAbility(s, 'secondary'));
+  const [d] = w.drones;
+  for (let i = 0; i < 20 / w.dt && !d.returning; i++) { Object.assign(t, { vx: 0, vy: 0 }); w.step([{}, {}]); }
+  assert.ok(d.returning && d.alive);
+  const off = w.arena.distance(t, d);
+  run(w, 0.1);
+  assert.ok(w.arena.distance(t, d) > off + 10, `${w.arena.distance(t, d)}, from ${off}`);
 });
 
 /** A Leech whose limpets are put right beside the enemy, `n` of them one after another, and where they are on it then. */

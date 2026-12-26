@@ -12,7 +12,7 @@ import type { CampaignPlace } from './types.ts';
  */
 export function isTrial({ options, moves }: Pick<CampaignPlace, 'options' | 'moves'>, i: number): boolean {
   const { guards: g, holds } = options[i];
-  return !!g?.lends && !!g.duel && !moves && !holds && g.ships.every((n) => n === 1) && (g.chance ?? 1) >= 1 && !g.same && !g.joins && !g.convoy && !g.holdOut
+  return !!g?.lends && !!g.duel && !moves && !holds && g.ships.every((n) => n === 1) && (g.chance ?? 1) >= 1 && !g.same && !g.joins && !g.convoy && !g.tug && !g.holdOut
     && !g.multiply && !g.platforms && !g.ambush;
 }
 

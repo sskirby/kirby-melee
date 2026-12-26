@@ -960,7 +960,7 @@ export class Game extends MatchFlow {
     }
   }
 
-  /** Show which way a power-up, a transport or the way out is that is out of view, and each ship (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
+  /** Show which way a power-up, a transport, a wreck or a gate is that is out of view, and each ship (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
   updateEdgePointers() {
     const world = this.shown, out = world ? this.renderer.outOfView(world) : [], pointers: { el: HTMLElement; way: Point }[] = [];
     const fill = (id: string, at: (typeof out)[number] | undefined, color = '', name = '') => {
@@ -974,10 +974,11 @@ export class Game extends MatchFlow {
       el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${angleOf(way.x, way.y)}rad)`;
       pointers.push({ el, way });
     };
-    const sent = out.find((p) => p.what), transport = out.find((p) => p.transport), wayOut = out.find((p) => p.wayOut !== undefined);
+    const sent = out.find((p) => p.what), transport = out.find((p) => p.transport), wayOut = out.find((p) => p.wayOut !== undefined), goal = out.find((p) => p.goal !== undefined), wreck = out.find((p) => p.wreck);
     fill('power-up-pointer', sent, sent?.what!.color, sent?.what!.name);
     fill('transport-pointer', transport, transport?.transport, 'Transport');
-    fill('gate-pointer', wayOut, wayOut && this.colors[wayOut.wayOut!], 'Gate');
+    fill('gate-pointer', wayOut ?? goal, this.colors[wayOut?.wayOut ?? goal?.goal ?? 0], 'Gate');
+    fill('wreck-pointer', wreck, wreck?.wreck, 'Wreck');
     world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, out.find((p) => p.player === i), this.colors[i], this.pointerName(i)));
     if (!pointers.length) return;
     // Measure everything first and move the pointers after, so that the page is laid out once.
