@@ -247,6 +247,8 @@ const TRAIL_ANGLE = fromDegrees(100);
 const TRACTOR_HULL_GAP = 60;
 /** How much of the way a plain shot could fly in its lifetime we count as its range: at the very end a target has had time to move. */
 const SHOT_RANGE_SHARE = 0.85;
+/** Nor do we fire a plain shot from further than this, however far it flies: about 3 in 100 would hit, and the energy is missed when the fight gets close. */
+const PLAIN_SHOT_REACH = 1200;
 /** A homing or returning shot is worth firing from this many times as far as it flies (a returning one, before it turns back). */
 const LONG_SHOT_RANGES = 1.3;
 
@@ -1459,7 +1461,8 @@ function abilityRange(ab: Ability | undefined): number {
   if (ab.type === 'projectile') {
     if (ab.returns) return ab.speed * ab.returns.after * LONG_SHOT_RANGES;
     // A flak shell's cloud reaches past where the shell bursts.
-    return ab.speed * ab.lifetime * (ab.homing ? LONG_SHOT_RANGES : SHOT_RANGE_SHARE) + (ab.flak?.radius ?? 0);
+    const reach = ab.speed * ab.lifetime;
+    return (ab.homing ? reach * LONG_SHOT_RANGES : Math.min(reach * SHOT_RANGE_SHARE, PLAIN_SHOT_REACH)) + (ab.flak?.radius ?? 0);
   }
   return 0;
 }
