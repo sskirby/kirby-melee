@@ -27,6 +27,8 @@ export interface QuestState extends Call {
   step: number;
   /** Where that step is done. */
   at: Hex;
+  /** The turn in which it was taken on. (Campaigns kept by older releases don't have it.) */
+  taken?: number;
   /** The last turn for it. */
   until: number;
   /** The crew that this ship has, if it isn't all. */
@@ -126,7 +128,7 @@ export function stillCalled(c: Campaign, { id, ship, target }: Call): boolean {
 
 /** Take on the quest that is called for at a hex. */
 export function takeOn(c: Campaign, call: Call, { row, col }: Hex): void {
-  const { state } = c, card = cardOf(c, call.id), q: QuestState = { ...call, step: 0, at: { row, col }, until: state.turn + card.turns };
+  const { state } = c, card = cardOf(c, call.id), q: QuestState = { ...call, step: 0, at: { row, col }, taken: state.turn, until: state.turn + card.turns };
   (state.called ??= []).push(call.id);
   if (card.ship === 'lost') state.wrecked = state.wrecked!.filter((id) => id !== call.ship);
   if (q.target) c.uncover(q.target);
@@ -216,18 +218,12 @@ export function nextTurn(c: Campaign): Outcome | null {
 /** How far from the ark those who are after a quest's cargo come up: it has a turn to see them coming. */
 const CHASED_FROM = 3;
 
-/** How many turns ago a quest was taken on. (A ship that is lent puts off its last turn.) */
-function turnsOn(c: Campaign, q: QuestState): number {
-  const { turns, steps } = cardOf(c, q.id), lent = steps.slice(0, q.step + (q.lent ? 1 : 0)).reduce((n, s) => n + (s.lend ?? 0), 0);
-  return c.state.turn - (q.until - turns - lent);
-}
-
 /** Send others after the ark, for the quests that have somebody after them. They come up on the way to where the quest goes on. Returns their names. `only`: for this quest (id). */
 export function sendChasers(c: Campaign, only?: string): string[] {
   const { state, rules } = c;
   return questsOf(c).flatMap((q) => {
     const { chased } = cardOf(c, q.id), kind = rules.places.find((p) => p.id === chased?.by);
-    if (!chased || !kind?.moves || (only && q.id !== only) || turnsOn(c, q) % chased.every) return [];
+    if (!chased || !kind?.moves || (only && q.id !== only) || (state.turn - (q.taken ?? q.until - cardOf(c, q.id).turns)) % chased.every) return [];
     const guards = kind.options.map((o) => (o.guards ? c.drawGuards(o.guards, QUEST_SEED) : [])), off = (h: Hex) => Math.abs(hexDistance(h, state.ark) - CHASED_FROM);
     const at = c.shuffle(c.freeHexes.filter((h) => !sameHex(h, state.ark) && !c.keepsOut(h)), QUEST_SEED).sort((a, b) => off(a) - off(b) || hexDistance(a, q.at) - hexDistance(b, q.at))[0];
     if (!at || !guards.some((g) => g.length)) return [];
@@ -301,7 +297,7 @@ export function questsFit(quests: readonly QuestState[], list: readonly Campaign
   const { count, amount, onMap, shipIds } = is;
   return new Set(quests.map((q) => q.id)).size === quests.length && quests.every((q) => {
     const step = list.find((one) => one.id === q.id)?.steps[q.step];
-    return !!step && callFits(q, list, is) && count(q.step) && onMap(q.at) && count(q.until) && shipIds(q.guards ?? [])
+    return !!step && callFits(q, list, is) && count(q.step) && onMap(q.at) && count(q.until) && (q.taken === undefined || count(q.taken)) && shipIds(q.guards ?? [])
       && (q.crew === undefined || (amount(q.crew) && q.crew > 0)) && !!step.fight === !!q.guards && !!step.hold === (q.held !== undefined) && (q.held === undefined || count(q.held))
       && (!q.lent || (!!step.lend && shipIds([q.lent.id]) && amount(q.lent.crew) && q.lent.crew > 0 && count(q.lent.back)));
   });

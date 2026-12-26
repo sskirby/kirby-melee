@@ -379,7 +379,7 @@ test('Krakens are seen as they move, have a name each, and tell the Dominion not
     if (krakens().length === 3) c.state.places = [];
     for (const k of krakens()) Object.assign(k, { row: 0, col: 12 - krakens().indexOf(k) });
     c.state.seen = [];
-    c.state.quests![0].until = c.state.turn + EGG.turns - 1; // (as if taken on last turn: another one comes)
+    Object.assign(c.state.quests![0], { taken: c.state.turn - 1, until: c.state.turn + 2 }); // (another one comes)
     c.endTurn();
     assert.ok(c.isSeen(krakens()[0]));
     assert.equal(new Set(krakens().map((k) => k.name)).size, krakens().length);
@@ -404,7 +404,7 @@ test('no more Krakens come while one has the ark, for another quest, or when the
   assert.deepEqual([none.came.chasers, none.krakens()], [undefined, []]);
 });
 
-test('Krakens come every second turn from when the quest was taken on, also if a ship was lent for it', () => {
+test('Krakens come every second turn from when the quest was taken on, also if a ship was lent for it or something held on to', () => {
   for (const turns of [1, 2, 3]) {
     const { c, q } = withEgg(HOLES, { egg: { turns: 9, steps: [{ text: '', lend: turns }, ...EGG.steps] } }), came: number[] = [];
     Object.assign(q, { at: { ...c.state.ark } });
@@ -416,6 +416,13 @@ test('Krakens come every second turn from when the quest was taken on, also if a
     }
     assert.deepEqual(came, [2, 4, 6], `lent for ${turns}`);
   }
+  const { c } = withEgg(HOLES, { egg: { turns: 1, steps: [{ text: '', hold: 6 }] } }), came: number[] = [];
+  for (let turn = 1; turn <= 5; turn++) {
+    c.state.places = [];
+    const news = c.endTurn();
+    if (news && news.chasers) came.push(turn);
+  }
+  assert.deepEqual(came, [2, 4]);
 });
 
 test('a Kraken that is gone as the flagship comes takes no other place with it, and isn\'t in the news', () => {
