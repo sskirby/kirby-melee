@@ -1137,3 +1137,80 @@ test('someone who comes to watch while an online fight counts down sees the rest
   r.run(100);
   assert.deepEqual([p.text('countdown'), game.world!.time > 0, r.host.world!.time > 0], ['Go!', true, true]);
 });
+
+/** A room whose fights count down for 3 seconds, or `countdown`, in a duel that has just begun. */
+async function countingDown(countdown = 3, files: TweakFiles = {}) {
+  const r = await meet(await browser({ ...files, 'config/campaign.json': { countdown } }), await browser());
+  await r.until(() => r.guest.online!.settled, 'the guest has the config');
+  r.hostLink.token = r.guestLink.token = 'secret';
+  r.ready();
+  r.run(1);
+  return r;
+}
+/** Seconds since the last countdown started, as the start rings go by. */
+const ringAge = (g: Game | FakeGame) => g.waited + g.shown!.time;
+
+test('a guest who is back, and someone who comes to watch, have the start rings close in with everyone else\'s', async () => {
+  const r = await countingDown();
+  r.run(600);
+  r.guestLink.drop();
+  const guest = await browser();
+  r.rejoin(guest);
+  await r.until(() => r.host.online!.absence === null, 'the guest has the match');
+  r.settle();
+  r.run(30);
+  r.host.togglePause();
+  r.run(30);
+  const watcher = await browser();
+  r.watch(watcher);
+  r.settle();
+  r.run(10);
+  assert.deepEqual(r.all((g) => g.countdown), ['3', '3', '3']);
+  for (const age of r.all(ringAge)) assert.ok(age > 0.5 && age < 0.8, `${r.all(ringAge)}`);
+  r.run(180);
+  for (const age of r.all(ringAge)) assert.ok(age > 3.5 && age < 3.8, `${r.all(ringAge)}`);
+});
+
+test('no number of the countdown stays on screen while the match waits for a guest', async () => {
+  for (const lost of [true, false]) {
+    const r = await countingDown();
+    r.run(70);
+    assert.equal(r.host.countdown, '2');
+    if (lost) r.guestLink.drop();
+    else r.guestLink.loses = () => true;
+    r.runUntil(() => r.host.netWaiting(), 'the host waits');
+    assert.equal(r.host.countdown, '');
+  }
+});
+
+test('an online replay leaves the countdowns out, and it lasts no longer than the config says', async () => {
+  const r = await countingDown(3, { 'config/game.json': { physics: { timestep: 0.016 } } }); // (not a whole number of steps)
+  assert.deepEqual(r.all((g) => g.countdown), ['3', '3']);
+  r.run(250);
+  r.host.togglePause();
+  r.run(30);
+  r.host.togglePause();
+  r.run(250);
+  for (const g of [r.host, r.guest]) {
+    assert.ok(g.world!.time > 1);
+    assert.equal(g.recording!.steps, Math.round(g.world!.time / g.world!.dt));
+  }
+});
+
+test('a guest whose page stalls as the match goes on, and a spectator who takes the host\'s world anew, stand still through the countdown too', async () => {
+  const r = await countingDown(), watcher = await browser();
+  r.watch(watcher);
+  r.settle();
+  r.run(240);
+  r.host.togglePause();
+  r.run(20);
+  const { time } = r.host.world!;
+  let at = 0;
+  r.play(1.6, 60, 0.05, () => {
+    if (at === 7) r.host.togglePause(); // (as the guest's page has just stopped)
+    if (at++ === 70) watcher.online!.lock!.askForSnapshot();
+    for (const g of r.all((x) => x)) assert.ok(g.shown!.time < time + 0.2, `at ${at}: ${g.shown!.time - time}`);
+  }, 1, 1, (when, player) => player === 1 && when < 0.6);
+  assert.equal(watcher.online!.lock!.resyncs, 1);
+  assert.deepEqual(r.all((g) => g.countdown), ['2', '2', '2']);
+});

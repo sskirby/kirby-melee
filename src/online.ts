@@ -882,6 +882,7 @@ export class OnlineSession {
     this.stalled = this.waitShown = 0;
     if (lock) {
       lock.leave(1);
+      if (lock.countdown) lock.pauseFor(0); // (so that it counts down first, for those who watch too)
       if (lock.paused) lock.request = 'resume';
     }
     g.waitMenu = false;
@@ -2093,7 +2094,8 @@ export class OnlineSession {
     }
     this.lock!.startAt(n, msg.p === true, msg.by, msg.goes);
     this.ahead?.startAgain();
-    this.showCountdown();
+    if (msg.ended === true) g.startsIn = -Infinity;
+    else this.showCountdown();
     g.render();
   }
 
@@ -2255,7 +2257,7 @@ export class OnlineSession {
       delayTicks: this.guestDelay(),
       tune: pickTuning(g.config.net),
       hashEvery: Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.round(g.config.net.hashCheckSeconds / g.config.game.physics.timestep))),
-      countdown: Math.min(Number.MAX_SAFE_INTEGER, Math.round(g.config.campaign.countdown / g.config.game.physics.timestep)),
+      countdown: Math.min(Number.MAX_SAFE_INTEGER, Math.floor(g.config.campaign.countdown / g.config.game.physics.timestep)),
       ...(this.melee && { pilots: this.melee.pilotInfo }),
       ...(sides && { sides }),
       ...(g.mode === 'gauntlet' && { at: Date.now() }),

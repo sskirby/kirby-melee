@@ -1080,7 +1080,7 @@ export abstract class MatchFlow {
 
   /** How many seconds are counted down before the fight on screen begins, or goes on after a pause: for whoever flies here to get ready and find their ship. Online it is the host's, for everyone. */
   private get countdownSeconds(): number {
-    if (this.online && !this.online.alone) return this.online.start!.countdown * this.world!.dt;
+    if (this.online) return this.online.start!.countdown * this.world!.dt;
     return this.playersHere().length ? this.config.campaign.countdown : 0;
   }
 
@@ -1094,25 +1094,25 @@ export abstract class MatchFlow {
 
   /** The countdown starts, if there is one. */
   private countIn(): void {
-    this.startsIn = this.countdownSeconds || -GO_SECONDS;
-    this.waited = -this.shown!.time;
+    const all = this.countdownSeconds, { time } = this.shown!;
+    this.startsIn = all || -GO_SECONDS;
+    if (all || !time) this.waited = -time;
   }
 
-  /** It has come to this many seconds before the fight on screen moves. More than before: another countdown has started. */
+  /** It has come to this many seconds before the fight on screen moves. */
   goesOnIn(seconds: number): void {
     const all = this.countdownSeconds;
     if (!all) return;
-    if (seconds > this.startsIn) this.waited = all - seconds - this.shown!.time;
-    else this.waited += Math.max(0, this.startsIn) - Math.max(0, seconds);
+    if (seconds > 0 || this.startsIn > 0) this.waited = all - seconds - this.shown!.time;
     this.startsIn = seconds;
   }
 
   /** A fight under way is about to go on: everything in it still stands as in the pause. */
   get resuming(): boolean { return this.state === 'playing' && this.startsIn > 0 && !!this.shown?.time; }
 
-  /** What the countdown to the fight says: the whole seconds left, then "Go!" as it begins. Empty if there is none. */
+  /** What the countdown to the fight says: the whole seconds left, then "Go!" as it begins. Empty if there is none, or it stands still for want of the other player. */
   get countdown(): string {
-    if (this.state !== 'playing' || this.onlinePaused || this.startsIn <= -GO_SECONDS) return '';
+    if (this.state !== 'playing' || this.onlinePaused || this.netWaiting() || this.startsIn <= -GO_SECONDS) return '';
     return this.startsIn > 0 ? `${Math.ceil(this.startsIn)}` : 'Go!';
   }
 
@@ -1394,7 +1394,7 @@ export abstract class MatchFlow {
 
   /** The ark does this for the ships that are fighting. Once in a battle. */
   callArk(kind: HelpKind): void {
-    if (this.state !== 'playing' || !this.help || this.help === 'used' || !this.recording?.call(kind)) return;
+    if (this.state !== 'playing' || this.startsIn > 0 || !this.help || this.help === 'used' || !this.recording?.call(kind)) return;
     this.help = 'used';
     this.render();
   }

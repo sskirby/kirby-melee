@@ -189,7 +189,7 @@ function Launch({ g, p, at }: GameProps & { p: number | null; at: string }) {
   }, [text, launched]); // (from where the ship is as the number appears)
   const go = text === 'Go!';
   return (
-    <div data-launch={p} ref={box} className="absolute inset-0" style={playerColor(p === null ? '#ffffff' : g.colors[p])}>
+    <div data-launch={p} ref={box} className="absolute inset-0" style={playerColor(p === null ? 'white' : g.colors[p])}>
       <div key={`${text}${launched}`} className="contents">
         {launched && <>
           <div className={cx('absolute top-(--y) left-(--x) -translate-1/2 rounded-full border-[color-mix(in_srgb,var(--pc),white_40%)] opacity-0 shadow-[0_0_18px_var(--pc),inset_0_0_18px_var(--pc)]',

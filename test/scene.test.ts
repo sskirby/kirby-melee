@@ -417,6 +417,16 @@ test('after a pause everything stands as in the pause while it counts down, soun
   assert.deepEqual([held, ring().visible], [false, false]);
   world.damageShip(world.ships[0], 999);
   assert.equal(k.launchSpot(0), null, 'no numbers come out of a ship that is lost');
+
+  // Without a countdown the rings don't come again: the fight goes on at once.
+  k.config.campaign.countdown = 0;
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
+  play(k, 200);
+  k.togglePause();
+  play(k, 5);
+  k.togglePause();
+  play(k, 5);
+  assert.deepEqual([k.countdown, k.renderer.shipView(k.world!.ships[0].id)!.highlight!.mesh.visible], ['', false]);
 });
 
 test('the numbers of a countdown for two come out of both ships, while the start rings close in', async () => {
