@@ -14,8 +14,9 @@ import { attachTether } from './ships.ts';
 import { afflict, push } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { damage, damageShip, destroyAsteroid, evades, shotBy } from './damage.ts';
-import { take } from './power-ups.ts';
+import { orbitVelocity, take } from './power-ups.ts';
 import { afterTurns, isLoose, isOwn } from './common.ts';
+import { structures } from './platforms.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Asteroid, Point, PowerUp, Projectile, Ship } from '../entities.ts';
@@ -93,7 +94,11 @@ export function moveClaws(world: World): void {
   }
   for (const c of cargo) {
     const p = claws.get(c.held!.by);
-    if (!p) { delete c.held; continue; } // the claw is gone: it flies on as it was going
+    if (!p) { // the claw is gone: a rock flies on as it was going, and a power-up circles again
+      delete c.held;
+      if (c.kind === 'powerUp') Object.assign(c, orbitVelocity(world, c));
+      continue;
+    }
     // What it met on the way home swings out behind the claw, clear of the ship, one thing beside the other.
     if (!c.held!.firm && !p.grip) {
       const step = SETTLE * dt, row = rows.get(p.id);
@@ -132,7 +137,7 @@ export function clawsCatch(world: World, ships: Ship[]): void {
     world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   }
   for (const p of claws) {
-    const at = p.returning ? undefined : world.platforms.find((d) => d.alive && d.side !== p.owner.side && arena.touching(p, d));
+    const at = p.returning ? undefined : structures(world).find((d) => d.alive && d.side !== p.owner.side && arena.touching(p, d));
     if (!at) continue;
     p.returning = true; // (it has no hold on something so heavy)
     damage(world, at, p.damage, p.x, p.y, p.owner, shotBy(p));
@@ -189,8 +194,12 @@ function hangOn(world: World, p: Projectile, c: Cargo): void {
 /** Its cargo is at the ship: that crushes a rock for energy, and a power-up is the ship's. */
 function bringIn(world: World, p: Projectile, c: Cargo): void {
   const s = p.owner;
+  if (c.kind === 'powerUp') {
+    // After whatever else hits the ship in this step, so that nothing hangs on which comes first. A ship that is lost by then gets nothing.
+    afterTurns(world, () => { if (c.alive && s.alive && s.crew > 0) { delete c.held; take(world, c, s); } }, 2);
+    return;
+  }
   delete c.held;
-  if (c.kind === 'powerUp') { take(world, c, s); return; }
   c.vx = s.vx; c.vy = s.vy; // it has stopped at the hull, so its splinters don't fly on through
   s.energy = Math.min(s.cfg.energy.max, s.energy + (p.tether!.crushEnergy ?? 0));
   destroyAsteroid(world, c, false);

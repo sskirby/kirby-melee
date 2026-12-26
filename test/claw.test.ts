@@ -1,14 +1,14 @@
 // The claw on a chain (src/sim/claw.ts): out and back, and what it brings home.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { duel, run, weightless, withAbility } from './arena.ts';
+import { duel, run, still, weightless, withAbility } from './arena.ts';
 import { ability } from './helpers.ts';
 import { courseOf, speedOf } from '../src/motion.ts';
 import { degrees, FULL_TURN, normAngle, radians, toRadians } from '../src/angles.ts';
 import { burstFlak, spawnProjectile } from '../src/sim/projectiles.ts';
 import { loadWorld, saveWorld, hashWorld } from '../src/netstate.ts';
 import { clawsCatch } from '../src/sim/claw.ts';
-import { spawnPowerUp } from '../src/sim/power-ups.ts';
+import { orbitVelocity, spawnPowerUp } from '../src/sim/power-ups.ts';
 import { isPowered } from '../src/sim/abilities.ts';
 import { AIPilot } from '../src/ai.ts';
 import { byId } from './arena.ts';
@@ -178,8 +178,11 @@ test('a claw brings home a power-up, which is then the ship\'s', () => {
   const p = spawnPowerUp(w, crew)!;
   Object.assign(p, { presence: undefined, x: s.x + 300, y: s.y, vx: 0, vy: 0 });
   s.crew = 10;
+  let hits = 0, whirled = false;
+  w.onEvent = (e) => { if (e.type === 'impact') hits++; };
   assert.ok(until(w, () => !!p.held));
-  assert.ok(until(w, () => !claw.alive));
+  assert.ok(until(w, () => { whirled ||= !!claw.whirl; return !claw.alive; }));
+  assert.deepEqual([hits, whirled], [0, false], 'nothing struck, and nothing to whirl');
   assert.equal(p.alive, false);
   assert.ok(s.crew > 10);
 });
@@ -196,6 +199,39 @@ test('a power-up on the chain is nobody else\'s, does not run out, and is given 
   assert.ok(until(w, () => !claw.alive, 10));
   run(w, 0.5);
   assert.deepEqual(taken, [s.id]);
+});
+
+test('a power-up on a claw that is lost circles on, and does not fly off as fast as the claw', () => {
+  const { w, s, claw } = thrown('red_marlin', still);
+  const p = spawnPowerUp(w, weightless.powerUps.kinds.find((k) => k.crewShare)!)!;
+  Object.assign(p, { presence: undefined, x: s.x + 200, y: s.y, vx: 0, vy: 0 });
+  assert.ok(until(w, () => !!p.held));
+  w.damageShip(s, 999);
+  w.step([{}]); w.step([{}]);
+  assert.deepEqual([claw.alive, p.alive, p.held], [false, true, undefined]);
+  const orbit = orbitVelocity(w, p);
+  assert.ok(Math.hypot(orbit.vx, orbit.vy) > 0 && Math.hypot(p.vx - orbit.vx, p.vy - orbit.vy) < 5, `${p.vx}, ${p.vy}`);
+});
+
+test('a mine that goes off just as the claw brings a power-up home hits first, whichever was launched first', () => {
+  for (const [crew, left] of [[4, 0], [20, 14]]) for (const mineFirst of [true, false]) for (const kind of ['crewShare', 'shieldSeconds'] as const) {
+    const { w, s, t, claw } = thrown('mire_leech');
+    const what = weightless.powerUps.kinds.find((k) => k[kind])!, p = spawnPowerUp(w, what)!;
+    Object.assign(p, { presence: undefined, x: s.x + 300, y: s.y, vx: 0, vy: 0 });
+    assert.ok(until(w, () => !!p.held));
+    s.crew = crew;
+    const { radius } = ability(s.cfg, 'secondary', 'projectile').tether!.spin!;
+    assert.ok(until(w, () => w.arena.distance(s, claw) <= radius)); // the next step gives it
+    assert.ok(p.alive);
+    const ab = ability(byId('mire_leech'), 'secondary', 'projectile');
+    const mine = spawnProjectile(w, t, { x: s.x, y: s.y - 60, angle: radians(0), speed: 0, ab: { ...ab, drift: undefined }, ability: ab });
+    mine.age = 5;
+    if (mineFirst) w.projectiles.reverse();
+    w.step([{}]);
+    assert.deepEqual([mine.alive, s.alive], [false, left > 0], `${crew} ${mineFirst} ${kind}`);
+    assert.equal(p.alive, left === 0, 'a lost ship gets nothing');
+    assert.equal(s.crew, left && kind === 'crewShare' ? left + Math.round(s.cfg.crew * what.crewShare!) : left, `${crew} ${mineFirst} ${kind}`);
+  }
 });
 
 test('no pilot goes after a power-up that hangs on a claw', () => {
@@ -381,11 +417,16 @@ test('without a returnSpeed a claw comes back as fast as it went out', () => {
 test('a saved world keeps the claw, its ship and its cargo', () => {
   const d = thrown('zealot_lantern'), { w, s } = d;
   const rock = rockAhead(w, s, 250);
+  const p = spawnPowerUp(w, weightless.powerUps.kinds.find((k) => k.crewShare)!)!;
+  assert.ok(until(w, () => !!rock.held));
+  Object.assign(p, { presence: undefined, x: d.claw.x, y: d.claw.y });
+  w.collide();
   hook(d);
-  assert.ok(rock.held);
+  assert.ok(rock.held && p.held);
   const { w: copy } = thrown('zealot_lantern');
   loadWorld(copy, JSON.parse(JSON.stringify(saveWorld(w))));
   assert.equal(copy.projectiles[0].grip, copy.ships[1]);
+  assert.deepEqual(copy.powerUps[0].held, p.held);
   run(w, 5); run(copy, 5);
   assert.equal(hashWorld(copy), hashWorld(w));
 });

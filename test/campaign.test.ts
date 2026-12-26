@@ -431,7 +431,7 @@ test('patrols go one hex a turn to where they are headed, around places, and the
 
 test('patrols of a new campaign are headed somewhere from the start', () => {
   const c = Campaign.start(shipped, ships, 5);
-  assert.equal(c.patrols.length, 3);
+  assert.equal(c.patrols.length, 4, 'three patrols and a convoy');
   for (const p of c.patrols) assert.ok(c.wayOf(p).length >= 3);
 });
 

@@ -7,7 +7,7 @@
 // It circles slower than anything else could out there (orbitSpeedMultiplier), so that a pilot can
 // catch it: the central body pulls it only as hard as that speed needs. An ion jet or a
 // singularity throws it about like everything else.
-// Shots and rocks pass through it.
+// Shots and rocks pass through it, but for a claw on a chain, which brings it to its ship (claw.ts).
 
 import { FULL_TURN, radians } from '../angles.ts';
 import type { World } from '../sim.ts';

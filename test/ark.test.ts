@@ -356,6 +356,8 @@ test('rare parts are said to be out there only while a place on the map has some
   const yard = shipped.places.find((p) => p.id === 'shipyard')!;
   assert.equal(at([{ ...yard, count: 1, where: [0, 1] }]).hasRareParts, true);
   assert.equal(at().hasRareParts, false);
+  const convoy = shipped.places.find((p) => p.id === 'convoy')!, guards = { ...convoy.options[0].guards!, convoy: { transports: 2, all: { refits: 1 } } };
+  assert.equal(at([{ ...convoy, count: 1, options: [{ ...convoy.options[0], guards }] }]).hasRareParts, true, 'for all the transports of a convoy');
   assert.equal(at([{ ...yard, count: 1, where: [0, 1] }], { refits: shipped.refits.filter((r) => !r.rare) }).hasRareParts, false);
 });
 

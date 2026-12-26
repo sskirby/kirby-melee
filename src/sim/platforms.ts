@@ -9,7 +9,7 @@ import { cos, sin } from '../trig.ts';
 import { shootAlong } from './beams.ts';
 import { isCloaked } from './common.ts';
 import type { World } from '../sim.ts';
-import type { Platform } from '../entities.ts';
+import type { Platform, Transport } from '../entities.ts';
 import type { PlatformConfig } from '../types.ts';
 
 /** Platforms for one side of a fight. */
@@ -63,6 +63,9 @@ export function updatePlatforms(world: World): void {
     if (p.rest <= 0 && within(off, ON_TARGET) && world.arena.distance(p, foe) < p.spec.range && reachOf(world, p) > world.arena.distance(p, foe) - foe.r - p.r /* (from the muzzle) */) p.aim = p.spec.aimSeconds;
   }
 }
+
+/** All that has armour and a way of its own, which nothing moves it off: platforms, and the transports of a convoy (src/sim/convoy.ts). */
+export const structures = (world: World): (Platform | Transport)[] => (world.transports.length ? [...world.platforms, ...world.transports] : world.platforms);
 
 export function damagePlatform(world: World, p: Platform, amount: number): void {
   if (!p.alive) return;

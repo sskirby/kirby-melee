@@ -2,6 +2,7 @@
 // that smuggles HTML in from outside (imported tweaks, an online host's tweaks).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
@@ -31,6 +32,14 @@ async function harmless(files: TweakFiles): Promise<string> {
   await loadConfig(tweakedReadJson(fsRead, files), (problems) => { found = problems; });
   return describeProblems(found);
 }
+
+test('a battle of the campaign to hold out in is said not to go with a convoy', async () => {
+  const { places } = JSON.parse(readFileSync('config/campaign.json', 'utf8')) as { places: { id: string; options: { guards?: object }[] }[] }, at = places.findIndex((p) => p.id === 'convoy');
+  const holdOut = places.flatMap((p) => p.options).map((o) => (o.guards as { holdOut?: object } | undefined)?.holdOut).find(Boolean);
+  assert.ok(holdOut);
+  Object.assign(places[at].options[0].guards!, { holdOut });
+  assert.match(await harmless({ 'config/campaign.json': { places } }), /guards\.holdOut does nothing with a convoy/);
+});
 
 test('the shipped config passes its own checks', async () => {
   assert.equal(await harmless({}), '');

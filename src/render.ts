@@ -355,12 +355,15 @@ export class Renderer {
     return (view && screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, [{ x: view.obj.position.x, y: view.obj.position.y, r: view.reach }])[0]) ?? null;
   }
 
-  /** What is out of view and pointed to from the edge of the screen, and which way it is: a power-up, one that was sent before others, and each ship (`player`), unless it is cloaked, or lost. */
-  outOfView(world: World): { player?: number; what?: PowerUpKind; way: Point }[] {
-    const pointed: { player?: number; what?: PowerUpKind; thing: Point & { r: number } }[] = world.powerUps.toSorted((a, b) => Number(!!b.sent) - Number(!!a.sent)).map((thing) => ({ what: thing.what, thing }));
+  /** What is out of view and pointed to from the edge of the screen, and which way it is: a power-up, one that was sent before others, the transport that is furthest on its way (unless another is in view), and each ship (`player`), unless it is cloaked, or lost. */
+  outOfView(world: World): { player?: number; what?: PowerUpKind; transport?: Color; way: Point }[] {
+    const pointed: { player?: number; what?: PowerUpKind; transport?: Color; thing: Point & { r: number } }[] = world.powerUps.toSorted((a, b) => Number(!!b.sent) - Number(!!a.sent)).map((thing) => ({ what: thing.what, thing }));
     for (const s of world.ships) if (s.alive && (s.cloak <= 0 || this.revealCloaked.has(s.id))) pointed.push({ player: s.player, thing: s });
+    const out = (thing: Point & { r: number }) => wayOut(this.arena, this.view, window.innerWidth, window.innerHeight, thing);
+    const [lead] = world.transports.toSorted((a, b) => b.gone - a.gone);
+    if (lead && world.transports.every(out)) pointed.push({ transport: lead.spec.color, thing: lead });
     return pointed.flatMap(({ thing, ...of }) => {
-      const way = wayOut(this.arena, this.view, window.innerWidth, window.innerHeight, thing);
+      const way = out(thing);
       return way ? [{ ...of, way }] : [];
     }).filter(({ what }, i, all) => !what || i === all.findIndex((p) => p.what)); // (there is one arrow for them)
   }
