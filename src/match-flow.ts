@@ -235,9 +235,9 @@ export abstract class MatchFlow {
   foes = '';
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
-  /** Seconds until the fight on screen begins. The ships stand still until then. For GO_SECONDS after that it goes on below 0, for the "Go!". */
+  /** Seconds until the fight on screen begins, or goes on after a pause. The ships stand still until then. For GO_SECONDS after that it goes on below 0, for the "Go!". */
   startsIn = -GO_SECONDS;
-  /** Seconds counted down so far before the fight on screen. */
+  /** Seconds counted down so far, less those that the fight had gone on for before: with its own clock, how long it is since the countdown started. */
   waited = 0;
   /** What Esc, Enter or a button is being held for, and for how many seconds so far. `letGo`: Enter or a button was let go too early, so many seconds ago. */
   hold: { action: HeldAction; by: 'Esc' | 'Enter' | 'button'; seconds: number; letGo?: number } | null = null;
@@ -1078,24 +1078,41 @@ export abstract class MatchFlow {
     this.render();
   }
 
-  /** How many seconds are counted down before the fight on screen: when two people share a keyboard, to get ready and find their ships, and when a player flies a campaign's battle. */
+  /** How many seconds are counted down before the fight on screen begins, or goes on after a pause: for whoever flies here to get ready and find their ship. Online it is the host's, for everyone. */
   private get countdownSeconds(): number {
-    const here = this.playersHere().length;
-    return !this.online && (here > 1 || (this.campaign && here)) ? this.config.campaign.countdown : 0;
+    if (this.online && !this.online.alone) return this.online.start!.countdown * this.world!.dt;
+    return this.playersHere().length ? this.config.campaign.countdown : 0;
   }
 
   /** On to the fight, after its countdown if it has one. */
   beginPlaying() {
-    this.startsIn = this.countdownSeconds || -GO_SECONDS;
-    this.waited = 0;
+    this.countIn();
     this.state = 'playing';
     this.setOverlay(null);
     this.keys.clearPressed();
   }
 
+  /** The countdown starts, if there is one. */
+  private countIn(): void {
+    this.startsIn = this.countdownSeconds || -GO_SECONDS;
+    this.waited = -this.shown!.time;
+  }
+
+  /** It has come to this many seconds before the fight on screen moves. More than before: another countdown has started. */
+  goesOnIn(seconds: number): void {
+    const all = this.countdownSeconds;
+    if (!all) return;
+    if (seconds > this.startsIn) this.waited = all - seconds - this.shown!.time;
+    else this.waited += Math.max(0, this.startsIn) - Math.max(0, seconds);
+    this.startsIn = seconds;
+  }
+
+  /** A fight under way is about to go on: everything in it still stands as in the pause. */
+  get resuming(): boolean { return this.state === 'playing' && this.startsIn > 0 && !!this.shown?.time; }
+
   /** What the countdown to the fight says: the whole seconds left, then "Go!" as it begins. Empty if there is none. */
   get countdown(): string {
-    if (this.state !== 'playing' || this.startsIn <= -GO_SECONDS) return '';
+    if (this.state !== 'playing' || this.onlinePaused || this.startsIn <= -GO_SECONDS) return '';
     return this.startsIn > 0 ? `${Math.ceil(this.startsIn)}` : 'Go!';
   }
 
@@ -1446,8 +1463,7 @@ export abstract class MatchFlow {
     const world = this.world;
     if (!this.running || !world) return;
     if (this.state === 'playing' && this.startsIn > -GO_SECONDS) {
-      if (this.startsIn > 0) this.waited += Math.min(dt, this.startsIn);
-      this.startsIn -= dt;
+      this.goesOnIn(this.startsIn - dt);
       if (this.startsIn > 0) return;
     }
     const play = () => {
@@ -1502,10 +1518,7 @@ export abstract class MatchFlow {
       this.setOverlay('pause');
     }
     else if (this.state === 'paused') {
-      if (this.startsIn > 0) { // all of it again: the fingers have left the keys
-        this.startsIn = this.countdownSeconds;
-        this.waited = 0;
-      }
+      this.countIn(); // (the fingers have left the keys)
       this.state = 'playing';
       this.holdSound();
       this.setOverlay(null);

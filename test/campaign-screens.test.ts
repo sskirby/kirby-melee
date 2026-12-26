@@ -70,7 +70,7 @@ test('a campaign goes on where it was after the page is closed, and one that can
 });
 
 test('a battle that the player flies counts down from 3 with everything standing still, then says Go!', async () => {
-  const { p, c } = await campaign();
+  const { p, c } = await campaign({ countdown: true });
   const fight = (crewFlies = false) => {
     c.state.alarm = c.rules.alarm.max; // the flagship is there
     p.game.onMap((x) => x.attackFlagship(), crewFlies);
@@ -112,17 +112,13 @@ test('a battle that the player flies counts down from 3 with everything standing
   assert.ok(!p.shows('countdown'), 'none if the crew flies');
   p.tick(2);
   assert.ok(p.game.world!.time > 0);
-  p.game.quitMatch();
-  p.game.setMode('duel');
-  p.game.startMatch();
-  assert.ok(!p.shows('countdown'), 'nor in a duel against the computer');
 });
 
 test('the countdown lasts as long as the config says, and is no part of the play that is reported', async (t) => {
   Object.assign(globalThis, { requestAnimationFrame: () => 0 });
   t.after(() => { Reflect.deleteProperty(globalThis, 'requestAnimationFrame'); });
   const start = async (countdown: number) => {
-    const p = await openGame({ tweaks: { 'config/campaign.json': { countdown } } });
+    const p = await openGame({ tweaks: { 'config/campaign.json': { countdown } }, countdown: true });
     p.game.setMode('campaign');
     p.game.newCampaign(7);
     p.game.campaign!.state.alarm = p.game.campaign!.rules.alarm.max;

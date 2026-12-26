@@ -162,7 +162,7 @@ export class BareGame {
 
   /** Destroy these players' ships, and play on until the match or duel is called. */
   destroy(...players: number[]): void {
-    this.tickUntil(() => this.game.startsIn <= 0, 200); // (a campaign's battle counts down first, as does any fight of two people)
+    this.tickUntil(() => this.game.startsIn <= 0, 200); // (it may count down first)
     this.strike(...players);
     this.tickUntil(() => this.game.state !== 'playing', 300);
   }
@@ -184,13 +184,15 @@ EffectComposer.prototype.render = () => {};
 /**
  * Open the game's menu, with these saved tweaks. Its clock stands still but for `tick`. `saved`: what the
  * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game. `query`: the address's, such as '?fps'. `userAgent`: what the browser calls itself. `touch`: on a phone or tablet. `printed`: what it says is on the keys, by `code`.
+ * A fight begins at once, and goes on at once after a pause: only with `countdown` does it count down first, as for players.
  */
-export async function openGame({ tweaks: files = {}, saved = {}, query = '', userAgent, touch, printed }: { tweaks?: TweakFiles; saved?: Record<string, string>; query?: string; userAgent?: string; touch?: boolean; printed?: Record<string, string> } = {}): Promise<BareGame> {
+export async function openGame({ tweaks: files = {}, saved = {}, query = '', userAgent, touch, printed, countdown = false }: { tweaks?: TweakFiles; saved?: Record<string, string>; query?: string; userAgent?: string; touch?: boolean; printed?: Record<string, string>; countdown?: boolean } = {}): Promise<BareGame> {
   close();
   const page = newPage(saved, userAgent, touch, printed), tweaked = Object.keys(files).length;
   page.location.url.search = query;
   rereadSettings();
   const config = tweaked ? await loadConfig(tweakedReadJson(readJson, files)) : structuredClone(shipped);
+  if (!countdown) config.campaign.countdown = 0;
   const screen = new Screen();
   const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: fakeEditor });
   game.setManual();

@@ -242,7 +242,7 @@ test('starting again from a tick, a host knows nothing of what the guest held or
   play(4);
   hear(FIRE, RESUME, FIRE);
   h.request = 'resume';
-  h.startAt(h.tick, true, 0);
+  h.startAt(h.tick, true, 0, 0);
   assert.equal(h.advance(NO_KEYS), false);
   hear();
   assert.deepEqual(play(3), [0, 0, 0]);
@@ -727,9 +727,9 @@ function watch(host: Lockstep, at: () => number, latency: number) {
   const world = new World(game, [ships[2], ships[5]], { seed: 77 });
   loadWorld(world, JSON.parse(JSON.stringify(saveWorld(host.world))));
   const spectator = new Lockstep({ world, me: SPECTATOR, delayTicks: host.delayTicks, hashEvery: host.hashEvery, send: (m) => {
-    if (m.type === 'resync') deliver({ type: 'snap', n: host.tick, s: saveWorld(host.world), p: host.paused, by: host.pausedBy });
+    if (m.type === 'resync') deliver({ type: 'snap', n: host.tick, s: saveWorld(host.world), p: host.paused, by: host.pausedBy, goes: host.goesAt });
   } });
-  spectator.startAt(host.tick, host.paused, host.pausedBy);
+  spectator.startAt(host.tick, host.paused, host.pausedBy, host.goesAt);
   host.onTick = (t, a, b) => deliver({ type: 'feed', t, b: [a, b] });
   const send = host.send;
   host.send = (m) => { send(m); if (m.type === 'hash') deliver(m); };
@@ -780,7 +780,7 @@ test('a snapshot tells a spectator who missed the pause who paused', () => {
   spectator.askForSnapshot();
   step(0);
   assert.deepEqual([spectator.pausedBy, told], [1, 1]);
-  spectator.startAt(sides[0].tick, true, 7);
+  spectator.startAt(sides[0].tick, true, 7, 0);
   assert.equal(spectator.pausedBy, -1, 'only a player can have paused');
 });
 

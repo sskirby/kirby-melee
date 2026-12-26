@@ -268,18 +268,18 @@ test('a team\'s points are shown without rounding noise when scores have decimal
   assert.match(p.text('players'), /60\.6 pts spent/);
 });
 
-test('a fight of two people at one keyboard counts down first, for each of them, in every mode, and one of a single player does not', async () => {
-  const p = await openGame(), { game } = p, [a, b, c, d] = game.config.ships.map((s) => s.id);
+test('every fight that someone flies counts down first, for each of them, in every mode, and again after a pause', async () => {
+  const p = await openGame({ countdown: true }), { game } = p, [a, b, c, d] = game.config.ships.map((s) => s.id);
   /** The numbers on the screen, and whose they are. */
   const numbers = () => [0, 1, 2, 3].flatMap((i) => p.all(`data-launch="${i}"`).map((html) => `${i}: ${words(html)}`));
-  const seen = (what: string) => {
-    const { world } = game;
-    assert.deepEqual([numbers(), world!.time], [['0: 3', '1: 3'], 0], what);
+  const seen = (what: string, players = [0, 1]) => {
+    const { world } = game, { time } = world!, say = (text: string) => players.map((i) => `${i}: ${text}`);
+    assert.deepEqual(numbers(), say('3'), what);
     p.tick(175);
-    assert.deepEqual([numbers(), world!.time], [['0: 1', '1: 1'], 0], what);
+    assert.deepEqual([numbers(), world!.time], [say('1'), time], what);
     p.tick(10);
-    assert.deepEqual(numbers(), ['0: Go!', '1: Go!'], what);
-    assert.ok(world!.time > 0, what);
+    assert.deepEqual(numbers(), say('Go!'), what);
+    assert.ok(world!.time > time, what);
     p.tick(50);
     assert.deepEqual(numbers(), [], what);
   };
@@ -292,7 +292,12 @@ test('a fight of two people at one keyboard counts down first, for each of them,
   seen('a duel');
   p.press('Escape');
   p.press('Escape');
-  assert.deepEqual(numbers(), [], 'a pause in the fight brings no other');
+  assert.ok(game.world!.time > 0);
+  seen('after a pause');
+  p.blur();
+  assert.deepEqual([game.state, numbers()], ['paused', []]);
+  game.resume();
+  seen('after looking away');
   game.config.campaign.countdown = 5;
   game.startMatch({ ships: [a, b], humans: [true, true], seed: 1 });
   p.tick(150);
@@ -302,10 +307,18 @@ test('a fight of two people at one keyboard counts down first, for each of them,
   p.press('Escape');
   assert.deepEqual([numbers(), game.world!.time], [['0: 5', '1: 5'], 0], 'a pause in the countdown starts it again');
   game.config.campaign.countdown = 3;
-  for (const humans of [[true, false], [false, true], [false, false]]) {
-    game.startMatch({ ships: [a, b], humans, seed: 1 });
-    none(`a duel of ${humans}`);
+  for (const me of [0, 1]) {
+    game.startMatch({ ships: [a, b], humans: [me === 0, me === 1], seed: 1 });
+    seen('a duel against the computer', [me]);
+    p.press('Escape');
+    p.press('Escape');
+    seen('and after a pause', [me]);
   }
+  game.startMatch({ ships: [a, b], humans: [false, false], seed: 1 });
+  none('a duel of two computers');
+  p.press('Escape');
+  p.press('Escape');
+  none('and after a pause');
   game.startMatch({ teams: [[a, b], [c, d]], humans: [true, true], seed: 1 });
   seen('a team battle');
   p.destroy(1);
@@ -317,11 +330,19 @@ test('a fight of two people at one keyboard counts down first, for each of them,
   game.setMode('melee');
   game.setHuman(1, false);
   game.startMatch({ seed: 1 });
-  none('a melee against computers');
+  seen('a melee against computers', [0]);
   game.showMenu();
   game.addSeat('player 2');
   game.startMatch({ seed: 1 });
   seen('a melee');
+  game.showMenu();
+  game.setMode('gauntlet');
+  game.startMatch({ seed: 1 });
+  seen('a gauntlet', [0]);
+  p.destroy(1);
+  p.tick(60); // (keys do nothing at first)
+  p.press('Enter');
+  seen('its next fight', [0]);
 });
 
 /** Start a team battle of two ships a side and play to the standings after its first duel. */

@@ -1080,3 +1080,60 @@ test('only the host is told how long its game waits with keys', async () => {
     assert.equal(/ms delay/.test(p.text('net-info')), told);
   }
 });
+
+test('an online fight counts down at its start and after a pause, on every screen alike, and stands still until then', async () => {
+  const host = { 'config/campaign.json': { countdown: 3 } };
+  for (const me of [0, 1, SPECTATOR]) {
+    const p = await openGame(), { game } = p; // (with none of its own: the host's counts)
+    if (me === 0) game.config.campaign.countdown = 3;
+    const r = me === 0 ? await meet(game, await browser()) : me === 1 ? await meet(await browser(host), game) : await meet(await browser(host), await browser());
+    if (me === SPECTATOR) { r.watch(game as Game & FakeGame); r.settle(); }
+    r.ready();
+    const shown = () => (p.shows('countdown') ? p.text('countdown') : ''), times = () => r.all((g) => g.shown!.time);
+    /** What it says from here on, and for how many seconds. */
+    const counted = () => {
+      const before = Math.max(...times()), seen: string[] = [];
+      let stood = 0;
+      r.play(4.5, 60, 0.05, () => {
+        const text = shown();
+        if (text !== seen.at(-1)) seen.push(text);
+        if (['3', '2', '1'].includes(text)) { stood++; assert.ok(game.shown!.time <= before + 0.2, `stands still at ${text}`); }
+      });
+      assert.deepEqual(seen.filter((text, i) => text || i > 0), ['3', '2', '1', 'Go!', ''], `on the screen of ${me}`);
+      assert.ok(Math.abs(stood / 60 - 3) < 0.25, `${stood / 60} s`); // (a guest begins a little later, and catches up)
+      assert.ok(Math.min(...times()) > before + 0.5, 'then it goes on');
+    };
+    counted();
+    r.host.togglePause();
+    r.run(20);
+    assert.ok(r.all((g) => g.onlinePaused).every(Boolean));
+    assert.equal(shown(), '', 'not over the pause screen');
+    r.host.togglePause();
+    counted();
+    // A pause half way through it starts it again.
+    r.guest.togglePause();
+    r.run(20);
+    r.guest.togglePause();
+    r.run(120);
+    r.guest.togglePause();
+    r.run(20);
+    r.guest.togglePause();
+    counted();
+    assert.deepEqual(r.all((g) => g.online!.lock!.resyncs), r.all(() => 0), 'the same fight on every screen');
+    r.all((g) => g.online && g.leaveOnline());
+  }
+});
+
+test('someone who comes to watch while an online fight counts down sees the rest of it', async () => {
+  const r = await meet(await browser({ 'config/campaign.json': { countdown: 3 } }), await browser());
+  r.ready();
+  r.run(90);
+  const p = await openGame(), { game } = p;
+  r.watch(game as Game & FakeGame);
+  r.settle();
+  r.run(1);
+  assert.equal(p.text('countdown'), '2');
+  assert.equal(p.all('data-launch="0"').length, 0, 'out of nobody\'s ship');
+  r.run(100);
+  assert.deepEqual([p.text('countdown'), game.world!.time > 0, r.host.world!.time > 0], ['Go!', true, true]);
+});

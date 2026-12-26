@@ -25,7 +25,7 @@ export const CAMPAIGN_DOCS: FileDocs = {
     'start.crew': 'People aboard the ark, who crew new ships and take the place of those lost.',
     'start.ships': 'The ships of the fleet. Their blueprints are known too, so more of them can be built.',
     wing: 'The most ships of each side that fight at the same time. The others wait in reserve.',
-    countdown: 'How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. In the other modes, every fight of two people at one keyboard has it too.',
+    countdown: 'How many seconds are counted down before a fight that you fly begins, and before it goes on after a pause, to get your fingers to its keys (0: at once). That goes for every mode, not just the campaign. Online it is the host\'s that counts, for everyone. There is none if your crew, or only computers, fly.',
     alarm: 'How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark.',
     'alarm.max': 'When it is full.',
     'alarm.eachTurn': 'How much it rises every turn.',

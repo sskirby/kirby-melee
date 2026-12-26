@@ -156,7 +156,7 @@ test('the buttons and lines that come up when the other player is gone: who stil
     k.connectOnline(Object.assign(window.__link, { token: 'secret', holdSeat: () => 'back' }) as unknown as NetLink, 0, 'ABCDE');
     const o = k.online!, { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } = k.config.net;
     o.beginMatch({
-      seed: 1, mode: 'team', ships: [ids[0], ids[2]], teams: [[ids[0], ids[1]], [ids[2], ids[3]]], hazards: 'normal', delayTicks: 6, hashEvery: 60,
+      seed: 1, mode: 'team', ships: [ids[0], ids[2]], teams: [[ids[0], ids[1]], [ids[2], ids[3]]], hazards: 'normal', delayTicks: 6, hashEvery: 60, countdown: 0,
       tune: { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds },
     });
     o.duelOver({ winner: 0, crew: [5, 0], energy: [5, 0] } as Parameters<typeof o.duelOver>[0]);
