@@ -788,8 +788,8 @@ export class Game extends MatchFlow {
 
   /** Do what a button of the map does. */
   doOnMap(a: MapAction): void {
-    this.onMap(a.run);
-    if (a.opens) this.showList(a.opens);
+    if (a.opens) this.showList(a.opens); // (which leaves what the map says as it is)
+    else this.onMap(a.run);
   }
 
   onMap(what: (campaign: Campaign) => unknown, crewFlies = this.crewFlies): void {

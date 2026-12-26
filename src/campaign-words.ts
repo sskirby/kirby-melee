@@ -212,23 +212,22 @@ function questActions(c: Campaign, q: QuestState): MapAction[] {
 /** What something at the market is called, and what it is. */
 export function lotText(c: Campaign, { gives: { blueprint, refit, probes, ...goods } }: Lot): { name: string; detail: string } {
   const part = refit && c.rules.refits.find((r) => r.id === refit);
-  if (blueprint) return { name: c.ships.find((s) => s.id === blueprint)!.name, detail: 'its blueprint' };
-  if (part) return { name: part.name, detail: `a rare part: ${part.description.charAt(0).toLowerCase()}${part.description.slice(1)}` };
-  const all = listed([goodsText(goods), probes ? probesText(probes) : ''].filter(Boolean));
-  return { name: all.charAt(0).toUpperCase() + all.slice(1), detail: '' };
+  const whole = [blueprint && { name: c.ships.find((s) => s.id === blueprint)!.name, detail: 'its blueprint' }, part && { name: part.name, detail: `a rare part: ${part.description.charAt(0).toLowerCase()}${part.description.slice(1)}` }].filter((one) => !!one);
+  const all = listed([...whole.map((one) => one.name), goodsText(goods), probes ? probesText(probes) : ''].filter(Boolean));
+  return { name: all.charAt(0).toUpperCase() + all.slice(1), detail: whole.map((one) => one.detail).join(', ') };
 }
 
-/** What the player reads over all there is to trade, and in the shop once it has nothing left. */
+/** What the player reads over all there is to trade. */
 export const marketText = (c: Campaign): string => `Always open, and it takes none of your turn. You have ${goodsText({ metal: c.state.metal, crew: c.state.crew }) || 'nothing left'}.`;
 export const newGoodsText = (c: Campaign, next: number): string => `new in ${turnsText(next - c.state.turn)}`;
 
 /** All there is to trade in the ark's market, for a screen reader. */
 export function marketNews(c: Campaign): string {
-  const { stalls: { deal, shop }, rules: { swaps } } = marketOf(c)!, one = (lot: Lot) => `${lotText(c, lot).name} for ${goodsText(lot.takes) || 'nothing'}`, open = (lot: Lot) => !lot.sold && isOfUse(c, lot);
+  const { stalls: { deal, shop }, rules: { swaps } } = marketOf(c)!, one = (lot: Lot) => { const { name, detail } = lotText(c, lot); return `${name}${detail && `, ${detail},`} for ${goodsText(lot.takes) || 'nothing'}`; }, open = (lot: Lot) => !lot.sold && isOfUse(c, lot);
   const table = onTheTable(c).map((id) => c.ships.find((s) => s.id === id)!.name), wares = shop.filter(open).map(one);
   return [
     marketText(c), deal && open(deal) && `Today's deal: ${one(deal)}.`, swaps.length > 0 && `Swaps: ${listed(swaps.map(({ gives, takes }) => `${goodsText(gives)} for ${goodsText(takes)}`))}.`,
-    table.length > 0 && `Blueprints to swap one of yours for: ${listed(table)}.`, wares.length > 0 && `For sale: ${wares.join(', ')}.`,
+    table.length > 0 && `Blueprints to swap one of yours for: ${listed(table)}.`, wares.length > 0 && `For sale: ${wares.join('; ')}.`,
   ].filter(Boolean).join(' ');
 }
 

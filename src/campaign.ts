@@ -98,8 +98,8 @@ export interface CampaignState {
   terrain?: Terrain[];
   /** The hexes (as in `seen`) of black holes that the ark has been through: it is known where they lead. */
   charted?: number[];
-  /** The probes there are to send, and the turn in which the next one is ready. All of them, if it isn't said. */
-  probes?: { left: number; next: number };
+  /** The probes there are to send, `extra` of them bought on top of those that the ark carries, and the turn in which the next one is ready. All of its own, if it isn't said. */
+  probes?: { left: number; next: number; extra?: number };
   fleet: FleetShip[];
   /** The ships (ids) it can build. */
   blueprints: string[];
@@ -548,7 +548,7 @@ export class Campaign {
 
   // -------------------------------------------------------------- probes
 
-  get probes(): { left: number; next: number } { return this.state.probes ?? { left: this.ark.probes, next: this.state.turn }; }
+  get probes(): { left: number; next: number; extra?: number } { return this.state.probes ?? { left: this.ark.probes, next: this.state.turn }; }
   get canProbe(): boolean { return this.free && !this.hunted && this.probes.left > 0; }
 
   /** The hexes that a probe crosses on one of the six ways, as far as the player can know: up to something that is on the map already, or to the edge of the map. */
@@ -574,10 +574,10 @@ export class Campaign {
   /** Send a probe on one of the six ways. It uncovers every hex it crosses, until it runs into something. That takes none of the ark's time. */
   sendProbe(way: number): Outcome | null {
     if (!this.canProbe) return null;
-    const { state } = this, { left, next } = this.probes, line = this.flight(way, () => true);
+    const { state } = this, { left, next, extra = 0 } = this.probes, line = this.flight(way, () => true);
     if (!line.length) return null;
-    // (The next one is under way already, if one was out before.)
-    state.probes = { left: left - 1, next: left < this.ark.probes ? next : state.turn + this.rules.probes.every };
+    // (The extra ones go first. The next one is under way already, if one was out before.)
+    state.probes = extra ? { left: left - 1, next, extra: extra - 1 } : { left: left - 1, next: left < this.ark.probes ? next : state.turn + this.rules.probes.every };
     for (const h of line) this.explore(h);
     return { ...nothing(), probe: this.inTheWay(line.at(-1)!) };
   }
@@ -1251,8 +1251,8 @@ export class Campaign {
     delete state.swung;
     delete state.busy;
     delete state.stuck;
-    const { left, next } = this.probes;
-    if (state.probes && left < this.ark.probes && state.turn >= next) state.probes = { left: left + 1, next: state.turn + probes.every };
+    const { left, next, extra = 0 } = this.probes;
+    if (state.probes && left - extra < this.ark.probes && state.turn >= next) state.probes = { ...state.probes, left: left + 1, next: state.turn + probes.every };
     if (calms) state.alarm = Math.max(0, state.alarm - calms);
     const { quests } = this.alert(calms ? 0 : this.refits.reduce((n, r) => n * (r.alarm ?? 1), this.rules.alarm.eachTurn)), came = both(quests ? { ...nothing(), quests } : null, nextTurn(this));
     openStalls(this);
@@ -1387,6 +1387,6 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
       && p.guards.every((g, i) => !g.length || !!kind(p)!.options[i].guards))
     && (!s.trail || onMap(s.trail)) && [null, 'won', 'lost'].includes(s.over)
     && questsFit(quests, rules.quests.list, { count, amount, onMap, shipIds }) && (s.called ?? []).every((id) => typeof id === 'string') /* (the card of one may be gone since) */ && shipIds(s.wrecked ?? [])
-    && terrainFits(s.terrain ?? [], rules.terrain) && (s.charted ?? []).every(count) && (s.swung === undefined || count(s.swung)) && (!s.slowed || (count(s.slowed.moves) && count(s.slowed.until))) && (s.probes === undefined || (count(s.probes.left) && count(s.probes.next)))
+    && terrainFits(s.terrain ?? [], rules.terrain) && (s.charted ?? []).every(count) && (s.swung === undefined || count(s.swung)) && (!s.slowed || (count(s.slowed.moves) && count(s.slowed.until))) && (s.probes === undefined || (count(s.probes.left) && count(s.probes.next) && count(s.probes.extra ?? 0) && (s.probes.extra ?? 0) <= s.probes.left))
     && (s.battle === null || fought(s.battle));
 }

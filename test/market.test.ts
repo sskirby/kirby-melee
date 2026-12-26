@@ -5,7 +5,8 @@ import { openGame, type BareGame } from './bare-game.ts';
 import { Campaign, parseCampaign } from '../src/campaign.ts';
 import { loadConfig } from '../src/config.ts';
 import { buy, canBuy, marketOf, onTheTable, swapGoods, swapPlans, type Lot } from '../src/market.ts';
-import { hasWorkLeft } from '../src/campaign-words.ts';
+import { hasWorkLeft, lotText, marketNews } from '../src/campaign-words.ts';
+import { tweakedReadJson } from '../src/tweaks.ts';
 import { readJson } from './helpers.ts';
 import type { CampaignMarket } from '../src/types.ts';
 
@@ -50,6 +51,9 @@ test('a blueprint goes for one on the table, once, and the ships that were built
   assert.equal(swapPlans(c, 'nothing', mine), null, 'only what is on the table');
   assert.deepEqual(swapPlans(c, wanted, mine), { metal: 0, crew: 0, blueprints: [wanted], lost: [], swapped: mine });
   assert.deepEqual([c.state.blueprints, c.state.fleet, onTheTable(c), c.state.scans], [[...rest, wanted], fleet, [other], {}]);
+  assert.ok(swapPlans(c, other, wanted));
+  assert.deepEqual(onTheTable(c), [], 'one that is given away again is not on the table');
+  c.state.blueprints = [...rest, wanted];
   assert.equal(c.canBuild(mine), false);
   assert.equal(swapPlans(c, wanted, rest[0]), null);
   assert.deepEqual(has(c), [500, 500]);
@@ -59,7 +63,7 @@ test('a blueprint goes for one on the table, once, and the ships that were built
 test('the shop sells one each of its goods for the price, and does with each what it says', () => {
   const c = trading({ shop: { ...market.shop, stock: 9 } }), goods = stalls(c).shop, plans = goods.filter((l) => l.gives.blueprint).map((l) => l.gives.blueprint!);
   assert.equal(goods.length, market.shop.goods.length);
-  assert.equal(new Set([...plans, ...stalls(c).table, ...c.state.blueprints]).size, plans.length + 2 + c.state.blueprints.length, 'every blueprint is another, and new');
+  assert.equal(new Set([...plans, ...stalls(c).table.map((t) => t.ship), ...c.state.blueprints]).size, plans.length + 2 + c.state.blueprints.length, 'every blueprint is another, and new');
   const ship = lotWith(c, 'blueprint'), part = lotWith(c, 'refit'), probe = lotWith(c, 'probes'), crew = lotWith(c, 'crew'), { left } = c.probes;
   assert.deepEqual(buy(c, ship), { metal: 0, crew: 0, blueprints: [ship.gives.blueprint], lost: [] });
   assert.ok(c.state.blueprints.includes(ship.gives.blueprint!));
@@ -100,11 +104,10 @@ test('new goods come after some turns, and until then what is sold is gone', () 
 });
 
 test('there is one deal a turn, another each time, and it can be taken once', () => {
-  const c = trading(), seen = new Set<string>();
+  const c = trading({ deals: market.deals.filter((l) => l.gives.blueprint || l.gives.metal || l.gives.crew) }), seen = new Set<string>();
   for (let i = 0; i < 12; i++) {
-    const { deal, shop, table } = stalls(c), { blueprint } = deal!.gives;
+    const { deal } = stalls(c);
     seen.add(JSON.stringify(deal!.takes));
-    assert.ok(!blueprint || ![...table, ...c.state.blueprints, ...shop.map((l) => l.gives.blueprint)].includes(blueprint), 'not what it has for sale anyway');
     assert.ok(buy(c, deal!));
     assert.equal(buy(c, deal!), null);
     Object.assign(c.state, { metal: 500, crew: 500, alarm: 0 });
@@ -145,6 +148,97 @@ test('a kept campaign with nonsense in its market is not gone on with', () => {
   for (const over of [{ table: ['nobody'] }, { next: -1 }, { shop: [{ takes: { metal: -5 }, gives: {} }] }, { deal: { takes: {}, gives: { refit: 'nothing' } } }, { shop: null }]) assert.equal(broken(over), null, JSON.stringify(over));
 });
 
+test('the deal is never for a ship or a part that is for sale anyway', () => {
+  const few = ships.slice(0, 7).map((s) => s.id);
+  for (let seed = 0; seed < 60; seed++) {
+    const c = trading({ deals: market.deals.filter((l) => l.gives.blueprint || l.gives.refit), shop: { ...market.shop, stock: 9 } }, seed);
+    // (Hardly any are left to draw from.)
+    c.state.blueprints = ships.map((s) => s.id).filter((id) => !few.includes(id));
+    delete c.here!.market;
+    c.fitPart('school');
+    const { deal, shop, table } = stalls(c), has = [...table.map((t) => t.ship), ...shop.flatMap((l) => [l.gives.blueprint, l.gives.refit])];
+    assert.ok(deal && !has.includes(deal.gives.blueprint ?? deal.gives.refit), `seed ${seed}`);
+  }
+});
+
+test('which part a deal is for goes with nothing else that is drawn', () => {
+  const count: Record<string, number> = {};
+  for (let seed = 0; seed < 200; seed++) {
+    const { refit } = stalls(trading({ shop: { ...market.shop, stock: 0 } }, seed * 7_654_321)).deal!.gives;
+    if (refit) count[refit] = (count[refit] ?? 0) + 1;
+  }
+  const all = Object.values(count).reduce((a, b) => a + b);
+  assert.equal(Object.keys(count).length, shipped.refits.filter((r) => r.rare).length);
+  for (const [id, n] of Object.entries(count)) assert.ok(n < all / 2, `${id}: ${n} of ${all}`);
+});
+
+test('a part that the ark has the plans of is not for sale: it costs less to build', () => {
+  const c = trading();
+  c.state.plans = c.rules.refits.filter((r) => r.rare).map((r) => r.id);
+  for (let i = 0; i < 12; i++) {
+    c.state.alarm = 0;
+    c.endTurn();
+    if (c.state.turn >= 6) for (const lot of [...stalls(c).shop, stalls(c).deal!]) assert.ok(!lot.gives.refit);
+  }
+});
+
+test('a deal that is taken stays taken when the ark gets a new part', () => {
+  const c = trading();
+  buy(c, stalls(c).deal!);
+  c.fitPart('smelter');
+  assert.ok(stalls(c).deal!.sold);
+});
+
+test('an ark that is caught at the market finds the next turn\'s deal there after the battle', () => {
+  const c = trading(), { ark } = c.state;
+  c.endTurn = c.endTurn.bind(c);
+  buy(c, stalls(c).deal!);
+  Object.assign(c, { dominionMoves: () => { c.state.battle = { caughtBy: ark }; return { taken: [], raids: [], caught: true }; } });
+  c.endTurn();
+  c.state.battle = null;
+  assert.deepEqual([stalls(c).turn, !!stalls(c).deal!.sold], [2, false]);
+});
+
+test('bought probes come on top of the ark\'s own, and are sent first', () => {
+  const c = trading({ shop: { ...market.shop, stock: 9 } }), { every } = c.rules.probes, own = c.ark.probes;
+  assert.ok(c.sendProbe(0) ?? c.sendProbe(3));
+  const { next } = c.probes;
+  c.endTurn();
+  buy(c, lotWith(c, 'probes'));
+  assert.deepEqual(c.probes, { left: own, next, extra: 1 });
+  assert.ok(c.sendProbe(0) ?? c.sendProbe(3));
+  assert.deepEqual(c.probes, { left: own - 1, next, extra: 0 }, 'the one that is under way is as far as it was');
+  c.state.probes = { left: own, next, extra: 1 };
+  while (c.state.turn < next) c.endTurn();
+  assert.deepEqual(c.probes, { left: own + 1, next: next + every, extra: 1 });
+  c.endTurn();
+  assert.equal(c.probes.left, own + 1);
+  assert.ok(parseCampaign(JSON.stringify(c.state), c.rules, ships));
+  assert.equal(parseCampaign(JSON.stringify({ ...c.state, probes: { left: 0, next: 1, extra: 1 } }), c.rules, ships), null);
+});
+
+test('something that brings more than one thing says so, and is for sale until the ark has it all', () => {
+  const c = trading({ deals: [{ takes: { metal: 5 }, gives: { blueprint: true, refit: true, crew: 20 } }] }), deal = stalls(c).deal!, { blueprint, refit } = deal.gives;
+  const { name, detail } = lotText(c, deal), called = (id: string) => ships.find((s) => s.id === id)!.name, part = c.rules.refits.find((r) => r.id === refit)!;
+  assert.equal(name, `${called(blueprint!)}, ${part.name} and 20 crew`);
+  assert.match(detail, /^its blueprint, a rare part: /);
+  c.learnFrom(blueprint!);
+  assert.deepEqual(buy(c, deal)!.blueprints, []);
+  assert.deepEqual([c.state.crew, c.lacksPart(refit!), c.state.blueprints.filter((id) => id === blueprint).length], [520, false, 1]);
+});
+
+test('with a market that sells them, rare parts are still out there to be found', () => {
+  assert.ok(trading().hasRareParts);
+  assert.ok(!trading({ deals: [], shop: { ...market.shop, goods: [] } }).hasRareParts || shipped.quests.list.some((q) => q.gives?.refits || q.gives?.plans));
+});
+
+test('what does nothing beside a market is pointed out', async () => {
+  const at = shipped.places.indexOf(kind), option = kind.options[0], problems: string[] = [];
+  const places = shipped.places.map((p, i) => (i === at ? { ...p, options: [{ ...option, gives: { metal: 5 }, quest: true }, option] } : p));
+  await loadConfig(tweakedReadJson(readJson, { 'config/campaign.json': { places } } as never), (all) => problems.push(...all.map((p) => p.where)));
+  assert.deepEqual(problems, ['options[0].gives', 'options[0].quest', 'options[1].market'].map((f) => `config/campaign.json: places[${at}].${f}`));
+});
+
 // ---------------------------------------------------------------- on the map
 
 async function atMarket(): Promise<{ p: BareGame; c: Campaign }> {
@@ -162,6 +256,7 @@ test('Space opens the market, and its list sells, swaps and says what came of it
   const { p, c } = await atMarket();
   assert.equal(hasWorkLeft(c), false, 'ending the turn takes no long press for it');
   assert.equal(p.text('map-trade'), 'Trade (Space)');
+  assert.doesNotMatch(p.text('hex-info'), /Trade$/, 'no fact with nothing beside it');
   p.press('Space');
   assert.match(p.text('map-panel'), /Always open, and it takes none of your turn\. You have 40 metal and 60 crew\..*Today's deal.*Swap.*Blueprints for one of yours, new in 5 turns.*For sale, new in 5 turns/);
   p.game.onMap((x) => swapGoods(x, 0));
@@ -173,7 +268,7 @@ test('Space opens the market, and its list sells, swaps and says what came of it
   assert.equal(p.text(`market-give-${mine}`), name(mine));
   p.game.onMap((x) => swapPlans(x, wanted, mine));
   assert.equal(p.text('market-said'), `The blueprint of the ${name(mine)} is theirs now. You can now build the ${name(wanted)}.`);
-  assert.ok(!p.shows(`market-plans-${wanted}`));
+  assert.equal(p.text(`market-plans-${wanted}`), 'Swapped', 'it stays in its place');
   c.state.metal = c.state.crew = 500;
   const { deal } = marketOf(c)!.stalls;
   p.game.onMap((x) => buy(x, deal!));
@@ -181,6 +276,47 @@ test('Space opens the market, and its list sells, swaps and says what came of it
   p.game.showList(null);
   p.press('Enter');
   assert.equal(c.state.turn, 2);
+});
+
+test('a screen reader hears what each thing is, and what has gone', async () => {
+  const { p, c } = await atMarket(), { deal, shop } = marketOf(c)!.stalls, ship = shop.find((l) => l.gives.blueprint)!, label = (id: string) => p.html(`id="market-${id}"`).match(/aria-label="([^"]*)"/)![1];
+  p.press('Space');
+  const name = p.game.shipById(ship.gives.blueprint!)!.name, i = shop.indexOf(ship);
+  assert.match(marketNews(c), new RegExp(`${name}, its blueprint, for 35 metal`));
+  assert.match(p.text('announcer'), /Always open, and it takes none of your turn.*Today's deal: .*Swaps: 10 crew for 15 metal and 10 metal for 15 crew\./);
+  assert.equal(label(`buy-${i}`), `${name}, for 35 metal`);
+  p.game.onMap((x) => buy(x, ship));
+  assert.equal(label(`buy-${i}`), `${name}: Sold`);
+  const [wanted] = onTheTable(c), other = p.game.shipById(wanted)!.name;
+  p.game.wantPlans(wanted);
+  assert.equal(label(`plans-${wanted}`), `Keep mine, and not the ${other}`);
+  p.game.onMap((x) => swapGoods(x, 1));
+  assert.equal(p.game.wanted, null, 'it closes with the next trade');
+  c.learnFrom(wanted);
+  p.game.render();
+  assert.equal(label(`plans-${wanted}`), `${other}: You have it`);
+  assert.ok(deal);
+});
+
+test('opening the market leaves what the map says, and without a deal nobody speaks of one', async () => {
+  const { p, c } = await atMarket();
+  p.game.campaignNews = { taken: [], raids: [{ place: 'Iron Shoal', turns: 2 }], caught: false };
+  p.press('Space');
+  p.game.showList(null);
+  assert.match(p.text('map-news'), /Raiders are headed for Iron Shoal/);
+  p.game.campaignNews = null;
+  p.game.showList('market');
+  assert.match(p.text('market-said'), /This is today's/);
+  c.here!.market!.deal = null;
+  p.game.render();
+  assert.equal(p.text('market-said'), '');
+});
+
+test('the probe panel tells bought probes from the ark\'s own', async () => {
+  const { p, c } = await atMarket();
+  c.state.probes = { left: 3, next: 1, extra: 1 };
+  p.game.aimProbe(true);
+  assert.match(p.text('hex-info'), /2 of 2 left, and 1 more that you bought\./);
 });
 
 test('what a market has is not told before the ark has been there', async () => {
