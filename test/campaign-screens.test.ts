@@ -1211,7 +1211,7 @@ test('a new ace: its perks are shown after the battle, one is picked, and its ca
 
 test('nothing is said of rare parts where none can be found, and the list of ships to build is read out', async () => {
   const { p, c } = await campaign();
-  c.state.places = c.state.places.filter((x) => c.kindOf(x).look !== 'shipyard');
+  c.state.places = c.state.places.filter((x) => !['shipyard', 'market'].includes(c.kindOf(x).look));
   p.game.showList('ark');
   assert.doesNotMatch(p.text('map-panel'), /Rare parts/);
   p.game.showList('ships');

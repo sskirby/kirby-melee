@@ -28,7 +28,7 @@ export interface BeamAbility extends AbilityBase {
 
 export const beam = defineAbility<BeamAbility>({
   type: 'beam',
-  doc: 'An instant beam along the ship\'s nose that hits the first thing in its way (or everything, if it pierces).',
+  doc: 'An instant beam along the ship\'s nose that hits the first thing in its way (or everything, if it pierces). An enemy shot or drone that it hits is destroyed.',
   defaults: { energyCost: 2, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, firesOnRelease: false, glowRadius: 0, sweepArc: degrees(0), sweepTime: 0.5, pierces: false, crewStolen: 0, energyDrain: 0, scalesWithEnergy: false },
   fields: {
     damage: { doc: 'Crew it kills on a hit.', label: 'Damage' },

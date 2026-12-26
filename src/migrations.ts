@@ -391,6 +391,10 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
+    note: 'some maps of the campaign have a smugglers\' market',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'market') ? places : [...places, MARKET])),
+  },
+  {
     note: 'the campaign has shipyard, shield and rebel worlds, which change the battle against the flagship',
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...FLAGSHIP_WORLDS.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
   },
@@ -530,6 +534,38 @@ const SHOWER_SEASON: Json = {
   ],
   gives: { crew: 30 },
   failed: 'Nobody answers from the shower any more.',
+};
+
+/** The smugglers' market, as it first came. */
+const MARKET: Json = {
+  id: 'market', look: 'market', names: ['The Back Room', 'No Questions'], count: 1, where: [0.15, 0.7], fromAfar: 'Old freighters tied together, under lamps of every color. Somebody waves you in.', description: 'Smugglers, and they are always open. Trading takes none of the ark\'s time, and nobody asks where you got it.', alarm: 0, rare: true,
+  options: [{
+    name: 'Trade',
+    market: {
+      swaps: [{ takes: { metal: 15 }, gives: { crew: 10 } }, { takes: { crew: 15 }, gives: { metal: 10 } }],
+      table: 2,
+      shop: {
+        stock: 4, every: 5,
+        goods: [
+          { takes: { metal: 35 }, gives: { blueprint: true } },
+          { takes: { metal: 35 }, gives: { blueprint: true } },
+          { takes: { metal: 60 }, gives: { refit: true } },
+          { takes: { metal: 25 }, gives: { crew: 20 } },
+          { takes: { metal: 10 }, gives: { probes: 1 } },
+        ],
+      },
+      deals: [
+        { takes: { metal: 20, crew: 15 }, gives: { blueprint: true } },
+        { takes: { crew: 45 }, gives: { blueprint: true } },
+        { takes: { metal: 40, crew: 10 }, gives: { refit: true } },
+        { takes: { metal: 10 }, gives: { crew: 15 } },
+        { takes: { metal: 30 }, gives: { crew: 15 } },
+        { takes: { crew: 20 }, gives: { metal: 25 } },
+        { takes: { crew: 30 }, gives: { metal: 15 } },
+        { takes: { metal: 5 }, gives: { probes: 1 } },
+      ],
+    },
+  }],
 };
 
 /** The campaign's first rare places, as they first came. */
