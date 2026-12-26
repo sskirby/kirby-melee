@@ -1025,6 +1025,23 @@ test('a Kestrel on its way in fires only what its full battery would waste, and 
   assert.equal(fires(600, 0, asGuardian), false, 'a Guardian\'s shots end before that');
 });
 
+test('a ship on its way in to a mode that hits no harder fires whatever its battery', () => {
+  const at = scene(withAbility('variable_kestrel', 'secondary', { damageMultiplier: 1 }));
+  enemyAt(600)(at);
+  at.s.energy = 10;
+  assert.equal(think(at).primary, true);
+});
+
+test('a Guardian leads an enemy only as far as its shots fly, a Fighter further', () => {
+  const lead = (...setups: Setup[]) => {
+    const at = scene(byId('variable_kestrel'));
+    both(enemyAt(800), ({ t }) => { t.vy = 200; }, ...setups)(at);
+    return new AIPilot(at.w, at.s).leadFor(at.s.cfg.primary, at.t);
+  };
+  const ahead = (seconds: number) => Math.atan2(200 * seconds, 800);
+  assert.ok(Math.abs(lead() - lead(asGuardian) - (ahead(1) - ahead(0.55))) < 1e-6);
+});
+
 test('the forecast of a fall knows how fast the ship turns now, and when a buff that ignores gravity runs out', () => {
   // The same slow fall, seen in time by a ship that turns slowly and left for later by one that turns fast.
   const kestrel = scene(byId('variable_kestrel'));

@@ -23,6 +23,8 @@ export interface ShotLaunch {
   size?: number;
   damage?: number;
   mult?: number;
+  /** How long it lasts, if not as long as `ab` says. */
+  lifetime?: number;
   theta?: Radians;
   noFriendly?: boolean;
 }

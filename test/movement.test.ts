@@ -172,6 +172,19 @@ test('the gunpod reaches twice as far in fighter mode as in Guardian mode', () =
   assert.equal(lasts(0), 2 * lasts(1));
 });
 
+test('a burst that a transformation falls in goes on as it began, with the damage and the range of the first round', () => {
+  for (const mode of [0, 1]) {
+    const { w, s } = duel('variable_kestrel', 'dominion_wedge', { rules: weightless });
+    if (mode) { w.step([{ secondary: true }]); run(w, 1, [{}]); }
+    s.angle = radians(Math.PI / 2); // away from the enemy
+    w.step([{ primary: true }]);
+    w.step([{ secondary: true }]);
+    assert.equal(s.mode, 1 - mode);
+    run(w, 0.3, [{}]);
+    assert.deepEqual(w.projectiles.map((p) => [p.damage, p.lifetime]), Array(3).fill(mode ? [2, 0.55] : [1, 1.1]));
+  }
+});
+
 for (const kind of ['swap', 'petunias', 'whale', 'tea', 'spin', 'jump']) {
   test(`the improbability drive can ${kind}`, () => {
     const cfg = withAbility('golden_improbability', 'secondary', { effects: [{ kind, weight: 1 }] });

@@ -433,6 +433,15 @@ export const MIGRATIONS: Migration[] = [
     note: 'the campaign has a ghost signal',
     run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'ghost-signal') ? list : [...list, GHOST_SIGNAL])),
   },
+  {
+    note: 'the Variable Kestrel\'s gunpod lasts twice as long, which its Guardian mode halves (secondary.lifetimeMultiplier)',
+    run: (m) => {
+      const patch = m.files['config/ships/variable_kestrel.json'], special = getAt(patch, ['secondary']);
+      if (isObj(special) && 'type' in special && special.type !== 'transform') special.lifetimeMultiplier = null; // (a setting it doesn't have)
+      // Whoever set the gun's lifetime meant it for both modes.
+      else if (isObj(patch) && typeof getAt(patch, ['primary', 'lifetime']) === 'number') patch.secondary = { ...(isObj(special) ? special : {}), lifetimeMultiplier: 1 };
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
