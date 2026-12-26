@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: # (test/ci.test.ts checks that no file is left out)
+        include: # (test/ci.test.ts checks that no file is left out, and runs on every machine, or losing its own would go unseen)
           - { os: ubuntu-latest, files: 'test/@(replays|simulate|fights-property|gauntlet-replay|lockstep-property|sides).test.ts' }
           - { os: ubuntu-latest, files: 'test/!([o-z]*|fights-property|gauntlet-replay|lockstep-property).test.ts' }
           - { os: ubuntu-latest, files: 'test/!([a-n]*|replays|simulate|sides).test.ts' }
@@ -35,7 +35,7 @@ jobs:
       - name: Type check
         run: npx tsc -p .
       - name: Unit tests
-        run: npm test -- '${{ matrix.files }}'
+        run: npm test -- test/ci.test.ts '${{ matrix.files }}'
 
   # Whether a pull request (or a push to main) changes anything the TLA+ models are checked with, and whether it brings in
   # library versions that are too new.
