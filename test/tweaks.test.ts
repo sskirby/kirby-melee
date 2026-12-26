@@ -698,10 +698,36 @@ test('migration 34: a lifetime that a player gave the Kestrel\'s gunpod still co
   assert.deepEqual(migrateTweaks(none, 33).files, none, 'and one that was removed stays gone');
 });
 
-test('migration 35: a gun that a player gave the Hulk in place of its drones still fires ahead', async () => {
+test('migration 35: the setting for a boarded ship\'s helm goes, and a list of signatures with the old one gets the new one', () => {
+  const file = 'config/ships/ravager_hulk.json', signature = (change: Json) => ({ ship: 'ravager_hulk', name: 'Jammed helm', description: 'A ship with boarders aboard turns and speeds up half as fast', change: { secondary: { type: 'summon', ...(change as object) } } });
+  const other = { ship: 'iron_swarm', name: 'Mine', description: 'y', change: { secondary: { type: 'buff', kamikaze: 3 } } };
+  const { files, warnings } = migrateTweaks({ [file]: { crew: 40, secondary: { helmMultiplier: 0.2 } }, 'config/campaign.json': { signatures: [signature({ helmMultiplier: 0.5 }), other] } }, 34);
+  assert.deepEqual([files[file], warnings.length], [{ crew: 40 }, 1]);
+  assert.deepEqual(migrateTweaks({ [file]: { crew: 40, primary: { helmMultiplier: 0.2 } } }, 34).files[file], { crew: 40 });
+  assert.match(warnings[0], /helmMultiplier/);
+  const { signatures: [taken, kept] } = files['config/campaign.json'] as { signatures: Json[] };
+  assert.deepEqual([taken.name, /^Boarders carry off/.test(taken.description), taken.change, kept], ['Kidnappers', true, { secondary: { type: 'summon', captives: true } }, other]);
+  const moved = (list: Json[]) => (migrateTweaks({ 'config/campaign.json': { signatures: list } }, 34).files['config/campaign.json'] as { signatures: Json[] }).signatures;
+  assert.deepEqual(moved([signature({ crewPerSecond: 2 })]), [signature({ crewPerSecond: 2 })]);
+  const mine = { ...signature({ helmMultiplier: 0.2, crewPerSecond: 2 }), name: 'My own', description: 'x' };
+  assert.deepEqual(moved([mine]), [{ ...mine, change: { secondary: { type: 'summon', crewPerSecond: 2, captives: true } } }], 'what a player made of it stays');
+  assert.deepEqual(moved([{ ...other, change: { primary: { type: 'summon', helmMultiplier: 0.2, count: 3 } } }]), [{ ...other, change: { primary: { type: 'summon', count: 3 } } }], 'and another ship keeps its own');
+});
+
+test('migration 35: a shield on one side becomes one on each', () => {
+  const kestrel = (sideShield: Json, description: string, name = 'Guardian shield') => ({ ship: 'variable_kestrel', name, description, change: { secondary: { type: 'transform', sideShield } } });
+  const moved = (list: Json[]) => (migrateTweaks({ 'config/campaign.json': { signatures: list } }, 34).files['config/campaign.json'] as { signatures: Json[] }).signatures;
+  const [shipped, own] = moved([kestrel({ soaks: 3, middle: 60, arc: 180 }, 'A shield on its front and left in Guardian mode soaks up 3 damage, and is whole again after each change'), kestrel({ soaks: 5, middle: 0, arc: 100 }, 'My own words')]);
+  assert.deepEqual([shipped.change.secondary.sideShield, own.change.secondary.sideShield, own.description], [{ soaks: 3, arc: 120 }, { soaks: 5, arc: 50 }, 'My own words']);
+  assert.match(shipped.description, /left and right/);
+  const file = 'config/ships/variable_kestrel.json';
+  assert.deepEqual(migrateTweaks({ [file]: { secondary: { sideShield: { soaks: 2, middle: 90, arc: 90 } } } }, 34).files[file], { secondary: { sideShield: { soaks: 2, arc: 45 } } });
+});
+
+test('migration 36: a gun that a player gave the Hulk in place of its drones still fires ahead', async () => {
   const file = 'config/ships/ravager_hulk.json';
   const sides = async (secondary: Record<string, Json>) => {
-    const { files, warnings } = migrateTweaks({ [file]: { secondary } }, 34);
+    const { files, warnings } = migrateTweaks({ [file]: { secondary } }, 35);
     assert.deepEqual(warnings, []);
     const { ships } = await loadConfig(tweakedReadJson(fsRead, files), () => {});
     return (ships.find((s) => s.id === 'ravager_hulk')!.secondary as unknown as Record<string, Json>).sides;

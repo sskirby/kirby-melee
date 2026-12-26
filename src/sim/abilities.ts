@@ -9,16 +9,17 @@ import { endsOnRelease } from '../abilities/projectile.ts';
 import { letFly, whirledRocks } from './claw.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type JumpSpec } from './common.ts';
 import { shotLifetime, statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
-import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
+import { fireProjectiles, runOut, shootDown, strikeAt } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
 import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
-import { tearOpen } from './fields.ts';
+import { killDrone, quarryOf } from './drones.ts';
+import { openWayBack, tearOpen, wayBackOf } from './fields.ts';
 import { hullId } from './flagship.ts';
 import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Ability, AreaAbility, BeamAbility, BlinkAbility, ChannelAbility, Color, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
-import type { Asteroid, Body, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
+import type { Asteroid, Body, Drone, Point, Projectile, Ship, Target, Zone } from '../entities.ts';
 
 /**
  * A shot charged while the key is held (holdCharge {maxTime, drainPerSecond, maxMultiplier}):
@@ -148,7 +149,7 @@ function hasEnergyFor(s: Ship, ab: Ability): boolean {
 
 /**
  * Whether an ability answers its key as far as energy goes: it is running (which may take the battery down to
- * nothing), a held shot is out there to burst or open on release, a claw has rocks to let fly, fighters can be called back, or there is the energy to use it. One cut out for want of
+ * nothing), a held shot is out there to burst or open on release, a claw has rocks to let fly, fighters can be called back, there is a way to jump back, or there is the energy to use it. One cut out for want of
  * energy doesn't, for as long as its key is still held. A beam that pays as it charges answers with less, but counts only with the energy to fire.
  */
 export function isPowered(world: World, s: Ship, slot: Slot): boolean {
@@ -157,6 +158,7 @@ export function isPowered(world: World, s: Ship, slot: Slot): boolean {
   if (ab.type === 'projectile' && ab.burstOnRelease && s.heldShot[slot] && countActive(world, s, ab)) return true;
   if (ab.type === 'projectile' && ab.tether && whirledRocks(world, s, ab).length) return true;
   if (ab.type === 'summon' && canRecall(world, s, ab)) return true;
+  if (ab.type === 'teleport' && wayBackOf(world, s, ab)) return true;
   if (s.prev[slot] && s.ranDry[slot]) return false;
   return paysByCharge(ab) ? s.energy >= ab.energyCost : hasEnergyFor(s, ab);
 }
@@ -197,6 +199,15 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     if (pressed && letFly(world, s, ab)) return true;
     if (s.tether) return false;
   }
+  if (ab.type === 'teleport') {
+    const back = wayBackOf(world, s, ab);
+    if (back) {
+      if (pressed && s.cd[slot] <= 0) spoolBack(world, s, slot, ab, back);
+      return pressed;
+    }
+    // One that can go back takes a new press each time: a key still down as it lands neither folds on nor undoes the way back.
+    if (ab.wayBack > 0 && !pressed) return false;
+  }
   if (ab.type === 'summon' && canRecall(world, s, ab)) {
     if (pressed) recall(world, s, ab);
     return pressed;
@@ -207,7 +218,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   // A transformation flips once per press; holding the key doesn't flicker it.
   if (ab.type === 'transform' && !pressed) return false;
   // Shots that need a target (beamed onto the enemy, auto-aimed lasers) don't waste energy without one.
-  if (ab.type === 'projectile' && !hasTarget(world, s, ab)) return false;
+  if (ab.type === 'projectile' && !hasTarget(world, s, ab)) return pressed && flakAtHome(world, s, slot, ab);
   let aims: Body[] = [];
   if (ab.type === 'beam' && ab.autoAim) { aims = autoTargets(world, s, ab); if (!aims.length) return false; }
   if (!spend(world, s, slot, ab, pressed)) return false;
@@ -548,9 +559,10 @@ function dive(world: World, s: Ship, ab: BlinkAbility, path: Ray, distance: numb
 }
 
 /** Put a ship where its jump goes, once the others have worked out theirs. */
-function land(world: World, s: Ship, to: Point, color: Color, by: TeleportAbility | ImprobabilityAbility): void {
+function land(world: World, s: Ship, to: Point, color: Color, by: TeleportAbility | ImprobabilityAbility, open = true): void {
   afterTurns(world, () => {
     const { x: fromX, y: fromY } = s;
+    if (by.type === 'teleport' && by.wayBack > 0 && open) openWayBack(world, s, s, by);
     jumpTo(s, to);
     world.emit({ type: 'blink', id: s.id, fromX, fromY, x: s.x, y: s.y, color, by });
   });
@@ -584,6 +596,24 @@ export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | 
     if (ok) break;
   }
   land(world, s, best ?? s, ab.color, by);
+}
+
+/** Spool the drive up to jump back to where the last jump set off from. The way stays open until then. */
+function spoolBack(world: World, s: Ship, slot: Slot, ab: TeleportAbility, way: Zone): void {
+  endBursts(s);
+  if (slot === 'secondary') layMine(world, s);
+  s.cd[slot] = world.repeatInterval[slot];
+  way.t = Math.max(way.t, ab.spoolTime + 2 * world.dt);
+  s.spool = { ab, t: ab.spoolTime, back: { x: way.x, y: way.y } };
+  world.emit({ type: 'spool', id: s.id, x: s.x, y: s.y, time: ab.spoolTime, color: ab.color });
+}
+
+/** Come out where the last jump set off from: right beside it, if there is a singularity by now. The ship keeps its own velocity and facing, as ever, and the way is closed. */
+export function jumpBack(world: World, s: Ship, ab: TeleportAbility, to: Point): void {
+  const way = wayBackOf(world, s, ab);
+  if (way) way.alive = false;
+  const inside = world.solidBodies().find((b) => world.arena.distance(to, b) <= b.r + s.r);
+  land(world, s, inside ? world.arena.pointFrom(inside, world.arena.bearing(inside, to), inside.r + s.r + 10) : to, ab.color, ab, false);
 }
 
 /** Jump back to where the ship was `seconds` ago: place, speed and heading. Crew and energy stay as they are. */
@@ -643,6 +673,31 @@ function pulse(world: World, s: Ship, ab: AreaAbility): void {
   world.emit({ type: 'pulse', x: s.x, y: s.y, radius: ab.radius, color: ab.color, look });
   // (By the second round, shots let go to burst have burst.)
   afterTurns(world, () => sweepAway(world, s, ab), 2);
+  if (ab.throwsKnives) throwKnives(world, s);
+}
+
+/** A shot for an enemy that is out of range goes off beside the ship instead (flakAtHome): that destroys the enemy shots and drones near it, those on its hull too. Returns whether it did. */
+function flakAtHome(world: World, s: Ship, slot: Slot, ab: ProjectileAbility): boolean {
+  if (!ab.flakAtHome || !spend(world, s, slot, ab)) return false;
+  const radius = s.r + ab.flakAtHome, reaches = (e: Body) => world.arena.distance(s, e) <= radius + e.r;
+  if (slot === 'secondary') layMine(world, s);
+  world.emit({ type: 'pulse', x: s.x, y: s.y, radius, color: ab.color, look: 'plain' });
+  world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look });
+  // (By the second round, shots let go to burst have burst.)
+  afterTurns(world, () => {
+    for (const p of world.projectiles) if (isLoose(p) && !p.tether && p.owner.side !== s.side && reaches(p)) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); }
+    for (const d of world.drones) if (d.alive && d.owner.side !== s.side && reaches(d)) killDrone(world, d, true);
+  }, 2);
+  return true;
+}
+
+/** Everything that circles this ship breaks off at the enemy nearest to it, or a decoy, however far away that is. It stays if there is none to see. */
+function throwKnives(world: World, s: Ship): void {
+  for (const p of world.projectiles) {
+    if (!p.alive || p.owner !== s || !p.orbit || p.launched) continue;
+    const t = quarryOf(world, s, p);
+    if (t && !isCloaked(t)) strikeAt(world, p, t);
+  }
 }
 
 /** What a pulse does to everything near it. */

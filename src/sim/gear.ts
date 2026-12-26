@@ -1,10 +1,12 @@
-// What the gauntlet's upgrades build into a ship that changes how it plays (Gear in src/types.ts, set in
-// config/gauntlet.json): a gun that swings, bank shots, mines, burning exhaust and a ram.
+// What is built into a ship that changes how it plays, by the gauntlet's upgrades (Gear in src/types.ts, set in
+// config/gauntlet.json) or a signature of the campaign (SignatureGear, set in config/campaign.json): a gun that swings, bank shots, mines, burning exhaust, a ram and a maw.
 
-import { FULL_TURN, HALF_TURN, normAngle, radians, times, toRadians, turned, within, type Radians } from '../angles.ts';
+import { FULL_TURN, HALF_TURN, normAngle, radians, times, toRadians, turned, within, type Degrees, type Radians } from '../angles.ts';
 import { setCourse, speedOf } from '../motion.ts';
 import { cos, sin } from '../trig.ts';
+import { clamp } from '../util.ts';
 import { isCloaked, type ShotLaunch } from './common.ts';
+import { destroyAsteroid } from './damage.ts';
 import { lureOf } from './drones.ts';
 import { spawnProjectile } from './projectiles.ts';
 import type { World } from '../sim.ts';
@@ -14,6 +16,7 @@ import type { Asteroid, Body, Point, Projectile, Ship, SolidBody } from '../enti
 const MINE_COLOR = '#ffb347';
 const MINE_RADIUS = 9;
 const FIRE_COLOR = '#ff7a2a';
+const MAW_COLOR = '#ff6bd0';
 /** How far behind the hull a mine or a bit of fire is left. */
 const BEHIND = 10;
 
@@ -95,5 +98,28 @@ export function bankOff(world: World, p: Projectile, body: Body | SolidBody): vo
 /** What a ship's built-in ram does to something it touches: nothing unless it is in front, within the ram's arc. */
 export function builtInRam(world: World, s: Ship, other: Point): number {
   const ram = s.cfg.gear?.ram;
-  return ram && within(normAngle(world.arena.bearing(s, other) - s.angle), times(toRadians(ram.arc), 0.5)) ? ram.damage : 0;
+  return ram && isAhead(world, s, other, ram.arc) ? ram.damage : 0;
+}
+
+/** Is this in front of the ship, within an arc of so many degrees? */
+const isAhead = (world: World, s: Ship, other: Point, arc: Degrees): boolean => within(normAngle(world.arena.bearing(s, other) - s.angle), times(toRadians(arc), 0.5));
+
+// ---------------------------------------------------------------- maw
+
+/** Would the ship eat this rock if it touched it now? */
+export const bites = (world: World, s: Ship, rock: Point): boolean => !!s.cfg.gear?.maw && isAhead(world, s, rock, s.cfg.gear.maw.arc);
+
+/** Ships with a maw eat the rocks that touch them in front, whole, and get some of their crew back: the more, the harder the rock is to break. Two that bite one rock at once both do. */
+export function eatRocks(world: World, ships: readonly Ship[], rocks: readonly Asteroid[]): void {
+  const hungry = ships.filter((s) => s.alive && s.cfg.gear?.maw);
+  if (!hungry.length) return;
+  for (const rock of rocks) {
+    const eaters = hungry.filter((s) => rock.alive && world.arena.touching(s, rock) && bites(world, s, rock));
+    for (const s of eaters) {
+      const crew = Math.round(clamp(Math.ceil(rock.hp) * s.cfg.gear!.maw!.crew, 0, s.crewMax - s.crew));
+      s.crew += crew;
+      world.emit({ type: 'dock', id: s.id, x: rock.x, y: rock.y, crew, color: MAW_COLOR });
+    }
+    if (eaters.length) destroyAsteroid(world, rock, false);
+  }
 }

@@ -2,7 +2,7 @@
 
 import { QUARTER_TURN, angleOf, normAngle, times, toRadians, turned, turnIn, type Radians } from '../angles.ts';
 import { aimAgainstDrift, courseOf, setCourse, speedOf, speedToward, turnToward } from '../motion.ts';
-import { LATCHING, afterTurns, isCloaked, isLoose } from './common.ts';
+import { LATCHING, afterTurns, isCloaked, isLoose, isNew } from './common.ts';
 import { paceOf } from './fields.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { damageShip, isGuarded } from './damage.ts';
@@ -35,7 +35,7 @@ export function lureOf(world: World, owner: Ship, from: Point = owner): Target |
   let best: Target | null = world.enemyOf(owner, from);
   let bestD = best && !isCloaked(best) ? world.arena.distance(from, best) : Infinity;
   for (const d of world.drones) {
-    if (!d.alive || d.type !== 'decoy' || d.owner.side === owner.side) continue;
+    if (!d.alive || d.type !== 'decoy' || d.owner.side === owner.side || isNew(world, d)) continue; // (one launched in these very turns, the ship that comes first would not see, and the next would)
     const dd = world.arena.distance(from, d) * DECOY_LOUDNESS;
     if (dd < bestD) { bestD = dd; best = d; }
   }
@@ -54,7 +54,7 @@ export function lureOf(world: World, owner: Ship, from: Point = owner): Target |
  * `shipsOnly` is for what does nothing to the transports of a convoy.
  */
 export function quarryOf(world: World, owner: Ship, from: Point, shipsOnly = false): Target | null {
-  const decoys = world.drones.filter((d) => d.alive && d.type === 'decoy' && d.owner.side !== owner.side);
+  const decoys = world.drones.filter((d) => d.alive && d.type === 'decoy' && d.owner.side !== owner.side && !isNew(world, d));
   if (!decoys.length) return shipsOnly ? world.enemyOf(owner, from) : lureOf(world, owner, from);
   let best: Target = decoys[0], bestD = Infinity;
   const consider = (t: Target, distance: number) => { if (distance < bestD) { bestD = distance; best = t; } };
@@ -127,14 +127,19 @@ function ride(world: World, d: Drone, t: Ship): void {
   d.vx = t.vx; d.vy = t.vy;
 }
 
-/** A latched boarder fights through the enemy's decks, then goes home with whoever is left (at once, if the ship blows up). */
+/** A latched boarder fights through the enemy's decks, then goes home with whoever is left (at once, if the ship blows up), and with those it took captive. */
 function board(world: World, d: Drone, t: Ship): void {
   if (!t.alive) { goHome(world, d, t); return; }
   const dt = world.dt;
   ride(world, d, t);
   d.acc += d.ab.crewPerSecond * dt;
   const whole = Math.floor(d.acc);
-  if (whole > 0) { d.acc -= whole; damageShip(world, t, whole, d.x, d.y, null, undefined, true); }
+  if (whole > 0) {
+    const before = t.crew;
+    d.acc -= whole;
+    damageShip(world, t, whole, d.x, d.y, null, undefined, true);
+    if (d.ab.captives && t.crew < before) d.captives = (d.captives ?? 0) + before - t.crew;
+  }
   d.drain -= dt;
   if (d.drain <= 0) goHome(world, d, t);
 }
@@ -304,7 +309,7 @@ export function flyHome(world: World, d: Drone): void {
 
 export function dock(world: World, d: Drone): void {
   const s = d.owner;
-  const crew = d.ab.crewFromShip ? Math.max(0, Math.round(d.crew)) : 0;
+  const crew = (d.ab.crewFromShip ? Math.max(0, Math.round(d.crew)) : 0) + (d.captives ?? 0);
   s.crew = Math.min(s.crewMax, s.crew + crew);
   d.alive = false;
   world.emit({ type: 'dock', id: s.id, x: d.x, y: d.y, crew, color: d.color });
