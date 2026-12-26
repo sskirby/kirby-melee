@@ -271,9 +271,11 @@ export function flyHome(world: World, d: Drone): void {
     afterTurns(world, () => { if (home.alive) dock(world, d); }, 2);
     return;
   }
-  const heading = turnToward(courseOf(d), roundCentralBody(world, d, tx, ty), turnIn(d.ab.turnRate, dt));
   // Fast enough to catch a mothership that is running away.
-  setCourse(d, heading, Math.max(d.ab.speed, speedOf(home) * HOME_SPEED));
+  const speed = Math.max(d.ab.speed, speedOf(home) * HOME_SPEED);
+  // (One that was on guard may have been circling close by the central body.)
+  const heading = (home.recalled ? clearOfBody(world, d, speed) : null) ?? turnToward(courseOf(d), roundCentralBody(world, d, tx, ty), turnIn(d.ab.turnRate, dt));
+  setCourse(d, heading, speed);
   d.angle = heading;
   world.integrate(d, false);
 }
