@@ -60,6 +60,8 @@ export interface ProjectileAbility extends AbilityBase {
   corrode?: { damage: number; ticks: Count; interval: Positive };
   status?: StatusConfig;
   pierces?: boolean;
+  piercesRocks?: boolean;
+  hitPoints?: Count;
   orbit?: { radius: Positive; degPerSecond: Degrees; strikeRange: NonNegative; strikeTime?: NonNegative };
   returns?: { after: NonNegative; refund?: NonNegative; turnRate?: Degrees };
   bounces?: WholeNumber;
@@ -125,6 +127,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     },
     gravity: { doc: 'The central body\'s and wells\' gravity pulls the shot.', label: 'Falls in gravity' },
     pierces: { doc: 'Passes through everything it hits, hitting each thing once.', label: 'Pierces' },
+    piercesRocks: { doc: 'Passes through asteroids, hitting each once.', label: 'Flies through asteroids' },
     bounces: { doc: 'Ricochets off the central body and asteroids this many times.', label: 'Bounces' },
     sides: { doc: 'Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards.', card: (s) => [['Fires', sidesWords(s)]] },
     burst: {
@@ -190,7 +193,8 @@ export const projectile = defineAbility<ProjectileAbility>({
     alternateMuzzles: { doc: 'Fire from one muzzle at a time, in turn.' },
     spawnOffset: { doc: 'With spawnAt "enemy": how far outside the enemy\'s hull the shot appears.' },
     range: { doc: 'With spawnAt "enemy": how close the enemy must be.' },
-    shootable: { doc: 'Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever\'s it is. (Beams destroy every shot, with or without this.)' },
+    shootable: { doc: 'Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever\'s it is. (Beams hit every shot, with or without this.)' },
+    hitPoints: { doc: 'How many hits it takes to shoot it down (1 if left out), by shots or beams. A held beam or a cloud of flak hits it many times a second. What destroys all shots alike still does at once: a blast, a claw, a pulse, a solar flare or an ion jet.', card: (n) => (n > 1 ? [['Hits to shoot down', n]] : []) },
     stoppedByShots: { doc: 'Enemy shots can shoot it down, as with `shootable`, but solar flares and ion jets don\'t burn it up.' },
     destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
     triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
