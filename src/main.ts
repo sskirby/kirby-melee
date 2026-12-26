@@ -490,21 +490,20 @@ export class Game extends MatchFlow {
     this.sound.newFight(this.renderer.ownSeats);
   }
 
-  /** (The ship that this player lost stays theirs as well: that is how a replay shows it.) */
-  pointOut(seat: number): void {
-    const { renderer } = this, own = renderer.ownSeats = this.sound.ownSeats = new Set([...renderer.ownSeats, seat]);
-    renderer.people = new Set([...renderer.people, seat]);
-    renderer.pointedOut = own;
-    if (renderer.followed !== null) renderer.followed = seat;
+  pointOut(): void { this.showOwn(); }
+
+  /** Which ships are those of whoever plays here, for the camera, the rings and the sounds: also one that they are about to take over. */
+  private showOwn(): void {
+    const { renderer } = this, here = this.playersHere(), next = this.takeOvers.flatMap((t) => (t.until === null ? [t.seat] : [])), own = renderer.ownSeats = this.sound.ownSeats = new Set([...here, ...next]);
+    renderer.followed = here.length === 1 ? next[0] ?? here[0] : null;
+    renderer.people = new Set([...this.people().filter((i) => i !== this.online?.wingman), ...next]); // (for good: a replay may come once the session with a wingman is over)
+    renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a bright ring on each, none stands out)
   }
 
   /** Have the renderer show this world, with the camera on its ships. */
   private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
-    const here = this.playersHere(), next = this.takeOvers.map((t) => t.seat), own = this.renderer.ownSeats = new Set([...here, ...next]);
-    this.renderer.followed = here.length === 1 ? next[0] ?? here[0] : null;
-    this.renderer.people = new Set([...this.people().filter((i) => i !== this.online?.wingman), ...next]); // (for good: a replay may come once the session with a wingman is over)
-    this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a bright ring on each, none stands out)
+    this.showOwn();
     this.renderer.updateCamera(world, 0, true);
   }
 
@@ -916,8 +915,9 @@ export class Game extends MatchFlow {
   }
 
   showHands(step: number): void {
+    const before = this.controllers;
     super.showHands(step);
-    this.renderer.followed = this.you;
+    if (this.controllers !== before) this.showOwn();
   }
 
   /** `dt` seconds of the replay. */

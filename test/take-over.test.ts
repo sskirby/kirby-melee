@@ -187,6 +187,16 @@ test('nobody takes over anything if the crew flies, nor a rebel\'s ship, nor aft
   assert.deepEqual(rebels.flown(), ['P1', 'P2', 'crew']);
 });
 
+test('the ark helps the ship that the player is about to get, before anybody says so', async () => {
+  const { p, world } = await battle({ who: 'one' });
+  world.ships[1].crew = 1;
+  lose(world, 0);
+  p.tick(5);
+  p.game.askArk();
+  p.game.callArk('crate');
+  assert.equal(p.game.recording!.calls[0].seat, 2);
+});
+
 test('the ark helps the ship that the player flies now', async (t) => {
   t.after(danger(() => false));
   const { p, world } = await battle({ who: 'one' });

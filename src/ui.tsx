@@ -159,11 +159,11 @@ export function App({ g }: GameProps) {
   );
 }
 
-/** Says which ship a player who lost theirs gets, and then that they fly it. (Below the clock and the frame rate, by touch the ark's buttons too, and between the ships' boxes. Said by the Announcer.) */
+/** Says which ship a player who lost theirs gets, and then that they fly it. (Below the clock and the frame rate, between the ships' boxes. At the bottom above the clock where there is no room between them, or the ark's buttons are at the top. Said by the Announcer.) */
 const TakingOver = ({ g }: GameProps) => (
-  <div id="taking-over" className={cx('pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 flex-col gap-1.5', g.touchUi ? 'top-48 phone:top-24' : 'top-24 narrow:top-auto narrow:bottom-36')}>
+  <div id="taking-over" className={cx('pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 flex-col gap-1.5', g.touchUi ? 'bottom-14 phone:top-24 phone:bottom-auto' : 'top-24 max-[760px]:top-auto max-[760px]:bottom-40')}>
     {g.takeOvers.map((t) => (
-      <div key={t.player} data-keep-clear className="w-max max-w-[max(11rem,calc(100vw-36rem))] self-center phone:max-w-[calc(100vw-22rem)] rounded-md border border-(--pc) bg-space/80 px-3.5 py-1.5 text-center font-semibold phone:text-sm" style={playerColor(g.colors[t.seat])}>
+      <div key={t.player} data-keep-clear className="w-max max-w-[max(10rem,calc(100vw-36rem))] self-center phone:max-w-[calc(100vw-22rem)] rounded-md border border-(--pc) bg-space/80 px-3.5 py-1.5 text-center font-semibold phone:text-sm" style={playerColor(g.colors[t.seat])}>
         {takeOverText(g, t)}
       </div>))}
   </div>);

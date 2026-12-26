@@ -371,6 +371,13 @@ test('a ship that the player takes over from the crew gets their rings, and the 
   assert.ok(mine > 0 && k.world!.ships[mine].side === 0);
   assert.ok(view(mine).highlight!.mesh.visible && view(mine).ownRing && view(mine).arrow);
   assert.ok(!view(3 - mine).ownRing, 'and the other of the crew\'s has none');
+  // In a replay the ring comes as they took it over.
+  k.showHands(0);
+  play(k, 1);
+  assert.deepEqual([[...k.renderer.ownSeats], view(mine).ownRing!.mesh.visible], [[0], false]);
+  k.showHands(Infinity);
+  play(k, 1);
+  assert.deepEqual([[...k.renderer.ownSeats], view(mine).ownRing!.mesh.visible], [[mine], true]);
 });
 
 test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
@@ -1274,7 +1281,7 @@ test('the ships out of the player\'s view are pointed to, but not one that is cl
   const start = (n: number) => {
     k.newWorld(ships.slice(0, n), Array(n).fill(true), 2);
     const w = k.world!, r = k.renderer;
-    r.ownSeats = new Set([0]);
+    r.followed = 0;
     [[-200, -850], [200, 850], [0, 50], [-500, 840]].slice(0, n).forEach(([x, y], i) => Object.assign(w.ships[i], { x, y }));
     r.updateCamera(w, 0, true);
     return { w, r, pointed: () => r.outOfView(w).map((p) => p.player) };
@@ -1301,7 +1308,7 @@ test('the ships out of the player\'s view are pointed to, but not one that is cl
   assert.deepEqual(pointed(), []);
   // Two people at one screen see everyone, and so do the players of a duel, as far as the window allows.
   const four = start(4);
-  four.r.ownSeats = new Set([0, 1]);
+  four.r.followed = null;
   four.r.updateCamera(four.w, 0, true);
   assert.ok(four.r.view.h > maxViewHeight);
   k.config.game.render.camera.maxViewHeight = 900;

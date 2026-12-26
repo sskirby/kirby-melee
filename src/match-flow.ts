@@ -305,8 +305,8 @@ export abstract class MatchFlow {
   }
   /** `world` is a new fight, about to be shown. */
   abstract fightReady(world: World): void;
-  /** A player here is about to fly ship `seat`, which was the computer's: show them which it is. */
-  abstract pointOut(seat: number): void;
+  /** A player here is about to fly a ship that was the computer's (`takeOvers`): show them which it is. */
+  abstract pointOut(): void;
   /** Take the last fight off the screen: what comes has none. */
   abstract clearFight(): void;
   /** Something happened in the fight on screen. */
@@ -1427,7 +1427,7 @@ export abstract class MatchFlow {
   /** The ark does this for the ships that are fighting. Once in a battle. */
   callArk(kind: HelpKind): void {
     if (this.state !== 'playing' || this.startsIn > 0 || !this.help || this.help === 'used') return;
-    const theirs = this.playersHere().find((i) => this.world!.ships[i].alive) ?? this.takeOvers[0]?.seat; // (or the one that they are about to fly)
+    const here = this.playersHere(), theirs = here.find((i) => this.world!.ships[i].alive) ?? this.takeOvers[0]?.seat ?? (here.length ? this.nextShip(this.world!, 0) : undefined); // (or the one that they are about to fly)
     if (!this.recording?.call(kind, theirs)) return;
     this.help = 'used';
     this.render();
@@ -1455,10 +1455,10 @@ export abstract class MatchFlow {
     if (world.endTimer === null) {
       const waiting = this.playersHere().filter((i) => without(i) && ships[i].lostFor >= TAKE_OVER_SECONDS && !this.takeOvers.some((t) => t.from === i));
       for (const from of waiting) {
-        const [seat] = ships.flatMap((s, i) => (s.alive && s.side === ships[from].side && 'ai' in this.controllers[i] && !world.joins?.[i] && !this.takeOvers.some((t) => t.seat === i) ? [i] : [])).sort((a, b) => ships[b].crew - ships[a].crew);
+        const seat = this.nextShip(world, ships[from].side);
         if (seat === undefined) break;
         this.takeOvers = [...this.takeOvers, { player: this.playerAt(from), from, seat, since: time, until: null }];
-        this.pointOut(seat);
+        this.pointOut();
       }
       const due = this.takeOvers.filter((t) => t.until === null && this.mayHandOver(t, time));
       if (due.length) {
@@ -1468,6 +1468,12 @@ export abstract class MatchFlow {
       }
     }
     if (had.length !== this.takeOvers.length || had.some((t, i) => t !== this.takeOvers[i])) this.render();
+  }
+
+  /** The ship that a player of this side would take over now: the one of the crew's with the most people. */
+  private nextShip({ ships, joins }: World, side: number): number | undefined {
+    const crews = ships.flatMap((s, i) => (s.alive && s.side === side && 'ai' in this.controllers[i] && !joins?.[i] && !this.takeOvers.some((t) => t.seat === i) ? [i] : []));
+    return crews.sort((a, b) => ships[b].crew - ships[a].crew)[0];
   }
 
   private mayHandOver({ seat, since }: TakeOver, time: number): boolean {

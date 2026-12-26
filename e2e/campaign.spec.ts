@@ -209,14 +209,14 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
     await page.setViewportSize({ width, height });
     await page.evaluate((touch) => { const g = window.kirbyMelee; g.touchUi = touch; g.render(); }, touch);
     expect(await page.evaluate((what) => {
-      const box = (el: Element) => el.getBoundingClientRect(), others = [...document.querySelectorAll('#hud [data-keep-clear], #sound-toggle, #ark-bar button')], over = (a: DOMRect, b: DOMRect) => a.width > 0 && b.width > 0 && b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
+      const box = (el: Element) => el.getBoundingClientRect(), others = [...document.querySelectorAll('#hud [data-keep-clear], #sound-toggle, #ark-bar button, #hold-clock')], over = (a: DOMRect, b: DOMRect) => a.width > 0 && b.width > 0 && b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
       return [...document.querySelectorAll(what)].flatMap((e) => { const b = box(e), under = others.filter((o) => o !== e && !o.contains(e) && over(box(o), b)); return b.left < 0 || b.right > innerWidth || under.length ? [`${e.id || e.textContent} over ${under.map((o) => o.id || o.className)}`] : []; });
     }, what), `${what} lie over nothing at ${width}x${height}`).toEqual([]);
   } };
   await clear([[500, 700, false], [640, 480, false], [744, 560, true]]);
   // (As if they had lost their ship and got another.)
   await page.evaluate(() => { const g = window.kirbyMelee; g.takeOvers = [{ player: 0, from: 0, seat: 0, since: 0, until: 999 }]; g.render(); });
-  await clear([[640, 480, false], [760, 700, false], [1024, 768, true], [744, 600, true], [1280, 720, false]], '#taking-over > *');
+  await clear([[640, 480, false], [680, 500, false], [760, 700, false], [850, 700, false], [1024, 768, true], [744, 600, true], [1280, 720, false]], '#taking-over > *');
   await page.evaluate(() => { const g = window.kirbyMelee; g.takeOvers = []; g.render(); });
   // (A rebel who has joined in has a box only where there is room for up to seven of them, which end at about 430 px, and the clock below those.)
   for (const [width, height, shown] of [[640, 590, false], [1280, 720, true]] as const) {
