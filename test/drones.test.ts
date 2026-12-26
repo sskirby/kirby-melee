@@ -6,7 +6,10 @@ import { World } from '../src/sim.ts';
 import { TeamMatch } from '../src/teams.ts';
 import { ability } from './helpers.ts';
 import { ships, still, byId, duel, run, hold, weightless, withAbility } from './arena.ts';
-import type { Drone } from '../src/sim.ts';
+import type { Drone, Ship } from '../src/sim.ts';
+import { damage } from '../src/sim/damage.ts';
+import { statMultiplier } from '../src/sim/ships.ts';
+import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { angleOf, fromDegrees, normAngle, QUARTER_TURN, radians, within } from '../src/angles.ts';
 import { aimAgainstDrift } from '../src/motion.ts';
 import { cos, sin } from '../src/trig.ts';
@@ -445,4 +448,71 @@ test('a fighter holds its fire while its bolt would fall short', () => {
   assert.equal(fires(260, 215, 0), true, 'the edge of the ship is in reach, though its middle is not');
   assert.deepEqual([fires(260, 150, 250), fires(260, 180, 0)], [false, true], 'and it from the fighter');
   assert.equal(fires(550, 150, 0), false, 'a fast fighter');
+});
+
+/** A Leech whose limpets are put right beside the enemy, `n` of them one after another, and where they are on it then. */
+function clamp(n: number, setup: (t: Ship) => void = () => {}) {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });
+  setup(t);
+  for (let i = 0; i < n; i++) {
+    Object.assign(s, { energy: 22 }); s.cd.secondary = 0;
+    assert.ok(w.useAbility(s, 'secondary'));
+    Object.assign(w.drones.at(-1)!, { x: t.x - t.r, y: t.y });
+    w.step([{}, {}]);
+  }
+  return { w, s, t };
+}
+
+test('a limpet flies to the enemy and clamps on, harming no crew', () => {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });
+  t.x = 700;
+  w.step([{ secondary: true }]);
+  hold(w, 4, [{}], s, t);
+  assert.deepEqual([t.limpets?.length, w.drones.length, t.crew, s.limpets], [1, 0, t.cfg.crew, undefined]);
+});
+
+test('each limpet takes a share of what is left of the turning, thrust and top speed, for as long as the ship lasts, whatever becomes of the Leech', () => {
+  const { limpet } = ability(byId('mire_leech'), 'secondary', 'summon');
+  for (const n of [1, 3]) {
+    const { w, s, t } = clamp(n), free = clamp(0);
+    s.crew = 1;
+    damage(w, s, 5, s.x, s.y);
+    assert.equal(s.alive, false);
+    const flown = ({ w, t }: { w: World; t: Ship }, key: string) => { t.angle = radians(0); t.vx = t.vy = 0; w.step([{}, { [key]: true }]); return key === 'left' ? t.angle : t.vx; };
+    for (const [key, each] of [['left', limpet!.turnMultiplier], ['thrust', limpet!.thrustMultiplier]] as const) {
+      const share = flown({ w, t }, key) / flown(free, key);
+      assert.ok(Math.abs(share - each ** n) < 1e-6, `${key} with ${n}: ${share}`);
+    }
+    assert.ok(Math.abs(statMultiplier(t, 'maxSpeedMultiplier') - limpet!.maxSpeedMultiplier ** n) < 1e-9);
+    assert.equal(statMultiplier(t, 'damageMultiplier'), 1);
+    assert.equal(t.limpets!.length, n);
+  }
+});
+
+test('a hull has room for only so many limpets, and a shield throws them off', () => {
+  const { most } = ability(byId('mire_leech'), 'secondary', 'summon').limpet!, full = clamp(most + 2);
+  assert.deepEqual([full.t.limpets!.length, full.w.drones.length], [most, 0]);
+  const shielded = clamp(1, (t) => { t.shield = 5; });
+  assert.deepEqual([shielded.t.limpets, shielded.w.drones.length], [undefined, 0]);
+});
+
+test('limpets keep their place on a hull that turns, and are in a saved world and its fingerprint', () => {
+  const { w, t } = clamp(1, (s) => { s.angle = radians(Math.PI / 2); }); // hit in its right side, seen from its nose up
+  const [on] = t.limpets!;
+  assert.ok(Math.abs(on.x) < 5 && on.y > t.r / 2, `${on.x}, ${on.y}`);
+  const copy = new World(weightless, w.ships.map((s) => s.cfg), { seed: 2 });
+  loadWorld(copy, JSON.parse(JSON.stringify(saveWorld(w))));
+  assert.deepEqual(copy.ships[1].limpets, t.limpets);
+  assert.equal(hashWorld(copy), hashWorld(w));
+  copy.ships[1].limpets = [];
+  assert.notEqual(hashWorld(copy), hashWorld(w));
+});
+
+test('a limpet an effector turns goes for the ship that sent it', () => {
+  const { w, s, t } = duel('mire_leech', 'polite_disagreement', { rules: weightless });
+  w.step([{ secondary: true }]);
+  const [d] = w.drones;
+  Object.assign(d, { owner: t, launcher: s, x: s.x + s.r, y: s.y });
+  w.step([{}, {}]);
+  assert.deepEqual([s.limpets?.length, s.limpets?.[0].player, s.limpets?.[0].hull], [1, 1, s.cfg.model.color]);
 });

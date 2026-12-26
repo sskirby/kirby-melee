@@ -85,7 +85,7 @@ export async function noReflections(page: Page): Promise<void> {
   });
 }
 
-/** A fight of two people at one keyboard, or a campaign's, begins at once here: only with `countdown` does it count down first, as for players. */
+/** A fight begins at once here, and goes on at once after a pause: only with `countdown` does it count down first, as for players. */
 export async function waitForGame(page: Page, countdown = false): Promise<void> {
   await page.waitForFunction(() => window.kirbyMelee);
   await page.evaluate((countdown) => {

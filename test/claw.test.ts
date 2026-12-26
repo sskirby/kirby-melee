@@ -126,9 +126,9 @@ test('a claw destroys every enemy shot and drone it touches, on its way out, hom
       const ab = ability(byId(id), slot, 'projectile');
       return spawnProjectile(w, owner, { x: claw.x, y: claw.y, angle: radians(0), speed: 0, ab, ability: ab });
     };
-    const missile = shot(t, 'talon_interceptor', 'secondary'), mine = shot(t, 'mire_leech', 'secondary'), bolt = shot(t, 'talon_interceptor', 'primary');
+    const missile = shot(t, 'talon_interceptor', 'secondary'), mine = shot(t, 'mine_layer', 'secondary'), bolt = shot(t, 'talon_interceptor', 'primary');
     const shell = shot(t, 'basilica_dreadnought', 'primary'), bomb = shot(t, 'nova_ascendant', 'secondary'), knife = shot(t, 'polite_disagreement', 'primary');
-    const ours = shot(s, 'mire_leech', 'secondary');
+    const ours = shot(s, 'mine_layer', 'secondary');
     const [drone, latched] = launched(w, t, 'bastion_carrier');
     for (const d of [drone, latched]) Object.assign(d, { x: claw.x, y: claw.y });
     Object.assign(latched, { attached: s, offX: 0, offY: 0 });
@@ -215,7 +215,7 @@ test('a power-up on a claw that is lost circles on, and does not fly off as fast
 
 test('a mine that goes off just as the claw brings a power-up home hits first, whichever was launched first', () => {
   for (const [crew, left] of [[4, 0], [20, 14]]) for (const mineFirst of [true, false]) for (const kind of ['crewShare', 'shieldSeconds'] as const) {
-    const { w, s, t, claw } = thrown('mire_leech');
+    const { w, s, t, claw } = thrown('mine_layer');
     const what = weightless.powerUps.kinds.find((k) => k[kind])!, p = spawnPowerUp(w, what)!;
     Object.assign(p, { presence: undefined, x: s.x + 300, y: s.y, vx: 0, vy: 0 });
     assert.ok(until(w, () => !!p.held));
@@ -223,7 +223,7 @@ test('a mine that goes off just as the claw brings a power-up home hits first, w
     const { radius } = ability(s.cfg, 'secondary', 'projectile').tether!.spin!;
     assert.ok(until(w, () => w.arena.distance(s, claw) <= radius)); // the next step gives it
     assert.ok(p.alive);
-    const ab = ability(byId('mire_leech'), 'secondary', 'projectile');
+    const ab = ability(byId('mine_layer'), 'secondary', 'projectile');
     const mine = spawnProjectile(w, t, { x: s.x, y: s.y - 60, angle: radians(0), speed: 0, ab: { ...ab, drift: undefined }, ability: ab });
     mine.age = 5;
     if (mineFirst) w.projectiles.reverse();

@@ -48,6 +48,9 @@ const enemyBeside = (distance: number, facing: number): Setup => ({ w, t }) => {
 const enemyDrifting = (vx: number): Setup => ({ t }) => { t.vx = vx; };
 /** The enemy's shield (as from its own ability or a power-up) has this long to go. */
 const enemyShield = (seconds: number): Setup => ({ t }) => { t.shield = seconds; };
+const limpetsOn = (n: number): Setup => ({ t }) => { t.limpets = Array.from({ length: n }, (_, id) => ({ id, does: ability(byId('mire_leech'), 'secondary', 'summon').limpet!, x: 0, y: 0, r: 8, player: 0, hull: '#ffffff' })); };
+/** One of our own limpets, on its way. */
+const limpetFlying: Setup = ({ w, s }) => { s.energy = 99; assert.ok(w.useAbility(s, 'secondary')); s.cd.secondary = 0; };
 const shield = (seconds: number): Setup => ({ s }) => { s.shield = seconds; };
 const enemyRising = (vy: number): Setup => ({ t }) => { t.vy = vy; };
 const energy = (amount: number): Setup => ({ s }) => { s.energy = amount; };
@@ -157,7 +160,7 @@ const rows: Row[] = [
   { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'throws its claw, but not while it has the enemy hooked', press: enemyAt(300), leave: both(enemyAt(300), hooked) },
   { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'lets a rock on its claw fly when it would hit the enemy', press: both(enemyAt(400), whirlingRock(287)), leave: both(enemyAt(400), whirlingRock(90)) },
   { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'does not let a rock fly at a cloaked enemy', press: both(enemyAt(400), whirlingRock(287)), leave: both(enemyAt(400), whirlingRock(287), cloaked) },
-  { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays mines when the enemy is near, wherever the nose points', press: enemyAt(400, 180), leave: enemyAt(500) },
+  { ship: 'mine_layer', slot: 'secondary', type: 'projectile', decision: 'lays mines when the enemy is near, wherever the nose points', press: enemyAt(400, 180), leave: enemyAt(500) },
   { ship: 'talon_interceptor', slot: 'secondary', type: 'projectile', decision: 'keeps enough energy for its gun when using its second weapon', press: both(enemyAt(500), energy(10)), leave: both(enemyAt(500), energy(9)) },
 
   // Beams
@@ -257,10 +260,14 @@ const rows: Row[] = [
   { ship: withAbility('starwing_brawler', 'secondary', { rotate: 180, velocity: 'keep' }), slot: 'secondary', type: 'maneuver', decision: 'flips to face a pursuer', press: enemyAt(300, 180), leave: enemyAt(300, 90) },
 
   // Launching things
+  { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'launches limpets while there is room for more on the enemy', press: both(enemyAt(500), limpetsOn(4)), leave: both(enemyAt(500), limpetsOn(5)) },
+  { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'counts the limpets on their way as on the enemy', press: both(enemyAt(500), limpetsOn(3), limpetFlying), leave: both(enemyAt(500), limpetsOn(4), limpetFlying) },
+  { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'launches no limpet at a decoy of a shielded enemy', press: both(enemyAt(500), droneAt(200, 'decoy')), leave: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)) },
+  { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'launches no limpet that would get to a shield', press: both(enemyAt(500), enemyShield(1)), leave: both(enemyAt(500), enemyShield(3)) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when the enemy is close', press: enemyAt(200), leave: enemyAt(500) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a homing shot hunts it', press: both(enemyAt(700), shotAt(300, { homing: { turnRate: degrees(90), acceleration: 0, maxSpeed: 400 } })), leave: both(enemyAt(700), shotAt(300)) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a mine drifts after it', press: both(enemyAt(700), mineAt(400)), leave: enemyAt(700) },
-  ...(['fighter', 'swarmer', 'boarder'] as const).map((type): Row => (
+  ...(['fighter', 'swarmer', 'boarder', 'limpet'] as const).map((type): Row => (
     { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: `launches a decoy against a ${type}, not a leech, which isn't worth one`, press: both(enemyAt(700), droneAt(300, type)), leave: both(enemyAt(700), droneAt(300, 'leech')) })),
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy because of the enemy\'s', press: both(enemyAt(700), droneAt(400, 'fighter')), leave: both(enemyAt(700), droneAt(400, 'decoy')) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy against a boarder that is on it already', press: both(enemyAt(700), droneAt(300, 'boarder')), leave: both(enemyAt(700), droneAt(300, 'boarder'), ({ w, s }) => { Object.assign(w.drones[0], { attached: s, offX: 0, offY: 0 }); }) },
@@ -348,11 +355,13 @@ const rows: Row[] = [
   { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'fires at an enemy that flees its shot until the shield is gone', press: both(enemyAt(400), enemyDrifting(200), enemyShield(0.6)), leave: both(enemyAt(400), enemyDrifting(-300), enemyShield(0.6)) },
   { ship: 'zealot_lantern', slot: 'primary', type: 'projectile', decision: 'counts how long a homing shot takes to speed up', press: both(enemyAt(700), enemyShield(1.7)), leave: both(enemyAt(700), enemyShield(2.2)) },
   { ship: 'zealot_lantern', slot: 'primary', type: 'projectile', decision: 'counts its own speed only up to the top speed of a homing shot', press: both(enemyAt(700), drifting(240), enemyShield(1.55)), leave: both(enemyAt(700), drifting(240), enemyShield(1.75)) },
-  { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays no mine that would chase the enemy down before its shield ends', press: both(enemyAt(400), enemyShield(1)), leave: both(enemyAt(400), enemyShield(6)) },
-  { ship: withAbility('mire_leech', 'secondary', { drift: undefined }), slot: 'secondary', type: 'projectile', decision: 'lays a mine that waits, whatever the shield', press: both(enemyAt(400), enemyShield(6)), leave: enemyAt(500) },
+  { ship: 'mine_layer', slot: 'secondary', type: 'projectile', decision: 'lays no mine that would chase the enemy down before its shield ends', press: both(enemyAt(400), enemyShield(1)), leave: both(enemyAt(400), enemyShield(6)) },
+  { ship: withAbility('mine_layer', 'secondary', { drift: undefined }), slot: 'secondary', type: 'projectile', decision: 'lays a mine that waits, whatever the shield', press: both(enemyAt(400), enemyShield(6)), leave: enemyAt(500) },
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'throws a knife that strikes as a shield ends', press: both(enemyAt(400), enemyShield(0.2)), leave: both(enemyAt(400), enemyShield(1)) },
   { ship: withAbility('polite_disagreement', 'primary', { lifetime: 0 }), slot: 'primary', type: 'projectile', decision: 'throws knives that circle it for ever until any shield ends, but not ones that would be gone first', press: both(enemyAt(900), enemyShield(20)), leave: both(({ s }) => { s.cfg = byId('polite_disagreement'); }, enemyAt(900), enemyShield(20)) },
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'throws a knife at a decoy though the enemy is shielded', press: both(enemyAt(400), droneAt(100, 'decoy'), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
+  { ship: 'torch_corvette', slot: 'primary', type: 'projectile', decision: 'fires its spiral at a shot coming in, not at a shielded enemy', press: both(enemyAt(200), enemyShield(5), shotAt(200)), leave: both(enemyAt(200), enemyShield(5)) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy whose guns fire a spiral', press: enemyAt(420), leave: both(enemyAt(420), foe('torch_corvette'), enemyFacing(90)) },
   { ship: 'bastion_carrier', slot: 'secondary', type: 'summon', decision: 'launches fighters at a decoy though the enemy is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
   { ship: 'teardrop_probe', slot: 'secondary', type: 'blink', decision: 'dives through a decoy though the enemy is shielded', press: both(enemyAt(700), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(250), enemyShield(5)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a shielded enemy when it would arc on to a drone', press: both(enemyAt(300), droneAt(200, 'fighter'), enemyShield(3)), leave: both(enemyAt(300), enemyShield(3)) },
@@ -383,7 +392,7 @@ const rows: Row[] = [
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a shielded enemy with a shot near it that it would arc on to', press: both(enemyAt(150), shotAt(100), enemyShield(3)), leave: both(enemyAt(150), enemyShield(3)) },
   { ship: withAbility('zealot_lantern', 'primary', { homing: { turnRate: 120, acceleration: 0, maxSpeed: 400 } }), slot: 'primary', type: 'projectile', decision: 'counts a homing shot without an engine as keeping its speed', press: both(enemyAt(700), enemyShield(2)), leave: both(enemyAt(700), enemyShield(2.6)) },
   { ship: withAbility('starwing_brawler', 'primary', { fuse: true, lifetime: 2 }), slot: 'primary', type: 'projectile', decision: 'fires a bomb on a timer at a decoy though the enemy is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
-  { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'counts how fast it is going when it lays a mine', press: both(enemyAt(440), drifting(300), enemyShield(1)), leave: both(enemyAt(440), drifting(300), enemyShield(1.6)) },
+  { ship: 'mine_layer', slot: 'secondary', type: 'projectile', decision: 'counts how fast it is going when it lays a mine', press: both(enemyAt(440), drifting(300), enemyShield(1)), leave: both(enemyAt(440), drifting(300), enemyShield(1.6)) },
   ...([['scrap_krusha', 'projectile', 300], ['singularity_frigate', 'projectile', 300], ['shard_lattice', 'summon', 800], ['stasis_warden', 'channel', 400]] as const).map(([ship, type, distance]): Row => (
     { ship, slot: 'secondary', type, decision: 'uses on a shielded enemy what does something all the same', press: both(enemyAt(distance), enemyShield(5)), leave: enemyAt(1200) })),
 ];
@@ -538,7 +547,7 @@ function chargesFirst(degreesOff: number): Setup {
 }
 /** A Mire Leech's mine this far from us, coming at us at 250. */
 function mineAt(distance: number): Setup {
-  return shotAt(distance, { ...ability(byId('mire_leech'), 'secondary', 'projectile'), speed: 250 });
+  return shotAt(distance, { ...ability(byId('mine_layer'), 'secondary', 'projectile'), speed: 250 });
 }
 /** One of the enemy's decoys, well off our nose and nearer than the enemy. */
 function decoyAside(at: Scene): void { droneAt(0, 'decoy')(at); at.w.arena.placeFrom(at.w.drones[0], at.s, fromDegrees(-60), 240); }
@@ -611,6 +620,17 @@ test('every type of ability, and every ship\'s special one, has a row above', ()
   // These share every line of their decision with a ship above: a plain or homing shot.
   const sameAsAnother = ['formic_breaker', 'torch_corvette'];
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
+});
+
+test('the computer fires its spiral at whatever is in reach, on any side, and turns its nose to the enemy for the railgun', () => {
+  const at = (setup: Setup) => { const it = scene(byId('torch_corvette')); setup(it); return think(it); };
+  for (const off of [0, 90, 160, -90]) assert.equal(at(enemyAt(200, off)).primary, true, `${off} degrees off the nose`);
+  assert.equal(at(enemyAt(350)).primary, false);
+  const { left, right } = at(enemyAt(100, 170));
+  assert.deepEqual([left, right], [true, false], 'the nose, not the tail gun');
+  // Crossing at 200, the enemy has gone 57 further by the time a slug has flown 250.
+  const { left: turns, right: turnsBack, secondary } = at(both(enemyAt(250), enemyRising(200), facing(Math.atan2(200, 880) * 180 / Math.PI)));
+  assert.deepEqual([turns, turnsBack, secondary], [false, false, true], 'led for the railgun');
 });
 
 test('the computer holds its railgun until an enemy is near enough to be worth the energy, however far the slug flies', () => {
@@ -747,6 +767,17 @@ test('the computer Ravager Hulk forgets a turn that something else interrupted',
   assert.equal(interrupted(() => {}), true);
   assert.equal(interrupted(falling(0)), false, 'by a fall');
   assert.equal(interrupted(({ w, s }) => { w.powerUps.push({ id: w.nextId++, kind: 'powerUp', what: w.game.powerUps.kinds.find((k) => k.shieldSeconds)!, r: 12, t: 20, duration: 20, alive: true, x: s.x, y: s.y + 100, vx: 0, vy: 0 }); }), false, 'by a power-up to fetch');
+});
+
+test('the computer races an enemy to a power-up by the speed that one has left', () => {
+  const goes = (setup: Setup) => {
+    const at = scene(byId('starwing_brawler')), { w, s, t } = at;
+    enemyAt(700)(at);
+    setup(at);
+    w.powerUps.push({ id: w.nextId++, kind: 'powerUp' as const, what: w.game.powerUps.kinds.find((k) => k.shieldSeconds)!, r: 12, t: 20, duration: 20, alive: true, ...w.arena.pointFrom(s, w.arena.bearing(s, t), 580), vx: 0, vy: 0 });
+    return new AIPilot(w, s).powerUpToFetch() !== null;
+  };
+  assert.deepEqual([goes(() => {}), goes(limpetsOn(5))], [false, true]);
 });
 
 test('with a gun that points backwards, the computer counts on its turn rate as it is now, and closes in even if it cannot turn', () => {

@@ -281,7 +281,7 @@ export class Campaign {
   readonly rules: CampaignConfig;
   readonly ships: readonly ShipConfig[];
   readonly state: CampaignState;
-  private readonly hexes: readonly Hex[];
+  readonly hexes: readonly Hex[];
   /** All that a blueprint can get. */
   readonly improvements: readonly Improvement[];
   /** All that a ship of its own can get, as an ace. */
@@ -1157,6 +1157,8 @@ export class Campaign {
     }
   }
 
+  /** Has any blueprint room for another improvement? */
+  get hasRoomToImprove(): boolean { return this.improvements.some((one) => this.anyTakes(one)); }
   private anyTakes(one: Improvement): boolean { return this.state.blueprints.some((id) => this.takes(id, one)); }
   private takes(id: string, one: Improvement): boolean { return takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room - this.keptRoom(id)); }
   /** The room of a blueprint that is kept for what a tweak has taken away for now. */

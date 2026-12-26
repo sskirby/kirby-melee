@@ -32,7 +32,7 @@ interface Frame {
   /** The guest's world drifts by a hair. (Nothing if this is the host's frame.) */
   drift?: boolean;
 }
-interface Match { players: number; delay: number; hashEvery: number; frames: Frame[] }
+interface Match { players: number; delay: number; hashEvery: number; countdown: number; frames: Frame[] }
 
 const frame: fc.Arbitrary<Frame> = fc.record({
   who: fc.nat(3), // (of as many as play)
@@ -46,10 +46,13 @@ const frame: fc.Arbitrary<Frame> = fc.record({
   drift: seldom(fc.constant(true), 30),
 });
 const frames = (whole: Omit<fc.ArrayConstraints, 'size'>) => fc.array(frame, { ...whole, size: 'max' });
+/** Ticks counted down at the start, and after each pause. */
+const countdown = fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 60 }));
 const match: fc.Arbitrary<Match> = fc.record({
   players: fc.constantFrom(2, 2, 3, 4),
   delay: fc.integer({ min: 1, max: 14 }),
   hashEvery: fc.integer({ min: 1, max: 40 }),
+  countdown,
   frames: frames({ minLength: 1, maxLength: 150 }),
 });
 
@@ -59,7 +62,7 @@ const LATENCY = 2;
 const wire = <T>(m: T): T => JSON.parse(JSON.stringify(m)) as T;
 
 /** Plays it all, and returns how often a guest was left behind and came back. */
-function play({ players, delay, hashEvery, frames }: Match): number {
+function play({ players, delay, hashEvery, countdown, frames }: Match): number {
   const everyone = Array.from({ length: players }, (_, i) => i), others = everyone.slice(1);
   let now = 0;
   let current = frames[0];
@@ -74,7 +77,7 @@ function play({ players, delay, hashEvery, frames }: Match): number {
 
   const mk = (me: number) => {
     const world = new World(calm, [2, 5, 7, 11].slice(0, players).map((i) => ships[i]), { seed: 7 });
-    const lock = new Lockstep({ world, me, delayTicks: delay, hashEvery, send: (m, to) => {
+    const lock = new Lockstep({ world, me, delayTicks: delay, hashEvery, countdown, send: (m, to) => {
       for (const { keys, ordered } of me ? [up[me]] : (to ? [to] : others).map((p) => down[p])) {
         if (m.type !== 'in' && m.type !== 'ticks') ordered.push(wire(m));
         else if (!current.lose) keys.push({ at: now + LATENCY + current.late, m: wire(m) });
@@ -93,7 +96,7 @@ function play({ players, delay, hashEvery, frames }: Match): number {
     down[p] = line(); up[p] = line();
     sides[p] = mk(p);
     loadWorld(sides[p].world, wire(saveWorld(host.world)));
-    sides[p].startAt(host.tick, host.paused, host.pausedBy);
+    sides[p].startAt(host.tick, host.paused, host.pausedBy, host.goesAt);
     played[p] = []; played[p].length = host.tick;
     compared[p] = host.tick;
     host.rejoin(p);
@@ -137,7 +140,7 @@ function play({ players, delay, hashEvery, frames }: Match): number {
   assert.deepEqual(sides.map((s) => s.tick), everyone.map(() => end), 'stuck');
   for (const p of others) {
     const guest = sides[p], heard = host.guests[p - 1];
-    assert.deepEqual([guest.paused, guest.pausedBy], [host.paused, host.pausedBy], 'not paused alike, or by whom');
+    assert.deepEqual([guest.paused, guest.pausedBy, guest.goesAt], [host.paused, host.pausedBy, host.goesAt], 'not paused alike, or by whom, or until when');
     assert.ok(!guest.awaitingSnapshot, 'still waiting for a snapshot');
     assert.equal(hashWorld(guest.world), hashWorld(host.world), 'different worlds');
     // (The fingerprint leaves some of the world out.)
@@ -154,7 +157,7 @@ test('lockstep: any mix of loss, delay, reordering, stalls, pauses, retunes and 
 
 test('lockstep: a guest who is left behind by the others, and comes back, ends in the same fight too', () => {
   // Two or three play on, while one of them stands still for a while.
-  const absent = fc.record({ players: fc.constantFrom(3, 4), delay: fc.integer({ min: 1, max: 14 }), hashEvery: fc.integer({ min: 1, max: 40 }), before: frames({ maxLength: 60 }), after: frames({ maxLength: 60 }), who: fc.nat(2) });
+  const absent = fc.record({ players: fc.constantFrom(3, 4), delay: fc.integer({ min: 1, max: 14 }), hashEvery: fc.integer({ min: 1, max: 40 }), countdown, before: frames({ maxLength: 60 }), after: frames({ maxLength: 60 }), who: fc.nat(2) });
   const on = (who: number): Frame => ({ who, ticks: 30, keys: who * 5 % 32, lose: false, late: 0 });
   return check(absent, ({ before, after, who, ...m }) => {
     const gone = 1 + who % (m.players - 1), here = Array.from({ length: m.players }, (_, i) => i).filter((p) => p !== gone);

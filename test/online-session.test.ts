@@ -548,6 +548,7 @@ test('every screen compares fingerprints as often as the host\'s settings say, w
   // Only a whole number of ticks is taken from the host...
   const o = r.guest.online!;
   assert.deepEqual([0, -5, 1.5, 'x', null, 60].filter((hashEvery) => o.checkStart({ ...o.start!, type: 'start', hashEvery })), [60]);
+  assert.deepEqual([0, -5, 1.5, 'x', null, 360].filter((countdown) => o.checkStart({ ...o.start!, type: 'start', countdown })), [0, 360]);
   // ...and it never sends anything else, however long it asks for.
   r.host.showMenu();
   r.host.config.net = { ...r.host.config.net, hashCheckSeconds: 1e307 };

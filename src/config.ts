@@ -204,7 +204,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     ...campaign.terrain.map(({ where }, i): (typeof pairs)[number] => ['config/campaign.json', `terrain[${i}].where[0]`, `terrain[${i}].where[1]`, where]),
     ...list.flatMap(({ score, steps }, i): (typeof pairs) => ([
       ['score', score],
-      ...steps.flatMap(({ go, fight }, n) => [[`steps[${n}].go.distance`, go?.distance], [`steps[${n}].fight.guards.score`, fight?.guards.score], ...(fight?.rounds ?? []).map(({ score }, k) => [`steps[${n}].fight.rounds[${k}].score`, score] as const)] as const),
+      ...steps.flatMap(({ go, track, fight }, n) => [[`steps[${n}].go.distance`, go?.distance], [`steps[${n}].track.distance`, track?.distance], [`steps[${n}].fight.guards.score`, fight?.guards.score], ...(fight?.rounds ?? []).map(({ score }, k) => [`steps[${n}].fight.rounds[${k}].score`, score] as const)] as const),
     ] as const).map(([field, range]) => ['config/campaign.json', `quests.list[${i}].${field}[0]`, `quests.list[${i}].${field}[1]`, range])),
     ...([
       ['asteroids.count', asteroids.count],
@@ -228,6 +228,10 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
     if (u.multiply || Object.keys(u.fit ?? {}).length) return;
     problems.push({ where: `config/gauntlet.json: upgrades[${i}]`, message: `("${u.name.slice(0, 40)}") does nothing, so it is never offered: it needs multiply or fit`, harmless: true });
   });
+  for (const { id, ...ship } of ships) for (const slot of SLOTS) {
+    const ab = ship[slot];
+    if (ab?.type === 'summon' && ab.drone === 'limpet' && !ab.limpet) problems.push({ where: `config/ships/${id}.json: ${slot}.limpet`, message: 'is missing, so its limpets do nothing: it says how much each slows a ship, and how many one can carry', harmless: true });
+  }
   const kinds = campaign.places.map((p) => p.id);
   problems.push(...kinds.flatMap((id, i): Problem[] => (kinds.indexOf(id) < i
     ? [{ where: `config/campaign.json: places[${i}].id`, message: `is the same as places[${kinds.indexOf(id)}].id, which is then used for both`, harmless: true }] : [])));
@@ -287,7 +291,7 @@ function contradictions({ game, net, teams, gauntlet, campaign, ships }: Config)
       if (terrain !== undefined && !lies) say(`steps[${n}].go.terrain`, `is "${terrain}", which is not in terrain, so the quest never comes up`);
       if (lies?.blocks) say(`steps[${n}].go.terrain`, `is "${terrain}", which the ark can't enter`);
       if (lies?.drifts) say(`steps[${n}].go.terrain`, `is "${terrain}", which drifts away from where the map marks it`);
-      if ([step.go, step.give, step.fight, step.lend, step.hold, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, give, fight, lend, hold and choose, so the quest never comes up');
+      if ([step.go, step.track, step.give, step.fight, step.lend, step.hold, step.choose].filter(Boolean).length !== 1) say(`steps[${n}]`, 'needs one of go, track, give, fight, lend, hold and choose, so the quest never comes up');
       if (step.fight?.rounds && step.fight.fly !== 'first') say(`steps[${n}].fight.rounds`, 'needs fly to be "first", so the quest never comes up');
       const { holdOut, tug, ambush } = step.fight?.guards ?? {};
       for (const [field, one, by] of [['tug', tug, holdOut && 'holdOut'], ['ambush', ambush, holdOut ? 'holdOut' : tug && 'tug']] as const) if (one && by) say(`steps[${n}].fight.guards.${field}`, `does nothing with ${by}: a battle has one twist at a time`);

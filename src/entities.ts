@@ -6,7 +6,7 @@ import type { Radians } from './angles.ts';
 import type { PartName } from './sim/flagship.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig, MineConfig, TugConfig,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, LimpetConfig, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig, MineConfig, TugConfig,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -137,6 +137,20 @@ export interface FlagshipState { phase: 1 | 2 | 3; lost: PartName[]; launch: num
 /** Damage over time (corrosion) eating a ship's hull. */
 export interface Dot { damage: number; left: number; interval: number; next: number; color: Color }
 
+/** A limpet clamped to a ship's hull (clampOn, src/sim/drones.ts). */
+export interface Limpet {
+  id: number;
+  /** What it does to the ship. */
+  does: LimpetConfig;
+  /** Where it holds on, from the ship's middle with its nose along x. */
+  x: number;
+  y: number;
+  r: number;
+  /** Whose it is, for the colour of its lights, and the colour of the hull it came from. */
+  player: number;
+  hull: Color;
+}
+
 export interface Ship extends Body {
   /** What is left of its turn rate while it has a wreck on its line (src/sim/tug.ts). */
   towing?: number;
@@ -193,7 +207,11 @@ export interface Ship extends Body {
   tether: Tether | null;
   /** Status effects put on this ship by enemy weapons, in seconds left. */
   status: Record<StatusKind, number>;
+  /** What boarders leave of its thrust and turn rate: 1 is all. */
+  helm: number;
   dots: Dot[];
+  /** The limpets on its hull. Only on a ship that has caught one. */
+  limpets?: Limpet[];
   /** Transforming ships: 0 = first mode, 1 = the other. */
   mode: number;
   modeAb?: TransformAbility;
@@ -288,6 +306,11 @@ export interface Projectile extends Body {
   corrode: ProjectileAbility['corrode'] | null;
   status: ProjectileAbility['status'] | null;
   pierces: boolean;
+  piercesRocks: boolean;
+  /** How many more hits it takes to shoot it down. */
+  hitPoints: number;
+  /** The shots that it has met and that both lived through: they hit each other only once. */
+  struckBy?: Set<number>;
   hits: Set<number> | null;
   orbit: ProjectileAbility['orbit'] | null;
   launched: boolean;

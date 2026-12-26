@@ -605,7 +605,7 @@ export class Game extends MatchFlow {
   }
 
   /** Sounds stop where they are while the fight, or its replay, stands still, and go on with it. */
-  holdSound(): void { this.sound.hold(this.state === 'paused' || this.onlinePaused || !!this.replay && (this.replay.still || !!this.sidePage)); }
+  holdSound(): void { this.sound.hold(this.state === 'paused' || this.onlinePaused || this.resuming || !!this.replay && (this.replay.still || !!this.sidePage)); }
 
   /** Whoever plays here can't just now (see watchLookAway): a local match, or a replay, waits until they say to go on. */
   lookedAway(): void {
@@ -653,10 +653,10 @@ export class Game extends MatchFlow {
     this.sound.joined();
   }
 
-  /** Where this player's ship is on the screen: the countdown's numbers come out of it. Null until it has been drawn. */
+  /** Where this player's ship is on the screen: the countdown's numbers come out of it. Null until it has been drawn, or once it is lost. */
   launchSpot(player: number): Spot | null {
     const ship = this.world?.ships[player];
-    return ship && this.rendering ? this.renderer.spotOf(ship) : null;
+    return ship?.alive && this.rendering ? this.renderer.spotOf(ship) : null;
   }
 
   /** A fight is on, and nobody has paused it. */
@@ -1272,7 +1272,7 @@ export class Game extends MatchFlow {
     // so the ships stay where the pause screen leaves them clear. One waiting for an opponent gone quiet
     // moves only as far as the match does.
     const standstill = this.onlinePaused || this.netWaiting();
-    const passed = (!running && !this.choosing /* the last explosion still fades */) || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
+    const passed = (!running && !this.choosing /* the last explosion still fades */) || this.onlinePaused || this.resuming ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     this.renderer.wingman = this.online?.wingman ?? null;
@@ -1290,7 +1290,7 @@ export class Game extends MatchFlow {
     }
     this.sound.setAmbient(this.state === 'menu');
     this.holdSound();
-    if (this.onlinePaused) { /* the sound is held */ }
+    if (this.onlinePaused || this.resuming) { /* the sound is held */ }
     else if (standstill || this.choosing) this.sound.reset();
     else if (running) {
       const v = this.renderer.view;

@@ -68,19 +68,20 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `damage` | `1` | Crew each shot kills on a hit. A shot with `explode` does only its blast's damage, unless a mine's `triggerRadius` sets it off. |
 | `count` |  | Shots per use, fanned out over `spread` or side by side `spacing` apart. |
-| `salvo` |  | Fires a burst: { count, interval (s) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
+| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
 | `drift` |  | Steers toward the enemy (or a decoy) by pushing itself that way: { acceleration, maxSpeed }. The push never takes it past maxSpeed; a faster launch keeps its speed only while it already heads for the enemy. |
 | `gravity` | `false` | The central body's and wells' gravity pulls the shot. |
 | `pierces` |  | Passes through everything it hits, hitting each thing once. |
+| `piercesRocks` |  | Passes through asteroids, hitting each once. |
 | `bounces` |  | Ricochets off the central body and asteroids this many times. |
 | `sides` |  | Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards. |
 | `burst` |  | Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }. |
 | `well` |  | Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening }. |
 | `tether` |  | A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. A power-up it brings to the ship. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out). |
-| `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
+| `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "scramble" their two abilities too, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot's `radius` (1 if left out); what it hits doesn't change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
 | `corrode` |  | Keeps eating the hull after a hit: { damage, ticks, interval (s) }. |
 | `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, proximity, chain: { radiusPerSize } }. With proximity, also when an enemy ship, drone or platform comes this close, but with hurtsOwner not while its owner is in the blast. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock's being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it. |
@@ -102,7 +103,8 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `alternateMuzzles` |  | Fire from one muzzle at a time, in turn. |
 | `spawnOffset` |  | With spawnAt "enemy": how far outside the enemy's hull the shot appears. |
 | `range` |  | With spawnAt "enemy": how close the enemy must be. |
-| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. (Beams destroy every shot, with or without this.) |
+| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. (Beams hit every shot, with or without this.) |
+| `hitPoints` |  | How many hits it takes to shoot it down (1 if left out), by shots or beams. A held beam or a cloud of flak hits it many times a second. What destroys all shots alike still does at once: a blast, a claw, a pulse, a solar flare or an ion jet. |
 | `stoppedByShots` |  | Enemy shots can shoot it down, as with `shootable`, but solar flares and ion jets don't burn it up. |
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
 | `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
@@ -131,7 +133,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 | `energyDrain` | `0` | Energy the target ship loses on a hit, unless a shield or invulnerability stops it. |
 | `autoAim` |  | Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces. |
 | `everyShot` |  | With autoAim: fires a beam at every enemy shot in range at once, each for that shot alone, all for one energyCost. With no shots in range it fires one beam, at a drone or ship. |
-| `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
+| `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "scramble" their two abilities too, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `chain` |  | Arcs on from the first thing it hits, whatever that is, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far). |
 | `duration` | `0.1` | Seconds the beam stays on screen (it hits only once). |
 | `width` | `3` | How thick the beam is drawn. Most beams hit only along their centre line; a "tendril" look hits anything its whole writhing band touches, which is much wider. |
@@ -215,7 +217,7 @@ Puts the ship back where it was a few seconds ago: place, speed and heading.
 
 ### `summon`
 
-Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship, and homing shots, mines that chase and drones go for it instead of that ship while it lasts. Drones can be shot down, die on the central body and bounce off asteroids.
+Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "limpet" clamps on to the hull for good and weighs the ship down, a "decoy" looks like the ship, and homing shots, mines that chase and drones go for it instead of that ship while it lasts. Drones can be shot down, die on the central body and bounce off asteroids.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -223,7 +225,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `energyCost` | `10` | Energy each use takes. A use that would leave less than zero does nothing. |
 | `color` | `"#ffd27a"` | Main colour of its shots, beams and effects (#hex). |
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
-| `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder or decoy. |
+| `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder, limpet or decoy. |
 | `count` | `1` | Drones per launch. |
 | `maxActive` | `4` | Most drones out at once. A launch sends only as many as there is room for, at full price, and none when all are out. 0 for no limit. Drones it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
 | `droneCrew` | `2` | Crew on each drone: the damage it takes to destroy. (A beam destroys it at a touch, whatever its crew.) |
@@ -231,6 +233,8 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `droneLifetime` | `15` | Seconds a drone lasts. |
 | `crewFromShip` | `false` | The drones' crew comes off the ship, and comes back if a drone docks again. The ship won't launch its last hands. |
 | `crewPerSecond` | `1` | Boarders: crew killed per second while latched on. |
+| `helmMultiplier` | `1` | Boarders: multiplies the thrust and turn rate of the ship they are latched on to. More of them don't make it worse. |
+| `limpet` |  | Limpets: what each one on a hull does to the ship, for the rest of its fight: { turnMultiplier, thrustMultiplier, maxSpeedMultiplier, most }. They multiply, up to `most` on one ship; any more fall off. A shield keeps them off. |
 | `droneRadius` | `7` | Size of each drone. |
 | `speed` | `260` | Drone flying speed (a decoy's launch speed). |
 | `turnRate` | `180` | Drone turn rate, in degrees per second. |
@@ -254,6 +258,7 @@ Changes the ship for a while. Pressing again does not renew it early; holding th
 | `maxSpeedMultiplier` | `1` | Multiplies the ship's top speed (under thrust). |
 | `ramDamage` | `0` | The next hard collision with a ship deals this much; the rammer takes none, and the buff ends. |
 | `evadeChance` | `0` | Chance (0 to 1) that each enemy shot or beam hit passes through harmlessly. |
+| `kamikaze` | `0` | If a collision with an enemy ship destroys this one, that ship takes this much more damage. So too while the buff is off. |
 | `ignoreGravity` | `false` | The central body's gravity doesn't pull the ship. |
 | `zeroVelocity` | `false` | Stops the ship dead when it starts. |
 | `turnMultiplier` | `1` | Multiplies the ship's turn rate. |
@@ -273,7 +278,7 @@ A pulse around the ship that pushes things away. It can also wipe out enemy ener
 | `push` | `300` | How hard it shoves ships, drones, rocks and shots away. |
 | `destroysEnergyProjectiles` | `false` | Wipes out enemy energy shots in range (not mass shots). |
 | `subvert` | `false` | Turns enemy shots and drones in range to this ship's side. |
-| `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
+| `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "scramble" their two abilities too, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `look` |  | How it is drawn: deflector, emp, glyphs or plain. Unset follows what it does. |
 
 ### `cloak`
@@ -288,6 +293,7 @@ Invisible until it attacks, gets hit, or runs out.
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `duration` | `6` | Seconds it lasts at most. |
 | `firstShotMultiplier` | `1` | Damage multiplier for the attack that ends the cloak. |
+| `beamsPass` | `false` | Beams, held ones too, go through the ship while it is cloaked. |
 
 ### `maneuver`
 
@@ -733,7 +739,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `retreat.away` | How far from the ark's first ship the gate is. |
 | `retreat.openSeconds` | How long it takes to open. Then it stands open until the battle is over. |
 | `retreat.radius` | How big it is. |
-| `countdown` | How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. In the other modes, every fight of two people at one keyboard has it too. |
+| `countdown` | How many seconds are counted down before a fight that you fly begins, and before it goes on after a pause, to get your fingers to its keys (0: at once). That goes for every mode, not just the campaign. Online it is the host's that counts, for everyone. There is none if your crew, or only computers, fly. |
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
 | `alarm.eachTurn` | How much it rises every turn. |
@@ -902,11 +908,13 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].chased` | Others come up near the ark as the quest is taken on and while it lasts, and go after it wherever it hides. If they beat it, or find it without a ship, the quest is over. |
 | `quests.list[].chased.by` | Who comes: the `id` of one of the places, one with `moves` and guards. |
 | `quests.list[].chased.every` | After how many turns another one comes. |
-| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `give`, `fight`, `lend`, `hold` and `choose`. |
+| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `track`, `give`, `fight`, `lend`, `hold` and `choose`. |
 | `quests.list[].steps[].text` | What the player reads while this step is next. |
 | `quests.list[].steps[].go` | Go to a hex, which is marked on the map. |
 | `quests.list[].steps[].go.distance` | [nearest, furthest] it is, in hexes from the ark. |
 | `quests.list[].steps[].go.terrain` | Go to terrain of this kind (the `id` of one of `terrain`), the nearest there is. If the first step needs some, the quest comes up only where there is some at that `distance`. Any free hex, if left out. |
+| `quests.list[].steps[].track` | Find a hex that isn't marked. Taking on the step, and each reading that the ark takes after that, tells how many hexes away it is, and the map shows where it could be. |
+| `quests.list[].steps[].track.distance` | [nearest, furthest] it is, in hexes from the ark. |
 | `quests.list[].steps[].give` | Give something, where the quest is. |
 | `quests.list[].steps[].give.name` | What the player reads on its button, in front of what it takes. |
 | `quests.list[].steps[].give.metal` | How much metal. |

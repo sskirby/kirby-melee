@@ -63,7 +63,13 @@
     { "ship": "tomb_scythe", "name": "Hungry flayer", "description": "The Gauss Flayer drains twice the energy", "change": { "primary": { "type": "beam", "energyDrain": 4 } } },
     { "ship": "stasis_warden", "name": "Long web", "description": "The Stasis Webifier reaches twice as far", "change": { "secondary": { "type": "channel", "range": 900 } } },
     { "ship": "nova_ascendant", "name": "Shaped blast", "description": "The Nova Bomb doesn't hurt its own ship", "change": { "secondary": { "type": "projectile", "explode": { "hurtsOwner": false } } } },
-    { "ship": "basilica_dreadnought", "name": "Prow guns", "description": "The Macrocannon Broadside fires ahead too", "change": { "primary": { "type": "projectile", "sides": [90, -90, 0] } } }
+    { "ship": "basilica_dreadnought", "name": "Prow guns", "description": "The Macrocannon Broadside fires ahead too", "change": { "primary": { "type": "projectile", "sides": [90, -90, 0] } } },
+    { "ship": "talon_interceptor", "name": "Rock drill", "description": "Seeker Torpedoes fly through asteroids", "change": { "secondary": { "type": "projectile", "piercesRocks": true } } },
+    { "ship": "zealot_lantern", "name": "Thick plasma", "description": "Plasma Torpedoes take two hits to shoot down", "change": { "primary": { "type": "projectile", "hitPoints": 2 } } },
+    { "ship": "golden_improbability", "name": "Crossed wires", "description": "The Point-of-View Gun swaps the enemy's two abilities as well", "change": { "primary": { "type": "beam", "status": { "kind": "scramble" } } } },
+    { "ship": "kharr_raptor", "name": "Deep cloak", "description": "Beams go through it while it is cloaked", "change": { "secondary": { "type": "cloak", "beamsPass": true } } },
+    { "ship": "ravager_hulk", "name": "Jammed helm", "description": "A ship with boarders aboard turns and speeds up half as fast", "change": { "secondary": { "type": "summon", "helmMultiplier": 0.5 } } },
+    { "ship": "iron_swarm", "name": "Kamikaze", "description": "A ship that it dies ramming takes 8 more damage", "change": { "secondary": { "type": "buff", "kamikaze": 8 } } }
   ],
   "refits": [
     { "id": "sensors", "name": "Longer sensors", "icon": "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6.2 4.8 7.700 6.300A8 8 0 0 0 7.700 17.700L6.200 19.200A10.200 10.200 0 0 1 6.200 4.800zM17.800 4.800A10.200 10.200 0 0 1 17.800 19.200L16.300 17.700A8 8 0 0 0 16.300 6.300z", "description": "The ark uncovers one hex further around it", "metal": 12, "adds": { "sight": 1, "signals": 1 } },
@@ -212,6 +218,15 @@
         ],
         "gives": { "refits": 1 },
         "failed": "You are out. The crowd is already looking at the next ship."
+      },
+      {
+        "id": "ghost-signal", "name": "Ghost signal", "turns": 8,
+        "text": "\"There it is again. One voice, very old, counting down and never getting there. It comes from nowhere on our charts. Can you find it?\"",
+        "steps": [
+          { "text": "Find the hex that the signal comes from, and go there. A reading tells how many hexes away it is, and takes the ark's work for a turn. It comes from where all your readings agree.", "track": { "distance": [5, 8] } }
+        ],
+        "gives": { "rareImprovements": 1 },
+        "failed": "The voice has got to zero."
       },
       {
         "id": "tow-job", "name": "Tow job", "ship": "new", "score": [18, 26], "turns": 6,

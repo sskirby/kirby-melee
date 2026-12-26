@@ -1,6 +1,7 @@
 // Hit-scan beams: what a beam hits along its line, chain arcs, and auto-aim.
 
 import { afterTurns, isCloaked, isLoose, isNew, type BeamSpec, type BeamTarget } from './common.ts';
+import { abilitiesOfType } from '../abilities/index.ts';
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
@@ -135,12 +136,15 @@ function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, Cen
   }, 2);
 }
 
+/** Do beams go through this ship, cloaked as it is (beamsPass)? */
+export const lightPasses = (s: Ship): boolean => s.cloak > 0 && abilitiesOfType(s.cfg, 'cloak').some((ab) => ab.beamsPass);
+
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */
 function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number): { t: BeamTarget; at: number }[] {
   const hits: { t: BeamTarget; at: number }[] = [];
   const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...hostileShots(world, s)];
   for (const t of targets) {
-    if (t.kind !== 'centralBody' && !t.alive) continue;
+    if (t.kind !== 'centralBody' && (!t.alive || (t.kind === 'ship' && lightPasses(t)))) continue;
     if (!touches(ray, t, ab, drawn)) continue;
     // It stops where its line meets the target, or level with one it only grazes, not at the edge of its glow.
     const at = ray.entry(t, t.r, ab.range) ?? Math.max(0, Math.min(ab.range, ray.along(t)));

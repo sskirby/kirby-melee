@@ -415,6 +415,25 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'tournament') ? list : [...list, TOURNAMENT])),
   },
   {
+    note: 'the Mire Leech launches limpets (a summon) in place of its mines (a projectile)',
+    run: (m) => {
+      const file = 'config/ships/mire_leech.json', special = getAt(m.files[file], ['secondary']);
+      if (!isObj(special)) return;
+      if ('type' in special) {
+        // One of another type is the player's own: it keeps what it had from the mines, and gets nothing from the limpets.
+        const now = ['drone', 'count', 'maxActive', 'droneCrew', 'droneRadius', 'droneLifetime', 'turnRate', 'limpet'];
+        m.files[file].secondary = { ...MIRE_MINES, ...Object.fromEntries(now.filter((field) => !(field in MIRE_MINES)).map((field) => [field, null])), ...special };
+        return;
+      }
+      const both = ['name', 'color', 'energyCost', 'sound']; // what the two types share
+      for (const field of Object.keys(special)) if (!both.includes(field)) m.drop(file, `secondary.${field}`, 'it launches limpets now, not mines: tweak secondary.limpet instead');
+    },
+  },
+  {
+    note: 'the campaign has a ghost signal',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'ghost-signal') ? list : [...list, GHOST_SIGNAL])),
+  },
+  {
     note: 'the campaign has a wreck to tow away before the Dominion does, and a quest to save a ship that falls',
     run: (m) => {
       m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'tug') ? places : [...places, TUG]));
@@ -699,6 +718,21 @@ const TOURNAMENT: Json = {
   ],
   gives: { refits: 1 },
   failed: 'You are out. The crowd is already looking at the next ship.',
+};
+
+/** What the Mire Leech's special was until it launched limpets, but for its colour, which they have too. */
+const MIRE_MINES: Json = {
+  name: 'Spore Mine', energyCost: 8, speed: 0, inheritVelocity: true, inheritFraction: 0.8, muzzles: [{ x: -36, y: 0 }], damage: 6, lifetime: 0, radius: 7, mass: 2.4, gravity: true,
+  drift: { acceleration: 200, maxSpeed: 150 }, look: 'mine', shootable: true, triggerRadius: 80, maxActive: 5,
+};
+
+/** The quest of migration 32. */
+const GHOST_SIGNAL: Json = {
+  id: 'ghost-signal', name: 'Ghost signal', turns: 8,
+  text: '"There it is again. One voice, very old, counting down and never getting there. It comes from nowhere on our charts. Can you find it?"',
+  steps: [{ text: 'Find the hex that the signal comes from, and go there. A reading tells how many hexes away it is, and takes the ark\'s work for a turn. It comes from where all your readings agree.', track: { distance: [5, 8] } }],
+  gives: { rareImprovements: 1 },
+  failed: 'The voice has got to zero.',
 };
 
 /** The keys both players had until they could pick them. */

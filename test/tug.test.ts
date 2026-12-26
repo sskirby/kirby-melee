@@ -313,6 +313,23 @@ test('a computer doesn\'t tow the wreck through the gate of the others, also if 
   }
 });
 
+test('a computer brings the wreck straight home: when it is nearly there at speed, and from close to the gate of the others', () => {
+  /** How long it takes, from so far beside one of the gates, and at what speed away from the middle. */
+  const time = (side: number, out: number, y: number, speed: number) => {
+    const w = battle({ rules: calm }), [s] = w.ships, pilot = new AIPilot(w, s, 'normal'), g = goalOf(w, side)!, way = Math.sign(w.arena.dx(w.centralBody, g));
+    for (const one of w.ships) w.arena.place(one, 0, 1250);
+    w.arena.place(w.hulk, g.x + way * out, y);
+    w.arena.place(s, w.hulk.x + way * 90, y);
+    for (const one of [w.hulk, s]) Object.assign(one, { vx: way * speed, vy: 0 });
+    while (w.towedBy === null && w.time < 60) w.step(w.ships.map((one) => (one === s ? pilot.update() : {})));
+    assert.equal(w.towedBy, 0);
+    return w.time;
+  };
+  for (const [out, y, speed] of [[-700, 0, 300], [-900, 0, 200], [-600, 40, 250]]) assert.ok(time(0, out, y, speed) < 6, `${out} at ${speed}`);
+  const times = [[-250, 0], [250, 0], [0, 250], [0, -250], [180, 180], [180, -180], [-180, 180], [-180, -180]].map(([out, y]) => time(1, out, y, 0));
+  assert.ok(times.every((t) => t < 25) && times.reduce((a, b) => a + b) / times.length < 12, times.map((t) => t.toFixed(1)).join(' '));
+});
+
 test('a computer foresees that the wreck behind it pulls it down, and that it has less of a push', () => {
   const w = battle({ falls: true, rules: calm }), { hulk: h, centralBody: body, arena } = w, [s] = w.ships, pilot = new AIPilot(w, s, 'normal');
   arena.place(s, body.r + 300, 0);

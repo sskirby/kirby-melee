@@ -2,10 +2,11 @@
 // Nothing is drawn (test/bare-game.ts), so how it looks, and that the shaders compile, is checked in e2e/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Box3, Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
-import type { BufferGeometry, Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
+import { Box3, Color, Mesh, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
+import type { BufferGeometry, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
-import { duel } from './arena.ts';
+import { byId, duel } from './arena.ts';
+import { ability } from './helpers.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
 import { radians, toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
@@ -21,7 +22,7 @@ import { damageTransport } from '../src/sim/convoy.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
-import type { Drone, PowerUp, Projectile, Ship } from '../src/entities.ts';
+import type { Drone, Limpet, PowerUp, Projectile, Ship } from '../src/entities.ts';
 import type { PowerUpKind, TweakFiles } from '../src/types.ts';
 
 const NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
@@ -39,6 +40,8 @@ async function fighting(ships?: [string, string], seed?: number) {
   return { k, w, r: k.renderer };
 }
 function play(k: Game, frames: number, fps = 60): void { for (let i = 0; i < frames; i++) k.tick(1 / fps); }
+/** Have a ship lay mines, as none of the game's does. */
+function layMines(s: Ship): void { s.cfg = { ...s.cfg, secondary: byId('mine_layer').secondary }; }
 /** Use an ability on a full battery. */
 function use(w: NonNullable<Game['world']>, s: Ship, slot: 'primary' | 'secondary'): void {
   s.energy = s.cfg.energy.max;
@@ -70,9 +73,9 @@ for (const [name, look] of Object.entries(LOOKS)) test(`${name} draws its own lo
 });
 
 // Reversed controls (Point-of-View Gun), freeze (Flash Rifle), shutdown (Shutdown Field).
-for (const kind of ['invert', 'freeze', 'shutdown'] as const) test(`${kind} status draws its own look, not the plain halo ring`, async () => {
+for (const kind of ['invert', 'scramble', 'freeze', 'shutdown'] as const) test(`${kind} status draws its own look, not the plain halo ring`, async () => {
   const { k, w, r } = await fighting(), [, s] = w.ships;
-  const look = () => [!!r.abilityFx.auras.get(s.id)?.layers.get(kind)?.obj.visible, r.shipView(s.id)!.model.halo.visible];
+  const look = () => [!!r.abilityFx.auras.get(s.id)?.layers.get(kind === 'scramble' ? 'invert' : kind)?.obj.visible, r.shipView(s.id)!.model.halo.visible];
   s.status[kind] = 2.5;
   k.tick(1 / 20);
   assert.deepEqual(look(), [true, false]);
@@ -347,7 +350,7 @@ test('in a battle of a campaign only the ship that the player flies has a start 
 });
 
 test('the start ring closes in while a battle of a campaign counts down, again after a pause, and in its replay as the fight begins', async (t) => {
-  const p = await openGame(), { game: k } = p;
+  const p = await openGame({ countdown: true }), { game: k } = p;
   k.setMode('campaign');
   k.newCampaign(7);
   k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
@@ -397,8 +400,44 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   assert.deepEqual(shown(startRings(k, 0.1)), [true, true], 'nor has a duel after it');
 });
 
+test('after a pause everything stands as in the pause while it counts down, sound too, and the start rings close in again', async () => {
+  const p = await openGame({ countdown: true }), { game: k } = p;
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
+  k.setRendering(true);
+  p.down('KeyW');
+  play(k, 360); // half of it counted down
+  const world = k.world!, { time } = world, ring = () => k.renderer.shipView(world.ships[0].id)!.highlight!.mesh;
+  assert.ok(time > 2 && world.ships[0].thrusting && !ring().visible);
+  let steps = 0, held = false;
+  k.sound.hold = (on) => { held = on; };
+  const rendered = k.renderer.render.bind(k.renderer);
+  k.renderer.render = (w, passed, ...rest) => { steps += passed; rendered(w, passed, ...rest); };
+  k.togglePause();
+  play(k, 30);
+  k.togglePause();
+  play(k, 48);
+  assert.equal(p.text('countdown'), '3');
+  assert.deepEqual([world.time, steps, held, ring().visible], [time, 0, true, true]);
+  near(ring().material.uniforms.uK.value as number, 0.5, 0.02);
+  play(k, 140);
+  assert.ok(world.time > time && steps > 0);
+  assert.deepEqual([held, ring().visible], [false, false]);
+  world.damageShip(world.ships[0], 999);
+  assert.equal(k.launchSpot(0), null, 'no numbers come out of a ship that is lost');
+
+  // Without a countdown the rings don't come again: the fight goes on at once.
+  k.config.campaign.countdown = 0;
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
+  play(k, 200);
+  k.togglePause();
+  play(k, 5);
+  k.togglePause();
+  play(k, 5);
+  assert.deepEqual([k.countdown, k.renderer.shipView(k.world!.ships[0].id)!.highlight!.mesh.visible], ['', false]);
+});
+
 test('the numbers of a countdown for two come out of both ships, while the start rings close in', async () => {
-  const p = await openGame(), { game: k } = p;
+  const p = await openGame({ countdown: true }), { game: k } = p;
   k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 5 });
   k.setRendering(true);
   play(k, 30);
@@ -589,7 +628,7 @@ test('every light of a drone, and the exhaust of every shot that has one, takes 
     assert.ok(owned.every((m) => m.blending === NormalBlending), 'not added to what is behind it');
     return owned.length;
   };
-  const drones = { fighter: 4, leech: 4, swarmer: 2, boarder: 1 };
+  const drones = { fighter: 4, leech: 4, swarmer: 2, boarder: 1, limpet: 2 };
   assert.deepEqual(Object.fromEntries(DRONE_TYPES.map((type) => [type, lights((owner) => buildDrone(type, owner))])), drones);
   const shots = { missile: 2, slug: 1, shell: 1, spit: 1, plasma: 1, knife: 1, needle: 1, caustic: 1, flame: 1, mine: 1, crystal: 0 };
   assert.deepEqual(Object.fromEntries(Object.keys(shots).map((look) => [look, lights((owner) => buildProjectile(look, '#0000ff', undefined, owner)!)])), shots);
@@ -598,11 +637,115 @@ test('every light of a drone, and the exhaust of every shot that has one, takes 
 test('a mine of a player the config has no colour for has a white ring, like their ship', async () => {
   const { k, w, r } = await fighting(['mire_leech', 'mire_leech'], 5);
   k.config.game.render.playerColors.length = 1;
-  for (const s of w.ships) use(w, s, 'secondary');
+  for (const s of w.ships) { layMines(s); use(w, s, 'secondary'); }
   r.sync(w, 0);
   const [first, second] = w.projectiles.map((p) => parts(r.views.get(p.id)!.obj, (m) => (m.material as MeshBasicMaterial | undefined)?.color));
   assert.equal(second.length, first.length, 'a ring too');
   assert.equal(second.at(-1)!.getHexString(), 'ffffff');
+});
+
+/** A limpet of the first player's, that hit a hull here. */
+const limpetOn = (id: number, x: number, y: number, r = 8): Limpet => ({ id, does: ability(byId('mire_leech'), 'secondary', 'summon').limpet!, x, y, r, player: 0, hull: '#ffffff' });
+
+test('limpets sit on the hull of the ship they hold, apart from each other, turn with it and go with its cloak', async () => {
+  const { w, r } = await fighting(['mire_leech', 'kharr_raptor'], 5), { LIMPET, EXHAUST } = await import('../src/props.ts'), [s, t] = w.ships;
+  w.asteroids.length = 0;
+  for (let i = 0; i < 3; i++) {
+    use(w, s, 'secondary');
+    Object.assign(w.drones.at(-1)!, { x: t.x + t.r / 2, y: t.y }); // all from one side
+    w.step([NO_KEYS, NO_KEYS]);
+  }
+  assert.equal(t.limpets?.length, 3);
+  r.render(w, 0);
+  const { model } = r.shipView(t.id)!, on = model.body.getObjectsByProperty('name', LIMPET);
+  assert.equal(on.length, 3);
+  const at = on.map((o) => o.getWorldPosition(new Vector3()));
+  at.forEach((a, i) => {
+    assert.ok(Math.hypot(a.x - t.x, a.y - t.y) < t.r * 2, 'on the ship');
+    for (const b of at.slice(0, i)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 3, 'not in a heap');
+  });
+  assert.ok(!on.some((o) => o.getObjectByName(EXHAUST)), 'its engine is off');
+  t.angle = (t.angle + Math.PI / 2) as Radians;
+  r.render(w, 0);
+  const now = on[0].getWorldPosition(new Vector3());
+  near(now.x - t.x, -(at[0].y - t.y), 3);
+  near(now.y - t.y, at[0].x - t.x, 3);
+  t.cloak = 5;
+  r.render(w, 0);
+  assert.equal(model.body.visible, false);
+  delete t.limpets; // as when a snapshot replaces the world
+  r.render(w, 0);
+  assert.equal(model.body.getObjectsByProperty('name', LIMPET).length, 0);
+});
+
+test('limpets are small on a small ship, sit on top of its hull, and cost little to draw', async () => {
+  const { w, r } = await fighting(['mire_leech', 'kharr_raptor'], 5), { LIMPET } = await import('../src/props.ts'), [, t] = w.ships;
+  r.render(w, 0);
+  const { model } = r.shipView(t.id)!, hull = new Box3();
+  model.root.updateWorldMatrix(true, true);
+  model.body.traverse((o) => { if (o instanceof Mesh && o !== model.shield && !model.flames.includes(o)) hull.expandByObject(o); });
+  t.limpets = [limpetOn(1, t.r / 2, 0)];
+  r.render(w, 0);
+  const [on] = model.body.getObjectsByProperty('name', LIMPET), size = new Box3().setFromObject(on).getSize(new Vector3());
+  assert.ok(size.x < t.r, `${size.x} on a ship of ${t.r}`);
+  assert.ok(on.getWorldPosition(new Vector3()).z > 0 && on.getWorldPosition(new Vector3()).z < hull.max.z, `at ${on.getWorldPosition(new Vector3()).z}, the hull from ${hull.min.z} to ${hull.max.z}`);
+  let meshes = 0;
+  on.traverse((o) => { if (o instanceof Mesh) meshes++; });
+  assert.ok(meshes <= 6, `${meshes} meshes`);
+});
+
+test('a limpet goes with the part of the hull it sits on, to another when that is shot away, and to where it turns out to have landed', async () => {
+  const { w, r } = await fighting(['mire_leech', 'variable_kestrel'], 5), { LIMPET } = await import('../src/props.ts'), [, t] = w.ships;
+  t.limpets = [limpetOn(1, t.r, t.r * 0.5)];
+  r.render(w, 0);
+  const { model } = r.shipView(t.id)!, where = () => model.body.getObjectsByProperty('name', LIMPET)[0], [first, part] = [where(), where().parent!];
+  assert.notEqual(part, model.body);
+  const before = first.getWorldPosition(new Vector3());
+  part.position.x += 1;
+  assert.ok(first.getWorldPosition(new Vector3()).distanceTo(before) > 1, 'moves with it');
+  part.position.x -= 1;
+  part.visible = false;
+  r.render(w, 0);
+  assert.notEqual(where().parent, part);
+  part.visible = true;
+  const [was, seat] = [where(), where().getWorldPosition(new Vector3())];
+  r.render(w, 0);
+  assert.equal(where(), was, 'and stays put otherwise');
+  t.limpets = [limpetOn(1, -t.r, -t.r * 0.5)];
+  r.render(w, 0);
+  assert.ok(where().getWorldPosition(new Vector3()).distanceTo(seat) > t.r / 2);
+});
+
+test('a limpet sits on top of the flagship\'s wide decks, not under them', async () => {
+  const { game: k } = await openGame(), { LIMPET } = await import('../src/props.ts');
+  k.setMode('campaign');
+  k.newCampaign(7);
+  k.campaign!.state.alarm = k.campaign!.rules.alarm.max;
+  k.onMap((c) => c.attackFlagship(), true);
+  k.startsIn = 0;
+  k.setRendering(true);
+  play(k, 2);
+  const boss = k.world!.ships.find((s) => s.flagship)!;
+  boss.limpets = [limpetOn(1, -boss.r, 0)]; // from right behind it
+  k.renderer.render(k.world!, 0);
+  const { body, shield } = k.renderer.shipView(boss.id)!.model, [on] = body.getObjectsByProperty('name', LIMPET);
+  body.updateWorldMatrix(true, true);
+  const at = on.getWorldPosition(new Vector3()), hits = new Raycaster(new Vector3(at.x + 3, at.y, at.z + 1000), new Vector3(0, 0, -1)).intersectObject(body);
+  const first = hits.find(({ object }) => object !== shield && !['MeshBasicMaterial', 'ShaderMaterial'].includes((object as SolidMesh).material.type))!;
+  let up: Object3D | null = first.object;
+  while (up && up !== on) up = up.parent;
+  assert.ok(up === on, `seen from above, not under something at ${first.point.z}, it is at ${at.z}`);
+});
+
+test('a limpet stays put on a ship whose crystals or rings circle it', async () => {
+  const { LIMPET } = await import('../src/props.ts');
+  for (const id of ['shard_lattice', 'paradox_box', 'golden_improbability']) {
+    const { w, r } = await fighting(['mire_leech', id], 5), [, t] = w.ships;
+    t.limpets = [0, 1, 2, 3].map((n) => limpetOn(n, t.r * Math.cos(n * 1.6), t.r * Math.sin(n * 1.6)));
+    const places = () => { r.render(w, 0); return r.shipView(t.id)!.model.body.getObjectsByProperty('name', LIMPET).map((o) => o.getWorldPosition(new Vector3())); }, before = places();
+    w.time += 3;
+    places().forEach((p, i) => assert.ok(p.distanceTo(before[i]) < t.r / 8, `${id}: ${p.distanceTo(before[i])}`));
+  }
 });
 
 test('a quick shot keeps its weapon\'s colour whoever fires it, and shows no owner', async () => {
@@ -1098,6 +1241,7 @@ test('a klaw goes out on its chain with its jaws open, shuts them on what it cat
 
 test('a mine turns slowly, and a rock that another claw catches does not snap round to it', async () => {
   const { k, w, r } = await fighting(['scrap_krusha', 'mire_leech']);
+  layMines(w.ships[1]);
   use(w, w.ships[1], 'secondary');
   const [mine] = w.projectiles;
   r.render(w, 0);

@@ -1337,6 +1337,21 @@
       "^_": {}
      }
     },
+    "track": {
+     "type": "object",
+     "properties": {
+      "distance": {
+       "$ref": "#/definitions/CountRange"
+      }
+     },
+     "required": [
+      "distance"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "give": {
      "type": "object",
      "properties": {
@@ -1457,7 +1472,7 @@
     "text"
    ],
    "additionalProperties": false,
-   "description": "One step of a quest: exactly one of `go`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts).",
+   "description": "One step of a quest: exactly one of `go`, `track`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts).",
    "patternProperties": {
     "^_": {}
    }

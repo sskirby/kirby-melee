@@ -125,7 +125,7 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
   };
 }
 
-/** How many of these files are about the fight itself (its rules, ships, teams or gauntlet), not only one player's controls, sound or connection, or the campaign, which nothing else plays by. */
+/** How many of these files are about the fight itself (its rules, ships, teams or gauntlet), not only one player's controls, sound or connection, or the campaign, of which other fights only have the countdown. */
 export const countFightFiles = (files: TweakFiles = {}): number =>
   Object.keys(files).filter((path) => /^config\/(game\.json|teams\.json|gauntlet\.json|ships\/.*)$/.test(path)).length;
 

@@ -882,6 +882,7 @@ export class OnlineSession {
     this.stalled = this.waitShown = 0;
     if (lock) {
       lock.leave(1);
+      if (lock.countdown) lock.pauseFor(0); // (so that it counts down first, for those who watch too)
       if (lock.paused) lock.request = 'resume';
     }
     g.waitMenu = false;
@@ -1165,7 +1166,7 @@ export class OnlineSession {
     if (lock && g.state === 'playing') {
       lock.pauseFor(1); // as if they had asked for it
       this.flushFeed();
-      lock.startAt(lock.tick, lock.paused, lock.pausedBy);
+      lock.startAt(lock.tick, lock.paused, lock.pausedBy, lock.goesAt);
       this.start = { ...this.start!, delayTicks: this.guestDelay() };
       this.resumed = true;
       this.link.send(this.matchMessage(true));
@@ -1485,7 +1486,7 @@ export class OnlineSession {
   sendWorld(ch: Channel): void {
     const lock = this.lock!;
     this.flushFeed();
-    ch.send({ type: 'snap', n: lock.tick, s: saveWorld(lock.world), p: lock.paused, by: lock.pausedBy });
+    ch.send({ type: 'snap', n: lock.tick, s: saveWorld(lock.world), p: lock.paused, by: lock.pausedBy, goes: lock.goesAt });
   }
 
   /** Host: send to every spectator who is watching. */
@@ -1549,7 +1550,7 @@ export class OnlineSession {
   matchMessage(now = false, to?: Channel): NetMessage {
     const lock = this.lock!;
     const mid = now && lock.tick > 0;
-    return { type: 'match', start: this.start!, duels: this.results, ...this.takenSoFar, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused, by: lock.pausedBy, ended: false, ...this.standing, ...(this.melee && to && { you: this.melee.seatOf(to) }) };
+    return { type: 'match', start: this.start!, duels: this.results, ...this.takenSoFar, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused, by: lock.pausedBy, goes: lock.goesAt, ended: false, ...this.standing, ...(this.melee && to && { you: this.melee.seatOf(to) }) };
   }
 
   private get takenSoFar(): { taken?: [number, number][] } { return this.game.coopRun ? { taken: this.taken } : {}; }
@@ -1566,7 +1567,7 @@ export class OnlineSession {
     if (!start || !world || (g.state !== 'between' && g.state !== 'over')) return;
     const n = this.lock?.tick ?? 1, s = saveWorld(world); // (any tick but 0 will do: nothing more is played of it)
     const last = results.at(-1);
-    ch.send({ type: 'match', start, duels: results.slice(0, -1), ...this.takenSoFar, n, s, p: false, by: -1, ended: true, ...this.standing });
+    ch.send({ type: 'match', start, duels: results.slice(0, -1), ...this.takenSoFar, n, s, p: false, by: -1, goes: 0, ended: true, ...this.standing });
     ch.send(last ? { type: 'duel', k: results.length - 1, crew: last.crew, energy: last.energy } : { type: 'over', n, s });
     g.coopRun?.picked.forEach((pick, who) => { if (pick !== null) ch.send(this.choiceOf(who)); });
   }
@@ -2091,8 +2092,10 @@ export class OnlineSession {
         return;
       }
     }
-    this.lock!.startAt(n, msg.p === true, msg.by);
+    this.lock!.startAt(n, msg.p === true, msg.by, msg.goes);
     this.ahead?.startAgain();
+    if (msg.ended === true) g.startsIn = -Infinity;
+    else this.showCountdown();
     g.render();
   }
 
@@ -2254,6 +2257,7 @@ export class OnlineSession {
       delayTicks: this.guestDelay(),
       tune: pickTuning(g.config.net),
       hashEvery: Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.round(g.config.net.hashCheckSeconds / g.config.game.physics.timestep))),
+      countdown: Math.min(Number.MAX_SAFE_INTEGER, Math.floor(g.config.campaign.countdown / g.config.game.physics.timestep)),
       ...(this.melee && { pilots: this.melee.pilotInfo }),
       ...(sides && { sides }),
       ...(g.mode === 'gauntlet' && { at: Date.now() }),
@@ -2269,13 +2273,13 @@ export class OnlineSession {
     const melee = msg.mode === 'melee', most = melee ? MELEE_SEATS : 2;
     const ships = checkTeam(msg.ships, isShip, most);
     if (!ships || ships.length < 2) return null;
-    const { seed, delayTicks, hazards, hashEvery } = msg;
+    const { seed, delayTicks, hazards, hashEvery, countdown } = msg;
     if (!isHazardLevel(hazards)) return null;
     const tune = checkTuning(msg.tune);
     if (!tune) return null;
     if (!isInt(seed) || seed < 0 || seed > 0xffffffff) return null;
     if (!isInt(delayTicks) || delayTicks < 1 || delayTicks > MAX_DELAY_TICKS) return null;
-    if (!isInt(hashEvery) || hashEvery < 1) return null;
+    if (!isInt(hashEvery) || hashEvery < 1 || !isInt(countdown) || countdown < 0) return null;
     let teams: string[][] | null = null;
     if (msg.mode === 'team' || melee) {
       const count = msg.sides === undefined ? ships.length : 2;
@@ -2288,14 +2292,14 @@ export class OnlineSession {
       const pilots = msg.pilots.map((p: { [K in keyof PilotInfo]?: unknown } | null): PilotInfo => ({ name: cleanName(p?.name), human: p?.human !== false, skill: isSkill(p?.skill) ? p.skill : 'normal' }));
       const sides = msg.sides === undefined ? undefined : checkSides(msg.sides, teams!);
       if (sides === null || (sides && sides.length !== ships.length)) return null;
-      return { seed, mode: 'melee', ships: sides ? starters(teams!, sides) : teams!.map((t) => t[0]), teams, hazards, delayTicks, tune, hashEvery, pilots, ...(sides && { sides }) };
+      return { seed, mode: 'melee', ships: sides ? starters(teams!, sides) : teams!.map((t) => t[0]), teams, hazards, delayTicks, tune, hashEvery, countdown, pilots, ...(sides && { sides }) };
     }
     if (msg.mode === 'gauntlet') {
       const { at } = msg;
-      return isInt(at) && at > 0 ? { seed, mode: 'gauntlet', ships, teams, hazards, delayTicks, tune, hashEvery, at } : null;
+      return isInt(at) && at > 0 ? { seed, mode: 'gauntlet', ships, teams, hazards, delayTicks, tune, hashEvery, countdown, at } : null;
     }
     const mode: MatchMode = teams ? 'team' : 'duel';
-    return { seed, mode, ships, teams, hazards, delayTicks, tune, hashEvery };
+    return { seed, mode, ships, teams, hazards, delayTicks, tune, hashEvery, countdown };
   }
 
   /** Start a match on this screen; `results` are duels already fought (a spectator arriving mid-battle), `ended` says that this one has been too, `back` that we go on with one we were lost from, `tally` is the running score before it, if not our own count, and `run` is a gauntlet that has come as far as `results` (and this.taken). */
@@ -2400,6 +2404,7 @@ export class OnlineSession {
       // (Of a melee's players the host only knows how far the first is.)
       delayTicks: this.me === 0 ? this.hostDelay() : this.inMelee && this.rtts.length ? this.guestDelay() : this.start!.delayTicks,
       hashEvery: this.start!.hashEvery,
+      countdown: this.start!.countdown,
       send: (m, to) => {
         if (this.melee) {
           if (m.type === 'hash') this.flushFeed();
@@ -2428,7 +2433,7 @@ export class OnlineSession {
       g.pauseChoice = 0; g.holdSound(); g.render();
     };
     lock.onTick = (t, ...keys) => {
-      if (!lock.paused) recording?.add(keys);
+      if (!lock.still) recording?.add(keys);
       if (this.me !== 0 || !this.watcherCount) return;
       if (!this.feed.length) this.feedStart = t;
       this.feed.push(...keys);
@@ -2522,6 +2527,12 @@ export class OnlineSession {
     this.spares = this.spares.map((spare) => spare - this.hurry / step); // they are from before
   }
 
+  /** Say on screen how long it is until the match moves. */
+  private showCountdown(): void {
+    const { goesAt, tick, paused } = this.ahead ?? this.lock!;
+    if (!paused) this.game.goesOnIn((goesAt - tick) * this.lock!.world.dt);
+  }
+
   /** Run the match for one frame: as many ticks as both players' inputs allow. */
   step(lock: Lockstep, dt: number): void {
     const g = this.game, world = g.world!;
@@ -2571,6 +2582,7 @@ export class OnlineSession {
       if (this.ahead) world.drainEvents(); // (shown in the world that we draw)
     }));
     if (!played) return;
+    this.showCountdown();
     // Our clock is the tick we are at and what we still owe. Where it did not go on by the time that went by, our keys go out later or sooner.
     this.timing.behind += (dt + missed + owed - g.acc - this.missed) / world.dt - (lock.tick - from);
     this.timing.owing = g.acc / world.dt;
@@ -2592,8 +2604,8 @@ export class OnlineSession {
     const notice = g.config.net.waitingNoticeSeconds;
     if (this.stalled > notice) this.waitShown = Math.max(notice, dt);
     else if (!this.stalled) this.waitShown = Math.max(0, this.waitShown - dt);
-    // Paused time is left out of the match stats (Game.frame).
-    if (!lock.paused) g.matchStats?.net?.frame(dt * 1000, this.played * 1000, waiting, lock.delayTicks * world.dt * 1000, lock);
+    // Time that stands still is left out of the match stats (Game.frame).
+    if (!lock.still) g.matchStats?.net?.frame(dt * 1000, this.played * 1000, waiting, lock.delayTicks * world.dt * 1000, lock);
     if (!this.inParts) {
       // Duel: the host says how it ended. The others' worlds could be a hair off (a drift in the
       // last second, too late for a resync), and would show another winner or never end at all.

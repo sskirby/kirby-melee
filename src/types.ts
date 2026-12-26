@@ -86,7 +86,7 @@ export interface AsteroidLayouts {
 
 // ---------------------------------------------------------------- abilities
 
-export type StatusKind = 'invert' | 'freeze' | 'shutdown';
+export type StatusKind = 'invert' | 'scramble' | 'freeze' | 'shutdown';
 export interface StatusConfig { kind: StatusKind; duration: NonNegative }
 
 /** Fields every ability has. */
@@ -106,7 +106,7 @@ export type { ShieldAbility } from './abilities/shield.ts';
 export type { BlinkAbility } from './abilities/blink.ts';
 export type { TeleportAbility } from './abilities/teleport.ts';
 export type { RewindAbility } from './abilities/rewind.ts';
-export type { SummonAbility, DroneType } from './abilities/summon.ts';
+export type { SummonAbility, DroneType, LimpetConfig } from './abilities/summon.ts';
 export type { BuffAbility, StatMultipliers } from './abilities/buff.ts';
 export type { AreaAbility, PulseLook } from './abilities/area.ts';
 export type { CloakAbility } from './abilities/cloak.ts';
@@ -971,10 +971,11 @@ export interface CampaignOddity {
   setting?: { body?: CentralBodyKind; shower?: boolean; asteroids?: Positive };
 }
 
-/** One step of a quest: exactly one of `go`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
+/** One step of a quest: exactly one of `go`, `track`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
   go?: { distance: CountRange; terrain?: string };
+  track?: { distance: CountRange };
   give?: { name: string; metal: NonNegative; crew: NonNegative };
   fight?: {
     name: string;

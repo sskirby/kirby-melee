@@ -65,7 +65,7 @@ export interface ViewHost {
   wingman: number | null;
   /** The players whose ships are pointed out all through the fight, with a bright ring, while the others' are dimmed. Null: nobody's. */
   pointedOut: ReadonlySet<number> | null;
-  /** Seconds counted down so far before the fight, with its clock standing still: what points out the ships plays meanwhile. */
+  /** What to add to the fight's clock for the seconds since its last countdown started, through which that clock stands still: what points out the ships plays meanwhile. */
   waited: number;
   /** Those of them who can steer now: none in a replay or once the duel is over. */
   steered: ReadonlySet<number>;
@@ -89,4 +89,4 @@ export type SolidMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMater
 export const hot = (c: THREE.ColorRepresentation, k = 2.5) => new THREE.Color(c).multiplyScalar(k);
 
 /** The colour of each status effect's sparks, wherever they are drawn. */
-export const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };
+export const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8', scramble: '#ff7ad8' };

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { byId } from './arena.ts';
 import { readFile } from 'node:fs/promises';
 import { fieldHelp, configReference } from '../src/config-docs.ts';
 import { abilityField, cardRows, energyPrice, ABILITY_TYPES } from '../src/abilities/index.ts';
@@ -156,6 +157,11 @@ test('an ability\'s energy cost is written short for the HUD', () => {
   assert.equal(energyPrice(lance), `${lance.energyCost}+`, 'takes the whole battery');
 });
 
+test('a card shows the damage of a drone only if it does any', () => {
+  const damages = (id: string) => [byId(id).primary, byId(id).secondary].some((ab) => ab?.type === 'summon' && cardRows(ab).some(([label]) => label === 'Damage'));
+  assert.deepEqual(['bastion_carrier', 'mire_leech', 'ravager_hulk', 'shard_lattice', 'red_marlin'].map(damages), [true, false, false, false, false]);
+});
+
 test('a card shows the damage of a shot that explodes as its blast, not the damage it never does', () => {
   const shell = ships.find((s) => s.id === 'chrome_raider')!.primary!, bolt = ships.find((s) => s.id === 'talon_interceptor')!.primary!;
   const labels = (ab: Ability) => cardRows(ab).map(([label]) => label);
@@ -171,4 +177,12 @@ test('a card says how near an enemy sets off a bomb, as it does in a fight', () 
   assert.equal(trigger({}), `${explode.proximity} of an enemy`);
   assert.equal(trigger({ explode: { ...explode, radius: 100 } }), '100 of an enemy', 'no further than its blast');
   assert.equal(trigger({ fuse: true }), undefined, 'not with a timer');
+});
+
+test('the stat card says which way guns at both ends fire, and that they swivel', () => {
+  const rows = (id: string) => cardRows(ships.find((s) => s.id === id)!.primary!);
+  const said = (id: string, label: string) => rows(id).find(([l]) => l === label)?.[1];
+  assert.equal(said('torch_corvette', 'Fires'), 'ahead, backwards');
+  assert.equal(said('torch_corvette', 'Swivels'), '20° a round');
+  assert.equal(said('variable_kestrel', 'Swivels'), undefined, 'a burst straight ahead');
 });

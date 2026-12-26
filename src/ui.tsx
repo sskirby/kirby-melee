@@ -164,22 +164,22 @@ const LAUNCHED_ALONE = 'top-[max(40%,min(285px,83%))] left-1/2 text-[min(230px,1
 const LAUNCHED_PAIR = ['left-[35%]', 'left-[65%]'].map((left) => `top-[max(40%,min(330px,83%))] ${left} text-[min(180px,13vw,30vh)]/none`);
 
 /**
- * 3, 2, 1, Go! over the arena as a fight begins, for each player here, in their colour. (Out of the way of fingers, and not
+ * 3, 2, 1, Go! over the arena as a fight begins or goes on after a pause, for each player here, in their colour, or once for whoever only watches. (Out of the way of fingers, and not
  * for the Announcer. Below the HUD's cards in a small window.)
  */
 function StartCountdown({ g }: GameProps) {
   const own = g.playersHere(), [one, two] = own.map((p) => g.launchSpot(p));
   if (one && two && one.x - two.x > Math.min(window.innerWidth, window.innerHeight) / 8) own.reverse(); // (each on the side of their ship; one above the other, player 1 is on the left)
-  return <div id="countdown" aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">{own.map((p, k) => <Launch key={p} g={g} p={p} at={own.length > 1 ? LAUNCHED_PAIR[k] : LAUNCHED_ALONE} />)}</div>;
+  return <div id="countdown" aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">{!own.length && <Launch g={g} p={null} at={LAUNCHED_ALONE} />}{own.map((p, k) => <Launch key={p} g={g} p={p} at={own.length > 1 ? LAUNCHED_PAIR[k] : LAUNCHED_ALONE} />)}</div>;
 }
 
 /**
  * One player's numbers: each shoots out of their ship, along a beam and with a trail, and fades out where it stops (`at`). With Go! a wave
- * spreads from the ship. With reduced motion, or until the ship has been drawn, they are only there.
+ * spreads from the ship. With reduced motion, until the ship has been drawn, or for nobody's ship (null), they are only there.
  */
-function Launch({ g, p, at }: GameProps & { p: number; at: string }) {
+function Launch({ g, p, at }: GameProps & { p: number | null; at: string }) {
   const { countdown: text } = g, box = useRef<HTMLDivElement>(null), number = useRef<HTMLSpanElement>(null);
-  const spot = g.launchSpot(p), launched = !!spot;
+  const spot = p === null ? null : g.launchSpot(p), launched = !!spot;
   useLayoutEffect(() => {
     if (!spot || !box.current || !number.current) return;
     const { offsetLeft, offsetTop } = number.current; // (where its middle comes to rest, wherever its animation has it)
@@ -189,7 +189,7 @@ function Launch({ g, p, at }: GameProps & { p: number; at: string }) {
   }, [text, launched]); // (from where the ship is as the number appears)
   const go = text === 'Go!';
   return (
-    <div data-launch={p} ref={box} className="absolute inset-0" style={playerColor(g.colors[p])}>
+    <div data-launch={p} ref={box} className="absolute inset-0" style={playerColor(p === null ? 'white' : g.colors[p])}>
       <div key={`${text}${launched}`} className="contents">
         {launched && <>
           <div className={cx('absolute top-(--y) left-(--x) -translate-1/2 rounded-full border-[color-mix(in_srgb,var(--pc),white_40%)] opacity-0 shadow-[0_0_18px_var(--pc),inset_0_0_18px_var(--pc)]',

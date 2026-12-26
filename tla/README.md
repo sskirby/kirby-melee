@@ -23,6 +23,7 @@ Three browsers (host, guest, one spectator), covering:
 - a hidden tab that stops playing but keeps receiving,
 - either player pausing or resuming at any moment, or pausing by looking away
   (a page going out of sight asks for the pause at once, then stops playing),
+- the countdown as the match begins and each time it goes on after a pause, through which the world stands still,
 - the host playing on with the keys it has: the guest's may come in time or too late, whatever input delay
   the guest has set and however far its own clock has run, and what it asked for late counts with the next tick,
 - the host waiting for a guest who has said nothing for too long,
@@ -36,7 +37,7 @@ Three browsers (host, guest, one spectator), covering:
 
 | Property | Meaning |
 | --- | --- |
-| `InputsAgree` | Every browser plays the same two inputs at every tick, and is paused or not after it alike |
+| `InputsAgree` | Every browser plays the same two inputs at every tick, is paused or not after it alike, and has its world move in it or stand still |
 | `LeadBound` | The guest is never ahead of the host, nor behind it by much more than the host may play alone (among other guests: than the ticks the host keeps) |
 | `RequestsCount` | The last pause or resume the guest asked for is played, however late it came (among other guests: unless it came after so long a silence that nobody expects it any more) |
 | `LeftIsForgotten` | Once the others play on without a guest, nothing it had scheduled or asked for is played any more |

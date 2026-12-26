@@ -25,6 +25,7 @@ import { freeTree } from '../dispose.ts';
 import { DIAMONDS } from '../sides.ts';
 import { settings } from '../settings.ts';
 import type { Ship, World } from '../sim.ts';
+import { HullLimpets } from './limpets.ts';
 import { hot, STATUS_COLORS, type EntityView, type GlowMesh, type ViewHost } from './view.ts';
 
 /** A ship's model plus the overlays added to it here. */
@@ -150,6 +151,7 @@ export class ShipView implements EntityView<Ship> {
   chain: KlawChain;
   hitFlash: HitFlash;
   boost: BoostRing;
+  limpets: HullLimpets;
   /** A built-in ram (src/sim/gear.ts), and what it covers. */
   ram?: RamWave;
   /** The glow of a charging beam that destroys what touches it, for a ship with one. */
@@ -230,6 +232,7 @@ export class ShipView implements EntityView<Ship> {
     this.obj = model.root;
     this.hull = model.body;
     this.hitFlash = new HitFlash(model);
+    this.limpets = new HullLimpets(host, model);
     this.held = new HeldBeam(host.fxHost);
     this.chain = new KlawChain(host.fxHost);
   }
@@ -265,6 +268,7 @@ export class ShipView implements EntityView<Ship> {
     // A holo-field makes the ship shimmer in and out of view.
     const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
     m.body.visible = !cloaked && !phasing;
+    this.limpets.update(e, world.time, frameDt);
     const { pointedOut } = this.host;
     const others = this.host.game.render.showPlayerRings && !!pointedOut && !pointedOut.has(e.player) && world.ships.some((s) => s.alive && pointedOut.has(s.player));
     const fullRing = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
