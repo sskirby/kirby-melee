@@ -7,7 +7,7 @@
 // It circles slower than anything else could out there (orbitSpeedMultiplier), so that a pilot can
 // catch it: the central body pulls it only as hard as that speed needs. An ion jet or a
 // singularity throws it about like everything else.
-// Shots and rocks pass through it.
+// Shots and rocks pass through it, but for a claw on a chain, which brings it to its ship (claw.ts).
 
 import { FULL_TURN, radians } from '../angles.ts';
 import type { World } from '../sim.ts';
@@ -29,7 +29,7 @@ export function powerUpWait(world: World, first = false): number {
 export function updatePowerUps(world: World): void {
   const cfg = world.game.powerUps, { dt } = world;
   for (const p of world.powerUps) {
-    if (!p.alive) continue;
+    if (!p.alive || p.held) continue; // a claw has brought it home, or is about to (src/sim/claw.ts)
     easePull(world, p);
     world.integrate(p, true);
     if (p.presence === undefined) drawIn(world, p);
