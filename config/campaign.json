@@ -1,5 +1,5 @@
 {
-  "map": { "width": 13, "height": 9, "spacing": 2, "rare": 2 },
+  "map": { "width": 13, "height": 9, "spacing": 2, "rare": 2, "worlds": 3 },
   "ark": { "ship": "ragnarok_ark", "moves": 2, "sight": 2, "signals": 5, "docks": 6, "eachTurn": { "metal": 2, "crew": 4 } },
   "start": { "metal": 40, "crew": 60, "ships": ["iron_swarm", "chrome_raider", "starwing_brawler"] },
   "wing": 3,
@@ -169,8 +169,8 @@
       "crippled": { "thrust": 0.4, "turnRate": 0.5 },
       "rage": { "crewShare": 0.35, "shieldSeconds": 6, "thrust": 2, "maxSpeed": 1.4, "ramDamage": 6 }
     },
-    "multiply": { "crew": 2.75, "energy": 2.5, "regen": 2.5, "thrust": 1.3, "turnRate": 1.5 },
-    "escorts": { "chance": 1, "ships": [2, 2], "score": [14, 20], "skill": "normal", "hazards": "normal" }
+    "multiply": { "crew": 2.4, "energy": 2.5, "regen": 2.5, "thrust": 1.3, "turnRate": 1.5 },
+    "escorts": { "chance": 1, "ships": [3, 3], "score": [14, 20], "skill": "normal", "hazards": "normal" }
   },
   "places": [
     {
@@ -200,6 +200,27 @@
       "description": "A reactor world of the Dominion. Free it, and the flagship has less energy, which comes back more slowly.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
       "eachTurn": { "crew": 8 }, "alarm": 2, "weakens": { "energy": 0.8, "regen": 0.7 }
+    },
+    {
+      "id": "shipyard-world", "look": "planet", "planet": "terran", "names": ["Forge", "Drydock", "Anvil"], "count": 1, "where": [0.4, 0.8],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
+      "description": "A shipyard world of the Dominion. Free it, and two of the flagship's escorts never leave their docks.",
+      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
+      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "fewerEscorts": 2 }
+    },
+    {
+      "id": "shield-world", "look": "planet", "planet": "ice", "names": ["Aegis", "Glasswall", "Palisade"], "count": 1, "where": [0.4, 0.8],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
+      "description": "The flagship's shield is made here. Free this world, and once the shield is down it stays down.",
+      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
+      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "noShield": true }
+    },
+    {
+      "id": "rebel-world", "look": "planet", "planet": "water", "names": ["Ember", "Defiance", "Last Stand"], "count": 1, "where": [0.4, 0.8],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
+      "description": "This world never gave in. Free it, and three rebel ships fight on your side against the flagship.",
+      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
+      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "rebels": { "score": [14, 20], "skill": "normal", "crew": 0.5 } }
     },
     {
       "id": "colony", "look": "planet", "names": ["Verdance", "New Halcyon", "Rime", "Thalassa"], "count": 2, "where": [0.2, 0.7],

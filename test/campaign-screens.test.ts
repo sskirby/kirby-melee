@@ -856,6 +856,7 @@ test('a battle that is left half way waits on the map', async () => {
 test('the flagship beaten wins the campaign, and the next one is new', async () => {
   const { p, c } = await campaign();
   c.state.ark = { ...c.state.flagship };
+  c.state.escorts.length = 2; // (all in the fight from the start)
   p.game.render();
   assert.match(p.buttons('map-panel')[0], /^Attack the flagship/);
   p.press('Space');

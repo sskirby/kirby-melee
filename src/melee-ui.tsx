@@ -122,7 +122,7 @@ export function sidesOfHud(g: Game, own: readonly number[]): [number[], number[]
 const DOTS = 4;
 
 /** The place in its player's fleet of the last ship that has flown. */
-const flown = (g: Game, i: number): number => lastFlown((g.world?.ships ?? []).filter((s) => s.player === i || (g.world!.teamed && s.side === g.world!.sides[i])));
+const flown = (g: Game, i: number): number => lastFlown((g.world?.ships ?? []).filter((s) => g.world!.fleets[s.player] === g.world!.fleets[i]));
 
 /** A dot for each ship that player i has besides the one in the fight, or their team besides those: full while it is still to come. More than there is room for are a number. */
 export function ShipsLeft({ g, i }: PlayerProps) {

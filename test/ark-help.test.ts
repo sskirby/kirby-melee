@@ -140,6 +140,7 @@ async function flown({ fleet = 4, crewFlies = false, safe = true }: { fleet?: nu
   const c = p.game.campaign!, [first] = c.state.fleet;
   while (c.state.fleet.length < fleet) c.state.fleet.push({ ...first });
   c.state.alarm = c.rules.alarm.max; // the flagship is there
+  c.state.escorts.length = 2; // (all in the fight from the start)
   p.game.onMap((x) => x.attackFlagship(), crewFlies);
   p.game.startsIn = 0;
   const world = p.game.world!;

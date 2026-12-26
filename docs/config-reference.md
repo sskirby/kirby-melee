@@ -712,6 +712,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `map.height` | How many hexes high it is. |
 | `map.spacing` | The least number of hexes from one place to the next, where there is room. |
 | `map.rare` | How many kinds of rare places (places[].rare) it has. |
+| `map.worlds` | How many of the kinds of places that weaken the flagship (places[].weakens and places[].lastBattle) it has. |
 | `ark` | What the ark can do. |
 | `ark.ship` | The ship whose hull it has, on the map. |
 | `ark.moves` | How many hexes it can go in a turn. |
@@ -1023,6 +1024,13 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].hears` | While you hold it, the map shows a signal for each of the Dominion's ships that go about, however far away they are. |
 | `places[].weakens` | What the flagship's stats are multiplied by while you hold the place. Below 1 makes it weaker. |
 | `places[].weakens.*` | Multiplies this stat of the flagship. |
+| `places[].lastBattle` | What else is different in the battle against the flagship while you hold the place. |
+| `places[].lastBattle.fewerEscorts` | So many of its escorts stay away. |
+| `places[].lastBattle.noShield` | Its shield doesn't come back when it is badly damaged. |
+| `places[].lastBattle.rebels` | Three rebel ships fight on your side, one from each phase of the battle on. Those that are destroyed are gone for good. |
+| `places[].lastBattle.rebels.score` | [min, max] balance score of each. They are never ships of the Dominion. |
+| `places[].lastBattle.rebels.crew` | The share of its full crew that each comes with (up to 1). |
+| `places[].lastBattle.rebels.skill` | How well computers fly them: "easy", "normal" or "hard". |
 
 ## `config/ships/index.json`
 
