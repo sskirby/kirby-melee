@@ -386,6 +386,17 @@
         }
       ],
       "alarm": 0, "rare": true
+    },
+    {
+      "id": "rival", "look": "rival", "names": ["Magpie", "Two Suns", "Old Vinegar"], "count": 1, "where": [0.2, 0.8],
+      "fromAfar": "One ship, engines cold and lamps on. It isn't the Dominion's, and somebody aboard is looking at you too.",
+      "description": "\"Another fool out here!\" This captain has time for one thing, and then flies on.",
+      "options": [
+        { "name": "Talk", "tells": 3 },
+        { "name": "Trade ships", "trades": true },
+        { "name": "Duel", "guards": { "ships": [1, 1], "score": [18, 22], "from": ["starwing_brawler", "variable_kestrel", "nova_ascendant", "kharr_raptor", "torch_corvette", "paradox_box", "scrap_krusha"], "multiply": { "crew": 0.75 }, "skill": "normal", "hazards": "low", "duel": true, "joins": true } }
+      ],
+      "alarm": 0, "rare": true
     }
   ]
 }

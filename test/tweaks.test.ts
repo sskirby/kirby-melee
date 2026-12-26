@@ -596,11 +596,19 @@ test('migration 26: tweaked places of the campaign get the other worlds that wea
   assert.deepEqual(migrateTweaks(files, 25).files, files, 'and those that have them keep their own');
 });
 
-test('migration 27: tweaked quests of the campaign get the improbable cargo', async () => {
-  const file = 'config/campaign.json', { list } = (await loadConfig(fsRead)).campaign.quests, cargo = list.find((q) => q.id === 'improbable-cargo')!;
-  const { files } = migrateTweaks({ [file]: { quests: { list: list.filter((q) => q !== cargo) } } } as unknown as Parameters<typeof migrateTweaks>[0], 26);
-  assert.deepEqual((await loadConfig(tweakedReadJson(fsRead, files))).campaign.quests.list.at(-1), cargo);
+test('migration 27: tweaked places of the campaign get the rival captain', async () => {
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, rival = places.filter((p) => p.id === 'rival');
+  const old = places.filter((p) => p.id !== 'rival') as unknown as Json[], { files } = migrateTweaks({ [file]: { places: old } }, 26), problems: string[] = [];
+  const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
+  assert.deepEqual([campaign.places, problems], [[...old, ...rival], []]);
   assert.deepEqual(migrateTweaks(files, 26).files, files, 'and those that have it keep their own');
+});
+
+test('migration 28: tweaked quests of the campaign get the improbable cargo', async () => {
+  const file = 'config/campaign.json', { list } = (await loadConfig(fsRead)).campaign.quests, cargo = list.find((q) => q.id === 'improbable-cargo')!;
+  const { files } = migrateTweaks({ [file]: { quests: { list: list.filter((q) => q !== cargo) } } } as unknown as Parameters<typeof migrateTweaks>[0], 27);
+  assert.deepEqual((await loadConfig(tweakedReadJson(fsRead, files))).campaign.quests.list.at(-1), cargo);
+  assert.deepEqual(migrateTweaks(files, 27).files, files, 'and those that have it keep their own');
 });
 
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {

@@ -1825,7 +1825,8 @@
     "listeningPost",
     "refugees",
     "nest",
-    "market"
+    "market",
+    "rival"
    ],
    "description": "How a place looks on the map."
   },
@@ -1844,6 +1845,13 @@
     "uncovers": {
      "$ref": "#/definitions/Count",
      "description": "Hexes around the place."
+    },
+    "tells": {
+     "$ref": "#/definitions/Count",
+     "description": "Places."
+    },
+    "trades": {
+     "type": "boolean"
     },
     "slows": {
      "type": "object",
@@ -1895,6 +1903,9 @@
      "$ref": "#/definitions/ConvoyGuard"
     },
     "duel": {
+     "type": "boolean"
+    },
+    "joins": {
      "type": "boolean"
     },
     "same": {
