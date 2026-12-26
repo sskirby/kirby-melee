@@ -452,6 +452,18 @@ test('fighters that were turned leave room for new ones', () => {
   assert.ok(w.drones.filter((d) => d.owner === b).length >= fit.hangar.maxActive - 1);
 });
 
+test('an Iron Swarm with Kamikaze that dies against one of its parts takes 8 more of its crew', () => {
+  const died = (kamikaze: number) => {
+    const swarm = byId('iron_swarm'), { w, s, b, part } = facing({ mine: { ...swarm, secondary: { ...ability(swarm, 'secondary', 'buff'), kamikaze } } }), nose = part('nose');
+    b.flagship!.phase = 2; b.shield = 0;
+    const crew = b.crew;
+    Object.assign(s, { crew: 1, x: nose.x + nose.r + s.r + 3, y: nose.y, vx: -400, vy: 0, invuln: 0 });
+    run(w, 0.1);
+    return [s.alive, crew - b.crew];
+  };
+  assert.deepEqual([died(0), died(8)], [[false, 0], [false, 8]]);
+});
+
 test('its escorts only bump into its middle too', () => {
   const { w, b, e } = facing({ escort: true });
   Object.assign(e, { x: b.x, y: b.y + b.r + e.r + 5, vy: -400 });

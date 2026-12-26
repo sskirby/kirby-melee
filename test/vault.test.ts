@@ -67,7 +67,7 @@ test('they are signatures of ships that the ark can build, as many as there are,
     return c.choices.map((one) => one.signature?.ship ?? (rare.includes(one.id) ? 'rare' : one.id)).sort();
   };
   assert.deepEqual(kinds(['chrome_raider', 'umbral_weaver', 'red_marlin']), ['chrome_raider', 'red_marlin', 'umbral_weaver']);
-  assert.deepEqual(kinds(['chrome_raider', 'talon_interceptor']), ['chrome_raider', 'rare', 'rare']);
+  assert.deepEqual(kinds(['chrome_raider', 'hex_bloom']), ['chrome_raider', 'rare', 'rare']);
 });
 
 test('whoever fails, or comes down with the other, has lost nothing but the vault', () => {
