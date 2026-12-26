@@ -520,3 +520,33 @@ test('the transports are counted over the fight, and the result says how it went
     assert.match(p.html('id="over"'), some ? /Convoy stopped[^]*You stopped every transport/ : /The convoy got away[^]*Every transport got away/);
   }
 });
+
+test('an escort\'s decoy draws seekers from it, but a transport close by still counts, and never for boarders and leeches', () => {
+  const w = battle(1, { theirs: [byId('red_marlin')] }), marlin = w.ships.find((s) => s.side === 1)!, [s] = w.ships;
+  until(w, () => w.transports.length === 1);
+  marlin.energy = 99;
+  assert.ok(w.useAbility(marlin, 'secondary'));
+  const [decoy] = w.drones, [t] = w.transports, at = { x: 0, y: 900 };
+  Object.assign(marlin, { x: 50, y: 900 }); Object.assign(decoy, { x: 1000, y: 900 }); Object.assign(t, { x: -300, y: 900 });
+  assert.equal(w.quarryOf(s, at), t);
+  assert.equal(w.quarryOf(s, at, true), decoy);
+  t.x = -600;
+  assert.equal(w.quarryOf(s, at), decoy);
+  decoy.alive = false; t.x = -20;
+  assert.equal(w.quarryOf(s, at), t);
+  assert.equal(w.quarryOf(s, at, true), marlin);
+});
+
+test('boarders and leeches fly past a transport, at the ship that escorts it', () => {
+  for (const id of ['ravager_hulk', 'shard_lattice']) {
+    const w = battle(1, { ours: [byId(id), B] }), [s] = w.ships, escort = w.ships.find((e) => e.side === 1)!;
+    until(w, () => w.transports.length === 1);
+    s.energy = 99;
+    assert.ok(w.useAbility(s, 'secondary'));
+    const [d] = w.drones, [t] = w.transports;
+    w.arena.place(d, t.x + 300, t.y); w.arena.place(escort, t.x + 800, t.y); Object.assign(d, { vx: 0, vy: 100 });
+    assert.equal(w.lureOf(s, d), t, 'the transport is nearer');
+    run(w, 0.3);
+    assert.ok(d.vx > 0, id);
+  }
+});
