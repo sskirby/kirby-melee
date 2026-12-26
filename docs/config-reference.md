@@ -76,10 +76,10 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `gravity` | `false` | The central body's and wells' gravity pulls the shot. |
 | `pierces` |  | Passes through everything it hits, hitting each thing once. |
 | `piercesRocks` |  | Passes through asteroids, hitting each once. |
-| `bounces` |  | Ricochets off the central body and asteroids this many times. |
+| `bounces` |  | Ricochets off the central body, singularities and asteroids this many times. |
 | `sides` |  | Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards. |
 | `burst` |  | Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }. |
-| `well` |  | Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening }. |
+| `well` |  | Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening, coreRadius }. In its middle is a black hole of coreRadius, which ships, shots, beams, rocks and drones hit as they do the central body (none if left out: everything flies through). |
 | `tether` |  | A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. A power-up it brings to the ship. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out). |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "scramble" their two abilities too, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot's `radius` (1 if left out); what it hits doesn't change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
@@ -359,9 +359,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.mass` | Its mass, which sets how hard it pulls (variety scales it with the size and the type's densityMultiplier). |
 | `centralBody.x` | Where its centre is, across. |
 | `centralBody.y` | Where its centre is, up. |
-| `centralBody.restitution` | How bouncy it is when a ship hits it: 0 = dead stop, 1 = no speed lost. |
-| `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body at. |
-| `centralBody.minDamage` | The least crew a ship loses when it hits the central body hard enough to hurt. |
+| `centralBody.restitution` | How bouncy it is when a ship hits it (or the black hole of a singularity): 0 = dead stop, 1 = no speed lost. |
+| `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body, or a singularity, at. |
+| `centralBody.minDamage` | The least crew a ship loses when it hits the central body, or a singularity, hard enough to hurt. |
 | `centralBody.slingshot` | The dashed ring around the central body: inside it, a ship falls faster, and its engine is stronger and may push it past its own top speed, so a dive and a burn at the bottom flings it out. |
 | `centralBody.slingshot.radiusMultiplier` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
@@ -462,9 +462,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `collisions.damagePerSpeed` | Ship against ship: crew lost = closing speed (how fast the two come together, along the line between their centres) x this, at least 1. |
 | `collisions.minDamageSpeed` | Nothing is hurt when the closing speed is under this. |
 | `collisions.asteroidDamagePerImpulse` | Ship against asteroid: crew lost (and rock hit points lost) = closing speed x reduced mass x this, where reduced mass = shipMass x rockMass / (shipMass + rockMass), so light ships and small rocks hurt less. Rounded, so a knock worth under half a crew does nothing. |
-| `roasts` | A joke in the end-of-round caption about a ship that flew itself to death into the central body or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. |
+| `roasts` | A joke in the end-of-round caption about a ship that flew itself to death into the central body, a singularity or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. |
 | `roasts.topSpeedFraction` | Only a crash at this share of the ship's own top speed (maxSpeed) or faster gets a roast, counting only the speed straight into what it hit: 0.5 = half. |
-| `roasts.centralBody` | Lines for crashing into the central body. |
+| `roasts.centralBody` | Lines for crashing into the central body, or into a singularity: {body} is then "the singularity". |
 | `roasts.asteroid` | Lines for crashing into an asteroid. |
 | `combat` | Rules every ship fights by. |
 | `combat.friendlyFire` | Whether a ship's own shots can hit it (once they are projectileArmTime old). |
@@ -694,7 +694,7 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].fit.swing` | The aim of the main gun swings from side to side in a sine wave, a step with each volley. The first goes straight. An upgrade with it isn't offered to a ship whose main gun has no aim to swing, such as knives that circle the ship. |
 | `upgrades[].fit.swing.angle` | How far to each side it swings, in degrees. |
 | `upgrades[].fit.swing.shots` | How many volleys (or beams) it takes to swing to both sides and back. |
-| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body. A shot that has bounced can't hurt the ship that fired it. Mines, tractor beams, and shots that open a storm or a gravity well do not. |
+| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids, the central body and singularities and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body and singularities. A shot that has bounced can't hurt the ship that fired it. Mines, tractor beams, and shots that open a storm or a gravity well do not. |
 | `upgrades[].fit.bankShot.bounces` | How many times a shot can do that. A beam does it once, a held one for as long as it is held. |
 | `upgrades[].fit.mineLayer` | Using the special leaves a mine behind the ship, which hangs where it was laid. |
 | `upgrades[].fit.mineLayer.damage` | Crew a mine kills on each enemy ship or drone near it when it goes off. |

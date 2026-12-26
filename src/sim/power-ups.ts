@@ -40,7 +40,7 @@ export function updatePowerUps(world: World): void {
       if (taker) { take(world, p, taker); continue; }
       p.t -= dt;
     }
-    if (p.t <= 0 || world.arena.touching(p, world.centralBody)) {
+    if (p.t <= 0 || !world.clearOfBodies(p, p.r)) {
       p.alive = false;
       world.emit({ type: 'powerUp', phase: 'gone', x: p.x, y: p.y, color: p.what.color });
     }
@@ -128,14 +128,15 @@ function rollKind(world: World): PowerUpKind | null {
   return kinds.find((k) => (roll -= k.weight) < 0) ?? kinds.findLast((k) => k.weight > 0)!;
 }
 
-/** Somewhere `distance` from the central body, about as far from every ship. */
+/** Somewhere `distance` from the central body, about as far from every ship, and not on a singularity (if there is anywhere else). */
 function fairSpot(world: World, distance: number): Point {
   const start = world.rng();
   let best: Point | null = null, least = Infinity;
+  const onWell = (at: Point) => world.wells.some((w) => w.r > 0 && world.arena.touching({ ...at, r: world.game.powerUps.radius }, w));
   for (let i = 0; i < PLACES; i++) {
     const spot = world.arena.pointFrom(world.centralBody, radians((start + i / PLACES) * FULL_TURN), distance);
     const far = world.ships.filter((s) => s.alive).map((s) => world.arena.distance(s, spot));
-    const unfair = Math.max(...far) - Math.min(...far);
+    const unfair = Math.max(...far) - Math.min(...far) + (onWell(spot) ? world.arena.width : 0);
     if (!best || unfair < least) { best = spot; least = unfair; }
   }
   return best!;

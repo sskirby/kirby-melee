@@ -1,6 +1,6 @@
 // Hit-scan beams: what a beam hits along its line, chain arcs, and auto-aim.
 
-import { afterTurns, isCloaked, isLoose, isNew, type BeamSpec, type BeamTarget } from './common.ts';
+import { afterTurns, clearLength, isCloaked, isLoose, isNew, isSolidBody, type BeamSpec, type BeamTarget } from './common.ts';
 import { abilitiesOfType } from '../abilities/index.ts';
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
@@ -16,7 +16,7 @@ import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility, ChannelAbility } from '../types.ts';
-import type { Asteroid, BeamLine, CentralBody, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
+import type { Asteroid, BeamLine, Drone, Point, Projectile, Ship, SolidBody, Target } from '../entities.ts';
 
 type OnBounce = (angle: Radians, length: number, on: number | null) => void;
 type OnStop = (on: number | null) => void;
@@ -49,12 +49,12 @@ function shine(
   world: World, s: Ship, ab: BeamSpec, ray: Ray, angle: Radians,
   { hitSet, visualDuration, mult, width, emit, onBounce, onStop }: { hitSet: Set<number> | null; visualDuration: number | null; mult: number; width: number | null; emit: boolean; onBounce?: OnBounce; onStop?: OnStop },
   dodged: Set<number>, // ships that dodged this beam, or one it goes with, which its arcs can't hit either
-  off: Asteroid | CentralBody | 'platform' | null = null,
+  off: Asteroid | SolidBody | 'platform' | null = null,
 ): number {
-  let stopped: Asteroid | CentralBody | null = null; // the body it ended on, which a bank shot bounces off
+  let stopped: Asteroid | SolidBody | null = null; // the body it ended on, which a bank shot bounces off
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
-  let on: Exclude<BeamTarget, CentralBody> | null = null; // what it ended on
+  let on: Exclude<BeamTarget, SolidBody> | null = null; // what it ended on
   let first: ArcSource | null = null; // the first thing the beam hit, where a chain beam arcs on from
   const passes = new Set(dodged);
   const met = hitSet ?? new Set<number>(); // what it has hit or been dodged by, which it doesn't hit again once it has bounced
@@ -62,10 +62,11 @@ function shine(
   for (const h of beamHits(world, s, ab, ray, drawn)) {
     if (h.at > stopT) break;
     if (h.t === off) continue;
-    if (h.t.kind === 'centralBody') {
+    if (isSolidBody(h.t)) {
+      const body = h.t.kind === 'well' ? h.t.id : CENTRAL_BODY;
       stopT = h.at; stopped = h.t;
-      if (!met.has(CENTRAL_BODY)) first ??= { ...ray.pointAt(h.at), r: 0 };
-      met.add(CENTRAL_BODY); // a sweep arcs on from it only once
+      if (!met.has(body)) first ??= { ...ray.pointAt(h.at), r: 0 };
+      met.add(body); // a sweep arcs on from it only once
       break;
     }
     const t = h.t;
@@ -110,13 +111,13 @@ export function shootAlong(world: World, s: Ship, ab: BeamSpec, ray: Ray, angle:
 }
 
 /** Which thing it is, and where now. */
-const placeOf = ({ id, x, y }: Exclude<BeamTarget, CentralBody>) => ({ id, x, y });
+const placeOf = ({ id, x, y }: Exclude<BeamTarget, SolidBody>) => ({ id, x, y });
 
 /** The line of a beam that leaves from the ship's nose, turned this way. */
 const fromNose = (world: World, s: Ship, angle: Radians): Ray => new Ray(world.arena, s.x + cos(angle) * s.r, s.y + sin(angle) * s.r, angle);
 
 /** What a beam along this `line` does to the thing it hit at (x, y). */
-function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, CentralBody>, dmg: number, mult: number, x: number, y: number, line: BeamLine): void {
+function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, SolidBody>, dmg: number, mult: number, x: number, y: number, line: BeamLine): void {
   if (t.kind === 'projectile') { shootDown(world, t, x, y); return; }
   if (t.kind === 'drone') { if (t.alive) killDrone(world, t, true); return; }
   if (t.kind === 'asteroid') { damageAsteroid(world, t, dmg); return; }
@@ -142,9 +143,9 @@ export const lightPasses = (s: Ship): boolean => s.cloak > 0 && abilitiesOfType(
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */
 function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number): { t: BeamTarget; at: number }[] {
   const hits: { t: BeamTarget; at: number }[] = [];
-  const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...hostileShots(world, s)];
+  const targets: BeamTarget[] = [...world.solidBodies(), ...world.hostileTargets(s), ...world.solidAsteroids().filter((a) => a.held?.side !== s.side), ...hostileShots(world, s)];
   for (const t of targets) {
-    if (t.kind !== 'centralBody' && (!t.alive || (t.kind === 'ship' && lightPasses(t)))) continue;
+    if (!isSolidBody(t) && (!t.alive || (t.kind === 'ship' && lightPasses(t)))) continue;
     if (!touches(ray, t, ab, drawn)) continue;
     // It stops where its line meets the target, or level with one it only grazes, not at the edge of its glow.
     const at = ray.entry(t, t.r, ab.range) ?? Math.max(0, Math.min(ab.range, ray.along(t)));
@@ -153,23 +154,25 @@ function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number):
   return hits.sort((a, b) => a.at - b.at);
 }
 
-/** Does this beam, `drawn` this wide, reach that? It hurts whatever the bright part of its drawn band touches; only its line stops on the central body. */
+/** Does this beam, `drawn` this wide, reach that? It hurts whatever the bright part of its drawn band touches; only its line stops on the central body or a singularity. */
 function touches(ray: Ray, t: BeamTarget, ab: Pick<BeamSpec, 'look' | 'range'>, drawn: number): boolean {
-  const reach = t.kind === 'centralBody' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
+  const reach = isSolidBody(t) ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
   return ray.entry(t, t.r + reach, ab.range) !== null;
 }
 
-/** What an arc leaves from: a thing that lightning struck, or the place where it struck the central body. */
+/** What an arc leaves from: a thing that lightning struck, or the place where it struck the central body or a singularity. */
 type ArcSource = Point & { id?: number; kind?: string; r: number };
 
 /** Stands for the central body, which has no id, among the ids of what a beam has hit. */
 const CENTRAL_BODY = -1;
 
-/** Is the central body in the way of an arc from one to the other? */
+/** Is the central body or a singularity in the way of an arc from one to the other? */
 function bodyBetween(world: World, from: Point, to: Point): boolean {
-  const { arena, centralBody } = world, line = new Ray(arena, from.x, from.y, arena.bearing(from, to));
-  const along = line.along(centralBody);
-  return along > 0 && along < arena.distance(from, to) && line.aside(centralBody) < centralBody.r;
+  const { arena } = world, line = new Ray(arena, from.x, from.y, arena.bearing(from, to)), length = arena.distance(from, to);
+  return world.solidBodies().some((body) => {
+    const along = line.along(body);
+    return along > 0 && along < length && line.aside(body) < body.r;
+  });
 }
 
 /** How far lightning leaps from one thing to another: from hull to hull. */
@@ -223,27 +226,27 @@ function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, 
 /** Would a chain beam, fired now this way and `width` wide, arc on to `target` from whatever it hits first? It passes the shots that the beams it goes with have `hit`. */
 export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Point & { id: number }, hit: ReadonlySet<number> = new Set()): boolean {
   if (!ab.chain) return false;
-  const ray = fromNose(world, s, angle), hits = beamHits(world, s, ab, ray, width).filter(({ t }) => t.kind === 'centralBody' || !hit.has(hullId(t)!)), first = hits[0];
+  const ray = fromNose(world, s, angle), hits = beamHits(world, s, ab, ray, width).filter(({ t }) => isSolidBody(t) || !hit.has(hullId(t)!)), first = hits[0];
   const isTarget = (t: object) => 'id' in t && t.id === target.id; // (the pilot has a stand-in for a transport)
   if (!first || isTarget(first.t)) return false;
-  const from = first.t.kind === 'centralBody' ? { ...ray.pointAt(first.at), r: 0 } : first.t;
+  const from = isSolidBody(first.t) ? { ...ray.pointAt(first.at), r: 0 } : first.t;
   // What the beam goes through itself, or another has hit, no arc goes to.
   const pierced = new Set(hit);
-  if (ab.pierces) for (const { t } of hits) { if (t.kind === 'centralBody') break; pierced.add(hullId(t)!); }
+  if (ab.pierces) for (const { t } of hits) { if (isSolidBody(t)) break; pierced.add(hullId(t)!); }
   for (const next of arcs(world, s, ab.chain, from, pierced)) if (isTarget(next)) return true;
   return false;
 }
 
 /**
- * Would the central body stop a beam that leaves the nose this way before it gets to this target? Only the central body counts:
+ * Would the central body or a singularity stop a beam that leaves the nose this way before it gets to this target? Only those count:
  * a beam breaks most asteroids at once, so firing at one that is in the way clears it.
  */
 export function stopsOnBody(world: World, s: Ship, range: number, angle: Radians, target: Point & { r: number }): boolean {
-  const ray = fromNose(world, s, angle), at = ray.entry(world.centralBody, world.centralBody.r, range);
-  return at !== null && at < (ray.entry(target, target.r, range) ?? ray.along(target)); // (level with one that it only grazes, as in beamHits)
+  const ray = fromNose(world, s, angle), at = clearLength(world, ray, range);
+  return at < range && at < (ray.entry(target, target.r, range) ?? ray.along(target)); // (level with one that it only grazes, as in beamHits)
 }
 
-/** Does the central body cover the whole of this target from the ship's beams, both edges of its hull as well as its middle? */
+/** Do the central body and singularities cover the whole of this target from the ship's beams, both edges of its hull as well as its middle? */
 export function behindBody(world: World, s: Ship, range: number, target: Point & { r: number }): boolean {
   const { arena } = world, distance = arena.distance(s, target), toMiddle = arena.bearing(s, target);
   const toEdge = angularRadius(target.r, Math.sqrt(Math.max(0, distance * distance - target.r * target.r)));

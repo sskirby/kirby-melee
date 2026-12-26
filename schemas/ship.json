@@ -367,6 +367,9 @@
       },
       "softening": {
        "$ref": "#/definitions/NonNegative"
+      },
+      "coreRadius": {
+       "$ref": "#/definitions/NonNegative"
       }
      },
      "required": [

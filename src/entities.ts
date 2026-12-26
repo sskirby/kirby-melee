@@ -24,6 +24,9 @@ export interface Body extends Moving {
 
 export interface CentralBody extends Moving { kind: 'centralBody'; r: number; mass: number }
 
+/** What nothing moves or gets through: the central body, and the black hole in the middle of a singularity's well (World.solidBodies). */
+export type SolidBody = CentralBody | Well;
+
 export interface Asteroid extends Body {
   kind: 'asteroid';
   hp: number;
@@ -221,7 +224,7 @@ export interface Ship extends Body {
   heldShot: Record<Slot, boolean>;
   centralBodyHitCooldown: number;
   /** Set when a crash finished the ship off: what it hit and how fast (see src/roast.ts). */
-  crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
+  crashedInto: { what: 'centralBody' | 'singularity' | 'asteroid'; speed: number } | null;
   /** Seconds since it was lost. */
   lostFor: number;
   /**
@@ -347,11 +350,12 @@ export interface Blast extends Point { radius: number }
 /** A bomb with `chain` going off: its blasts so far and the next ones, whom it has hurt, and the wrecks it has set off (ids). */
 export interface ChainReaction { bomb: Projectile; blasts: Blast[]; next: Blast[]; hurt: Set<number>; set: Set<number> }
 
-/** A short-lived pocket of gravity (singularity). */
+/** A short-lived pocket of gravity (singularity), with a black hole of radius `r` in the middle that things crash into as into the central body (0: none). */
 export interface Well extends Moving {
   id: number;
   kind: 'well';
   owner: Ship;
+  r: number;
   GM: number;
   radius: number;
   softening: number;
@@ -506,7 +510,7 @@ export type SimEvent =
   | ({ type: 'zone' | 'well' | 'flak'; radius: number } & At)
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number; /** The asteroids that a broken one leaves. */ pieces?: number[]; /** How an asteroid was going, for its splinters. */ vx?: number; vy?: number } & At)
-  | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
+  | ({ type: 'fizzle'; /** A shot, or a drone that is flung at a hull like one, whose time ran out with nothing to show for it: seen, but not heard. */ spent?: boolean; size?: number; debris?: boolean; what?: ExplosionKind } & At)
   | ({ type: 'beam'; color: Color; width: number; duration: number; owner: number; arc?: boolean; /** With `arc`: there is a gun at its start, though no ship. */ flash?: boolean; look?: string } & BeamLine)
   | { type: 'decloak' | 'tether' | 'snap' | 'ram'; id: number; x: number; y: number }
   | { type: 'deflect'; id: number; x: number; y: number; by?: HitBy }
