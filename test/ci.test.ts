@@ -36,7 +36,7 @@ test('CI runs every unit test file once, and those that show whether fights are 
   const on = (os: string) => machines.filter((m) => m.os === os).flatMap((m) => globSync(m.files, { cwd: root })).sort();
   assert.deepEqual(on('ubuntu-latest'), all);
   assert.deepEqual(on('ubuntu-24.04-arm'), ['test/replays.test.ts', 'test/trig.test.ts']);
-  assert.match(workflow, /^        run: npm test -- '\$\{\{ matrix\.files \}\}'$/m);
+  assert.match(workflow, /^        run: npm test -- test\/ci\.test\.ts '\$\{\{ matrix\.files \}\}'$/m);
 });
 
 test('what counts the balance version has all of main\'s history', () => {
