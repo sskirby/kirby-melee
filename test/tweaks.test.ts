@@ -684,6 +684,8 @@ test('migration 33: a lifetime that a player gave the Kestrel\'s gunpod still co
   assert.deepEqual(await load({ primary: { damage: 3 } }), [1.1, 0.5, 3], 'and one who left it alone gets the longer range');
   const gone = Object.fromEntries(['modes', 'thrustMultiplier', 'maxSpeedMultiplier', 'turnMultiplier', 'damageMultiplier'].map((field) => [field, null]));
   assert.deepEqual(await load({ primary: { lifetime: 0.8 }, secondary: { ...gone, type: 'shield', duration: 1 } }), [0.8, undefined, 3], 'a special of another type stays as it was');
+  const none = { [file]: { primary: { lifetime: 0.8 }, secondary: null } };
+  assert.deepEqual(migrateTweaks(none, 32).files, none, 'and one that was removed stays gone');
 });
 
 test('a migration that throws removes the tweaks with a warning', () => {

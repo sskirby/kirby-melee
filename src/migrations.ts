@@ -439,7 +439,7 @@ export const MIGRATIONS: Migration[] = [
       const patch = m.files['config/ships/variable_kestrel.json'], special = getAt(patch, ['secondary']);
       if (isObj(special) && 'type' in special && special.type !== 'transform') special.lifetimeMultiplier = null; // (a setting it doesn't have)
       // Whoever set the gun's lifetime meant it for both modes.
-      else if (isObj(patch) && typeof getAt(patch, ['primary', 'lifetime']) === 'number') patch.secondary = { ...(isObj(special) ? special : {}), lifetimeMultiplier: 1 };
+      else if (special !== null && isObj(patch) && typeof getAt(patch, ['primary', 'lifetime']) === 'number') patch.secondary = { ...(isObj(special) ? special : {}), lifetimeMultiplier: 1 };
     },
   },
 ];
