@@ -54,6 +54,7 @@ for (const [what, code, why] of [
   ['is no JavaScript', 'function think( {', /SyntaxError/],
   ['throws no error but a text', 'throw "my reason"; function think() {}', /at 0.0 s: my reason/],
   ['has a think that is async', 'async function think() {}', /no function called think.*async/],
+  ['exports its think', 'export function think() {}', /`export` doesn't work here/],
   ['has no think', 'function thinks() {}', /no function called think/],
   ['fails as it loads', 'nothing.at.all; function think() {}', /nothing/],
   ['never finishes loading', 'while (true) {} function think() {}', /too long/],
