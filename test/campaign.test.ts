@@ -17,13 +17,13 @@ const swarm = shipById(ships, 'iron_swarm'), raider = shipById(ships, 'chrome_ra
 
 const guards: CampaignGuards = { ships: [1, 1], score: [14, 14], skill: 'easy', hazards: 'low' };
 const place = (over: Partial<CampaignPlace> = {}): CampaignPlace => ({ id: 'spot', look: 'wrecks', names: ['Spot'], description: '', count: 1, where: [0, 1], options: [{ name: 'Search', gives: { metal: 7, crew: 3 } }], alarm: 1, ...over });
-/** What ships without a signature of their own yet have in these tests. */
-const MORE: CampaignConfig['signatures'] = [
+/** What two ships have for a signature in these tests: a plain number each, which is easy to tell. */
+const PLAIN: CampaignConfig['signatures'] = [
   { ship: 'iron_swarm', name: 'Hot lasers', description: 'Its lasers hit harder', change: { primary: { type: 'projectile', damage: 2 } } },
   { ship: 'golden_improbability', name: 'Infinite tea', description: 'The Improbability Drive takes half the energy', change: { secondary: { type: 'improbability', energyCost: 5 } } },
 ];
 const rules = (over: Partial<CampaignConfig> = {}): CampaignConfig => ({
-  ...structuredClone(shipped), signatures: [...shipped.signatures.filter((s) => !MORE.some((one) => one.ship === s.ship)), ...MORE], start: { metal: 40, crew: 60, ships: ['iron_swarm', 'chrome_raider'] }, dominion: ['iron_swarm'], terrain: [], places: [place()], ...over,
+  ...structuredClone(shipped), signatures: [...shipped.signatures.filter((s) => !PLAIN.some((one) => one.ship === s.ship)), ...PLAIN], start: { metal: 40, crew: 60, ships: ['iron_swarm', 'chrome_raider'] }, dominion: ['iron_swarm'], terrain: [], places: [place()], ...over,
 });
 /** A campaign with the ark on its first place already. */
 function there(over: Partial<CampaignConfig> = {}): Campaign {
@@ -1135,15 +1135,16 @@ test('computers can play the shipped campaign to its end', () => {
 
 const signatureOf = (c: Campaign, ship: string) => c.improvements.find((i) => i.signature?.ship === ship)!;
 
-test('a signature changes the abilities of its ship to others that the game can play', () => {
+test('a signature changes the abilities of its ship to others that the game can play, or builds something into it', () => {
   const c = Campaign.start(rules({ signatures: shipped.signatures }), ships, 1, upgrades), signed = ships.filter((s) => signatureOf(c, s.id));
   assert.equal(signed.length, shipped.signatures.length);
   assert.equal(new Set(shipped.signatures.map((s) => s.name)).size, signed.length);
   for (const ship of signed) {
     const own = signatureOf(c, ship.id), built = improved(ship, [own]);
-    assert.notDeepEqual([built.primary, built.secondary], [ship.primary, ship.secondary], ship.id);
+    assert.notDeepEqual([built.primary, built.secondary, built.gear], [ship.primary, ship.secondary, undefined], ship.id);
     assert.deepEqual([built.primary?.type, built.secondary?.type], [ship.primary?.type, ship.secondary?.type], ship.id);
-    assert.deepEqual({ ...built, primary: 0, secondary: 0 }, { ...ship, primary: 0, secondary: 0 }, `nothing else of ${ship.id} changes`);
+    const { gear: _, ...rest } = built;
+    assert.deepEqual({ ...rest, primary: 0, secondary: 0 }, { ...ship, primary: 0, secondary: 0 }, `nothing else of ${ship.id} changes`);
   }
 });
 

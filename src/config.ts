@@ -165,7 +165,8 @@ function wrongSignature({ signatures }: Config['campaign'], i: number, ship: Shi
   if (first < i) return say(`${at}.ship`, `is the same as signatures[${first}].ship, and a ship has only one`);
   const other = SLOTS.find((slot) => change[slot] && change[slot].type !== ship[slot]?.type);
   if (other) return say(at, `is for an ability of the type "${change[other]!.type}", and the ship ${ship[other] ? `has a ${other} of the type "${ship[other].type}"` : `has no ${other}`}, so there is none for it`);
-  const changed = withChange(ship, change), fine = (s: ShipConfig) => new Set([...checkFile('ship', s, id), ...tooManyShots([id], [s])].map(problemText)), before = fine(ship);
+  const { gear: _, ...abilities } = change; // (a ship's own file has none, so the check of one knows of none)
+  const changed = withChange(ship, abilities), fine = (s: ShipConfig) => new Set([...checkFile('ship', s, id), ...tooManyShots([id], [s])].map(problemText)), before = fine(ship);
   const [wrong] = [...fine(changed)].filter((text) => !before.has(text));
   return wrong ? say(at, `doesn't go with the ship's abilities, so there is none for it: ${wrong}`) : [];
 }

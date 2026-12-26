@@ -10,6 +10,8 @@
 //  - fireView:  a lick of the burning trail a hot exhaust leaves.
 //  - tearView:  a tear in spacetime. A jagged slit of starlit dark with a bright rim,
 //    in a ripple of bent space that shows how far it slows things.
+//  - foldView:  the way back from a fold (Fold Navigator's signature). A dent in space, inside a
+//    ring of light that runs out as the way closes.
 //  - Pulses:    expanding area blasts (Deflector Pulse, Shutdown Field, Effector),
 //    each with its own look: a hexagonal shield ripple, an EMP that throws arcs
 //    of lightning, or rings of turning glyphs.
@@ -376,6 +378,41 @@ export function tearView(color: THREE.ColorRepresentation, radius: number, seed:
     update(time, life) {
       u.time.value = time;
       u.open.value = Math.min(rampUp(life * duration, TEAR_OPENS), rampUp((1 - life) * duration, TEAR_CLOSES));
+    },
+    dispose: () => freeTree(mesh),
+  };
+}
+
+// ------------------------------------------------------------------ way back
+
+const FOLD = /* glsl */ `
+  uniform vec3 color; uniform float time, left;
+  varying vec2 vUv;
+  ${SQ}
+  void main() {
+    float r = length(vUv);
+    if (r > 1.0) discard;
+    float th = atan(vUv.x, vUv.y);
+    // Creases that turn as they sink into the middle.
+    float crease = pow(0.5 + 0.5 * sin(th * 6.0 + log(max(r, 0.02)) * 7.0 + time * 4.0), 8.0) * smoothstep(0.05, 0.3, r) * (1.0 - smoothstep(0.55, 0.8, r));
+    float core = exp(-sq(r / 0.09));
+    // The ring runs out clockwise from the top.
+    float turn = fract(th / 6.2831853);
+    float ring = exp(-sq((r - 0.88) / 0.035)) * (turn < left ? 1.0 : 0.10);
+    float tip = exp(-sq((r - 0.88) / 0.07)) * exp(-sq((turn - left) / 0.012));
+    vec3 c = color * (crease * 0.55 + ring * 1.5) + vec3(1.0) * (core * 0.9 + tip * 1.2);
+    gl_FragColor = vec4(c, 1.0);
+  }`;
+
+export function foldView(color: THREE.ColorRepresentation, radius: number): FieldView {
+  const u = { color: { value: new THREE.Color(color) }, time: { value: 0 }, left: { value: 1 } };
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * radius, 2 * radius), shader(FOLD, u));
+  mesh.position.z = 1;
+  return {
+    obj: mesh,
+    update(time, life) {
+      u.time.value = time;
+      u.left.value = 1 - life;
     },
     dispose: () => freeTree(mesh),
   };

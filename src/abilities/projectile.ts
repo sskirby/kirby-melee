@@ -55,6 +55,8 @@ export interface ProjectileAbility extends AbilityBase {
   explode?: { radius: Positive; damage: number; push?: number; hurtsOwner?: boolean; proximity?: NonNegative; chain?: { radiusPerSize: NonNegative } };
   fuse?: boolean;
   spawnAt?: 'enemy';
+  flakAtHome?: Positive;
+  aimsItself?: boolean;
   zone?: { radius: Positive; damagePerSecond: NonNegative; duration: NonNegative };
   flak?: FlakConfig;
   corrode?: { damage: number; ticks: Count; interval: Positive };
@@ -191,6 +193,11 @@ export const projectile = defineAbility<ProjectileAbility>({
     recoil: { doc: '1 = the shots\' momentum pushes the ship back (needs mass).' },
     muzzles: { doc: 'Where shots leave the ship, as [{ x, y }] in ship units (x forward, y left). Default: the nose.' },
     alternateMuzzles: { doc: 'Fire from one muzzle at a time, in turn.' },
+    flakAtHome: {
+      doc: 'With spawnAt "enemy" and no enemy in range: a new press sets the shot off beside the ship instead, which destroys the enemy shots and drones within this distance of its hull. Left out, it does nothing then.',
+      card: (r) => [['With no enemy near', `clears shots and drones within ${r}`]],
+    },
+    aimsItself: { doc: 'The shots leave the ship toward the nearest enemy (or its decoy), whichever way the nose points. Straight ahead if there is none to see.', card: (on) => (on ? [['Leaves the ship', 'toward the enemy']] : []) },
     spawnOffset: { doc: 'With spawnAt "enemy": how far outside the enemy\'s hull the shot appears.' },
     range: { doc: 'With spawnAt "enemy": how close the enemy must be.' },
     shootable: { doc: 'Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever\'s it is. (Beams hit every shot, with or without this.)' },

@@ -6,7 +6,7 @@ import { inverseMass, kick, limitSpeed, moveApart, pullPerDistance, speedAlong, 
 import { SLOTS } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
 import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
-import { continueSalvo, endBursts, chargeBeam, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
+import { continueSalvo, endBursts, chargeBeam, chargeShot, useAbility, release, channel, isSwitchedOn, jump, jumpBack } from './abilities.ts';
 import { updateGear } from './gear.ts';
 import { fireBeam } from './beams.ts';
 import { flagshipMultiplier } from './flagship.ts';
@@ -81,7 +81,6 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
   for (const k of Object.keys(s.status) as (keyof Ship['status'])[]) s.status[k] = Math.max(0, s.status[k] - dt);
   updateDots(world, s);
   if (s.status.shutdown > 0) s.holdCharge = null; // a charge being built up drains away
-  s.helm = helmOf(world, s);
   const input = obeyed(s, keys);
   const mult = (k: keyof StatMultipliers) => statMultiplier(s, k);
 
@@ -104,12 +103,15 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
 
 /** The second part: what changes the ship itself, or where it is. */
 function switchOn(world: World, s: Ship, keys: Keys): void {
+  let landed = false;
   if (s.spool) {
     s.spool.t -= world.dt;
     if (s.spool.t <= 0) {
-      const ab = s.spool.ab;
+      const { ab, back } = s.spool;
       s.spool = null;
-      jump(world, s, ab, ab);
+      landed = true;
+      if (back) jumpBack(world, s, ab, back);
+      else jump(world, s, ab, ab);
     }
   }
   const input = obeyed(s, keys);
@@ -118,6 +120,7 @@ function switchOn(world: World, s: Ship, keys: Keys): void {
     const ab = s.cfg[slot];
     // (What the first does counts only once both ships are done, so what it rules out is judged here.)
     if (!ab || !input[slot] || !isSwitchedOn(ab) || waitsForShot(s, slot, input) || (used && (used === 'teleport' || used === ab.type))) continue;
+    if (landed && ab.type === 'teleport' && ab.wayBack > 0) continue; // (its way back only opens, or closes, at the end of this step)
     if (useAbility(world, s, slot, justPressed(s, slot))) used = ab.type;
   }
 }
@@ -219,7 +222,6 @@ export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
   if (s.limpets && key !== 'damageMultiplier') for (const { does } of s.limpets) m *= does[key];
   if (s.flagship) m *= flagshipMultiplier(s, key);
   if (s.towing !== undefined && key === 'turnMultiplier') m *= s.towing;
-  if (key === 'thrustMultiplier' || key === 'turnMultiplier') m *= s.helm;
   return m;
 }
 
@@ -227,9 +229,6 @@ export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
 export function shotLifetime(s: Ship, ab: ProjectileAbility): number {
   return s.mode && s.modeAb ? ab.lifetime * s.modeAb.lifetimeMultiplier : ab.lifetime;
 }
-
-/** What the boarders on a ship leave of its thrust and turn rate. */
-const helmOf = (world: World, s: Ship): number => world.drones.reduce((left, d) => (d.alive && d.attached === s && d.type === 'boarder' ? Math.min(left, d.ab.helmMultiplier) : left), 1);
 
 /** Damage over time (corrosion) ticking away on a ship. */
 export function updateDots(world: World, s: Ship): void {

@@ -17,7 +17,7 @@ import { cos, hypot, sin } from '../trig.ts';
 import { proximityOf, volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
-import type { Blast, Body, ChainReaction, Projectile, Ship, SolidBody, Turns, Zone } from '../entities.ts';
+import type { Blast, Body, ChainReaction, Projectile, Ship, SolidBody, Target, Turns, Zone } from '../entities.ts';
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
@@ -138,7 +138,12 @@ export function orbitProjectile(world: World, p: Projectile): void {
   p.vy = o.vy + cos(p.theta) * ob.radius * w;
   p.angle = angleOf(p.vx - o.vx, p.vy - o.vy);
   const t = quarryOf(world, o, p);
-  if (!t || isCloaked(t) || world.arena.distance(p, t) > ob.strikeRange) return;
+  if (t && !isCloaked(t) && world.arena.distance(p, t) <= ob.strikeRange) strikeAt(world, p, t);
+}
+
+/** A knife that circles its ship breaks off, straight at this target. */
+export function strikeAt(world: World, p: Projectile, t: Target): void {
+  const o = p.owner, ob = p.orbit!;
   p.launched = true;
   // It has this long to find its mark, or what is left of its life if that is less.
   if (ob.strikeTime) {
@@ -208,6 +213,12 @@ function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
   return middle;
 }
 
+/** The way to what a shot that aims itself goes for: straight ahead, if there is nobody to see. */
+function toEnemy(world: World, s: Ship): Radians {
+  const t = quarryOf(world, s, s);
+  return t && !isCloaked(t) ? world.arena.bearing(s, t) : s.angle;
+}
+
 export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1, round = 0, lifetime = shotLifetime(s, ab)): void {
   if (ab.spawnAt === 'enemy') { beamIn(world, s, ab, mult, lifetime); return; }
   if (ab.orbit) {
@@ -216,7 +227,8 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   }
   // (The guns of a burst with `turn` swivel where they stand, a step for each round before this one.)
   const aside = radians(swing(s, ab) + toRadians(times(ab.salvo?.turn ?? degrees(0), round)));
-  const noseX = cos(s.angle), noseY = sin(s.angle);
+  const ahead = ab.aimsItself ? toEnemy(world, s) : s.angle;
+  const noseX = cos(ahead), noseY = sin(ahead);
   const count = ab.count ?? 1;
   const spread = toRadians(ab.spread ?? degrees(0));
   const ring = spread >= FULL_TURN - 1e-6;
@@ -244,7 +256,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
         if (ab.jitter) off += toRadians(times(ab.jitter, world.rng() * 2 - 1));
         // Side-by-side shots line up across the firing direction.
         const mx = ring ? 0 : m.x - fs * lateral, my = m.y + fc * lateral;
-        const a = turned(radians(s.angle + side + off), aside);
+        const a = turned(radians(ahead + side + off), aside);
         const startR = ring ? s.r + ab.radius + 2 : 0;
         spawnProjectile(world, s, {
           x: s.x + mx * noseX - my * noseY + cos(a) * startR,
