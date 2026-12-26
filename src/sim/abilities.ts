@@ -2,7 +2,7 @@
 // ability type. What the abilities are and their settings: src/abilities/.
 
 import { degrees, HALF_TURN, normAngle, radians, toRadians, turned, type Radians } from '../angles.ts';
-import { courseOf, kick } from '../motion.ts';
+import { courseOf, kick, setCourse } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
@@ -641,17 +641,21 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
   const size = launchSize(world, s, ab);
   // Each goes to the side with fewer out, so that fighters circle both ways. (Those on their way home circle no more.)
   let balance = world.drones.reduce((sum, d) => (d.alive && !d.returning && isOwn(d, s, ab) ? sum + d.orbitWay : sum), 0);
+  const { sides } = ab, out = sides ? countActive(world, s, ab) : 0;
   for (let i = 0; i < size; i++) {
     const orbitWay = balance > 0 ? -1 : 1;
     balance += orbitWay;
-    const a = radians(s.angle + orbitWay * (0.6 + i * 0.2));
+    // From its sides if it has any, one after another (with more drones than sides, next to each other). If not, from beside its nose, straight ahead.
+    const way = sides ? turned(s.angle, toRadians(sides[(out + i) % sides.length])) : s.angle;
+    const a = radians(way + orbitWay * (sides ? Math.floor(i / sides.length) * 0.4 : 0.6 + i * 0.2));
     const d: Drone = {
       id: world.nextId++, kind: 'drone', type: ab.drone, owner: s, ab, orbitWay,
       ...world.arena.pointFrom(s, a, s.r + 12),
-      vx: 0, vy: 0, angle: a, r: ab.droneRadius ?? 7, mass: 2,
+      vx: 0, vy: 0, angle: way, r: ab.droneRadius ?? 7, mass: 2,
       crew: ab.droneCrew, life: ab.droneLifetime ?? 30, fireCd: 0.5 + i * 0.2, acc: 0,
       drain: ab.drainTime ?? 0, attached: null, alive: true, color: ab.color, returning: false,
     };
+    setCourse(d, way, ab.speed); // (from a standstill it would set off to the right of the arena, whichever way that is)
     if (ab.crewFromShip) s.crew -= ab.droneCrew;
     if (ab.drone === 'decoy') {
       // A decoy looks just like the ship and flies off ahead of it.

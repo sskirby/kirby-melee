@@ -20,6 +20,8 @@ export interface SummonAbility extends AbilityBase {
   droneRadius: Positive;
   speed: number;
   turnRate: Degrees;
+  /** @minItems 1 */
+  sides?: Degrees[];
   damage: number;
   fireCooldown: NonNegative;
   drainPerSecond: NonNegative;
@@ -60,6 +62,7 @@ export const summon = defineAbility<SummonAbility>({
     droneRadius: { doc: 'Size of each drone.' },
     speed: { doc: 'Drone flying speed (a decoy\'s launch speed).' },
     turnRate: { doc: 'Drone turn rate, in degrees per second.' },
+    sides: { doc: 'Where drones leave the ship, and the way they set off, in degrees anticlockwise from the nose: [90, -90] is left and right, [180] the back. They take turns. Without it they leave beside the nose, straight ahead. (A decoy always flies off ahead.)' },
     fireCooldown: { doc: 'Fighters: seconds between shots.' },
     drainPerSecond: { doc: 'Leeches: energy drained per second while latched on, even through a shield.' },
     drainTime: { doc: 'Leeches: seconds they stay latched on.' },

@@ -48,6 +48,7 @@
     "droneLifetime": 12,
     "speed": 300,
     "turnRate": 150,
+    "sides": [180],
     "limpet": {
       "turnMultiplier": 0.7,
       "thrustMultiplier": 0.7,

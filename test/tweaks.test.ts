@@ -724,6 +724,19 @@ test('migration 35: a shield on one side becomes one on each', () => {
   assert.deepEqual(migrateTweaks({ [file]: { secondary: { sideShield: { soaks: 2, middle: 90, arc: 90 } } } }, 34).files[file], { secondary: { sideShield: { soaks: 2, arc: 45 } } });
 });
 
+test('migration 36: a gun that a player gave the Hulk in place of its drones still fires ahead', async () => {
+  const file = 'config/ships/ravager_hulk.json';
+  const sides = async (secondary: Record<string, Json>) => {
+    const { files, warnings } = migrateTweaks({ [file]: { secondary } }, 35);
+    assert.deepEqual(warnings, []);
+    const { ships } = await loadConfig(tweakedReadJson(fsRead, files), () => {});
+    return (ships.find((s) => s.id === 'ravager_hulk')!.secondary as unknown as Record<string, Json>).sides;
+  };
+  assert.equal(await sides({ type: 'projectile' }), undefined);
+  assert.deepEqual(await sides({ type: 'projectile', sides: [180] }), [180]);
+  assert.deepEqual(await sides({ count: 1 }), [90, -90]);
+});
+
 test('a migration that throws removes the tweaks with a warning', () => {
   const r = migrateTweaks({ x: 1 }, 1, [{ note: 'broken', run: () => { throw new Error('boom'); } }]);
   assert.deepEqual(r.files, {});
