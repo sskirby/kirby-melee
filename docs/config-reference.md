@@ -485,7 +485,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `match.gate` | How a player's next ship comes into a fight that goes on, when each player brings several: a gate opens somewhere clear, away from the other ships, and the ship shoots out of it towards the nearest enemy in sight. |
 | `match.gate.waitSeconds` | Seconds from losing a ship until the next one comes. |
 | `match.gate.openSeconds` | How many of those the gate is open for everyone to see before the ship comes through. |
-| `match.gate.speed` | How fast the ship comes out of the gate, in arena units a second. |
+| `match.gate.topSpeedFraction` | How fast the ship comes out of the gate, as a share of its own top speed (maxSpeed): 0.5 = half. |
 | `match.gate.guardSeconds` | Seconds the new ship can't be hurt, unless it uses an ability first. |
 | `ai` | The computer pilot. |
 | `ai.aimErrorDegrees` | How far off its aim wanders, re-rolled every reactionTime seconds. |

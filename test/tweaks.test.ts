@@ -549,6 +549,12 @@ test('migration 21: tweaked places of the campaign get the convoy', async () => 
   assert.deepEqual(migrateTweaks(files, 20).files, files, 'and those that have one keep their own');
 });
 
+test('migration 22: a speed for every ship out of a gate is dropped with a warning, the rest of the gate is kept', () => {
+  const r = migrateTweaks({ 'config/game.json': { match: { gate: { speed: 300, waitSeconds: 5 } } } }, 21);
+  assert.deepEqual(r.files, { 'config/game.json': { match: { gate: { waitSeconds: 5 } } } });
+  assert.match(r.warnings.join(), /match\.gate\.speed in config\/game\.json: .*topSpeedFraction/);
+});
+
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
   const file = 'config/ships/concord_explorer.json';
   const load = async (primary: Record<string, Json>) => {

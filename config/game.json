@@ -528,7 +528,7 @@
     "gate": {
       "waitSeconds": 3,
       "openSeconds": 1.5,
-      "speed": 420,
+      "topSpeedFraction": 0.5,
       "guardSeconds": 1
     }
   },

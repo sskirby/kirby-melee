@@ -447,7 +447,7 @@
       "openSeconds": {
        "$ref": "#/definitions/NonNegative"
       },
-      "speed": {
+      "topSpeedFraction": {
        "$ref": "#/definitions/NonNegative"
       },
       "guardSeconds": {
@@ -457,7 +457,7 @@
      "required": [
       "waitSeconds",
       "openSeconds",
-      "speed",
+      "topSpeedFraction",
       "guardSeconds"
      ],
      "additionalProperties": false,

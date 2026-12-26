@@ -375,6 +375,10 @@ export const MIGRATIONS: Migration[] = [
       alarm: 1, moves: 1, peaceful: true,
     }])),
   },
+  {
+    note: 'ships come out of a gate at a share of their own top speed',
+    run: (m) => m.drop('config/game.json', 'match.gate.speed', 'ships now come out of a gate at a share of their own top speed: set match.gate.topSpeedFraction instead'),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
