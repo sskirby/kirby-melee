@@ -1324,6 +1324,7 @@ test('rebels join the last battle under names and colours of their own, and thos
   const kind = c.rules.places.find((k) => k.lastBattle?.rebels)!;
   c.state.places.push({ row: 0, col: 0, kind: kind.id, name: 'Ember', held: true, visited: true, guards: [[]] });
   c.state.ark = { ...c.state.flagship };
+  c.state.escorts.length = 2; // (all in the fight from the start)
   const [first, ...others] = c.rebels, name = game.shipById(first)!.name;
   game.onMap((x) => x.attackFlagship(), false);
   game.startsIn = 0;
@@ -1336,9 +1337,11 @@ test('rebels join the last battle under names and colours of their own, and thos
   assert.deepEqual(world.joins!.flatMap((phase, i) => (phase ? [game.colors[i]] : [])), game.world!.game.render.rebelColors);
   p.game.world!.ships.forEach((s, i) => { if (i === seat) Object.assign(s, { shield: 0, invuln: 0, arriving: 0 }); });
   world.damageShip(world.ships[seat], 999);
-  lose(p, 0, 1, 2);
+  Object.assign(world.ships[seat + 1], { alive: true, onCall: undefined }); // (as if the second had come)
+  lose(p, 3, 4, 5);
   const [side] = p.all('class="fleets').join().split('The Dominion');
   assert.match(side, new RegExp(`class="[^"]*lost[^"]*"[^>]*>${name} \\(<!-- -->Rebel 1|class="[^"]*lost[^"]*"[^>]*>${name} \\(Rebel 1`));
-  assert.doesNotMatch(side, /Rebel 2/);
+  assert.match(side, new RegExp(`class="cursor-help"[^>]*>${game.shipById(others[0])!.name} \\((<!-- -->)?Rebel 2`), 'not one that lives');
+  assert.doesNotMatch(side, /Rebel 3/);
   assert.deepEqual(c.state.rebels, others);
 });
