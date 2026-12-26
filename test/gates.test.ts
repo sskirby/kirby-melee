@@ -434,7 +434,7 @@ test('a gate that is open already fits the ship swapped in for the one it opened
 });
 
 test('in an endless fight mines go with the ship that laid them, swapped or lost', () => {
-  const leech = byId('mire_leech'), slot = leech.primary?.type === 'projectile' && !leech.primary.lifetime ? 'primary' : 'secondary';
+  const leech = byId('mine_layer'), slot = leech.primary?.type === 'projectile' && !leech.primary.lifetime ? 'primary' : 'secondary';
   const w = new World(weightless, [leech, RAIDER], { seed: 3, endless: true });
   const lay = () => { w.useAbility(w.ships[0], slot); run(w, 0.1); return w.projectiles.filter((p) => p.alive).length; };
   assert.equal(lay(), 1);

@@ -341,6 +341,19 @@ test('there is no help in a quest\'s duel, and none before "Go!"', async () => {
   p.game.startsIn = 1;
   p.press('KeyE');
   assert.equal(p.game.help, 'ready');
+
+  // Nor while it counts down after a pause, with what the ark can do on offer from before it: the buttons are away then.
+  p.game.startsIn = 0;
+  p.press('KeyE');
+  assert.equal(p.game.help, 'asked');
+  p.game.config.campaign.countdown = 3;
+  p.press('Escape');
+  p.press('Escape');
+  p.press('Digit1');
+  assert.deepEqual([p.game.countdown, p.game.help], ['3', 'asked']);
+  p.game.startsIn = 0;
+  p.press('Digit1');
+  assert.equal(p.game.help, 'used');
 });
 
 test('the ark\'s key gives way to whoever else has it, and says so', async () => {

@@ -7,12 +7,12 @@ import { secondsToHold } from './sim/hold-out.ts';
 import { stillHere, wayOutOf } from './sim/way-out.ts';
 import type { World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
-import { choose, cardOf, handsFull, hasFoes, hasSpot, lend, mayFight, mayLend, oddityOf, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
+import { choose, cardOf, giveFor, handsFull, hasFoes, hasSpot, lacksShip, lend, mayFight, mayGive, mayLend, oddityOf, questsHere, questsOf, questText, roundsOf, stepOf, toLend, walkAway, withNames, type QuestState } from './quests.ts';
 import { isOfUse, marketOf, onTheTable, type Lot } from './market.ts';
 import { captainOf, duelOf, placesToTell, type RivalNews, shipTrade } from './rival.ts';
 import { trialOf } from './vault.ts';
 import { listed } from './util.ts';
-import { guardsOwner, surelyGuarded, type Campaign, type DominionNews, type Outcome, type Place, type Scanned } from './campaign.ts';
+import { guardsOwner, surelyGuarded, type Campaign, type DominionNews, type FleetShip, type Outcome, type Place, type Scanned } from './campaign.ts';
 import type { CampaignGift, CampaignOption, CampaignQuest, ConvoyGift, ShipConfig } from './types.ts';
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -191,7 +191,7 @@ function knownOf(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | un
     const { fight, choose: endings } = stepOf(c, quest), there = place && seen ? place : null;
     return {
       title: cardOf(c, quest.id).name, text: questText(c, quest, stepOf(c, quest).text), quest: true,
-      facts: [...(endings ?? []).map((e): [string, string] => [questText(c, quest, e.name), questText(c, quest, e.text)]), ...(there && !there.held ? workFacts(c, there) : []), ...lies],
+      facts: [...roundFacts(c, quest), ...(endings ?? []).map((e): [string, string] => [questText(c, quest, e.name), questText(c, quest, e.text)]), ...(there && !there.held ? workFacts(c, there) : []), ...lies],
       ships: named([...(fight?.ship ? [quest.ship!] : []), ...quest.guards ?? [], ...(there ? guardsOf(c, there) : [])]),
     };
   }
@@ -242,10 +242,24 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
   ];
 }
 
+/** How far a fight of several rounds is, and how the ship is that flies them. */
+function roundFacts(c: Campaign, q: QuestState): [string, string][] {
+  const of = roundsOf(c, q), ship = q.entered ?? c.state.fleet[0]; // (which is the one that is in it, while the battle is on)
+  if (of === 1) return [];
+  return [['Round', `${(q.won ?? 0) + 1} of ${of}`], ...(ship ? [[q.won ? 'Your ship' : 'You enter', enteredText(c, ship)] as [string, string]] : [])];
+}
+export const enteredText = (c: Campaign, ship: FleetShip): string => `${ship.name ? `${ship.name}, the ` : 'the '}${c.ships.find((s) => s.id === ship.id)!.name}, ${ship.crew} of ${c.builtAs(ship).crew} crew`;
+
 /** What can be done for a quest where the ark is. */
 function questActions(c: Campaign, q: QuestState): MapAction[] {
-  const { fight, lend: turns, choose: endings } = stepOf(c, q), names = (id: string) => c.ships.find((s) => s.id === id)!.name;
-  if (fight) return mayFight(c, q) ? [{ id: `quest-${q.id}`, label: questText(c, q, fight.name), fights: hasFoes(c, q), run: (x) => x.fightFor(q) }] : [];
+  const { fight, give, lend: turns, choose: endings } = stepOf(c, q), names = (id: string) => c.ships.find((s) => s.id === id)!.name;
+  if (fight) {
+    return [
+      ...(mayFight(c, q) ? [{ id: `quest-${q.id}`, label: questText(c, q, fight.name), fights: hasFoes(c, q), run: (x: Campaign) => x.fightFor(q) }] : []),
+      ...(q.entered && c.canDoQuests ? [{ id: `leave-${q.id}`, label: 'Walk away with your ship', run: (x: Campaign) => walkAway(x, q) }] : []),
+    ];
+  }
+  if (give) return mayGive(c, q) ? [{ id: `quest-${q.id}`, label: `${questText(c, q, give.name)}${goodsText(give) && ` (${goodsText(give)})`}`, run: (x) => giveFor(x, q) ?? true }] : [];
   if (turns) return mayLend(c) ? [...new Set(c.state.fleet.map((s) => s.id))].reverse().map((id) => ({ id: `lend-${id}`, label: `Lend ${toLend(c, id)?.name ? `${toLend(c, id)!.name}, the ` : 'the '}${names(id)}`, run: (x) => lend(x, q, id) })) : [];
   return (endings ?? []).map((e, i) => ({ id: `quest-${q.id}-${i}`, label: questText(c, q, e.name), run: (x) => choose(x, q, i) }));
 }
@@ -286,9 +300,11 @@ export const probeWayText = (c: Campaign, at: Hex): string => (sameHex(at, c.sta
 /** Why there is no button for a hex, where the player may wonder. */
 export function whyNot(c: Campaign, at: Hex): string {
   const { state } = c, here = sameHex(at, state.ark), last = c.canAttackFlagship && !c.hunted && !state.fleet.length;
-  const quests = here && c.canDoQuests ? questsHere(c).map((q) => stepOf(c, q)) : [];
-  if (here && (last || c.options.some((_, i) => c.needsShips(i)) || (!state.fleet.length && quests.some((s) => s.fight && s.fight.fly !== 'ship')))) return 'You have no ships to fight with. Build one first.';
-  if (quests.some((s) => s.lend) && !mayLend(c)) return 'You can\'t lend your last ship. Build another first.';
+  const quests = here && c.canDoQuests ? questsHere(c) : [];
+  if (here && (last || (c.options.some((_, i) => c.needsShips(i)) && !quests.some((q) => mayFight(c, q))) || quests.some((q) => lacksShip(c, q)))) return 'You have no ships to fight with. Build one first.';
+  const poor = quests.find((q) => stepOf(c, q).give && !mayGive(c, q));
+  if (poor) return `You need ${goodsText(stepOf(c, poor).give!)} for this.`;
+  if (quests.some((q) => stepOf(c, q).lend) && !mayLend(c)) return 'You can\'t lend your last ship. Build another first.';
   if (c.options.some((o) => o.quest) && c.here!.quest && here && handsFull(c)) return `You have ${c.rules.quests.carried} quests already, and that is as many as the ark can take on.`;
   if (state.battle || state.over || actionsAt(c, at).length) return '';
   if (state.acted) return 'The ark has done its work for this turn.';
@@ -323,10 +339,10 @@ export function outcomeText(came: Outcome | DominionNews, shipById: (id: string)
     swung && `The ark swings round the star: ${swung} more hex${swung === 1 ? '' : 'es'} this turn.`,
     probe && `The probe hit something: ${probe}.`,
     probe === null && 'The probe flew off the map, with nothing in its way.',
-    ...quests.flatMap(({ id, how, back, ship, place }) => {
+    ...quests.flatMap(({ id, how, back, ship, place, rounds }) => {
       const card = questsAll.find((q) => q.id === id);
       if (!card) return [];
-      const said = { taken: 'taken on.', next: '', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
+      const said = { taken: 'taken on.', next: rounds ? `round ${rounds.won} of ${rounds.of} is won.` : '', left: 'you walked away.', done: 'done.', off: 'too late, the flagship is coming.', failed: withNames(card.failed, shipById(ship ?? '')?.name, place) }[how];
       return [said && `${card.name}: ${said}`, back && `The ${names([back])} is back.`];
     }),
     ...afterArk(chasers),
@@ -360,19 +376,22 @@ function rivalText({ name, how, gave }: RivalNews, names: (ids: string[]) => str
   return { won: `${name} lost, and flies for you now.`, lost: `${name} won, and flew on with what is left of your ship.`, neither: `Neither ship came home. That was the last of ${name}.` }[how];
 }
 
+/** How many ships the ark has, with one that waits for the next round of a quest's, but not those that are lent. */
+export const shipsLeft = (c: Campaign): number => c.state.fleet.length + questsOf(c).filter((q) => q.entered).length;
+
 /** How a trial went, for the headline of its result. */
 export const trialResult = (passed: boolean): { title: string; sub: string } => ({ title: passed ? 'Trial passed' : 'Trial failed', sub: 'None of your ships was at stake.' });
 
 /** How a battle went, for the headline of its result. `questLost`: it was the battle of a quest, which has failed. */
 export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held = false, convoy = false, questLost = false, retreated = false): { title: string; sub: string } {
-  const { over, turn, battles, fleet } = c.state;
+  const { over, turn, battles, fleet } = c.state, left = shipsLeft(c);
   if (over === 'won') return { title: 'The galaxy is free!', sub: `The flagship is beaten, on turn ${turn}, after ${battles} battle${battles === 1 ? '' : 's'}.` };
   if (over === 'lost') return { title: 'The ark is lost', sub: `The flagship caught it on turn ${turn}.` };
-  if (retreated) return { title: 'You got away', sub: `${shipsText(fleet.length)} left. The ark falls back.` };
-  if (held && convoy) return { title: went === 'won' ? 'Convoy stopped' : 'The convoy got away', sub: `${shipsText(fleet.length)} left.` };
-  if (went === 'won') return { title: held ? 'You held out' : 'Battle won', sub: `${shipsText(fleet.length)} left.` };
-  if (went === 'drawn' && fleet.length && !convoy && !questLost) return { title: 'Neither came home', sub: `${shipsText(fleet.length)} left.` }; // (a duel for a place: nobody guards it any more)
-  return { title: went === 'drawn' ? 'Nobody is left' : 'Battle lost', sub: fleet.length ? 'The ark falls back.' : 'The ark falls back, without a ship left. Build more.' };
+  if (retreated) return { title: 'You got away', sub: `${shipsText(left)} left. The ark falls back.` };
+  if (held && convoy) return { title: went === 'won' ? 'Convoy stopped' : 'The convoy got away', sub: `${shipsText(left)} left.` };
+  if (went === 'won') return { title: held ? 'You held out' : 'Battle won', sub: `${shipsText(left)} left.` };
+  if (went === 'drawn' && fleet.length && !convoy && !questLost) return { title: 'Neither came home', sub: `${shipsText(left)} left.` }; // (a duel for a place: nobody guards it any more)
+  return { title: went === 'drawn' ? 'Nobody is left' : 'Battle lost', sub: left ? 'The ark falls back.' : 'The ark falls back, without a ship left. Build more.' };
 }
 
 /** The odd rule of the next battle, in words, for a quest that has them. */

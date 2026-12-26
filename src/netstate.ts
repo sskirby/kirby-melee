@@ -177,6 +177,7 @@ export function hashWorld(world: World): number {
   for (const m of world.mines) { mix(m.id); mix(m.x); mix(m.y); mix(m.hp); mix(m.fuse); }
   for (const t of world.transports) { mix(t.id); mix(t.x); mix(t.y); mix(t.hp); }
   for (const p of world.parts) { mix(p.id); mix(p.x); mix(p.y); mix(p.angle); mix(p.hp); mix(p.aim); mix(p.rest); }
+  for (const s of world.ships) for (const l of s.limpets ?? []) { mix(l.id); mix(l.x); mix(l.y); }
   for (const s of world.ships) if (s.flagship) { mix(s.flagship.phase); mix(s.flagship.launch); mix(s.flagship.ram); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);

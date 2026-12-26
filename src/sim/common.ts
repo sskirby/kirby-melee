@@ -8,7 +8,7 @@ import type { Asteroid, Drone, Mine, Part, Platform, Projectile, Ship, ShotSpec,
 
 export const EMPTY_INPUT: Readonly<Input> = Object.freeze({ thrust: false, left: false, right: false, primary: false, secondary: false });
 export const TRAIL_STEP = 0.05; // seconds between the position samples a rewind jumps back to
-export const LATCHING = new Set<DroneType>(['leech', 'swarmer', 'boarder']); // drones that go for the hull itself
+export const LATCHING = new Set<DroneType>(['leech', 'swarmer', 'boarder', 'limpet']); // drones that go for the hull itself
 
 
 /** How a shot is launched (see spawnProjectile). */

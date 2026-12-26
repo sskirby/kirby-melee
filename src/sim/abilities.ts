@@ -121,7 +121,7 @@ export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   burst.t -= world.dt;
   while (burst.left > 0 && burst.t <= 0) {
     if (allOut(world, s, ab) || !hasTarget(world, s, ab)) { burst.left = 0; break; }
-    fireProjectiles(world, s, ab, burst.mult, burst.size);
+    fireProjectiles(world, s, ab, burst.mult, burst.size, ab.salvo!.count - burst.left);
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type });
     burst.left--;
     burst.t += ab.salvo!.interval;

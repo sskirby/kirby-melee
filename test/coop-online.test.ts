@@ -821,3 +821,25 @@ test('a guest who flies on alone sees no cloaked computers in a pause, and keeps
   game.pageClosing(true);
   assert.deepEqual([game.state, !!game.coopRun, game.online!.alone], ['paused', true, true]);
 });
+
+test('whoever carries on alone gets the countdown that the host had set, and so do those who watch', async () => {
+  const start = async () => { const r = inPicker(await room({ host: { 'config/campaign.json': { countdown: 2 } } })); r.ready(); r.run(180); return r; };
+  const r = await start();
+  r.watch(await browser());
+  r.settle();
+  r.run(30);
+  r.guestLink.drop();
+  r.run(30);
+  const { time } = r.host.world!;
+  assert.ok(time > 0);
+  r.host.online!.carryOn();
+  r.run(80);
+  assert.deepEqual([r.host, r.watchers[0]].map((g) => [g.countdown, g.world!.time]), [['1', time], ['1', time]]);
+  r.run(70);
+  assert.ok(r.host.world!.time > time && r.watchers[0].world!.time > time);
+
+  const q = await start(), { guest } = q;
+  q.hostLink.drop();
+  guest.online!.carryOn();
+  assert.equal(guest.countdown, '2', 'not its own');
+});

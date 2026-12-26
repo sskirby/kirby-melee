@@ -76,7 +76,7 @@
       const shot = (look, id, slot = 'primary', player) => {
         const cfg = owner(id), ab = cfg[slot];
         const p = buildProjectile(look, ab.color, cfg.model, player);
-        return { name: `${look} (${cfg.name})`, root: p.obj, update: (t, dt) => animateParts(p.anim, t, dt, 1) };
+        return { name: look === 'mine' ? 'mine (Mine layer upgrade)' : `${look} (${cfg.name})`, root: p.obj, update: (t, dt) => animateParts(p.anim, t, dt, 1) };
       };
       items = [
         ...ROCKS.map(({ kind }, i) => {

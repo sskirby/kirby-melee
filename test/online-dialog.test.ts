@@ -87,7 +87,7 @@ const hello = (game: Game, more: object = {}) => ({ type: 'hello', v: PROTOCOL_V
 function start({ config: { ships, net } }: Game, mode: 'duel' | 'team' = 'duel'): StartInfo {
   const [a, b, c, d] = ships.map((s) => s.id), { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } = net;
   return {
-    seed: 1, mode, ships: [a, c], teams: mode === 'team' ? [[a, b], [c, d]] : null, hazards: 'normal', delayTicks: 6, hashEvery: 60,
+    seed: 1, mode, ships: [a, c], teams: mode === 'team' ? [[a, b], [c, d]] : null, hazards: 'normal', delayTicks: 6, hashEvery: 60, countdown: 0,
     tune: { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds },
   };
 }
