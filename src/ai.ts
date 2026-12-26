@@ -37,7 +37,7 @@ import { cos, hypot, sin } from './trig.ts';
 
 // Distances are in arena units, times in seconds.
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
-const CLOAK_SPOTTING_RANGE = 160;
+export const CLOAK_SPOTTING_RANGE = 160;
 /**
  * How far ahead to look for gravity pulling us into the central body: this
  * long, and the time it takes us to turn this far, so a ship that turns
