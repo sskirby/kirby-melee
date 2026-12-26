@@ -1167,7 +1167,7 @@ export class Campaign {
     const { state, rules: { blueprints } } = this, { choices } = blueprints, own = rare ? choices : blueprints.signatures, rng = this.rngFor(IMPROVEMENT_SEED);
     for (let i = 0; i < count; i++) {
       const all = shuffled(this.improvements.filter((one) => this.anyTakes(one)), rng), signatures = all.filter((one) => one.signature && !state.offers?.some((ids) => ids.includes(one.id))).slice(0, own);
-      const others = all.filter((one) => !one.signature && !one.graft), grafts = rng() < blueprints.grafts.chance ? all.filter((one) => one.graft).slice(0, 1) : [], scarce = [...signatures, ...others.filter((one) => blueprints.rare.includes(one.id))];
+      const others = all.filter((one) => !one.signature && !one.graft), grafts = !rare && rng() < blueprints.grafts.chance ? all.filter((one) => one.graft).slice(0, 1) : [], scarce = [...signatures, ...others.filter((one) => blueprints.rare.includes(one.id))];
       const drawn = (rare && scarce.length ? scarce : [...signatures, ...grafts, ...others]).slice(0, choices);
       if (drawn.length) (state.offers ??= []).push(drawn.map((one) => one.id));
     }
