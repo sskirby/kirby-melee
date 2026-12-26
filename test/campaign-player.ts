@@ -2,7 +2,7 @@
 // and spends all it has on ships. For the tests, and to see how hard a campaign is.
 import { AIPilot } from '../src/ai.ts';
 import { crewCallsFor, sendHelp } from '../src/ark-help.ts';
-import { crewLeft, flewIn, rebelsLeft, type Campaign, type CampaignBattle } from '../src/campaign.ts';
+import { howItWent, type Campaign, type CampaignBattle } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex, type Hex } from '../src/hex.ts';
 import { choose, giveFor, hasSpot, lend, questsHere, questsOf, stepOf } from '../src/quests.ts';
 import { battleTheme } from '../src/terrain.ts';
@@ -25,10 +25,10 @@ export function flyBattle(game: GameConfig, battle: CampaignBattle): Battle {
     if (kind && sendHelp(world, kind, help!)) help = undefined;
     world.step(pilots.map((p) => p.update()));
   }
-  return [[crewLeft(world, 0), crewLeft(world, 1)], flewIn(world, 0), world.held && (world.towedBy ?? 0) === 0, world.convoys[0]?.caught, rebelsLeft(world), world.towedBy === 1];
+  return howItWent(world);
 }
 
-type Battle = [crew: [number[], number[]], flew: number, held: boolean, stopped: number | undefined, rebels: string[], taken: boolean];
+type Battle = ReturnType<typeof howItWent>;
 type Fly = (battle: CampaignBattle) => Battle;
 
 /** How far each hex is from a goal, as far as a player can see: around stars and black holes, and better not through rocks. */

@@ -1029,8 +1029,11 @@ test('scans and improvements are kept, and nonsense in them is refused', () => {
 test('computers can play the shipped campaign to its end', () => {
   const c = Campaign.start(shipped, ships, 6, upgrades);
   while (!c.state.over && c.state.turn < 60) {
+    const had = c.state.fleet.length, jobs = c.state.quests?.map((q) => q.id) ?? [];
     playTurn(c, (battle) => flyBattle(game, battle));
-    assert.ok(c.state.metal >= 0 && c.state.crew >= 0 && c.state.fleet.length <= c.ark.docks + 2 /* (a quest's ship needs no dock) */);
+    // (The ship of a quest needs no dock.)
+    const got = jobs.filter((id) => shipped.quests.list.find((q) => q.id === id)?.gives?.ship && !c.state.quests?.some((q) => q.id === id)).length;
+    assert.ok(c.state.metal >= 0 && c.state.crew >= 0 && c.state.fleet.length <= Math.max(c.ark.docks, had) + got);
     assert.ok(parseCampaign(JSON.stringify(c.state), shipped, ships, upgrades), `turn ${c.state.turn} can be kept`);
     const on = c.state.places.map((p) => `${p.row} ${p.col}`);
     assert.equal(new Set(on).size, on.length, `turn ${c.state.turn}: everything on a hex of its own`);

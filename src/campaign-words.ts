@@ -71,7 +71,7 @@ function convoyFacts(c: Campaign, place: Place): [string, string][] {
 }
 
 /** How to win a wreck that is fought over, as a fact for the panel. */
-const tugFacts = (c: Campaign, place: Place): [string, string][] => (c.kindOf(place).options.some((o, i) => o.guards?.tug && place.guards[i].length)
+const tugFacts = (c: Campaign, place: Place): [string, string][] => (c.kindOf(place).options.some(({ guards }, i, all) => guards?.tug && !guards.holdOut && !guards.convoy && place.guards[i].length && surelyGuarded(all, i))
   ? [['Tug of war', 'Whoever tows the wreck through their gate has it. Heavy ships tow best, and beating the others wins too.']] : []);
 
 /** The platforms and mines that circle a place, as facts for the panel. */

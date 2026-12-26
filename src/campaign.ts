@@ -877,7 +877,7 @@ export class Campaign {
     const changes = [...(regen === 1 ? [] : [{ regen }]), ...(odd.multiply ? [odd.multiply] : [])], changed = (s: FittedShip) => changes.reduce(upgraded, s), teamFleets = [mine, theirs].map((ships) => ships.map(changed));
     const sides = teamFleets.flatMap((ships, side) => ships.slice(0, this.rules.wing).map(() => side));
     // (One twist at a time: what the place itself has comes before the ambush that the terrain makes of a battle.)
-    const waits = ambush ?? (inWait && !!at && !duel && !platforms && !mines && !tug), { ambushes } = this.rules;
+    const waits = ambush ?? (inWait && !!at && !duel && !platforms && !mines), { ambushes } = this.rules;
     const spareSeat = mine.length > this.rules.wing;
     if (spareSeat) sides.push(0);
     const ships = starters(teamFleets, sides), rebels = battle === 'flagship' ? this.shipsOf(this.rebels).map(changed) : [];
@@ -891,7 +891,7 @@ export class Campaign {
       ...(mines ? { mines: { count: mines, spec: this.rules.mines } } : {}),
       ...(convoy ? { convoy: { side: 1, count: convoy.transports, spec: this.rules.convoys } } : {}),
       ...(holdOut && !convoy ? { holdOut: { side: 0, seconds: holdOut.seconds, ...(holdOut.toTheEnd ? { toTheEnd: true } : {}) }, arrivals: sides.map((side, i) => (side ? holdOut.first + holdOut.every * placesInTeam(sides)[i] : 0)) } : {}),
-      ...(tug && !convoy && !holdOut ? { tug: { side: 0, spec: this.rules.tugs, ...(tug.falls ? { falls: true } : {}) } } : {}),
+      ...(tug && !convoy && !holdOut ? { tug: { side: 0, spec: this.rules.tugs, ...(tug.falls && fight ? { falls: true } : {}) } } : {}),
       ...(waits && !convoy && !holdOut && !tug ? { ambush: { side: 1, spec: ambushes }, arrivals: sides.map((side) => (side ? ambushes.after : 0)) } : {}),
       // (Nobody leaves a duel with a captain, as its loser goes over to the winner, nor a trial, where nothing is at stake.)
       ...(at && (this.captainFought(at) || this.isTrial(at.place, at.option)) ? {} : { wayOut: this.rules.retreat }), ...(fight?.fly || duel ? {} : { help: this.rules.help }), ...(spareSeat ? { spareSeat } : {}),
@@ -1040,11 +1040,11 @@ export class Campaign {
 
   /** The battle of a quest is over. It is won once all others are gone, if a ship that is borrowed for it, or that has more rounds to fly, is still there. Otherwise that was the quest. */
   private settleQuest(q: QuestState, ours: readonly number[], theirs: readonly number[], flew: number, held: boolean): Outcome {
-    const { state } = this, { fly, ship, guards, rounds } = stepOf(this, q).fight!, borrowed = fly === 'ship';
+    const { state } = this, { fly, ship, rounds } = stepOf(this, q).fight!, { holdOut, tug } = guardsNow(this, q), borrowed = fly === 'ship';
     const beaten = [...(ship ? [q.ship!] : []), ...q.guards!].filter((_, i) => !(theirs[i] > 0));
     state.battle = null;
     if (borrowed && ours[0] > 0) q.crew = Math.min(this.builtOf(q.ship!).crew, ours[0]);
-    const learnt = this.scan(beaten), won = (held || (!guards.holdOut?.toTheEnd && !guards.tug?.falls && beaten.length === theirs.length)) && (!(borrowed || rounds) || ours[0] > 0);
+    const learnt = this.scan(beaten), won = (held || (!(holdOut ? holdOut.toTheEnd : tug?.falls) && beaten.length === theirs.length)) && (!(borrowed || rounds) || ours[0] > 0);
     const { lost, rescued, ...home } = borrowed ? { lost: [], rescued: 0 } : this.comeHome(ours, flew, won);
     const came = won ? this.winQuest(q) : both({ ...nothing(), quests: [fail(this, q)] }, this.fallBack());
     return both({ metal: 0, crew: rescued, blueprints: learnt, lost, ...home, ...(won ? { won } : {}), ...this.scanned(beaten) }, came)!;
@@ -1440,6 +1440,10 @@ export const flewIn = (world: World, side: number): number => 1 + lastFlown(flee
 const fleetOf = (world: World, side: number): Ship[] => partnersOf(world, world.ships.find((s) => s.side === side)!);
 /** The rebels (ids) that weren't destroyed in this battle. */
 export const rebelsLeft = (world: World): string[] => world.ships.filter((s, i) => world.joins?.[i] && (s.alive || s.left || s.onCall)).map((s) => s.cfg.id);
+
+/** How a battle went, as `Campaign.settle` takes it. */
+export const howItWent = (world: World): Parameters<Campaign['settle']> =>
+  [[crewLeft(world, 0), crewLeft(world, 1)], flewIn(world, 0), world.held && (world.towedBy ?? 0) === 0, world.convoys[0]?.caught, rebelsLeft(world), world.towedBy === 1];
 
 /**
  * How much crew each ship of a side has left after a battle, in the order of its fleet: 0 for those that were lost, and

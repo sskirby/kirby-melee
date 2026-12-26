@@ -772,7 +772,8 @@ export interface TugConfig {
    */
   turnMultiplier: number;
   gate: Positive;
-  fallsFrom: NonNegative;
+  /** @minimum 50 */
+  fallsFrom: number;
   /**
    * @minimum 0
    * @maximum 1

@@ -13,7 +13,7 @@ import { starters } from '../src/sides.ts';
 import { World, bodiesIn, type WorldOptions } from '../src/sim.ts';
 import { damageShip } from '../src/sim/damage.ts';
 import { goalOf, shareOfPush, towerOf } from '../src/sim/tug.ts';
-import { callWayOut } from '../src/sim/way-out.ts';
+import { callWayOut, wayOutOf } from '../src/sim/way-out.ts';
 import type { Hulk, Ship } from '../src/entities.ts';
 import type { GameConfig, ShipConfig } from '../src/types.ts';
 import { byId, calm, run, weightless } from './arena.ts';
@@ -146,6 +146,51 @@ test('beating the others wins too, and once it is decided the wreck changes noth
   assert.deepEqual([w.over, w.winner, w.towedBy], [true, 0, null]);
 });
 
+test('nothing can take the wreck, or a ship, from those who have it through their gate', () => {
+  for (const side of [0, 1]) {
+    const w = battle(), mine = side ? [2, 3] : [0, 1];
+    atGate(w, side);
+    run(w, 0.1);
+    beat(w, ...mine);
+    end(w);
+    assert.deepEqual([w.winner, mine.map((i) => w.ships[i].alive)], [side, [true, true]]);
+  }
+});
+
+test('nobody comes in for the others any more in the step in which the wreck goes through', () => {
+  const w = battle({ teamFleets: [[A, B, A], [B, A, B]] });
+  const incoming = () => w.gates.find((g) => g.player === 2 && !g.goal);
+  beat(w, 2);
+  while (!incoming()) w.step();
+  incoming()!.t = 1e-6;
+  const g = goalOf(w, 0)!;
+  w.arena.place(w.hulk, g.x, g.y);
+  w.step();
+  assert.equal(w.towedBy, 0);
+  end(w);
+  assert.ok(!w.ships[2].alive);
+});
+
+test('a wreck that burns once the fight is decided is no news', () => {
+  const w = battle({ falls: true }), body = w.centralBody;
+  beat(w, 0, 1);
+  run(w, 0.1);
+  assert.notEqual(w.endTimer, null);
+  w.arena.place(w.hulk, body.x + body.r, body.y);
+  run(w, 0.1);
+  assert.deepEqual([w.hulks.length, w.towedBy], [0, null]);
+});
+
+test('the way out keeps away from the gates for the wreck', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const w = battle({ rules: calm, seed, wayOut: campaign.retreat }), g = goalOf(w, 0)!, way = (seed / 60) * Math.PI * 2;
+    w.arena.place(w.ships[0], g.x + Math.cos(way) * campaign.retreat.away, g.y + Math.sin(way) * campaign.retreat.away);
+    callWayOut(w, 0);
+    const out = wayOutOf(w, 0)!;
+    for (const one of [g, goalOf(w, 1)!]) assert.ok(w.arena.distance(out, one) > out.r + one.r, `seed ${seed}`);
+  }
+});
+
 test('it bounces off the central body', () => {
   const w = battle({ rules: calm }), { hulk: h, centralBody: body } = w;
   w.arena.place(h, body.r + h.r + 50, 0);
@@ -256,11 +301,59 @@ test('a computer with the central body in the way tows the wreck round it, and n
   }
 });
 
+test('a computer doesn\'t tow the wreck through the gate of the others, also if that is on the short way home or the wreck drifts there', () => {
+  for (const side of [0, 1]) for (const [y, vx, vy] of [[150, 0, 0], [-150, 0, 0], [650, 160, -190], [-450, 130, 130]]) {
+    const w = battle({ rules: calm }), i = side * 2, s = w.ships[i], pilot = new AIPilot(w, s, 'normal'), bad = goalOf(w, 1 - side)!, out = Math.sign(w.arena.dx(w.centralBody, bad));
+    for (const one of w.ships) w.arena.place(one, 0, 1200);
+    w.arena.place(w.hulk, bad.x - out * 700, y);
+    w.arena.place(s, w.hulk.x - out * 90, y);
+    for (const one of [w.hulk, s]) Object.assign(one, { vx: out * vx, vy });
+    while (!w.over && w.time < 90) w.step(w.ships.map((one) => (one === s ? pilot.update() : {})));
+    assert.equal(w.towedBy, side, `side ${side}, from ${y}`);
+  }
+});
+
+test('a computer foresees that the wreck behind it pulls it down, and that it has less of a push', () => {
+  const w = battle({ falls: true, rules: calm }), { hulk: h, centralBody: body, arena } = w, [s] = w.ships, pilot = new AIPilot(w, s, 'normal');
+  arena.place(s, body.r + 300, 0);
+  arena.place(h, body.r + 400, 0);
+  const circle = Math.sqrt(w.GM / (body.r + 300));
+  Object.assign(s, { vx: 0, vy: circle, angle: 0 });
+  h.by = s.id;
+  Object.assign(h, { vx: 0, vy: circle });
+  assert.ok(!pilot.fallsIn(), 'both on an orbit');
+  h.vx = -500;
+  assert.ok(pilot.fallsIn(), 'the wreck on its way down');
+  /** How fast it can come down and still get away with its engine, nose out. */
+  const most = (tows: boolean) => {
+    h.by = tows ? s.id : null;
+    for (let v = 0; ; v += 5) { Object.assign(s, { vx: -v, vy: 0 }); Object.assign(h, { vx: -v, vy: 0 }); if (pilot.fallsIn(3)) return v; }
+  };
+  assert.ok(most(true) < most(false) - 10, `${most(true)} and ${most(false)}`);
+});
+
+test('the nearest computer of a side fetches the wreck, and meets it further on along its orbit', () => {
+  const w = battle({ rules: calm }), { hulk: h } = w, [near, far] = w.ships;
+  w.arena.place(near, h.x - Math.sign(h.vx) * 500, h.y);
+  w.arena.place(far, h.x - Math.sign(h.vx) * 900, h.y);
+  const at = new AIPilot(w, near, 'normal').wreckToFetch()!;
+  assert.ok(w.arena.dx(h, at) * Math.sign(h.vx) > 50, 'where it will be');
+  assert.equal(new AIPilot(w, far, 'normal').wreckToFetch(), null);
+});
+
 // ---------------------------------------------------------------- the campaign
 
+/** The shipped campaign with other guards at the wreck, or in the quest. */
+const changed = (place: object, quest: object = {}) => ({
+  ...campaign, places: campaign.places.map((p) => (p === kind ? { ...p, options: p.options.map((o) => ({ ...o, guards: { ...o.guards!, ...place } })) } : p)),
+  quests: { ...campaign.quests, list: campaign.quests.list.map((q) => (q.id === 'tow-job' ? { ...q, steps: q.steps.map((s) => (s.fight ? { ...s, fight: { ...s.fight, guards: { ...s.fight.guards, ...quest } } } : s)) } : q)) },
+});
+/** The tow job, with the ark where its fight is. */
+const TOW_JOB = (c: Campaign) => ({ id: 'tow-job', step: 1, at: { ...c.state.ark }, until: 9, ship: 'nova_ascendant', guards: ['chrome_raider'] });
+
 /** An ark at the wreck, with three ships. */
-function atWreck() {
-  const c = Campaign.start(campaign, ships, 3), y = c.state.places.find((p) => p.kind === 'tug')!;
+function atWreck(rules = campaign) {
+  const c = Campaign.start(rules, ships, 3), y = c.state.places.find((p) => p.kind === 'tug')!;
   c.state.terrain = [];
   c.state.ark = { row: y.row, col: y.col };
   return { c, y };
@@ -290,13 +383,41 @@ test('if the others tow it away it is gone, and nothing comes of it, but our shi
   assert.equal(battleResult(c, 'lost', true, false, false, false, 1).title, 'They got the wreck');
 });
 
+test('if they tow it away as our last ship is lost, the ark falls back', () => {
+  const { c, y } = atWreck();
+  c.act(0);
+  c.settle([[0, 0, 0], [9, 9]], 3, false, 0, [], true);
+  assert.ok(hexDistance(c.state.ark, y) > 0);
+  assert.equal(c.state.fleet.length, 0);
+});
+
+test('the panel tells of the wreck only if it is sure that somebody is after it, and nothing else is the twist', () => {
+  const told = (guards: object) => { const { c, y } = atWreck(changed(guards)); assert.ok(y.guards[0].length); return hexInfo(c, y, (id) => ships.find((s) => s.id === id)).facts.some(([what]) => what === 'Tug of war'); };
+  assert.deepEqual([{}, { chance: 0.999 }, { holdOut: { seconds: 30, first: 0, every: 10 } }].map(told), [true, false, false]);
+});
+
+test('at a place no wreck falls, and what lies in wait in the terrain leaves it alone', () => {
+  const { c } = atWreck(changed({ tug: { falls: true } })), waits = campaign.terrain.find((t) => t.battle?.ambush)!;
+  c.state.terrain = [{ kind: waits.id, hexes: [{ ...c.state.ark }] }];
+  c.act(0);
+  assert.deepEqual([c.battle!.tug, c.battle!.ambush, c.battle!.arrivals], [{ side: 0, spec }, undefined, undefined]);
+});
+
+test('a tow job with a time to last, as a mod may have it, is about that, and is won by beating them too', () => {
+  const c = Campaign.start(changed({}, { holdOut: { seconds: 60, first: 0, every: 10 } }), ships, 3);
+  c.state.terrain = [];
+  c.state.quests = [TOW_JOB(c)];
+  c.fightFor(questsOf(c)[0]);
+  assert.equal(c.battle!.tug, undefined);
+  assert.deepEqual(c.settle([[8, 8, 8], [0]], 3, false).quests?.map((q) => q.how), ['done']);
+});
+
 test('the tow job: find the ship, tow it out, and it is yours, or it is gone', () => {
-  const card = campaign.quests.list.find((q) => q.id === 'tow-job')!;
   for (const saved of [true, false]) {
     const c = Campaign.start(campaign, ships, 3);
     c.state.terrain = [];
     c.state.places = c.state.places.filter((p) => hexDistance(p, c.state.ark) > 0);
-    c.state.quests = [{ id: card.id, step: 1, at: { ...c.state.ark }, until: 9, ship: 'nova_ascendant', guards: ['chrome_raider'] }];
+    c.state.quests = [TOW_JOB(c)];
     const [q] = questsOf(c);
     assert.ok(stepOf(c, q).fight!.guards.tug!.falls);
     assert.ok(c.fightFor(q));
@@ -317,7 +438,7 @@ test('computers fly the campaign\'s own battle for it to its end', () => {
 
 test('in the game: the wreck is brought home, or it is gone from the map', async () => {
   for (const side of [0, 1]) {
-    const { game: g } = await openGame();
+    const p = await openGame(), { game: g } = p;
     g.setMode('campaign');
     g.newCampaign(3);
     const c = g.campaign!, y = c.state.places.find((p) => p.kind === 'tug')!;
@@ -330,7 +451,27 @@ test('in the game: the wreck is brought home, or it is gone from the map', async
     atGate(w, side);
     for (let i = 0; i < 60 * 6 && g.state === 'playing'; i++) g.tick(1 / 60);
     assert.equal(g.state, 'over');
+    assert.match(p.text('over'), side ? /They got the wreck/ : /Towed away/);
     assert.equal('towedOff' in g.campaignNews!, side === 1);
     assert.ok(!c.state.places.includes(y));
   }
+});
+
+test('in the game: a ship that burns up is a tow job lost', async () => {
+  const p = await openGame(), { game: g } = p;
+  g.setMode('campaign');
+  g.newCampaign(3);
+  const c = g.campaign!;
+  c.state.terrain = [];
+  c.state.quests = [TOW_JOB(c)];
+  const n = c.state.fleet.length;
+  g.onMap((one) => one.fightFor(questsOf(one)[0]));
+  g.startsIn = 0;
+  const w = g.world!, body = w.centralBody;
+  w.arena.place(w.hulks[0], body.x + body.r, body.y);
+  for (let i = 0; i < 60 * 6 && g.state === 'playing'; i++) g.tick(1 / 60);
+  assert.equal(g.state, 'over');
+  assert.match(p.text('over'), /It burned up/);
+  assert.ok(c.state.fleet.length <= n && !c.state.fleet.some((s) => s.id === 'nova_ascendant'));
+  assert.deepEqual(c.state.quests, []);
 });

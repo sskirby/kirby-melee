@@ -1016,7 +1016,8 @@
      "$ref": "#/definitions/Positive"
     },
     "fallsFrom": {
-     "$ref": "#/definitions/NonNegative"
+     "type": "number",
+     "minimum": 50
     },
     "drag": {
      "type": "number",

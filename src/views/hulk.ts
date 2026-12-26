@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { FULL_TURN } from '../angles.ts';
 import { lerp, wave } from '../curves.ts';
 import { freeTree } from '../dispose.ts';
 import { kit } from '../models.ts';
@@ -59,7 +60,7 @@ export class HulkView implements EntityView<Hulk> {
       return m;
     });
     add(this.bits, dark({ color: '#5a606c' }), Array.from({ length: BITS }, () => {
-      const way = rng.range(0, Math.PI * 2), out = rng.range(0.55, 1.15), size = rng.range(0.03, 0.09);
+      const way = rng.range(0, FULL_TURN), out = rng.range(0.55, 1.15), size = rng.range(0.03, 0.09);
       return box(size * rng.range(1, 2.4), size, size * 0.5).rotateZ(rng.range(0, 3)).translate(Math.cos(way) * out * 0.8, Math.sin(way) * out, rng.range(-0.1, 0.3));
     }));
     for (const one of [body, this.bits]) one.scale.setScalar(e.r);
@@ -85,8 +86,9 @@ export class HulkView implements EntityView<Hulk> {
   /** From the eye at its bow to the stern of the ship that tows it: straight while it pulls, and hanging in a bow when it is slack. */
   private showCable(e: Hulk, world: World): void {
     const tower = towerOf(world, e);
-    this.cable.visible = !!tower;
-    if (!tower) return;
+    // (One to a cloaked ship would show where that is.)
+    this.cable.visible = !!tower && (tower.cloak <= 0 || this.host.revealCloaked.has(tower.id));
+    if (!tower || !this.cable.visible) return;
     const { arena } = this.host.fxHost, { pieces, width, height, lit } = CABLE, { piece } = this;
     const x0 = Math.cos(e.angle) * e.r * EYE, y0 = Math.sin(e.angle) * e.r * EYE;
     const x1 = arena.dx(e, tower) - Math.cos(tower.angle) * tower.r * STERN, y1 = arena.dy(e, tower) - Math.sin(tower.angle) * tower.r * STERN;
@@ -106,5 +108,5 @@ export class HulkView implements EntityView<Hulk> {
     this.cable.instanceColor!.needsUpdate = true;
   }
 
-  dispose(): void { freeTree(this.obj); }
+  dispose(): void { this.cable.dispose(); freeTree(this.obj); }
 }

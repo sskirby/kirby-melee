@@ -172,7 +172,9 @@ const AT_REST = {
 } satisfies Partial<Ship>;
 /** Seconds ahead that it foresees where a drifting wreck will be. */
 const WRECK_LOOK_AHEAD = 6;
-/** The room it leaves between the central body and a wreck that it tows, and how far round that it aims at a time. */
+/** The room it leaves between the gate of the others and a wreck that it tows, and the seconds ahead that it looks for it. */
+const GATE_CLEARANCE = 100, GATE_LOOK_AHEAD = 8;
+/** The same for the central body, and how far round that it aims at a time. */
 const WRECK_CLEARANCE = 150, WAY_ROUND = fromDegrees(50);
 /** Leave a convoy alone for an escort that is nearer than this, and nearer than the convoy. */
 const ESCORT_NEAR = 450;
@@ -567,7 +569,12 @@ export class AIPilot {
     const w = this.world, h = w.hulks.find((one) => one.by === this.ship.id), gate = h && goalOf(w, this.ship.side);
     if (!gate) return null;
     const { arena, centralBody: body } = w, toGate = arena.bearing(h, gate), d = arena.distance(h, gate);
-    if (arena.distanceToSegment(body, h, cos(toGate) * d, sin(toGate) * d) > body.r + h.r + WRECK_CLEARANCE) return arena.pointFrom(gate, toGate, h.length);
+    const passes = (by: Point & { r: number }, way = toGate, far = d) => arena.distanceToSegment(by, h, cos(way) * far, sin(way) * far) - by.r - h.r;
+    // (The others have it if it goes through their gate. It may drift there by itself, or the short way home leads round the edge and right through: pull it aside, on the side it is on.)
+    const theirs = w.gates.find((g) => g.goal && g !== gate), drift = courseOf(h), aside = (way: Radians) => turned(way, normAngle(arena.bearing(h, theirs!) - way) < 0 ? QUARTER_TURN : times(QUARTER_TURN, -1));
+    if (theirs && passes(theirs, drift, speedOf(h) * GATE_LOOK_AHEAD) < GATE_CLEARANCE) return arena.pointFrom(h, aside(drift), theirs.r + h.r + 2 * GATE_CLEARANCE);
+    if (theirs && passes(theirs) < GATE_CLEARANCE) return arena.pointFrom(theirs, aside(toGate), theirs.r + h.r + 2 * GATE_CLEARANCE);
+    if (passes(body) > WRECK_CLEARANCE) return arena.pointFrom(gate, toGate, h.length);
     // (With the central body in the way: round it, on the side it is on already.)
     const at = arena.bearing(body, h), round = normAngle(arena.bearing(body, gate) - at) > 0 ? WAY_ROUND : times(WAY_ROUND, -1);
     return arena.pointFrom(body, turned(at, round), Math.max(arena.distance(body, h), body.r + h.r + 2 * WRECK_CLEARANCE) + h.length);
@@ -606,8 +613,15 @@ export class AIPilot {
     const w = this.world, s = this.ship;
     const tooClose = w.centralBody.r + hullReach(s) + FALL_CLEARANCE;
     const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
-    const ghost = { x: from.x, y: from.y, vx: s.vx, vy: s.vy };
-    const push = shareOfPush(w, s); // (less, with a wreck on the line)
+    const push = shareOfPush(w, s), wreck = w.hulks.find((h) => h.by === s.id); // (less, with a wreck on the line)
+    // (Once the line pulls, both go on at the speed that they have together.)
+    const share = (own: number, its: number) => own * push + its * (1 - push), speeds = [{ vx: s.vx, vy: s.vy }, ...(wreck ? [{ vx: share(s.vx, wreck.vx), vy: share(s.vy, wreck.vy) }] : [])];
+    return speeds.some((v) => this.comesDown({ x: from.x, y: from.y, ...v }, tooClose, lookAhead, burnFor, push));
+  }
+
+  /** `fallsIn` for one speed to start with. Moves the `ghost`. */
+  private comesDown(ghost: Point & { vx: number; vy: number }, tooClose: number, lookAhead: number, burnFor: number, push: number): boolean {
+    const w = this.world, s = this.ship;
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
       if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
       if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP * push);

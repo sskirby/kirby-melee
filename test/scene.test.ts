@@ -1288,7 +1288,27 @@ test('a wreck has a cable to the ship that tows it, and is pointed to until it i
     // From the bow to the stern of the ship: no piece of it lies further out than either.
     const box = new Box3().setFromObject(view.cable);
     assert.ok(box.max.x - box.min.x < w.arena.distance(h, s) + h.r + s.r + 20);
+    s.cloak = 9;
+    play(k, 1);
+    assert.ok(!view.cable.visible, 'it would show where a cloaked ship is');
+    s.cloak = 0;
   }
+  // On the way out of the fight, only that is pointed to.
+  h.by = me.id;
+  assert.deepEqual(pointed(), ['gate 0']);
+  w.leaving = 0;
+  assert.deepEqual(pointed(), []);
+  w.leaving = null;
+  h.by = null;
+  assert.deepEqual(pointed(), []);
+  Object.assign(h, { x: h.x + 2000 });
+  assert.deepEqual(pointed(), ['wreck']);
+  w.endTimer = 1;
+  assert.deepEqual(pointed(), [], 'nor once it is decided');
+  let freed = 0;
+  view.cable.addEventListener('dispose', () => { freed++; });
+  view.dispose();
+  assert.equal(freed, 1);
 });
 
 test('the transport in front is pointed to while none is in view', async () => {

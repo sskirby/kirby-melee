@@ -83,7 +83,7 @@ export const stands = (g: Gate): boolean => !!(g.exit || g.goal);
 
 /** One step of the gates: open them for the ships that were lost, send the next ones through, and close them. */
 export function updateGates(world: World): void {
-  const { waitSeconds, openSeconds } = world.game.match.gate, over = world.endTimer !== null;
+  const { waitSeconds, openSeconds } = world.game.match.gate, over = world.held || world.endTimer !== null;
   // (Once the fight is decided, or their side is leaving it, nobody comes through any more: a gate that was opening goes back to closed.)
   const inVain = (g: Gate) => over || (!stands(g) && world.sides[g.player] === world.leaving);
   for (const g of world.gates) g.t = stands(g) && !over ? Math.max(0, g.t - world.dt) : g.t + (inVain(g) && g.t > 0 ? world.dt : -world.dt);

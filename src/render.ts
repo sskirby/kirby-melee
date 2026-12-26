@@ -366,8 +366,8 @@ export class Renderer {
     for (const h of world.endTimer === null ? world.hulks : []) {
       const tower = towerOf(world, h), ours = tower && !this.ownSeats.has(tower.player) ? undefined : tower;
       if (!ours) pointed.push({ wreck: h.spec.color, thing: h });
-      // (Whoever tows it is shown the way to go.)
-      else for (const g of world.gates) if (g.goal && world.sides[g.player] === ours.side) pointed.push({ goal: g.player, thing: g });
+      // (Whoever tows it is shown the way to go, unless that is out.)
+      else if (world.leaving !== ours.side) for (const g of world.gates) if (g.goal && world.sides[g.player] === ours.side) pointed.push({ goal: g.player, thing: g });
     }
     for (const g of world.gates) if (g.exit && world.endTimer === null) pointed.push({ wayOut: g.player, thing: g });
     return pointed.flatMap(({ thing, ...of }) => {
