@@ -576,6 +576,15 @@ test('the last ship can enter, and is back when the time is up or the flagship c
   }
 });
 
+test('a ship that is back because the time is up doesn\'t take the lead', () => {
+  const at = entered(), { c, q } = at;
+  round(at, 3);
+  c.state.places = c.state.places.filter((p) => !c.kindOf(p).moves);
+  c.state.turn = q.until;
+  c.endTurn();
+  assert.deepEqual(c.state.fleet.map((s) => s.id), ['chrome_raider', 'starwing_brawler', 'iron_swarm']);
+});
+
 test('nobody mends the ship between two duels, but an ace can choose its perk', () => {
   const at = entered(), { c, q } = at, state = c.state;
   Object.assign(state.fleet[0], { wins: c.winsForAce - 1 });
@@ -593,7 +602,9 @@ test('nobody mends the ship between two duels, but an ace can choose its perk', 
 test('nobody pays to enter without a ship, and a call whose prize is gone is for something else', () => {
   const { c, q } = on('tournament'), [ship] = c.state.fleet;
   c.state.fleet = [];
-  assert.equal(giveFor(c, q), null);
+  const { metal } = c.state;
+  giveFor(c, q);
+  assert.deepEqual([q.step, c.state.metal], [0, metal]);
   c.state.fleet = [ship];
   giveFor(c, q);
   assert.equal(q.step, 1);
@@ -609,6 +620,8 @@ test('each round has a skill of its own and draws anew, a step can follow the la
   const at = onCard({ steps: [{ ...step, fight }, { ...step, hold: 2 }], gives: { metal: 1 } }), { c, q, parse } = at, [before] = q.guards!;
   assert.equal(c.fightFor(q), true);
   assert.deepEqual([c.battle!.skills[1], c.foeName], ['easy', true], 'the Dominion, unless the card says who');
+  stepOf(c, q).fight!.foe = '';
+  assert.equal(c.foeName, true);
   c.settle([[5], q.guards!.map(() => 0)], 1);
   assert.notEqual(q.guards![0], before);
   assert.equal(c.fightFor(q), true);

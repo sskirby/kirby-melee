@@ -215,14 +215,15 @@ function end(c: Campaign, q: QuestState): void {
 export function fail(c: Campaign, q: QuestState, how: 'failed' | 'left' | 'off' = 'failed'): QuestNews {
   const place = q.target && c.placeAt(q.target)?.name;
   end(c, q);
-  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q) };
+  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q, how === 'left') };
 }
 
-function comeBack(c: Campaign, q: QuestState): { back?: string } {
+/** `first`: a ship that was between two rounds leads the fleet again. Otherwise the player may have made another the first since. */
+function comeBack(c: Campaign, q: QuestState, first = false): { back?: string } {
   const { entered } = q;
   if (entered) {
     delete q.entered;
-    c.state.fleet.unshift(entered); // (it was the first)
+    if (first) c.state.fleet.unshift(entered); else c.state.fleet.push(entered);
     return { back: entered.id };
   }
   if (!q.lent) return {};

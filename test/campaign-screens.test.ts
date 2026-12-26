@@ -8,7 +8,7 @@ import { battleResult, factOf, guardsOf, optionText, outcomeText, placesWithFact
 import { asPicture } from '../src/portraits.ts';
 import { hexesOf } from '../src/hex.ts';
 import type { CampaignOption, Config } from '../src/types.ts';
-import { nothing, oddityOf, walkAway } from '../src/quests.ts';
+import { nothing, oddityOf, stepOf, walkAway } from '../src/quests.ts';
 import type { NetLink } from '../src/net.ts';
 import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
@@ -741,6 +741,11 @@ test('the tournament on the panel: what it costs, who is next, how the ship is, 
   c.state.metal = 20;
   p.game.render();
   assert.equal(p.text('map-quest-tournament').replace(/ ?\(Space\)/, ''), 'Enter the tournament (15 metal)');
+  const { give } = stepOf(c, q), { metal } = give!;
+  give!.metal = 0;
+  p.game.render();
+  assert.match(p.text('map-quest-tournament'), /^Enter the tournament( ?\(Space\))?$/);
+  give!.metal = metal;
   p.press('Space');
   assert.match(p.text('hex-info'), /Round ?1 of 3 ?You enter ?the Iron Swarm, 8 of 8 crew/);
   assert.doesNotMatch(p.text('map-panel'), /Walk away/);
@@ -758,6 +763,7 @@ test('the tournament on the panel: what it costs, who is next, how the ship is, 
   assert.doesNotMatch(p.text('map-panel'), /no ships/i);
   assert.match(p.text('fleet'), /No others\. Build some\./);
   assert.match(battleResult(c, 'lost').sub, /^The ark falls back\.$/);
+  assert.deepEqual(battleResult(c, 'drawn'), { title: 'Nobody is left', sub: 'The ark falls back.' });
   assert.match(keptCampaignNews({ keptCampaign: c } as Parameters<typeof keptCampaignNews>[0]), /^Turn 1\. 1 ship,/);
   c.state.fleet = [raider, brawler];
   c.state.places = all;
