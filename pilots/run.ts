@@ -6,10 +6,12 @@
 //   node pilots/run.ts one.js --logs                      # also print what a pilot logged in its first fight
 //   node pilots/run.ts one.js --rated                     # in the ships that count (don't tune a pilot on these)
 //
-//   --seed 5000    other arenas than the usual ones. The same seed always gives the same fights.
+//   --seed 5000    other arenas than the usual ones. The same seed always gives the same fights. With --rated it is drawn by
+//                  lot unless given, so that no pilot can have been written for it, and printed.
 //   --threads 2    how many fights to fly at once (default: one per core)
 
 import { readFile } from 'node:fs/promises';
+import { randomInt } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -24,31 +26,33 @@ const fail = (message: string): never => {
 
 function readArguments() {
   try {
-    return parseArgs({ allowPositionals: true, options: { arenas: { type: 'string', default: '24' }, seed: { type: 'string', default: '1000' }, threads: { type: 'string', default: String(availableParallelism()) }, rated: { type: 'boolean', default: false }, logs: { type: 'boolean', default: false } } });
+    return parseArgs({ allowPositionals: true, options: { arenas: { type: 'string', default: '24' }, seed: { type: 'string' }, threads: { type: 'string', default: String(availableParallelism()) }, rated: { type: 'boolean', default: false }, logs: { type: 'boolean', default: false } } });
   } catch (e) { return fail((e as Error).message); }
 }
 const { values, positionals } = readArguments();
 const wholeNumber = (name: 'arenas' | 'seed' | 'threads', least: number): number => {
-  const text = values[name], n = Number(text);
+  const text = values[name] ?? '', n = Number(text);
   return /^\d+$/.test(text) && Number.isSafeInteger(n) && n >= least ? n : fail(`--${name} must be a whole number, ${least} or more, not "${text}"`);
 };
-const arenas = wholeNumber('arenas', 1), seed = wholeNumber('seed', 0), threads = wholeNumber('threads', 1);
+const arenas = wholeNumber('arenas', 1), seed = values.seed !== undefined ? wholeNumber('seed', 0) : values.rated ? randomInt(2 ** 32) : 1000, threads = wholeNumber('threads', 1);
 if (!positionals.length) fail('Which pilots? Give the files with their code, such as pilots/examples/hunter.js');
 
 const guests = await Promise.all(positionals.map(async (file): Promise<Entrant> => {
-  try { return { name: path.basename(file, '.js'), code: await readFile(file, 'utf8') }; } catch (e) { return fail(`Can't read ${file}: ${(e as Error).message}`); }
+  const short = (f: string) => path.basename(f, '.js');
+  // (By its whole path if another file has the same name.)
+  const name = positionals.filter((f) => short(f) === short(file)).length > 1 ? file : short(file);
+  try { return { name, code: await readFile(file, 'utf8') }; } catch (e) { return fail(`Can't read ${file}: ${(e as Error).message}`); }
 }));
 const entrants = [...guests, ...COMPUTERS], normal = entrants.findIndex((e) => e.skill === 'normal');
 const { results, disqualified } = await flyAll(entrants, schedule(entrants.length, values.rated ? RATED_SHIPS : PRACTICE_SHIPS, arenas, seed), { threads });
 
 const wide = Math.max(...entrants.map((e) => e.name.length));
-console.log(`${results.length} fights. The computer pilot at Normal is rated 1000.\n\n${'pilot'.padEnd(wide)}  rating  95% between    points  fights  faults`);
-for (const { entrant, rating, low, high, share, fights } of rate(entrants.length, results, normal)) {
-  if (disqualified.includes(entrants[entrant].name)) continue;
+console.log(`${results.length} fights, with seed ${seed}. The computer pilot at Normal is rated 1000.\n\n${'pilot'.padEnd(wide)}  rating  95% between    points  fights  faults`);
+for (const { entrant, rating, low, high, share, fights } of rate(results, normal)) {
   const faults = results.reduce((t, r) => t + (r.seats.includes(entrant) ? r.faults[r.seats.indexOf(entrant)].count : 0), 0);
   console.log(`${entrants[entrant].name.padEnd(wide)}  ${rating.toFixed(0).padStart(6)}  ${`${low.toFixed(0)} - ${high.toFixed(0)}`.padStart(11)}  ${`${(share * 100).toFixed(0)}%`.padStart(8)}  ${String(fights).padStart(6)}  ${String(faults).padStart(6)}`);
 }
-for (const name of disqualified) console.log(`${name}: disqualified, as its code never came back from a decision`);
+for (const n of disqualified) console.log(`${entrants[n].name}: disqualified, as its code took far too long`);
 for (const [n, { name }] of guests.entries()) {
   const mine = results.filter((r) => r.seats.includes(n)), at = (r: (typeof mine)[number]) => r.seats.indexOf(n);
   const bad = mine.find((r) => r.faults[at(r)].first);

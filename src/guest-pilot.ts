@@ -4,8 +4,8 @@
 // text (src/pilot-view.ts) and gives back which keys to press. It has no network, files, timers, clock or page.
 //
 // The same code flies the same fight on every machine, so a fight can be repeated and watched in a browser. That is why
-// its work is counted in loops and calls and not in seconds, its random numbers are drawn from the match's seed, and each
-// pilot gets a new engine for each fight. A few of the engine's own functions can still run for ages without being
+// its work is counted in loops and calls and not in seconds, its random numbers are the same in every fight, and each pilot
+// gets a new engine for each fight. A few of the engine's own functions can still run for ages without being
 // counted (`indexOf` on something that claims to be endless), so fly untrusted pilots where they can be stopped from
 // outside: `onThinking` says who is at it (pilots/pool.ts).
 
@@ -27,7 +27,8 @@ const WORK_PER_DECISION = 25, WORK_TO_START = 250;
  * `setMemoryLimit` does next to nothing: this build can't tell how large its blocks are, so a pilot could fill 2 GB.)
  */
 const FIRST_PAGES = 256, MOST_PAGES = 512;
-const STACK = 256 * 1024;
+/** Calls go about 150 deep. With 64 kB, engine functions that call themselves, such as eval, can use up the stack of the thread it all runs on, which breaks the engine. */
+const STACK = 32 * 1024;
 /** The longest code we take, the longest answer to a decision, and how much a pilot may log in a fight. */
 export const MAX_CODE = 100_000;
 const MAX_ANSWER = 200, LOG_LINES = 60, LOG_LINE = 200;
@@ -54,21 +55,27 @@ const PRELUDE = `(seed) => {
       const o = f(parse(json)) || {}, turn = N(o.turn);
       return (finite(turn) ? turn : 0) + '|' + (o.thrust ? 1 : 0) + (o.primary ? 1 : 0) + (o.secondary ? 1 : 0);
     }),
-    lines: () => stringify(lines),
+    line: (n) => (n < lines.length ? '+' + lines[n] : ''),
   };
 }`;
+
+/** The same for every pilot and fight. Numbers that came from the match's seed would give it away, and with that all that chance still has in store. */
+const RANDOM_SEED = 1;
 
 const NO_ORDERS: PilotOrders = { turn: radians(0), thrust: false, primary: false, secondary: false };
 
 /** What went wrong with a pilot in a fight: how often, and the first time in words. */
 export interface Faults { count: number; first: string | null }
 
-/** A pilot's code in an engine of its own. */
+/** Text from a pilot, fit to print: cut to size, and with nothing in it that moves the cursor or hides what is there. (Out here, as code in the sandbox can replace what cuts it there.) */
+const shown = (text: string, most: number): string => text.slice(0, most).replace(/\p{C}/gu, ' ').trim();
+
+/** A pilot's code in an engine of its own. That is never closed but goes with its memory: closing one that a pilot has upset stops the program. */
 class Sandbox {
   private readonly runtime: QuickJSRuntime;
   private readonly vm: QuickJSContext;
   private readonly held: QuickJSHandle[] = [];
-  private readonly calls: Record<'start' | 'think' | 'lines', QuickJSHandle>;
+  private readonly calls: Record<'start' | 'think' | 'line', QuickJSHandle>;
   private readonly fn: Record<'start' | 'think', QuickJSHandle | null> = { start: null, think: null };
   private work = 0;
   private limit = WORK_TO_START;
@@ -90,7 +97,7 @@ class Sandbox {
     const make = this.keep(this.vm.unwrapResult(this.vm.evalCode(PRELUDE)));
     const calls = this.keep(this.vm.unwrapResult(this.vm.callFunction(make, this.vm.undefined, this.keep(this.vm.newNumber(seed)))));
     const call = (name: string) => this.keep(this.vm.getProp(calls, name));
-    this.calls = { start: call('start'), think: call('think'), lines: call('lines') };
+    this.calls = { start: call('start'), think: call('think'), line: call('line') };
   }
 
   private keep(h: QuickJSHandle): QuickJSHandle { this.held.push(h); return h; }
@@ -99,11 +106,12 @@ class Sandbox {
   load(code: string): string | null {
     if (code.length > MAX_CODE) return `the code is longer than ${MAX_CODE} characters`;
     const bad = this.guard(WORK_TO_START, () => {
-      // (Its own error may be anything, so ask for no more than two texts, and with the work still counted.)
       const r = this.vm.evalCode(code, 'pilot.js');
       if (!r.error) { r.value.dispose(); return null; }
-      const text = (name: string) => this.vm.getProp(r.error!, name).consume((h) => (this.vm.typeof(h) === 'string' ? this.vm.getString(h).slice(0, 200) : ''));
-      const why = this.overworked() ?? `${text('name')}: ${text('message')} ${text('stack').trim()}`.trim();
+      // (What it threw may be anything, so ask it for no more than texts, with the work still counted.)
+      const thrown = r.error, text = (h: QuickJSHandle) => (this.vm.typeof(h) === 'object' || this.vm.typeof(h) === 'function' ? '' : this.vm.getString(h));
+      const part = (name: string) => this.vm.getProp(thrown, name).consume(text);
+      const why = this.overworked() ?? (text(thrown) || `${part('name')}: ${part('message')} ${part('stack')}`);
       r.error.dispose();
       return why;
     });
@@ -114,27 +122,31 @@ class Sandbox {
       if (r.error) { r.error.dispose(); continue; }
       if (this.vm.typeof(r.value) === 'function') this.fn[name] = this.keep(r.value); else r.value.dispose();
     }
-    return this.fn.think ? null : 'the code has no function called think';
+    return this.fn.think ? null : 'the code has no function called think (one that is async doesn\'t count)';
   }
 
   /** Call the pilot's `start` or `think` with this. Throws if it fails, or answers with no more than MAX_ANSWER characters. */
   ask(name: 'start' | 'think', about: unknown): string {
     const fn = this.fn[name];
     if (!fn) return '';
-    const answer = this.guard(name === 'start' ? WORK_TO_START : WORK_PER_DECISION, () => this.text(this.calls[name], fn, JSON.stringify(about))) ?? '';
+    const answer = this.guard(name === 'start' ? WORK_TO_START : WORK_PER_DECISION, () => this.vm.newString(JSON.stringify(about)).consume((json) => this.text(this.calls[name], fn, json)));
     if (answer.startsWith('!')) throw new Error(answer.slice(1));
     return answer.slice(0, MAX_ANSWER);
   }
 
   /** What the pilot has logged. */
   lines(): string[] {
-    try { return JSON.parse(this.guard(WORK_PER_DECISION, () => this.text(this.calls.lines)) ?? '[]') as string[]; } catch { return []; }
+    const lines: string[] = [];
+    for (let n = 0; n < LOG_LINES; n++) {
+      const line = this.guard(WORK_PER_DECISION, () => this.text(this.calls.line, this.keep(this.vm.newNumber(n))));
+      if (!line.startsWith('+')) break;
+      lines.push(shown(line.slice(1), LOG_LINE));
+    }
+    return lines;
   }
 
-  private text(call: QuickJSHandle, fn?: QuickJSHandle, json?: string): string {
-    const args = fn ? [fn, this.vm.newString(json!)] : [];
+  private text(call: QuickJSHandle, ...args: QuickJSHandle[]): string {
     const r = this.vm.callFunction(call, this.vm.undefined, ...args);
-    args[1]?.dispose();
     if (r.error) { r.error.dispose(); return `!${this.overworked() ?? 'failed with an error that can\'t be shown'}`; }
     return r.value.consume((h) => this.vm.getString(h));
   }
@@ -150,15 +162,6 @@ class Sandbox {
       this.broken = `the engine broke: ${(e as Error).message}`.slice(0, 200);
       throw new Error(this.broken);
     }
-  }
-
-  close(): void {
-    if (this.broken) return; // (all of it goes with its memory)
-    try {
-      for (const h of this.held) h.dispose();
-      this.vm.dispose();
-      this.runtime.dispose();
-    } catch { /* an engine that breaks as it is put away was of no more use anyway */ }
   }
 }
 
@@ -185,7 +188,7 @@ export class GuestPilot {
    * no keys: `faults` says why.
    */
   static async board(world: World, seat: number, code: string, opts: { seconds: number; onThinking?: (at: boolean) => void }): Promise<GuestPilot> {
-    const pilot = new GuestPilot(world, seat, await Sandbox.open(world.seed * 2 + seat));
+    const pilot = new GuestPilot(world, seat, await Sandbox.open(RANDOM_SEED));
     pilot.onThinking = opts.onThinking;
     pilot.running(() => {
       const bad = pilot.sandbox.load(code);
@@ -215,15 +218,16 @@ export class GuestPilot {
   }
 
   /** What it has logged, for whoever wrote it. */
-  log(): string[] { return this.sandbox.lines(); }
-
-  close(): void { this.sandbox.close(); }
+  log(): string[] {
+    this.onThinking?.(true); // (it can have changed what reading them does)
+    try { return this.sandbox.lines(); } catch { return []; } finally { this.onThinking?.(false); }
+  }
 
   private running(what: () => void): void {
     this.onThinking?.(true);
     try { what(); } catch (e) {
       this.faults.count++;
-      this.faults.first ??= `at ${this.world.time.toFixed(1)} s: ${(e as Error).message}`;
+      this.faults.first ??= `at ${this.world.time.toFixed(1)} s: ${shown((e as Error).message, 400)}`;
     } finally { this.onThinking?.(false); }
   }
 }

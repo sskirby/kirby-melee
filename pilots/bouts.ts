@@ -20,7 +20,7 @@ export const COMPUTERS: readonly Entrant[] = (['easy', 'normal', 'hard'] as cons
  * The ships that pilots are tried out in while they are written, and the ones they are rated in. Every kind of ability of
  * the second list is in the first, but no ship is in both: a pilot has to read what its ship does, not know it by heart.
  */
-export const PRACTICE_SHIPS = ['talon_interceptor', 'iron_swarm', 'tomb_scythe', 'bastion_carrier', 'umbral_weaver', 'concord_explorer'] as const;
+export const PRACTICE_SHIPS = ['talon_interceptor', 'iron_swarm', 'tomb_scythe', 'shard_lattice', 'umbral_weaver', 'concord_explorer'] as const;
 export const RATED_SHIPS = ['torch_corvette', 'wraithsong_corsair', 'hive_kraken', 'teardrop_probe', 'polite_disagreement', 'psion_arbiter'] as const;
 
 /** A fight nobody has won by now is a draw. */
@@ -71,10 +71,8 @@ async function duel(game: GameConfig, ship: ShipConfig, seats: readonly Entrant[
     world.events.length = 0;
   }
   const won = world.winners(), both = <T>(of: (g: GuestPilot | null) => T): [T, T] => [of(guests[0]), of(guests[1])];
-  const result = {
+  return {
     points: won.length ? (won.includes(0) ? 1 : 0) : 0.5, seconds: world.time,
     faults: both((g) => g?.faults ?? { count: 0, first: null }), logs: both((g) => g?.log() ?? []),
   };
-  for (const g of guests) g?.close();
-  return result;
 }

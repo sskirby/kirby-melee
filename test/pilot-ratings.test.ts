@@ -2,13 +2,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ships } from './arena.ts';
-import { COMPUTERS, flyBout, PRACTICE_SHIPS, RATED_SHIPS, schedule, type Entrant, type Result } from '../pilots/bouts.ts';
+import { COMPUTERS, flyBout, MAX_SECONDS, PRACTICE_SHIPS, RATED_SHIPS, schedule, type Entrant, type Result } from '../pilots/bouts.ts';
 import { flyAll } from '../pilots/pool.ts';
 import { rate } from '../pilots/ratings.ts';
 import { loadRoster } from '../tools/fights.ts';
+import { makeRng } from '../src/util.ts';
 import { SLOTS } from '../src/abilities/index.ts';
 
 const at = (file: string) => new URL(`../pilots/${file}`, import.meta.url);
@@ -25,6 +28,9 @@ test('pilots are rated in other ships than they practise with, whose kinds of ab
   const kinds = (ids: readonly string[]) => new Set(ids.flatMap((id) => { const s = ships.find((one) => one.id === id)!; return SLOTS.map((slot) => s[slot]!.type); }));
   assert.deepEqual(RATED_SHIPS.filter((s) => (PRACTICE_SHIPS as readonly string[]).includes(s)), []);
   assert.deepEqual([...kinds(RATED_SHIPS)].filter((k) => !kinds(PRACTICE_SHIPS).has(k)), []);
+  // A key that has to be let go is flown quite differently, whatever the kind.
+  const letGo = (ids: readonly string[]) => ids.some((id) => SLOTS.some((slot) => 'burstOnRelease' in ships.find((one) => one.id === id)![slot]!));
+  assert.deepEqual([letGo(RATED_SHIPS), letGo(PRACTICE_SHIPS)], [true, true]);
 });
 
 test('everybody meets everybody in the same arenas, from both places', () => {
@@ -37,29 +43,61 @@ test('everybody meets everybody in the same arenas, from both places', () => {
 });
 
 test('a rating 100 points higher means winning 64% of the fights', () => {
-  const [first, second] = rate(2, results([[0, 1, 6.4]], 1000).map((r, n) => ({ ...r, points: n % 100 < 64 ? 1 : 0 })), 1);
+  const [first, second] = rate(results([[0, 1, 6.4]], 1000).map((r, n) => ({ ...r, points: n % 100 < 64 ? 1 : 0 })), 1);
   assert.deepEqual([first.entrant, second.entrant, second.rating], [0, 1, 1000]);
   assert.ok(Math.abs(first.rating - 1100) < 1, String(first.rating));
+  assert.ok(Math.abs(first.share - 0.64) < 1e-9 && first.fights === 10_000);
 });
 
-test('ratings add up over opponents, and a pilot that never lost has one too', () => {
-  const [a, b, c] = rate(3, results([[0, 1, 10], [1, 2, 8], [0, 2, 10]]));
-  assert.deepEqual([a.entrant, b.entrant, c.entrant], [0, 1, 2]);
-  assert.ok(Number.isFinite(a.rating) && a.rating > b.rating + 300);
-  assert.ok(Math.abs((a.rating + b.rating + c.rating) / 3 - 1000) < 1e-6);
+test('ratings are the ones that fit best, for pilots that never lost too', () => {
+  const pairs: [number, number, number][] = [[0, 1, 10], [1, 2, 10], [2, 3, 10], [0, 2, 10], [1, 3, 10], [0, 3, 10]], fights = results(pairs, 12);
+  const rated = rate(fights, 3), strength = (e: number) => rated.find((r) => r.entrant === e)!.rating * Math.LN10 / 400;
+  assert.deepEqual(rated.map((r) => r.entrant), [0, 1, 2, 3]);
+  // At the best fit everybody has as many points (with half a one more for each opponent) as its rating promises.
+  for (const e of [0, 1, 2, 3]) {
+    const others = [0, 1, 2, 3].filter((o) => o !== e), got = others.reduce((t, o) => t + (e < o ? 120 : 0) + 0.5, 0);
+    assert.ok(Math.abs(others.reduce((t, o) => t + 121 / (1 + Math.exp(strength(o) - strength(e))), 0) - got) < 1e-6);
+  }
 });
 
-test('more fights make a rating surer', () => {
-  const width = (tens: number) => { const [r] = rate(2, results([[0, 1, 6]], tens), 1); assert.ok(r.low < r.rating && r.rating < r.high); return r.high - r.low; };
-  assert.ok(width(40) < width(5) * 0.6);
+test('who has no fights that count doesn\'t change the ratings of the others', () => {
+  const some = results([[0, 2, 7], [0, 4, 9], [2, 4, 6]]);
+  assert.deepEqual(rate(some, 4).map((r) => r.entrant), [0, 2, 4]);
+  assert.deepEqual(rate([], 0), []);
+});
+
+test('the range of a rating holds the true one 19 times in 20, whether the fights are close or one-sided', () => {
+  const rng = makeRng(5);
+  for (const [chance, arenas] of [[0.5, 24], [0.75, 24], [0.97, 24], [0.6, 1]]) {
+    const truth = 1000 + 400 * Math.log10(chance / (1 - chance));
+    let held = 0;
+    for (let k = 0; k < 200; k++) {
+      const [r] = rate(Array.from({ length: arenas * 2 }, (_, n) => ({ ...results([[0, 1, 0]], 1)[0], arena: n >> 1, points: rng() < chance ? 1 : 0 })), 1).filter((one) => one.entrant === 0);
+      if (r.low <= truth && truth <= r.high) held++;
+    }
+    assert.ok(held >= 180, `${held} of 200 with a chance of ${chance} in ${arenas} arenas`);
+  }
+});
+
+test('fights that go the same way in the same arena make a rating less sure than if they didn\'t', () => {
+  const width = (of: (n: number) => number) => { const [r] = rate(results([[0, 1, 5]], 10).map((one, n) => ({ ...one, arena: of(n) })), 1); return r.high - r.low; };
+  // The same results, but ten arenas in which all ten fights went one way.
+  assert.ok(width((n) => (n % 10 < 5 ? 0 : 5) + Math.floor(n / 20)) > 1.5 * width((n) => n));
 });
 
 test('the same fight between guests goes the same way each time', async () => {
-  const roster = await loadRoster(), random: Entrant = { name: 'random', code: 'function think() { log(Math.random()); return { turn: Math.random() - 0.5, thrust: Math.random() < 0.3, primary: true }; }' };
+  const roster = await loadRoster(), random: Entrant = { name: 'random', code: 'function think() { log(Math.random()); log(1); return { turn: Math.random() - 0.5, thrust: Math.random() < 0.3, primary: true }; }' };
   const [bout] = schedule(2, ['iron_swarm'], 1, 3);
   const [one, two] = [await flyBout(roster, [hunter, random], bout), await flyBout(roster, [hunter, random], bout)];
   assert.deepEqual(one, two);
   assert.deepEqual([one.faults[0].count, one.faults[1].count, one.logs[1].length], [0, 0, 60]);
+});
+
+test('a fight that nobody has won in time is a draw', async () => {
+  const roster = await loadRoster(), { game } = roster, nothing = { ...game, asteroids: { ...game.asteroids, count: [0, 0] as [number, number] }, powerUps: { ...game.powerUps, enabled: false }, centralBody: { ...game.centralBody, solarFlares: undefined, ionJets: undefined } };
+  const { points, seconds } = await flyBout({ ...roster, game: nothing }, [idle, idle], { seats: [0, 1], ship: 'iron_swarm', seed: 1, arena: 0 });
+  assert.equal(points, 0.5);
+  assert.ok(Math.abs(seconds - MAX_SECONDS) < 0.1, String(seconds));
 });
 
 test('the example pilot beats one that does nothing, and holds its own against the easy computer', async () => {
@@ -67,15 +105,26 @@ test('the example pilot beats one that does nothing, and holds its own against t
   assert.deepEqual(disqualified, []);
   assert.equal(flown.length, 36);
   assert.deepEqual(flown.flatMap((r) => r.faults.map((f) => f.first)).filter(Boolean), []);
-  const share = Object.fromEntries(rate(3, flown).map((r) => [r.entrant, r.share]));
+  const share = Object.fromEntries(rate(flown, 2).map((r) => [r.entrant, r.share]));
   assert.ok(share[0] > 0.6 && share[1] < 0.3, JSON.stringify(share));
 });
 
-test('a pilot that never comes back is disqualified, and the others fight on', async () => {
-  // The engine doesn't count what this does.
-  const hangs: Entrant = { name: 'hangs', code: 'function think() { [].indexOf.call({ length: 2 ** 53 - 1 }, 1); }' };
-  const { results: flown, disqualified } = await flyAll([idle, hangs, easy], schedule(3, ['iron_swarm'], 1, 1), { threads: 2, patience: 1000 });
-  assert.deepEqual(disqualified, ['hangs']);
+// The engine doesn't count what these do.
+for (const [what, code] of [
+  ['never comes back', 'let n = 0; function think({ enemy }) { if (++n > 5 && enemy.vx) [].indexOf.call({ length: 2 ** 53 - 1 }, 1); }'],
+  ['is slow over and over', 'const a = new Uint8Array(1e7); function think() { for (let i = 0; i < 40; i++) a.indexOf(1); }'],
+  ['hangs while its log is read', 'String.prototype.slice = () => ({ toString() { [].indexOf.call({ length: 2 ** 53 - 1 }, 1); } }); function think() { log(1); }'],
+] as const) test(`a pilot that ${what} is disqualified, and the others fight on`, async () => {
+  const { results: flown, disqualified } = await flyAll([idle, { name: 'hangs', code }, easy], schedule(3, ['iron_swarm'], 1, 1), { threads: 2, patience: 1500 });
+  assert.deepEqual(disqualified, [1]);
+  assert.deepEqual(flown.map((r) => r.seats), [[0, 2], [2, 0]]);
+});
+
+test('the fights that a pilot flew before it was disqualified don\'t count', async () => {
+  // It hangs only once it meets the computer pilot, which turns.
+  const late: Entrant = { name: 'late', code: 'let was; function think({ enemy }) { if (enemy && enemy.angle !== (was ??= enemy.angle)) [].indexOf.call({ length: 2 ** 53 - 1 }, 1); }' };
+  const { results: flown, disqualified } = await flyAll([idle, late, easy], schedule(3, ['iron_swarm'], 1, 1), { threads: 1, patience: 1500 });
+  assert.deepEqual(disqualified, [1]);
   assert.deepEqual(flown.map((r) => r.seats), [[0, 2], [2, 0]]);
 });
 
@@ -83,7 +132,7 @@ test('the command rates pilots, and says what is wrong with one or with how it w
   const run = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(at('run.ts')), ...args], { encoding: 'utf8' });
   const good = run(fileURLToPath(at('examples/hunter.js')), '--arenas', '1');
   assert.equal(good.status, 0, good.stderr);
-  assert.match(good.stdout, /^12 fights/);
+  assert.match(good.stdout, /^12 fights, with seed 1000/);
   assert.match(good.stdout, /^computer: normal +1000 /m);
   assert.match(good.stdout, /^hunter .* 0$/m);
   for (const [args, complaint] of [[[], /Which pilots/], [['nowhere.js'], /Can't read nowhere.js/], [['x.js', '--arenas', '0'], /--arenas must be/], [['x.js', '--arena', '2'], /--arena/]] as const) {
@@ -91,4 +140,20 @@ test('the command rates pilots, and says what is wrong with one or with how it w
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, complaint);
   }
+});
+
+test('the command tells pilots of the same name apart, prints what they logged, and draws the seed of a rating by lot', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'pilots-'));
+  try {
+    const files = ['a', 'b'].map((d) => path.join(dir, d, 'bot.js'));
+    for (const [n, file] of files.entries()) {
+      await mkdir(path.dirname(file));
+      await writeFile(file, `function think({ time }) { if (!time) log('I am ${n}'); }`);
+    }
+    const run = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(at('run.ts')), ...files, '--arenas', '1', '--logs', ...args], { encoding: 'utf8' });
+    const [one, two] = [run('--rated'), run('--seed', '5')];
+    for (const { stdout } of [one, two]) for (const [n, file] of files.entries()) assert.ok(stdout.includes(`${file} logged, against `) && stdout.includes(`:\nI am ${n}\n`), stdout);
+    assert.match(two.stdout, /with seed 5\./);
+    assert.ok(Number(/with seed (\d+)\./.exec(one.stdout)![1]) > 5000, one.stdout);
+  } finally { await rm(dir, { recursive: true }); }
 });

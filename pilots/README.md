@@ -26,6 +26,7 @@ mise run pilots one.js --logs                 # and what the pilot logged in its
 - The ships that count (`RATED_SHIPS`) are not the ones that pilots are tried out with (`PRACTICE_SHIPS`).
 - The game's own computer pilots take part. The one at Normal is always rated 1000. 100 points more means winning 64% of
   the fights, as in chess.
-- Each rating comes with the range it is in with a chance of 95%, as far as the luck of the arenas goes. It says nothing about whether the
+- With `--rated` the seed is drawn by lot, so no pilot can have been written for its arenas. It is printed, for whoever wants to repeat the run.
+- Each rating comes with the range it is in with a chance of 95%, as far as the luck of the fights goes. It says nothing about whether the
   same author would write as good a pilot again.
-- The same pilots and seed always give the same fights, on any machine.
+- The same pilots and seed always give the same fights, on any machine. Only disqualification goes by the clock.

@@ -7,6 +7,7 @@
 import { toRadians, times, type Radians } from './angles.ts';
 import { CLOAK_SPOTTING_RANGE } from './ai.ts';
 import { statMultiplier } from './sim/ships.ts';
+import { reachIn } from './sim/hazards.ts';
 import type { World } from './sim.ts';
 import type { Moving, Point, Ship } from './entities.ts';
 
@@ -17,7 +18,8 @@ const thousandth = (n: number) => Math.round(n * 1000) / 1000;
 /** What a pilot is told before the match starts. */
 export function matchInfo(world: World, seat: number, rules: { stepsPerDecision: number; seconds: number }) {
   const { game } = world, about = ({ cfg: { model: _model, ai: _ai, ...ship } }: Ship) => ship;
-  const slingshot = game.centralBody.slingshot;
+  const { slingshot, solarFlares, ionJets } = game.centralBody;
+  const hazard = <T extends { reach: number; interval: unknown; color: unknown }>({ interval: _interval, color: _color, ...rest }: T) => ({ ...rest, reach: reachIn(world.arena, rest.reach) });
   return {
     ship: about(world.ships[seat]),
     enemyShip: about(world.ships[1 - seat]),
@@ -25,8 +27,12 @@ export function matchInfo(world: World, seat: number, rules: { stepsPerDecision:
     step: world.dt,
     stepsPerDecision: rules.stepsPerDecision,
     seconds: rules.seconds,
+    endDelay: game.match.endDelay,
     gravitySoftening: game.physics.gravitySoftening,
+    absoluteMaxSpeed: game.physics.absoluteMaxSpeed,
     slingshot: slingshot ? { ...slingshot } : null,
+    flares: solarFlares ? hazard(solarFlares) : null,
+    jets: ionJets ? hazard(ionJets) : null,
   };
 }
 
@@ -46,7 +52,8 @@ export function pilotView(world: World, seat: number) {
     turnRate: thousandth(times(toRadians(s.cfg.turnRate), statMultiplier(s, 'turnMultiplier'))),
     ready: { primary: s.cd.primary <= 0, secondary: s.cd.secondary <= 0 },
     shield: thousandth(Math.max(s.shield, 0)), invulnerable: thousandth(Math.max(s.invuln, 0)), cloak: thousandth(Math.max(s.cloak, 0)),
-    buff: s.buff ? thousandth(s.buff.t) : 0, charging: s.charging ? thousandth(s.charging.t) : null, mode: s.mode,
+    buff: s.buff ? thousandth(s.buff.t) : 0, boost: s.boost ? { name: s.boost.what.name, left: thousandth(s.boost.t) } : null,
+    charging: s.charging ? thousandth(s.charging.t) : null, charged: s.holdCharge ? thousandth(s.holdCharge.t) : null, channelling: !!s.channel, mode: s.mode,
     inverted: thousandth(s.status.invert), scrambled: thousandth(s.status.scramble), frozen: thousandth(s.status.freeze), shutdown: thousandth(s.status.shutdown),
   });
   const seen = enemy.alive && (enemy.cloak <= 0 || arena.distance(me, enemy) <= CLOAK_SPOTTING_RANGE + enemy.r);
@@ -61,16 +68,25 @@ export function pilotView(world: World, seat: number) {
     shots: world.projectiles.filter((p) => p.alive).map((p) => ({
       id: p.id, mine: mine(p.owner), ...moving(p), r: p.r, damage: p.damage,
       left: p.lifetime > 0 ? thousandth(p.lifetime - p.age) : null, // (0: it lasts until something destroys it)
-      gravity: p.gravity, homing: !!p.homing, shootable: p.shootable,
+      gravity: p.gravity, homing: !!p.homing, shootable: p.shootable || p.stoppedByShots,
     })),
     drones: world.drones.filter((d) => d.alive).map((d) => ({
-      id: d.id, mine: mine(d.owner), type: d.type, ...moving(d), r: d.r, crew: d.crew, left: thousandth(d.life), returning: d.returning,
+      id: d.id, mine: mine(d.owner), type: d.type, ...moving(d), r: d.r, crew: d.crew, left: thousandth(Math.max(d.life, 0)), returning: d.returning,
       on: d.attached ? (d.attached === me ? 'me' : 'enemy') : null,
     })),
     zones: world.zones.filter((z) => z.alive).map((z) => ({ mine: mine(z.owner), look: z.look, ...moving(z), r: hundredth(z.radius), left: thousandth(z.t) })),
     walls: world.walls.filter((w) => w.alive).map((w) => ({ mine: mine(w.owner), ...place(w), dx: hundredth(w.dx), dy: hundredth(w.dy), left: thousandth(w.t) })),
-    hazards: world.hazards.filter((h) => h.alive).map((h) => ({ type: h.type, phase: h.phase, left: thousandth(h.t), angle: thousandth(h.angle), front: hundredth(h.front) })),
-    powerUps: world.powerUps.filter((p) => p.alive && p.presence === undefined).map((p) => ({ name: p.what.name, ...moving(p), r: p.r, left: thousandth(p.t) })),
+    // (Nobody can see a calm one coming. A flare that fires is over when its front has gone its full reach, whatever its clock says.)
+    hazards: world.hazards.filter((h) => h.alive && h.phase !== 'calm').map((h) => {
+      const flare = h.type === 'flare' && h.phase === 'firing' ? world.game.centralBody.solarFlares : undefined;
+      return {
+        type: h.type, phase: h.phase, angle: thousandth(h.angle), front: flare ? hundredth(h.front) : 0,
+        left: thousandth(flare ? Math.max(0, reachIn(arena, flare.reach) - h.front) / flare.speed : h.t),
+      };
+    }),
+    powerUps: world.powerUps.filter((p) => p.alive).map((p) => ({
+      name: p.what.name, ...moving(p), r: p.r, left: thousandth(p.t), arriving: thousandth((1 - (p.presence ?? 1)) * world.game.powerUps.arrivalSeconds),
+    })),
   };
 }
 

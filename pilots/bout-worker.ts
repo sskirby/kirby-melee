@@ -3,15 +3,12 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { loadRoster } from '../tools/fights.ts';
 import { flyBout, type Bout, type Entrant } from './bouts.ts';
 
-/** `thinking`: which seat's pilot is running code now (its number and 1, or 0 for none), and how many times one has begun to. */
+/** `thinking`: which seat's pilot is running code now: its number and 1, or 0 for none. */
 export interface Orders { entrants: Entrant[]; thinking: Int32Array }
 
 const { entrants, thinking } = workerData as Orders;
 const roster = await loadRoster();
 
 parentPort!.on('message', (bout: Bout) => {
-  void flyBout(roster, entrants, bout, (seat) => {
-    Atomics.store(thinking, 0, seat === null ? 0 : seat + 1);
-    if (seat !== null) Atomics.add(thinking, 1, 1);
-  }).then((result) => parentPort!.postMessage(result));
+  void flyBout(roster, entrants, bout, (seat) => { Atomics.store(thinking, 0, seat === null ? 0 : seat + 1); }).then((result) => parentPort!.postMessage(result));
 });
