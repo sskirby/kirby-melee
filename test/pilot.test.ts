@@ -360,6 +360,8 @@ const rows: Row[] = [
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'throws a knife that strikes as a shield ends', press: both(enemyAt(400), enemyShield(0.2)), leave: both(enemyAt(400), enemyShield(1)) },
   { ship: withAbility('polite_disagreement', 'primary', { lifetime: 0 }), slot: 'primary', type: 'projectile', decision: 'throws knives that circle it for ever until any shield ends, but not ones that would be gone first', press: both(enemyAt(900), enemyShield(20)), leave: both(({ s }) => { s.cfg = byId('polite_disagreement'); }, enemyAt(900), enemyShield(20)) },
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'throws a knife at a decoy though the enemy is shielded', press: both(enemyAt(400), droneAt(100, 'decoy'), enemyShield(5)), leave: both(enemyAt(400), enemyShield(5)) },
+  { ship: 'torch_corvette', slot: 'primary', type: 'projectile', decision: 'fires its spiral at a shot coming in, not at a shielded enemy', press: both(enemyAt(200), enemyShield(5), shotAt(200)), leave: both(enemyAt(200), enemyShield(5)) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy whose guns fire a spiral', press: enemyAt(420), leave: both(enemyAt(420), foe('torch_corvette'), enemyFacing(90)) },
   { ship: 'bastion_carrier', slot: 'secondary', type: 'summon', decision: 'launches fighters at a decoy though the enemy is shielded', press: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(500), enemyShield(5)) },
   { ship: 'teardrop_probe', slot: 'secondary', type: 'blink', decision: 'dives through a decoy though the enemy is shielded', press: both(enemyAt(700), droneAt(200, 'decoy'), enemyShield(5)), leave: both(enemyAt(250), enemyShield(5)) },
   { ship: 'psion_arbiter', slot: 'primary', type: 'beam', decision: 'fires its lightning at a shielded enemy when it would arc on to a drone', press: both(enemyAt(300), droneAt(200, 'fighter'), enemyShield(3)), leave: both(enemyAt(300), enemyShield(3)) },
@@ -618,6 +620,17 @@ test('every type of ability, and every ship\'s special one, has a row above', ()
   // These share every line of their decision with a ship above: a plain or homing shot.
   const sameAsAnother = ['formic_breaker', 'torch_corvette'];
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
+});
+
+test('the computer fires its spiral at whatever is in reach, on any side, and turns its nose to the enemy for the railgun', () => {
+  const at = (setup: Setup) => { const it = scene(byId('torch_corvette')); setup(it); return think(it); };
+  for (const off of [0, 90, 160, -90]) assert.equal(at(enemyAt(200, off)).primary, true, `${off} degrees off the nose`);
+  assert.equal(at(enemyAt(350)).primary, false);
+  const { left, right } = at(enemyAt(100, 170));
+  assert.deepEqual([left, right], [true, false], 'the nose, not the tail gun');
+  // Crossing at 200, the enemy has gone 57 further by the time a slug has flown 250.
+  const { left: turns, right: turnsBack, secondary } = at(both(enemyAt(250), enemyRising(200), facing(Math.atan2(200, 880) * 180 / Math.PI)));
+  assert.deepEqual([turns, turnsBack, secondary], [false, false, true], 'led for the railgun');
 });
 
 test('the computer holds its railgun until an enemy is near enough to be worth the energy, however far the slug flies', () => {
