@@ -157,6 +157,17 @@ test('an ability\'s energy cost is written short for the HUD', () => {
   assert.equal(energyPrice(lance), `${lance.energyCost}+`, 'takes the whole battery');
 });
 
+test("a ship's card shows a crew cost only for drones that take crew off the ship", () => {
+  const drones = (id: string) => cardRows(ability(byId(id), 'secondary', 'summon'));
+  const cost = (id: string) => drones(id).find(([label]) => label === 'Crew cost')?.[1];
+  assert.equal(cost('bastion_carrier'), '2 a drone');
+  assert.equal(cost('ravager_hulk'), '3 a drone');
+  assert.equal(cost('hive_kraken'), undefined);
+  // What it takes to destroy one is not to be mistaken for that.
+  assert.deepEqual(drones('hive_kraken').filter(([label]) => /crew/i.test(label)), []);
+  assert.equal(drones('hive_kraken').find(([label]) => label === 'Drone health')?.[1], 1);
+});
+
 test('a card shows the damage of a drone only if it does any', () => {
   const damages = (id: string) => [byId(id).primary, byId(id).secondary].some((ab) => ab?.type === 'summon' && cardRows(ab).some(([label]) => label === 'Damage'));
   assert.deepEqual(['bastion_carrier', 'mire_leech', 'ravager_hulk', 'shard_lattice', 'red_marlin'].map(damages), [true, false, false, false, false]);
