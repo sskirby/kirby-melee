@@ -78,12 +78,15 @@ export function swapShip(world: World, seat: number, cfg: ShipConfig): void {
 /** How big a gate for this ship is. */
 const gateSize = (cfg: ShipConfig): number => cfg.radius * SIZE;
 
+/** Does this gate stay open, and is no way in? */
+export const stands = (g: Gate): boolean => !!(g.exit || g.goal);
+
 /** One step of the gates: open them for the ships that were lost, send the next ones through, and close them. */
 export function updateGates(world: World): void {
-  const { waitSeconds, openSeconds } = world.game.match.gate, over = world.endTimer !== null;
+  const { waitSeconds, openSeconds } = world.game.match.gate, over = world.held || world.endTimer !== null;
   // (Once the fight is decided, or their side is leaving it, nobody comes through any more: a gate that was opening goes back to closed.)
-  const inVain = (g: Gate) => over || (!g.exit && world.sides[g.player] === world.leaving);
-  for (const g of world.gates) g.t = g.exit && !over ? Math.max(0, g.t - world.dt) : g.t + (inVain(g) && g.t > 0 ? world.dt : -world.dt);
+  const inVain = (g: Gate) => over || (!stands(g) && world.sides[g.player] === world.leaving);
+  for (const g of world.gates) g.t = stands(g) && !over ? Math.max(0, g.t - world.dt) : g.t + (inVain(g) && g.t > 0 ? world.dt : -world.dt);
   world.gates = world.gates.filter((g) => g.t > -CLOSING_SECONDS && !(inVain(g) && g.t >= (g.open ?? openSeconds)));
   updateWayOut(world);
   const arrived: Ship[] = [];
@@ -108,7 +111,7 @@ export function updateGates(world: World): void {
 }
 
 /** The gate that a player's next ship is on its way through. */
-const gateOf = (world: World, lost: Ship): Gate | undefined => world.gates.find((g) => g.player === lost.player && !g.exit && g.t > -world.dt);
+const gateOf = (world: World, lost: Ship): Gate | undefined => world.gates.find((g) => g.player === lost.player && !stands(g) && g.t > -world.dt);
 
 function open(world: World, lost: Ship, t: number, ambush?: AmbushPlan): void {
   const r = gateSize(shipAfter(world, lost)!);
@@ -125,7 +128,7 @@ function clearSpot(world: World, lost: Ship, ambush?: AmbushPlan): Point {
   let best = world.arena.pointAt(0, 0), room = -1;
   for (let i = 0; i < TRIES; i++) {
     const at = (ambush && flank(world, ambush, lost, rng)) ?? (lead && world.arena.pointFrom(lead, radians(rng() * FULL_TURN), FROM_SHIPS + rng() * BESIDE)) ?? world.arena.pointAt(rng(), rng());
-    if (world.arena.distance(at, world.centralBody) < world.centralBody.r + FROM_BODY) continue;
+    if (!world.clearOfBodies(at, FROM_BODY)) continue;
     const alone = nearestShip(world, at);
     if (alone > FROM_SHIPS && [...world.asteroids, ...structures(world)].every((a) => world.arena.distance(at, a) > a.r + FROM_ROCKS)) return at;
     if (alone > room) { room = alone; best = at; }

@@ -6,7 +6,7 @@ import type { Radians } from './angles.ts';
 import type { PartName } from './sim/flagship.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, LimpetConfig, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig, MineConfig,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, LimpetConfig, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig, MineConfig, TugConfig,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -16,13 +16,16 @@ export interface Moving extends Point { vx: number; vy: number }
 /** A round body that collides. */
 export interface Body extends Moving {
   id: number;
-  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport' | 'mine' | 'part';
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport' | 'mine' | 'part' | 'hulk';
   r: number;
   mass: number;
   alive: boolean;
 }
 
 export interface CentralBody extends Moving { kind: 'centralBody'; r: number; mass: number }
+
+/** What nothing moves or gets through: the central body, and the black hole in the middle of a singularity's well (World.solidBodies). */
+export type SolidBody = CentralBody | Well;
 
 export interface Asteroid extends Body {
   kind: 'asteroid';
@@ -102,6 +105,16 @@ export interface Convoy extends Point {
   t: number;
 }
 
+/** A dead ship that two sides fight over, or that falls (src/sim/tug.ts). Shots go past it, and ships fly over it. */
+export interface Hulk extends Body {
+  kind: 'hulk';
+  spec: TugConfig;
+  angle: Radians;
+  /** The ship (id) that has it on its line, and how long that is. */
+  by: number | null;
+  length: number;
+}
+
 /** What a part of the flagship does. */
 export type PartKind = 'nose' | 'battery' | 'hangar' | 'engines';
 
@@ -142,6 +155,8 @@ export interface Limpet {
 }
 
 export interface Ship extends Body {
+  /** What is left of its turn rate while it has a wreck on its line (src/sim/tug.ts). */
+  towing?: number;
   kind: 'ship';
   /** Whose ship it is: its place in World.ships, and its player's colour and keys. */
   player: number;
@@ -173,7 +188,7 @@ export interface Ship extends Body {
   /** A sweeping beam: each target is hit once. */
   sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number; /** How far off its aim it goes, from a gun that swings. */ off?: Radians } | null;
   /** A burst of shots under way in each slot: the volleys still to come, and the time to the next. */
-  salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number } | null>;
+  salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number; lifetime: number } | null>;
   /** A jump drive spooling. */
   spool: { ab: TeleportAbility; t: number } | null;
   /** The ability being channelled this step (tractor beam, held beam, light wall). */
@@ -221,7 +236,7 @@ export interface Ship extends Body {
   heldShot: Record<Slot, boolean>;
   centralBodyHitCooldown: number;
   /** Set when a crash finished the ship off: what it hit and how fast (see src/roast.ts). */
-  crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
+  crashedInto: { what: 'centralBody' | 'singularity' | 'asteroid'; speed: number } | null;
   /** Seconds since it was lost. */
   lostFor: number;
   /**
@@ -347,11 +362,12 @@ export interface Blast extends Point { radius: number }
 /** A bomb with `chain` going off: its blasts so far and the next ones, whom it has hurt, and the wrecks it has set off (ids). */
 export interface ChainReaction { bomb: Projectile; blasts: Blast[]; next: Blast[]; hurt: Set<number>; set: Set<number> }
 
-/** A short-lived pocket of gravity (singularity). */
+/** A short-lived pocket of gravity (singularity), with a black hole of radius `r` in the middle that things crash into as into the central body (0: none). */
 export interface Well extends Moving {
   id: number;
   kind: 'well';
   owner: Ship;
+  r: number;
   GM: number;
   radius: number;
   softening: number;
@@ -462,6 +478,8 @@ export interface Gate {
   open?: number;
   /** The way out for its player's side (src/sim/way-out.ts): once open it stays so while the fight goes on, and nobody comes through. */
   exit?: true;
+  /** Where its player's side has to tow the wreck to (src/sim/tug.ts): open all along, and no ship comes or goes. */
+  goal?: true;
 }
 
 /** What an enemy weapon can hurt. */

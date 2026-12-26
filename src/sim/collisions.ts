@@ -14,10 +14,10 @@ import { solidStructures, structures } from './platforms.ts';
 import { abilitiesOfType } from '../abilities/index.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
-import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
+import type { Asteroid, Body, Projectile, Ship, SolidBody } from '../entities.ts';
 
 /** Bounce two bodies apart; returns the closing speed along the normal (0 if not touching). */
-export function bounce(world: World, a: Body, b: Body | CentralBody, restitution: number): number {
+export function bounce(world: World, a: Body, b: Body | SolidBody, restitution: number): number {
   const minD = a.r + b.r;
   // Most pairs are far apart on one axis: skip them before the full distance (same result, much faster).
   const dx = world.arena.dx(a, b);
@@ -27,7 +27,7 @@ export function bounce(world: World, a: Body, b: Body | CentralBody, restitution
   const d = hypot(dx, dy);
   if (d >= minD || d === 0) return 0;
   const nx = dx / d, ny = dy / d;
-  const ima = inverseMass(a), imb = b.kind === 'centralBody' ? 0 : inverseMass(b);
+  const ima = inverseMass(a), imb = b.kind === 'centralBody' || b.kind === 'well' ? 0 : inverseMass(b);
   const total = ima + imb;
   if (total === 0) return 0;
   // Push apart so they no longer overlap, the lighter one further.
@@ -63,8 +63,8 @@ export function rockDamage(world: World, s: Ship, a: Asteroid, speed: number): n
 
 /** Everything touching everything else, once per step, in this order. */
 export function collide(world: World): void {
-  const ships = world.ships.filter((s) => s.alive);
-  centralBodyHits(world, ships);
+  const ships = world.ships.filter((s) => s.alive), solid = world.solidBodies();
+  for (const body of solid) bodyHits(world, body, ships);
   shipsBump(world, ships);
   const rocks = world.solidAsteroids().filter((a) => !a.held); // (what a claw carries bumps into nothing)
   rocksBump(world, ships, rocks);
@@ -75,28 +75,29 @@ export function collide(world: World): void {
   together(world, () => {
     clawsCatch(world, ships);
     shotsHitShots(world);
-    for (const p of world.projectiles) if (isLoose(p) && !p.tether) shotHits(world, p, ships);
+    for (const p of world.projectiles) if (isLoose(p) && !p.tether) shotHits(world, p, ships, solid);
     collideWalls(world);
   });
 }
 
-/** Ships bounce off the central body (and get hurt); asteroids and drones that touch it are destroyed. */
-function centralBodyHits(world: World, ships: Ship[]): void {
+/** Ships bounce off the central body or a singularity (and get hurt); asteroids and drones that touch it are destroyed. */
+function bodyHits(world: World, body: SolidBody, ships: Ship[]): void {
   const pl = world.game.centralBody;
-  partsOffBody(world, pl.restitution);
+  partsOffBody(world, body, pl.restitution);
   for (const s of ships) {
-    const sp = bounce(world, s, world.centralBody, pl.restitution);
+    if (!s.alive) continue;
+    const sp = bounce(world, s, body, pl.restitution);
     if (sp > 30 && s.centralBodyHitCooldown <= 0) {
       s.centralBodyHitCooldown = 0.4;
-      damageShip(world, s, Math.max(pl.minDamage, Math.round(sp * pl.damagePerSpeed)), s.x, s.y, { what: 'centralBody', speed: sp });
+      damageShip(world, s, Math.max(pl.minDamage, Math.round(sp * pl.damagePerSpeed)), s.x, s.y, { what: body.kind === 'well' ? 'singularity' : 'centralBody', speed: sp });
       world.emit({ type: 'impact', x: s.x, y: s.y, color: '#ffffff' });
     }
   }
   for (const a of world.solidAsteroids()) {
-    if (world.arena.touching(a, world.centralBody)) destroyAsteroid(world, a, false);
+    if (world.arena.touching(a, body)) destroyAsteroid(world, a, false);
   }
   for (const d of world.drones) {
-    if (d.alive && !d.attached && world.arena.touching(d, world.centralBody)) killDrone(world, d, true);
+    if (d.alive && !d.attached && world.arena.touching(d, body)) killDrone(world, d, true);
   }
 }
 
@@ -258,11 +259,12 @@ function shotsHitShots(world: World): void {
   }
 }
 
-/** One shot against the central body, ships, drones, platforms and asteroids. */
-function shotHits(world: World, p: Projectile, ships: Ship[]): void {
+/** One shot against the `solid` bodies, ships, drones, platforms and asteroids. */
+function shotHits(world: World, p: Projectile, ships: Ship[], solid: SolidBody[]): void {
   const combat = world.game.combat;
-  if (world.arena.touching(p, world.centralBody)) {
-    if (banks(p, world.centralBody) || p.bounces > 0 || p.returns) { ricochet(world, p, world.centralBody); return; }
+  const body = solid.find((b) => world.arena.touching(p, b));
+  if (body) {
+    if (banks(p, body) || p.bounces > 0 || p.returns) { ricochet(world, p, body); return; }
     stopShot(world, p);
     return;
   }

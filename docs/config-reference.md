@@ -68,7 +68,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `damage` | `1` | Crew each shot kills on a hit. A shot with `explode` does only its blast's damage, unless a mine's `triggerRadius` sets it off. |
 | `count` |  | Shots per use, fanned out over `spread` or side by side `spacing` apart. |
-| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
+| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, and last as long, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
@@ -76,10 +76,10 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `gravity` | `false` | The central body's and wells' gravity pulls the shot. |
 | `pierces` |  | Passes through everything it hits, hitting each thing once. |
 | `piercesRocks` |  | Passes through asteroids, hitting each once. |
-| `bounces` |  | Ricochets off the central body and asteroids this many times. |
+| `bounces` |  | Ricochets off the central body, singularities and asteroids this many times. |
 | `sides` |  | Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards. |
 | `burst` |  | Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }. |
-| `well` |  | Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening }. |
+| `well` |  | Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening, coreRadius }. In its middle is a black hole of coreRadius, which ships, shots, beams, rocks and drones hit as they do the central body (none if left out: everything flies through). |
 | `tether` |  | A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. A power-up it brings to the ship. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out). |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "scramble" their two abilities too, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot's `radius` (1 if left out); what it hits doesn't change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
@@ -310,7 +310,7 @@ An instant turn, such as a 180° flip, or an instant reversal of course.
 
 ### `transform`
 
-Flips between two modes on each press. The second mode multiplies thrust, top speed, turning and the other ability's damage.
+Flips between two modes on each press. The second mode multiplies thrust, top speed, turning, and the other ability's damage and how long its shots last.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -322,6 +322,7 @@ Flips between two modes on each press. The second mode multiplies thrust, top sp
 | `thrustMultiplier` | `1` | Multiplies the ship's thrust. |
 | `maxSpeedMultiplier` | `1` | Multiplies the ship's top speed (under thrust). |
 | `damageMultiplier` | `1` | Multiplies the damage of the ship's abilities. |
+| `lifetimeMultiplier` | `1` | Multiplies the `lifetime` of the shots the ship fires in the second mode, and so how far they fly. |
 | `modes` | `["Fighter","Guardian"]` | The names of the two modes: [first, second]. |
 
 ### `improbability`
@@ -358,9 +359,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.mass` | Its mass, which sets how hard it pulls (variety scales it with the size and the type's densityMultiplier). |
 | `centralBody.x` | Where its centre is, across. |
 | `centralBody.y` | Where its centre is, up. |
-| `centralBody.restitution` | How bouncy it is when a ship hits it: 0 = dead stop, 1 = no speed lost. |
-| `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body at. |
-| `centralBody.minDamage` | The least crew a ship loses when it hits the central body hard enough to hurt. |
+| `centralBody.restitution` | How bouncy it is when a ship hits it (or the black hole of a singularity): 0 = dead stop, 1 = no speed lost. |
+| `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body, or a singularity, at. |
+| `centralBody.minDamage` | The least crew a ship loses when it hits the central body, or a singularity, hard enough to hurt. |
 | `centralBody.slingshot` | The dashed ring around the central body: inside it, a ship falls faster, and its engine is stronger and may push it past its own top speed, so a dive and a burn at the bottom flings it out. |
 | `centralBody.slingshot.radiusMultiplier` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
@@ -461,9 +462,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `collisions.damagePerSpeed` | Ship against ship: crew lost = closing speed (how fast the two come together, along the line between their centres) x this, at least 1. |
 | `collisions.minDamageSpeed` | Nothing is hurt when the closing speed is under this. |
 | `collisions.asteroidDamagePerImpulse` | Ship against asteroid: crew lost (and rock hit points lost) = closing speed x reduced mass x this, where reduced mass = shipMass x rockMass / (shipMass + rockMass), so light ships and small rocks hurt less. Rounded, so a knock worth under half a crew does nothing. |
-| `roasts` | A joke in the end-of-round caption about a ship that flew itself to death into the central body or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. |
+| `roasts` | A joke in the end-of-round caption about a ship that flew itself to death into the central body, a singularity or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. |
 | `roasts.topSpeedFraction` | Only a crash at this share of the ship's own top speed (maxSpeed) or faster gets a roast, counting only the speed straight into what it hit: 0.5 = half. |
-| `roasts.centralBody` | Lines for crashing into the central body. |
+| `roasts.centralBody` | Lines for crashing into the central body, or into a singularity: {body} is then "the singularity". |
 | `roasts.asteroid` | Lines for crashing into an asteroid. |
 | `combat` | Rules every ship fights by. |
 | `combat.friendlyFire` | Whether a ship's own shots can hit it (once they are projectileArmTime old). |
@@ -693,7 +694,7 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].fit.swing` | The aim of the main gun swings from side to side in a sine wave, a step with each volley. The first goes straight. An upgrade with it isn't offered to a ship whose main gun has no aim to swing, such as knives that circle the ship. |
 | `upgrades[].fit.swing.angle` | How far to each side it swings, in degrees. |
 | `upgrades[].fit.swing.shots` | How many volleys (or beams) it takes to swing to both sides and back. |
-| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids and the central body and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body. A shot that has bounced can't hurt the ship that fired it. Mines, tractor beams, and shots that open a storm or a gravity well do not. |
+| `upgrades[].fit.bankShot` | Shots and beams bounce off asteroids, the central body and singularities and turn on the enemy, if nothing but the way there is in between. Shells and bombs bounce too, rather than blow up. What goes through rocks (piercing shots and beams) still does, and a bomb with `explode.chain` still breaks them, so those bounce only off the central body and singularities. A shot that has bounced can't hurt the ship that fired it. Mines, tractor beams, and shots that open a storm or a gravity well do not. |
 | `upgrades[].fit.bankShot.bounces` | How many times a shot can do that. A beam does it once, a held one for as long as it is held. |
 | `upgrades[].fit.mineLayer` | Using the special leaves a mine behind the ship, which hangs where it was laid until an enemy comes near or an asteroid hits it. |
 | `upgrades[].fit.mineLayer.damage` | Crew a mine kills on each enemy ship or drone near it when it goes off. An asteroid that hit it loses as many hit points. |
@@ -774,7 +775,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `terrain[].battle.body` | What they are fought around: a "star", a "blackHole" or a "planet". |
 | `terrain[].battle.asteroids` | Multiplies how many asteroids there are. |
 | `terrain[].battle.regen` | Multiplies how fast energy comes back, for every ship. |
-| `terrain[].battle.ambush` | Every battle for a place is an ambush (`ambushes`), unless it has platforms, mines, a convoy or a time to hold out. |
+| `terrain[].battle.ambush` | Every battle for a place is an ambush (`ambushes`), unless it has platforms, mines, a convoy, a wreck to tow or a time to hold out. |
 | `terrain[].battle.hazards` | How many hazards there are, in place of what the guards say: "low", "normal" or "high". |
 | `blueprints` | How the ark learns to build ships, and builds them better. |
 | `blueprints.scans` | How many ships of a kind have to be beaten before the ark can build it: each gives one scan. |
@@ -848,6 +849,18 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `convoys.every` | How many seconds later each of the others comes. |
 | `convoys.aside` | How far from the surface of the central body they pass it, if the arena has the room. |
 | `convoys.color` | Colour of their load, their way and their gates. |
+| `tugs` | A wreck to tow away (places[].options[].guards.tug), the line and the gates. A ship that comes close to it hooks it on. |
+| `tugs.radius` | How big the wreck is. |
+| `tugs.mass` | How heavy it is. A ship that tows it has as much more to push: the lighter the ship, the slower it speeds up. |
+| `tugs.height` | How far from the surface of the central body it drifts at the start. |
+| `tugs.reach` | How close to it a ship has to come to hook it on. |
+| `tugs.line` | How long the line is, from the edge of the ship. |
+| `tugs.snaps` | The line snaps when the ship is further away than this, as after a jump. |
+| `tugs.turnMultiplier` | How fast a ship turns while it tows, next to how it turns otherwise (0.05 to 1). |
+| `tugs.gate` | How big the gates are. |
+| `tugs.fallsFrom` | As `height`, for a wreck that falls (50 or more, or it burns up at once). |
+| `tugs.drag` | How much of its speed a wreck that falls loses each second, while nobody tows it (0 to 1). The more, the sooner it is down. |
+| `tugs.color` | Colour of its lights and of the arrow to it. |
 | `ambushes` | How ships that lie in wait come in (places[].options[].guards.ambush, terrain[].battle.ambush). |
 | `ambushes.after` | After how many seconds they come. |
 | `ambushes.warning` | How many of those their gates are open for everyone to see before that. |
@@ -922,7 +935,9 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].steps[].fight.guards.holdOut.first` | After how many seconds the first of them comes. 0: it is there from the start. |
 | `quests.list[].steps[].fight.guards.holdOut.every` | How many seconds later each of the others of the wing comes. The rest take the places of those that are destroyed. |
 | `quests.list[].steps[].fight.guards.holdOut.toTheEnd` | It goes on until the time is up, even with none of them left. Otherwise beating them all wins it. |
-| `quests.list[].steps[].fight.guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut` or a convoy. |
+| `quests.list[].steps[].fight.guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut`, a convoy or `tug`. |
+| `quests.list[].steps[].fight.guards.tug` | The battle is about a wreck (`tugs`): a ship hooks it on a line and tows it to a gate. Not with `holdOut` or a convoy. |
+| `quests.list[].steps[].fight.guards.tug.falls` | The wreck comes down on the central body, and only the player is after it: beating the guards doesn't end the battle. Otherwise each side has a gate, and the wreck is whose gate it goes through. Beating the others wins too. |
 | `quests.list[].steps[].fight.guards.setting` | What is special about the arena. |
 | `quests.list[].steps[].fight.guards.setting.shower` | The rocks fly in from outside, all one way. |
 | `quests.list[].steps[].fight.guards.setting.asteroids` | How many times as many rocks there are. |
@@ -1040,7 +1055,9 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].guards.convoy.transports` | How many transports. |
 | `places[].options[].guards.convoy.all` | What there is on top for stopping them all, as in `gives`. Nothing, if left out. |
 | `places[].options[].guards.convoy.all.aces` | Ace pilots: each takes over a ship of the fleet that has none. |
-| `places[].options[].guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut` or a convoy. |
+| `places[].options[].guards.ambush` | They lie in wait: they come in after a while, through gates on both sides of the ark's ships (`ambushes`). Not with `holdOut`, a convoy or `tug`. |
+| `places[].options[].guards.tug` | The battle is about a wreck (`tugs`): a ship hooks it on a line and tows it to a gate. Not with `holdOut` or a convoy. |
+| `places[].options[].guards.tug.falls` | Does nothing at a place, only in a quest: there each side has a gate, and the wreck is whose gate it goes through. Beating the others wins too. |
 | `places[].options[].guards.setting` | What is special about the arena. |
 | `places[].options[].guards.setting.shower` | The rocks fly in from outside, all one way. |
 | `places[].options[].guards.setting.asteroids` | How many times as many rocks there are. |

@@ -26,6 +26,7 @@ import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { shipsToCome, updateGates } from './sim/gates.ts';
 import type { AmbushPlan } from './sim/ambush.ts';
+import { placeTug, updateTug, type TugPlan } from './sim/tug.ts';
 import { convoyThrough, huntersOf, placeConvoy, updateConvoys, type ConvoyPlan } from './sim/convoy.ts';
 import { isDecided, updateHoldOut, type HoldOut } from './sim/hold-out.ts';
 import { placesInTeam, TEAMS } from './sides.ts';
@@ -35,7 +36,7 @@ import { takeTurns, updateTether } from './sim/ships.ts';
 import { moveClaws } from './sim/claw.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot, WayOutConfig } from './types.ts';
-import type { Asteroid, Drone, Gate, Hazard, Mine, Moving, CentralBody, Convoy, Part, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Gate, Hazard, Mine, Moving, CentralBody, Convoy, Hulk, Part, Platform, Point, PowerUp, Projectile, Ship, SimEvent, SolidBody, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -78,6 +79,8 @@ export interface WorldOptions {
   convoy?: ConvoyPlan;
   /** The gates of this side's first ships open on both sides of the others. `arrivals` says when (default: nobody lies in wait). */
   ambush?: AmbushPlan;
+  /** A wreck to tow through a gate of one's own, or that only one side is after, before it falls (default: none). */
+  tug?: TugPlan;
   /** A side may leave the fight, through a gate like this (default: nobody can). */
   wayOut?: WayOutConfig;
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
@@ -99,9 +102,9 @@ export class WorldFullError extends Error {}
 const WALLS_PER_BODY = 10;
 
 /** How many things there are in a world, or a saved one. */
-export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'mines' | 'transports' | 'convoys' | 'parts' | 'asteroidRespawnTimers', unknown[]>): number {
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'mines' | 'transports' | 'convoys' | 'hulks' | 'parts' | 'asteroidRespawnTimers', unknown[]>): number {
   return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
-    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length + w.mines.length + w.transports.length + w.convoys.length + w.parts.length;
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length + w.mines.length + w.transports.length + w.convoys.length + w.hulks.length + w.parts.length;
 }
 
 export class World {
@@ -139,6 +142,7 @@ export class World {
   /** The side that has called for a way out of the fight, and is on its way there (src/sim/way-out.ts). */
   leaving: number | null = null;
   readonly wayOut?: WayOutConfig;
+  readonly tug?: TugPlan;
   /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
   readonly teamed: boolean;
   /** Which side each player fights for. */
@@ -171,6 +175,9 @@ export class World {
   /** The convoy that crosses the arena, if there is one, and its ships that are on their way. */
   convoys: Convoy[] = [];
   transports: Transport[] = [];
+  /** The wreck to tow away, and the side that has: -1 if it fell. */
+  hulks: Hulk[] = [];
+  towedBy: number | null = null;
   /** The parts of the Dominion's flagship that haven't been shot off. */
   parts: Part[] = [];
   asteroidRespawnTimers: number[] = [];
@@ -233,6 +240,7 @@ export class World {
     this.holdOut = opts.holdOut;
     this.ambush = opts.ambush;
     this.wayOut = opts.wayOut;
+    this.tug = opts.tug;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
     this.fleets = ships.map((cfg, i) => (opts.joins?.[i] ? undefined : teamFleets?.[sides[i]]) ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
@@ -260,6 +268,7 @@ export class World {
     if (opts.platforms) placePlatforms(this, opts.platforms);
     if (opts.mines) placeMines(this, opts.mines);
     if (opts.convoy) placeConvoy(this, opts.convoy);
+    if (opts.tug) placeTug(this, opts.tug);
     updateFlagships(this);
   }
 
@@ -359,6 +368,16 @@ export class World {
    */
   solidAsteroids(): Asteroid[] {
     return this.asteroids.filter((a) => a.alive && a.presence === undefined);
+  }
+
+  /** What everything crashes into and nothing goes through: the central body, and the black holes that singularity charges open. */
+  solidBodies(): SolidBody[] {
+    return [this.centralBody, ...this.wells.filter((w) => w.alive && w.r > 0)];
+  }
+
+  /** Is this place at least `room` from the surface of the central body and of every singularity? */
+  clearOfBodies(p: Point, room: number): boolean {
+    return this.solidBodies().every((b) => this.arena.distance(p, b) > b.r + room);
   }
 
   // ---------------------------------------------------------------- helpers
@@ -478,6 +497,7 @@ export class World {
     moveAsteroids(this);
     updatePowerUps(this);
     for (const s of this.ships) if (s.tether) updateTether(this, s);
+    updateTug(this);
     moveClaws(this);
 
     collide(this);
@@ -503,8 +523,8 @@ export class World {
   /** The sides that still have a ship, or one to come. */
   sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive || shipsToCome(this, s) > 0).map((s) => s.side))]; }
 
-  /** The side that has something else to do than beat the others: to last (`holdOut`), or to stop a convoy. */
-  get tasked(): number | undefined { return this.convoys[0] ? huntersOf(this, this.convoys[0]) : this.holdOut?.side; }
+  /** The side that has something else to do than beat the others: to last (`holdOut`), to stop a convoy, or to save a wreck that falls. */
+  get tasked(): number | undefined { return this.tug?.falls ? this.tug.side : this.convoys[0] ? huntersOf(this, this.convoys[0]) : this.holdOut?.side; }
 
   checkEnd(): void {
     if (this.over) return;
@@ -521,11 +541,14 @@ export class World {
     }
   }
 
-  /** The side that has won by what it had to do. A convoy that has got away whole has won. */
-  private doneBy(): number { const [c] = this.convoys; return c && !c.caught ? c.side : this.tasked!; }
+  /** The side that has won by what it had to do. A convoy that has got away whole has won, and so have the others if the wreck fell. */
+  private doneBy(): number {
+    if (this.towedBy !== null) return this.towedBy < 0 ? this.sides.find((side) => side !== this.tug!.side)! : this.towedBy;
+    const [c] = this.convoys; return c && !c.caught ? c.side : this.tasked!;
+  }
 
   /** With nobody left in the fight, those who flew out of it have outlived the others: they win, but for what they had to do. */
-  private gotAway(): number { return this.leaving !== null && !this.convoys.length && !this.holdOut?.toTheEnd && this.ships.some((s) => s.left) ? this.leaving : -1; }
+  private gotAway(): number { return this.leaving !== null && !this.convoys.length && !this.holdOut?.toTheEnd && !this.tug?.falls && this.ships.some((s) => s.left) ? this.leaving : -1; }
 
   // ---------------------------------------------------------------- systems
   // What happens in a step lives in src/sim/*.ts, as functions of the world:

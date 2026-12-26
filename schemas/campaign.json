@@ -286,6 +286,9 @@
   "convoys": {
    "$ref": "#/definitions/ConvoyConfig"
   },
+  "tugs": {
+   "$ref": "#/definitions/TugConfig"
+  },
   "ambushes": {
    "$ref": "#/definitions/AmbushConfig"
   },
@@ -423,6 +426,7 @@
   "platforms",
   "mines",
   "convoys",
+  "tugs",
   "ambushes",
   "help",
   "aces",
@@ -982,6 +986,67 @@
     "^_": {}
    }
   },
+  "TugConfig": {
+   "type": "object",
+   "properties": {
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "mass": {
+     "$ref": "#/definitions/Positive"
+    },
+    "height": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "reach": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "line": {
+     "$ref": "#/definitions/Positive"
+    },
+    "snaps": {
+     "$ref": "#/definitions/Positive"
+    },
+    "turnMultiplier": {
+     "type": "number",
+     "minimum": 0.05,
+     "maximum": 1
+    },
+    "gate": {
+     "$ref": "#/definitions/Positive"
+    },
+    "fallsFrom": {
+     "type": "number",
+     "minimum": 50
+    },
+    "drag": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    }
+   },
+   "required": [
+    "radius",
+    "mass",
+    "height",
+    "reach",
+    "line",
+    "snaps",
+    "turnMultiplier",
+    "gate",
+    "fallsFrom",
+    "drag",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "A wreck to tow away, the line and the gates (src/sim/tug.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "AmbushConfig": {
    "type": "object",
    "properties": {
@@ -1487,6 +1552,21 @@
     },
     "ambush": {
      "type": "boolean"
+    },
+    "tug": {
+     "type": "object",
+     "properties": {
+      "falls": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "falls"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
     },
     "setting": {
      "type": "object",
@@ -2174,6 +2254,21 @@
     },
     "ambush": {
      "type": "boolean"
+    },
+    "tug": {
+     "type": "object",
+     "properties": {
+      "falls": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "falls"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
     },
     "setting": {
      "type": "object",

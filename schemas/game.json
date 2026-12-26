@@ -1105,7 +1105,7 @@
      "items": {
       "type": "string"
      },
-     "description": "Lines for crashing into the central body / an asteroid. {ship}, {body} and {speed} are filled in."
+     "description": "Lines for crashing into the central body (or a singularity) / an asteroid. {ship}, {body} and {speed} are filled in."
     },
     "asteroid": {
      "type": "array",

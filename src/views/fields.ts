@@ -25,7 +25,7 @@ export class WellView implements EntityView<Well> {
 
   constructor(host: ViewHost, e: Well) {
     this.host = host;
-    this.field = wellView(e.color, e.radius);
+    this.field = wellView(e.color, e.radius, e.r);
     this.obj = this.field.obj;
     host.root.add(this.obj);
   }

@@ -4,7 +4,7 @@
 import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Radians } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { afterTurns, isCloaked, isLoose, type ShotLaunch } from './common.ts';
-import { applyStatus } from './ships.ts';
+import { applyStatus, shotLifetime } from './ships.ts';
 import { hullId, oncePerHull } from './flagship.ts';
 import { quarryOf } from './drones.ts';
 import { bankOff, banks, canBank, swing } from './gear.ts';
@@ -17,7 +17,7 @@ import { cos, hypot, sin } from '../trig.ts';
 import { proximityOf, volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
-import type { Blast, Body, CentralBody, ChainReaction, Projectile, Ship, Turns, Zone } from '../entities.ts';
+import type { Blast, Body, ChainReaction, Projectile, Ship, SolidBody, Turns, Zone } from '../entities.ts';
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
@@ -151,17 +151,17 @@ export function orbitProjectile(world: World, p: Projectile): void {
 }
 
 /** Can this shot fly all the way round the arena? Then it would come back at the ship that fired it, from behind. (One with a lifetime of 0 flies on for ever.) */
-const goesRound = ({ arena }: World, { speed = 0, lifetime = 0 }: ShotLaunch['ab']): boolean => speed > 0 && (!lifetime || speed * lifetime >= Math.min(arena.width, arena.height));
+const goesRound = ({ arena }: World, speed = 0, lifetime = 0): boolean => speed > 0 && (!lifetime || speed * lifetime >= Math.min(arena.width, arena.height));
 
 export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Projectile {
-  const ab = o.ab;
+  const ab = o.ab, lifetime = o.lifetime ?? ab.lifetime;
   const p: Projectile = {
     id: world.nextId++, kind: 'projectile', owner, ability: o.ability ?? null,
     x: world.arena.wrapX(o.x), y: world.arena.wrapY(o.y),
     vx: cos(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vx ?? 0),
     vy: sin(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vy ?? 0),
     angle: o.angle, r: ab.radius * (o.size ?? 1), mass: ab.mass ?? 0, damage: (o.damage ?? ab.damage) * (o.mult ?? 1),
-    age: 0, lifetime: ab.lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null, drift: ab.drift ?? null,
+    age: 0, lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null, drift: ab.drift ?? null,
     shootable: !!ab.shootable, stoppedByShots: !!ab.stoppedByShots, destroysProjectiles: !!ab.destroysProjectiles,
     triggerRadius: ab.triggerRadius ?? 0, burst: ab.burst ?? null,
     tether: ab.tether ?? null, well: ab.well ?? null,
@@ -171,7 +171,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     pierces: !!ab.pierces, piercesRocks: !!ab.piercesRocks, hitPoints: ab.hitPoints ?? 1, hits: ab.pierces || ab.piercesRocks || ab.tether ? new Set() : null,
     orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? radians(0),
     returns: ab.returns ?? null, returning: false, bounces: ab.bounces ?? 0,
-    noFriendly: !!(o.noFriendly || ab.orbit || ab.returns || ab.salvo?.turn) || goesRound(world, ab),
+    noFriendly: !!(o.noFriendly || ab.orbit || ab.returns || ab.salvo?.turn) || goesRound(world, ab.speed, lifetime),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
   const { bankShot } = owner.cfg.gear ?? {};
@@ -207,10 +207,10 @@ function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
   return middle;
 }
 
-export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1, round = 0): void {
-  if (ab.spawnAt === 'enemy') { beamIn(world, s, ab, mult); return; }
+export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1, round = 0, lifetime = shotLifetime(s, ab)): void {
+  if (ab.spawnAt === 'enemy') { beamIn(world, s, ab, mult, lifetime); return; }
   if (ab.orbit) {
-    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: freeOrbitPlace(world, s, ab) });
+    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, lifetime, theta: freeOrbitPlace(world, s, ab) });
     return;
   }
   // (The guns of a burst with `turn` swivel where they stand, a step for each round before this one.)
@@ -249,7 +249,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
           x: s.x + mx * noseX - my * noseY + cos(a) * startR,
           y: s.y + mx * noseY + my * noseX + sin(a) * startR,
           angle: a, vx: ab.inheritVelocity ? s.vx * (ab.inheritFraction ?? 1) : 0, vy: ab.inheritVelocity ? s.vy * (ab.inheritFraction ?? 1) : 0,
-          ab, ability: ab, mult, size,
+          ab, ability: ab, mult, size, lifetime,
         });
         kickX += cos(a); kickY += sin(a);
       }
@@ -286,14 +286,14 @@ export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
 }
 
 /** Transporter: the shot appears right next to the enemy, drifting along with it. */
-export function beamIn(world: World, s: Ship, ab: ProjectileAbility, mult: number): void {
+export function beamIn(world: World, s: Ship, ab: ProjectileAbility, mult: number, lifetime: number): void {
   const t = world.enemyOf(s);
   if (!t) return;
   const a = radians(world.rng() * FULL_TURN);
   const off = t.r + ab.radius + (ab.spawnOffset ?? 10);
   const p = spawnProjectile(world, s, {
     x: t.x + cos(a) * off, y: t.y + sin(a) * off, angle: a, speed: 0,
-    vx: t.vx, vy: t.vy, ab, ability: ab, mult, noFriendly: true,
+    vx: t.vx, vy: t.vy, ab, ability: ab, mult, lifetime, noFriendly: true,
   });
   world.emit({ type: 'blink', id: s.id, fromX: s.x, fromY: s.y, x: p.x, y: p.y, color: ab.color, by: ab });
 }
@@ -427,15 +427,15 @@ export function burstFlak(world: World, p: Projectile): void {
   flakHits(world, cloud);
 }
 
-/** A singularity: a short-lived pocket of gravity where the charge stopped. */
+/** A singularity: a short-lived pocket of gravity where the charge stopped, round a small black hole. (It is there once all shots have had their go, or it would pull only at those that come after.) */
 export function openWell(world: World, p: Projectile): void {
   const w = p.well!;
   p.alive = false;
-  world.add(world.wells, {
+  afterTurns(world, () => world.add(world.wells, {
     id: world.nextId++, kind: 'well', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
-    GM: w.strength, radius: w.radius, softening: w.softening ?? 40, t: w.duration, duration: w.duration,
+    r: w.coreRadius ?? 0, GM: w.strength, radius: w.radius, softening: w.softening ?? 40, t: w.duration, duration: w.duration,
     color: p.color, alive: true,
-  });
+  }));
   world.emit({ type: 'well', x: p.x, y: p.y, radius: w.radius, color: p.color });
 }
 
@@ -446,7 +446,7 @@ export function afflict(world: World, s: Ship, p: Projectile): void {
   applyStatus(world, s, p.status, p.color);
 }
 
-/** A shot that stops against the central body: bombs blow, storms open, flak bursts, the rest just stop. */
+/** A shot that stops against the central body or a singularity: bombs blow, storms open, flak bursts, the rest just stop. */
 export function stopShot(world: World, p: Projectile): void {
   if (p.explode || p.flak) { goOff(world, p); return; }
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
@@ -470,8 +470,8 @@ export function spendOnShot(world: World, p: Projectile, on: Projectile): void {
   else endShot(world, p);
 }
 
-/** Bounce a shot off a round body (central body or rock), mirror-like. */
-export function ricochet(world: World, p: Projectile, body: Body | CentralBody): void {
+/** Bounce a shot off a round body (central body, singularity or rock), mirror-like. */
+export function ricochet(world: World, p: Projectile, body: Body | SolidBody): void {
   const dx = world.arena.dx(body, p), dy = world.arena.dy(body, p);
   const d = hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
   const away = speedAlong(p, body, nx, ny); // negative while it is still heading in

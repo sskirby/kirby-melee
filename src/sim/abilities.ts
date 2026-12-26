@@ -8,7 +8,7 @@ import { abilityOfType } from '../abilities/index.ts';
 import { endsOnRelease } from '../abilities/projectile.ts';
 import { letFly, whirledRocks } from './claw.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isLoose, isOwn, type JumpSpec } from './common.ts';
-import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
+import { shotLifetime, statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, runOut, shootDown } from './projectiles.ts';
 import { layMine, swing } from './gear.ts';
 import { fireBeam, inRange, autoTargets, trackedTarget, HELD_LOOK } from './beams.ts';
@@ -106,8 +106,9 @@ function endCloak(world: World, s: Ship): number {
 
 /** Fire a projectile weapon that has been paid for: one volley, or the first of a burst of them (salvo) if it is to be `whole`. */
 function fireShots(world: World, s: Ship, ab: ProjectileAbility, slot: Slot, mult: number, size = 1, whole = true): void {
-  fireProjectiles(world, s, ab, mult, size);
-  if (ab.salvo && ab.salvo.count > 1 && whole) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size };
+  const lifetime = shotLifetime(s, ab);
+  fireProjectiles(world, s, ab, mult, size, 0, lifetime);
+  if (ab.salvo && ab.salvo.count > 1 && whole) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size, lifetime };
 }
 
 /**
@@ -121,7 +122,7 @@ export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   burst.t -= world.dt;
   while (burst.left > 0 && burst.t <= 0) {
     if (allOut(world, s, ab) || !hasTarget(world, s, ab)) { burst.left = 0; break; }
-    fireProjectiles(world, s, ab, burst.mult, burst.size, ab.salvo!.count - burst.left);
+    fireProjectiles(world, s, ab, burst.mult, burst.size, ab.salvo!.count - burst.left, burst.lifetime);
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type });
     burst.left--;
     burst.t += ab.salvo!.interval;
@@ -437,7 +438,7 @@ function happen(world: World, s: Ship, ab: ImprobabilityAbility, kind: Improbabi
       const dir = sp > 30 ? courseOf(t!) : t!.angle;
       const d = ab.whaleDistance ?? 260, r = ab.whaleRadius ?? 40;
       const at = world.arena.pointFrom(t!, dir, d);
-      if (world.arena.distance(at, world.centralBody) < world.centralBody.r + r + 20) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
+      if (!world.clearOfBodies(at, r + 20)) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
       world.spawnAsteroid({ ...at, r, vx: t!.vx - cos(dir) * 120, vy: t!.vy - sin(dir) * 120 });
       break;
     }
@@ -481,11 +482,11 @@ function jumpTo(s: Ship, to: Point): void {
 
 export function blink(world: World, s: Ship, ab: BlinkAbility): void {
   const from = { x: s.x, y: s.y };
-  // Never land inside the central body: keep going until clear of it.
+  // Never land inside the central body or a singularity: keep going until clear of it.
   let d = ab.distance, landing: Point | null = null;
   for (let i = 0; i < 20 && !landing; i++) {
     const spot = world.arena.pointFrom(s, s.angle, d);
-    if (world.arena.distance(spot, world.centralBody) > world.centralBody.r + s.r + 10) landing = spot;
+    if (world.clearOfBodies(spot, s.r + 10)) landing = spot;
     else d += 40;
   }
   if (ab.pathDamage) {
@@ -530,10 +531,10 @@ function land(world: World, s: Ship, to: Point, color: Color, by: TeleportAbilit
   });
 }
 
-/** Where a jump to behind something at `at`, its nose at `angle`, lands; null if that is too near the central body. */
+/** Where a jump to behind something at `at`, its nose at `angle`, lands; null if that is too near the central body or a singularity. */
 export function foldSpot(world: World, s: Ship, at: Point, angle: Radians, back: number): Point | null {
   const spot = world.arena.pointFrom(at, angle, -back);
-  return world.arena.distance(spot, world.centralBody) > world.centralBody.r + s.r + 30 ? spot : null;
+  return world.clearOfBodies(spot, s.r + 30) ? spot : null;
 }
 
 /** Jump somewhere else, as `ab` says; `by` is the ability that did it. A cloaked enemy is not there to jump behind, or away from. */
@@ -550,8 +551,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | 
   let best: Point | null = null, bestScore = -Infinity;
   for (let i = 0; i < 40; i++) {
     const c = { x: world.rng.range(-world.arena.width / 2, world.arena.width / 2), y: world.rng.range(-world.arena.height / 2, world.arena.height / 2) };
-    const dp = world.arena.distance(c, world.centralBody);
-    if (dp < world.centralBody.r + s.r + 120) continue;
+    if (!world.clearOfBodies(c, s.r + 120)) continue;
     const de = enemy ? world.arena.distance(c, enemy) : Infinity;
     const ok = de >= (ab.minDistanceFromEnemy ?? 0);
     const score = (ok ? 1e6 : 0) + Math.min(de, 5000) - i;
