@@ -20,13 +20,17 @@
     },
     "rare": {
      "$ref": "#/definitions/Count"
+    },
+    "worlds": {
+     "$ref": "#/definitions/Count"
     }
    },
    "required": [
     "width",
     "height",
     "spacing",
-    "rare"
+    "rare",
+    "worlds"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -311,6 +315,12 @@
     "carried": {
      "$ref": "#/definitions/Count"
     },
+    "oddities": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/CampaignOddity"
+     }
+    },
     "list": {
      "type": "array",
      "items": {
@@ -320,6 +330,7 @@
    },
    "required": [
     "carried",
+    "oddities",
     "list"
    ],
    "additionalProperties": false,
@@ -960,6 +971,74 @@
     "^_": {}
    }
   },
+  "CampaignOddity": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    },
+    "multiply": {
+     "type": "object",
+     "properties": {
+      "energy": {
+       "$ref": "#/definitions/Positive"
+      },
+      "regen": {
+       "$ref": "#/definitions/Positive"
+      },
+      "thrust": {
+       "$ref": "#/definitions/Positive"
+      },
+      "maxSpeed": {
+       "$ref": "#/definitions/Positive"
+      },
+      "turnRate": {
+       "$ref": "#/definitions/Positive"
+      },
+      "abilityCost": {
+       "$ref": "#/definitions/Positive"
+      },
+      "primaryCost": {
+       "$ref": "#/definitions/Positive"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "setting": {
+     "type": "object",
+     "properties": {
+      "body": {
+       "$ref": "#/definitions/CentralBodyKind"
+      },
+      "shower": {
+       "type": "boolean"
+      },
+      "asteroids": {
+       "$ref": "#/definitions/Positive"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "name",
+    "text"
+   ],
+   "additionalProperties": false,
+   "description": "An odd rule that battles have while a quest is on: what it does to every ship on both sides, and to the arena.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "CampaignQuest": {
    "type": "object",
    "properties": {
@@ -987,6 +1066,10 @@
     },
     "hunted": {
      "type": "boolean"
+    },
+    "odd": {
+     "type": "boolean",
+     "description": "Battles have one of `quests.oddities` while it is on."
     },
     "chased": {
      "type": "object",
@@ -1095,6 +1178,10 @@
      "type": "integer",
      "minimum": 1
     },
+    "hold": {
+     "type": "integer",
+     "minimum": 1
+    },
     "choose": {
      "type": "array",
      "items": {
@@ -1128,7 +1215,7 @@
     "text"
    ],
    "additionalProperties": false,
-   "description": "One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts).",
+   "description": "One step of a quest: exactly one of `go`, `fight`, `lend`, `hold` and `choose` (src/quests.ts).",
    "patternProperties": {
     "^_": {}
    }
@@ -1651,6 +1738,46 @@
     "weakens": {
      "$ref": "#/definitions/UpgradeStats"
     },
+    "lastBattle": {
+     "type": "object",
+     "properties": {
+      "fewerEscorts": {
+       "$ref": "#/definitions/Count"
+      },
+      "noShield": {
+       "type": "boolean"
+      },
+      "rebels": {
+       "type": "object",
+       "properties": {
+        "score": {
+         "$ref": "#/definitions/NonNegativeRange"
+        },
+        "skill": {
+         "$ref": "#/definitions/Skill"
+        },
+        "crew": {
+         "type": "number",
+         "minimum": 0.01,
+         "maximum": 1
+        }
+       },
+       "required": [
+        "score",
+        "skill",
+        "crew"
+       ],
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
     "moves": {
      "$ref": "#/definitions/Count",
      "description": "Hexes a turn, for ships that go about."
@@ -1698,7 +1825,8 @@
     "listeningPost",
     "refugees",
     "nest",
-    "market"
+    "market",
+    "rival"
    ],
    "description": "How a place looks on the map."
   },
@@ -1717,6 +1845,13 @@
     "uncovers": {
      "$ref": "#/definitions/Count",
      "description": "Hexes around the place."
+    },
+    "tells": {
+     "$ref": "#/definitions/Count",
+     "description": "Places."
+    },
+    "trades": {
+     "type": "boolean"
     },
     "slows": {
      "type": "object",
@@ -1768,6 +1903,9 @@
      "$ref": "#/definitions/ConvoyGuard"
     },
     "duel": {
+     "type": "boolean"
+    },
+    "joins": {
      "type": "boolean"
     },
     "same": {

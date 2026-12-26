@@ -5,7 +5,7 @@
 // Also swapping a ship for another in flight, on the practice range.
 // The wait and the rest are in game.json (match.gate).
 
-import { normAngle, QUARTER_TURN, turned } from '../angles.ts';
+import { FULL_TURN, normAngle, QUARTER_TURN, radians, turned } from '../angles.ts';
 import { flank, type AmbushPlan } from './ambush.ts';
 import { structures } from './platforms.ts';
 import type { World } from '../sim.ts';
@@ -16,6 +16,8 @@ import { makeRng, type Rng } from '../util.ts';
 
 /** The room a gate keeps: from the central body's surface, from the edge of any rock, and from every ship and other gate. */
 const FROM_BODY = 330, FROM_ROCKS = 90, FROM_SHIPS = 500;
+/** The gate of a ship that joins in is no further from its side's first ship than FROM_SHIPS and this. */
+const BESIDE = 250;
 /** How many places to try. If none is clear, the gate opens at the one furthest from the other ships, or in an arena too small for that in its corner. */
 const TRIES = 200;
 /** How big a gate is, next to the ship that comes through it. */
@@ -23,13 +25,16 @@ export const SIZE = 2.2;
 /** How long it takes to close behind the ship, in seconds. */
 export const CLOSING_SECONDS = 0.6;
 
+/** Those who share their ships with the player of this one, and that one: for a ship that joined in with one of its own (WorldOptions.joins), only itself. */
+export const partnersOf = (world: World, s: Ship): Ship[] => world.ships.filter((p) => world.fleets[p.player] === world.fleets[s.player]);
+
 /**
  * Where in its player's fleet the ship is that comes after this one: past every ship that has flown, and those that partners
  * who have been waiting for longer will fly. A ship that comes at a time of its own (WorldOptions.arrivals) is left for it.
  */
 function placeAfter(world: World, s: Ship): number {
   if (!world.teamed) return s.nth + 1;
-  const partners = world.ships.filter((p) => p.side === s.side), flown = lastFlown(partners);
+  const partners = partnersOf(world, s), flown = lastFlown(partners);
   const first = (p: Ship) => !p.alive && p.onCall !== 'free' && (s.alive || s.onCall === 'free' || p.lostFor > s.lostFor || (p.lostFor === s.lostFor && p.player < s.player));
   const ahead = partners.filter(first), due = partners.filter((p) => isDue(world, p)), dueAhead = ahead.filter((p) => due.includes(p)).length, lostAhead = ahead.length - dueAhead;
   if (!due.length) return flown + 1 + ahead.length;
@@ -45,8 +50,8 @@ const isDue = (world: World, s: Ship): boolean => s.onCall === 'called' && (worl
 /** The place in their fleet of the last ship that these have flown: -1 while all of their seats are still empty. */
 export const lastFlown = (ships: readonly Pick<Ship, 'nth' | 'onCall'>[]): number => Math.max(-1, ...ships.filter((s) => !s.onCall).map((s) => s.nth));
 
-/** How many ships its player still has after this one: of a team's, those that no partner is waiting for already. */
-export const shipsToCome = (world: World, s: Ship): number => (world.endless ? Infinity : Math.max(0, world.fleets[s.player].length - placeAfter(world, s)));
+/** How many ships its player still has after this one: of a team's, those that no partner is waiting for already. None for one who has yet to join in, as nobody can count on that. */
+export const shipsToCome = (world: World, s: Ship): number => (s.onCall === 'waits' ? 0 : world.endless ? Infinity : Math.max(0, world.fleets[s.player].length - placeAfter(world, s)));
 
 /** The ship its player flies after this one, if any. */
 export function shipAfter(world: World, s: Ship): ShipConfig | undefined {
@@ -112,10 +117,11 @@ function open(world: World, lost: Ship, t: number, ambush?: AmbushPlan): void {
  * own random numbers (and for an ambush, on where the others are): an online guest, who sees a guess at the fight (src/foresight.ts), then mostly sees the gate where the host will have it.
  */
 function clearSpot(world: World, lost: Ship, ambush?: AmbushPlan): Point {
+  const lead = world.joins?.[world.ships.indexOf(lost)] ? world.ships.find((s) => s.alive && s.side === lost.side) : undefined;
   const rng: Rng = makeRng(world.seed + (lost.player + 1) * 7919 + (lost.nth + 1) * 104729);
   let best = world.arena.pointAt(0, 0), room = -1;
   for (let i = 0; i < TRIES; i++) {
-    const at = (ambush && flank(world, ambush, lost, rng)) ?? world.arena.pointAt(rng(), rng());
+    const at = (ambush && flank(world, ambush, lost, rng)) ?? (lead && world.arena.pointFrom(lead, radians(rng() * FULL_TURN), FROM_SHIPS + rng() * BESIDE)) ?? world.arena.pointAt(rng(), rng());
     if (world.arena.distance(at, world.centralBody) < world.centralBody.r + FROM_BODY) continue;
     const alone = nearestShip(world, at);
     if (alone > FROM_SHIPS && [...world.asteroids, ...structures(world)].every((a) => world.arena.distance(at, a) > a.r + FROM_ROCKS)) return at;

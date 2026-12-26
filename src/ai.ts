@@ -7,7 +7,7 @@
 import { clamp, type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
-import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
+import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, SummonAbility, TeleportAbility } from './types.ts';
 import type { FlagshipState, Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
 import { proximityOf } from './abilities/projectile.ts';
@@ -247,6 +247,8 @@ const TRAIL_ANGLE = fromDegrees(100);
 const TRACTOR_HULL_GAP = 60;
 /** How much of the way a plain shot could fly in its lifetime we count as its range: at the very end a target has had time to move. */
 const SHOT_RANGE_SHARE = 0.85;
+/** Nor do we fire a plain shot from further than this, however far it flies: about 3 in 100 would hit, and the energy is missed when the fight gets close. */
+const PLAIN_SHOT_REACH = 1200;
 /** A homing or returning shot is worth firing from this many times as far as it flies (a returning one, before it turns back). */
 const LONG_SHOT_RANGES = 1.3;
 
@@ -744,7 +746,7 @@ export class AIPilot {
     const enemy = this.visibleEnemy();
     const fighting = !!enemy && w.arena.distance(s, enemy) < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * FETCH_ENEMY_RANGES;
     if (time > Math.min(fighting ? FETCH_TIME_FIGHTING : FETCH_TIME, p.t)) return null;
-    if (enemy && w.arena.distance(enemy, p) / Math.max(1, enemy.cfg.maxSpeed * FETCH_SPEED) < time * FETCH_LOST_RACE) return null;
+    if (enemy && w.arena.distance(enemy, p) / Math.max(1, enemy.cfg.maxSpeed * statMultiplier(enemy, 'maxSpeedMultiplier') * FETCH_SPEED) < time * FETCH_LOST_RACE) return null;
     return meet;
   }
 
@@ -817,7 +819,7 @@ export class AIPilot {
         return affordable && this.wantTeleport(ab, sit, other);
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
-        if (ab.limpet && (enemy?.limpets?.length ?? 0) >= ab.limpet.most) return false;
+        if (ab.drone === 'limpet' && !!enemy && !this.roomForLimpet(ab, enemy)) return false;
         return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
@@ -1253,6 +1255,12 @@ export class AIPilot {
     return gap < ab.range && gap > Math.max(s.r + enemy.r + TRACTOR_HULL_GAP, sit.preferredRange);
   }
 
+  /** Is there room on this enemy for another limpet, once those that are on their way have landed? */
+  roomForLimpet({ limpet }: SummonAbility, enemy: Ship): boolean {
+    const coming = this.world.drones.filter((d) => d.alive && d.type === 'limpet' && d.owner.side === this.ship.side).length;
+    return !!limpet && (enemy.limpets?.length ?? 0) + coming < limpet.most;
+  }
+
   /** Is any enemy shot or drone within `range` of us? */
   hostileWithin(range: number): boolean {
     const w = this.world, s = this.ship;
@@ -1460,7 +1468,8 @@ function abilityRange(ab: Ability | undefined): number {
   if (ab.type === 'projectile') {
     if (ab.returns) return ab.speed * ab.returns.after * LONG_SHOT_RANGES;
     // A flak shell's cloud reaches past where the shell bursts.
-    return ab.speed * ab.lifetime * (ab.homing ? LONG_SHOT_RANGES : SHOT_RANGE_SHARE) + (ab.flak?.radius ?? 0);
+    const reach = ab.speed * ab.lifetime;
+    return (ab.homing ? reach * LONG_SHOT_RANGES : Math.min(reach * SHOT_RANGE_SHARE, PLAIN_SHOT_REACH)) + (ab.flak?.radius ?? 0);
   }
   return 0;
 }

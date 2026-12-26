@@ -184,7 +184,7 @@ function besideTransport(id: string, foeNear: boolean): { w: World; me: World['s
 test('a computer pilot keeps from a transport what does nothing to it', () => {
   const useless = ships.flatMap((s) => (['primary', 'secondary'] as const).filter((slot) => {
     const ab = s[slot];
-    return !!ab && ((ab.type === 'summon' && ['boarder', 'leech', 'decoy'].includes(ab.drone)) || (ab.type === 'area' && !ab.subvert) || (ab.type === 'projectile' && !!ab.tether) || (ab.type === 'channel' && !(ab.damagePerSecond > 0) && !ab.trail));
+    return !!ab && ((ab.type === 'summon' && ['boarder', 'leech', 'limpet', 'decoy'].includes(ab.drone)) || (ab.type === 'area' && !ab.subvert) || (ab.type === 'projectile' && !!ab.tether) || (ab.type === 'channel' && !(ab.damagePerSecond > 0) && !ab.trail));
   }).map((slot) => [s.id, slot] as const));
   assert.ok(useless.length >= 5, `${useless}`);
   for (const [id, slot] of useless) {
@@ -539,8 +539,8 @@ test('an escort\'s decoy draws seekers from it, but a transport close by still c
   assert.equal(w.quarryOf(s, at, true), marlin);
 });
 
-test('boarders and leeches fly past a transport, at the ship that escorts it', () => {
-  for (const id of ['ravager_hulk', 'shard_lattice']) {
+test('boarders, leeches and limpets fly past a transport, at the ship that escorts it', () => {
+  for (const id of ['ravager_hulk', 'shard_lattice', 'mire_leech']) {
     const w = battle(1, { ours: [byId(id), B] }), [s] = w.ships, escort = w.ships.find((e) => e.side === 1)!;
     until(w, () => w.transports.length === 1);
     s.energy = 99;

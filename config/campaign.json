@@ -1,5 +1,5 @@
 {
-  "map": { "width": 13, "height": 9, "spacing": 2, "rare": 3 },
+  "map": { "width": 13, "height": 9, "spacing": 2, "rare": 3, "worlds": 2 },
   "ark": { "ship": "ragnarok_ark", "moves": 2, "sight": 2, "signals": 5, "docks": 6, "eachTurn": { "metal": 2, "crew": 4 } },
   "start": { "metal": 40, "crew": 60, "ships": ["iron_swarm", "chrome_raider", "starwing_brawler"] },
   "wing": 3,
@@ -69,6 +69,14 @@
   },
   "quests": {
     "carried": 2,
+    "oddities": [
+      { "name": "Slippery space", "text": "Every engine pushes twice as hard, and every ship turns faster.", "multiply": { "thrust": 2, "maxSpeed": 1.4, "turnRate": 1.4} },
+      { "name": "Bottomless batteries", "text": "Energy comes back three times as fast for everyone.", "multiply": { "regen": 3} },
+      { "name": "Free samples", "text": "Everything that ships do takes half the energy.", "multiply": { "abilityCost": 0.5} },
+      { "name": "Three times the rocks", "text": "Somebody has been multiplying asteroids.", "setting": { "asteroids": 3} },
+      { "name": "Wrong planet", "text": "There is a black hole where the planet should be.", "setting": { "body": "blackHole"} },
+      { "name": "Raining rocks", "text": "A meteor shower, out of a clear sky, and three times as thick as usual.", "setting": { "shower": true, "asteroids": 3} }
+    ],
     "list": [
       {
         "id": "last-duel", "name": "The last duel", "ship": "kharr_raptor", "turns": 5,
@@ -153,6 +161,15 @@
         ],
         "gives": { "ship": true },
         "failed": "The egg is lost."
+      },
+      {
+        "id": "improbable-cargo", "name": "Improbable cargo", "ship": "golden_improbability", "turns": 3, "hunted": true, "odd": true,
+        "text": "\"It's the heart of a {ship}, and it's leaking. Keep it aboard until it settles down. Odd things may happen. The Dominion will come for it, too.\"",
+        "steps": [
+          { "text": "Keep the cargo aboard for 3 turns. Every battle has an odd rule until then, and every patrol is after the ark.", "hold": 3 }
+        ],
+        "gives": { "blueprint": true },
+        "failed": "The cargo has turned into a bowl of flowers."
       }
     ]
   },
@@ -169,8 +186,8 @@
       "crippled": { "thrust": 0.4, "turnRate": 0.5 },
       "rage": { "crewShare": 0.35, "shieldSeconds": 6, "thrust": 2, "maxSpeed": 1.4, "ramDamage": 6 }
     },
-    "multiply": { "crew": 2.75, "energy": 2.5, "regen": 2.5, "thrust": 1.3, "turnRate": 1.5 },
-    "escorts": { "chance": 1, "ships": [2, 2], "score": [14, 20], "skill": "normal", "hazards": "normal" }
+    "multiply": { "crew": 2.4, "energy": 2.5, "regen": 2.5, "thrust": 1.3, "turnRate": 1.5 },
+    "escorts": { "chance": 1, "ships": [3, 3], "score": [14, 20], "skill": "normal", "hazards": "normal" }
   },
   "places": [
     {
@@ -200,6 +217,27 @@
       "description": "A reactor world of the Dominion. Free it, and the flagship has less energy, which comes back more slowly.",
       "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
       "eachTurn": { "crew": 8 }, "alarm": 2, "weakens": { "energy": 0.8, "regen": 0.7 }
+    },
+    {
+      "id": "shipyard-world", "look": "planet", "planet": "terran", "names": ["Forge", "Drydock", "Anvil"], "count": 1, "where": [0.4, 0.8],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
+      "description": "A shipyard world of the Dominion. Free it, and two of the flagship's escorts never leave their docks.",
+      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
+      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "fewerEscorts": 2 }
+    },
+    {
+      "id": "shield-world", "look": "planet", "planet": "ice", "names": ["Aegis", "Glasswall", "Palisade"], "count": 1, "where": [0.4, 0.8],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
+      "description": "The flagship's shield is made here. Free this world, and once the shield is down it stays down.",
+      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
+      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "noShield": true }
+    },
+    {
+      "id": "rebel-world", "look": "planet", "planet": "water", "names": ["Ember", "Defiance", "Last Stand"], "count": 1, "where": [0.4, 0.8],
+      "fromAfar": "A world that the Dominion holds. What its people could do for you, you will learn there.",
+      "description": "This world never gave in. Free it, and three rebel ships fight on your side against the flagship.",
+      "options": [{ "name": "Free the planet", "guards": { "ships": [2, 3], "score": [14, 24], "skill": "normal", "hazards": "normal", "platforms": 2 }, "gives": { "crew": 15 }, "holds": true }],
+      "eachTurn": { "crew": 8 }, "alarm": 2, "lastBattle": { "rebels": { "score": [14, 22], "skill": "normal", "crew": 0.5 } }
     },
     {
       "id": "colony", "look": "planet", "names": ["Verdance", "New Halcyon", "Rime", "Thalassa"], "count": 2, "where": [0.2, 0.7],
@@ -346,6 +384,17 @@
             ]
           }
         }
+      ],
+      "alarm": 0, "rare": true
+    },
+    {
+      "id": "rival", "look": "rival", "names": ["Magpie", "Two Suns", "Old Vinegar"], "count": 1, "where": [0.2, 0.8],
+      "fromAfar": "One ship, engines cold and lamps on. It isn't the Dominion's, and somebody aboard is looking at you too.",
+      "description": "\"Another fool out here!\" This captain has time for one thing, and then flies on.",
+      "options": [
+        { "name": "Talk", "tells": 3 },
+        { "name": "Trade ships", "trades": true },
+        { "name": "Duel", "guards": { "ships": [1, 1], "score": [18, 22], "from": ["starwing_brawler", "variable_kestrel", "nova_ascendant", "kharr_raptor", "torch_corvette", "paradox_box", "scrap_krusha"], "multiply": { "crew": 0.75 }, "skill": "normal", "hazards": "low", "duel": true, "joins": true } }
       ],
       "alarm": 0, "rare": true
     }

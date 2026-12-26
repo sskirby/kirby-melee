@@ -8,13 +8,15 @@ import { flicker, wave } from '../curves.ts';
 import { freeMaterial, freeTree } from '../dispose.ts';
 import type { Drone, Projectile, World } from '../sim.ts';
 import type { Color } from '../types.ts';
+import { HullLimpets } from './limpets.ts';
 import { launcherOf, type EntityView, type ViewHost } from './view.ts';
 
-/** A decoy: a see-through copy of the ship that launched it. */
+/** A decoy: a see-through copy of the ship that launched it, with the limpets that are on that. */
 export class DecoyView implements EntityView<Drone> {
   host: ViewHost;
   obj: THREE.Object3D;
   decoy: ShipModel;
+  limpets: HullLimpets;
   hull: THREE.Object3D;
 
   constructor(host: ViewHost, e: Drone) {
@@ -29,13 +31,15 @@ export class DecoyView implements EntityView<Drone> {
     model.shield.visible = false;
     host.root.add(model.root);
     this.decoy = model;
+    this.limpets = new HullLimpets(host, model);
     this.obj = model.root;
     this.hull = model.body;
   }
 
-  update(e: Drone, world: World): void {
+  update(e: Drone, world: World, frameDt: number): void {
     this.obj.rotation.set(0, 0, e.angle);
     this.decoy.update(world.time);
+    this.limpets.update(launcherOf(e), world.time, frameDt);
     for (const flame of this.decoy.flames) flame.scale.set(1, 0.6 + 0.3 * flicker(world.time, e.id), 1);
     this.obj.visible = wave(world.time, 31, e.id) > -0.85; // a faint flicker gives it away
   }

@@ -49,6 +49,8 @@ const enemyDrifting = (vx: number): Setup => ({ t }) => { t.vx = vx; };
 /** The enemy's shield (as from its own ability or a power-up) has this long to go. */
 const enemyShield = (seconds: number): Setup => ({ t }) => { t.shield = seconds; };
 const limpetsOn = (n: number): Setup => ({ t }) => { t.limpets = Array.from({ length: n }, (_, id) => ({ id, does: ability(byId('mire_leech'), 'secondary', 'summon').limpet!, x: 0, y: 0, r: 8, player: 0, hull: '#ffffff' })); };
+/** One of our own limpets, on its way. */
+const limpetFlying: Setup = ({ w, s }) => { s.energy = 99; assert.ok(w.useAbility(s, 'secondary')); s.cd.secondary = 0; };
 const shield = (seconds: number): Setup => ({ s }) => { s.shield = seconds; };
 const enemyRising = (vy: number): Setup => ({ t }) => { t.vy = vy; };
 const energy = (amount: number): Setup => ({ s }) => { s.energy = amount; };
@@ -255,6 +257,8 @@ const rows: Row[] = [
 
   // Launching things
   { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'launches limpets while there is room for more on the enemy', press: both(enemyAt(500), limpetsOn(4)), leave: both(enemyAt(500), limpetsOn(5)) },
+  { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'counts the limpets on their way as on the enemy', press: both(enemyAt(500), limpetsOn(3), limpetFlying), leave: both(enemyAt(500), limpetsOn(4), limpetFlying) },
+  { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'launches no limpet at a decoy of a shielded enemy', press: both(enemyAt(500), droneAt(200, 'decoy')), leave: both(enemyAt(500), droneAt(200, 'decoy'), enemyShield(5)) },
   { ship: 'mire_leech', slot: 'secondary', type: 'summon', decision: 'launches no limpet that would get to a shield', press: both(enemyAt(500), enemyShield(1)), leave: both(enemyAt(500), enemyShield(3)) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when the enemy is close', press: enemyAt(200), leave: enemyAt(500) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a homing shot hunts it', press: both(enemyAt(700), shotAt(300, { homing: { turnRate: degrees(90), acceleration: 0, maxSpeed: 400 } })), leave: both(enemyAt(700), shotAt(300)) },
@@ -608,6 +612,13 @@ test('every type of ability, and every ship\'s special one, has a row above', ()
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
 });
 
+test('the computer holds its railgun until an enemy is near enough to be worth the energy, however far the slug flies', () => {
+  const fires = (distance: number) => { const at = scene(byId('torch_corvette')); enemyAt(distance)(at); return think(at).secondary; };
+  assert.equal(fires(1000), true);
+  assert.equal(fires(1300), false);
+  assert.equal(fires(2000), false);
+});
+
 test('with a web as the primary and a burning beam as the secondary, the computer lets go of the web to burn', () => {
   const web = byId('stasis_warden').secondary, burn = byId('zealot_lantern').secondary;
   const keys = (setup: Setup, primary = web, secondary = burn) => { const at = scene({ ...byId('zealot_lantern'), primary, secondary }); setup(at); const { primary: p, secondary: q } = think(at); return [p, q]; };
@@ -735,6 +746,17 @@ test('the computer Ravager Hulk forgets a turn that something else interrupted',
   assert.equal(interrupted(() => {}), true);
   assert.equal(interrupted(falling(0)), false, 'by a fall');
   assert.equal(interrupted(({ w, s }) => { w.powerUps.push({ id: w.nextId++, kind: 'powerUp', what: w.game.powerUps.kinds.find((k) => k.shieldSeconds)!, r: 12, t: 20, duration: 20, alive: true, x: s.x, y: s.y + 100, vx: 0, vy: 0 }); }), false, 'by a power-up to fetch');
+});
+
+test('the computer races an enemy to a power-up by the speed that one has left', () => {
+  const goes = (setup: Setup) => {
+    const at = scene(byId('starwing_brawler')), { w, s, t } = at;
+    enemyAt(700)(at);
+    setup(at);
+    w.powerUps.push({ id: w.nextId++, kind: 'powerUp' as const, what: w.game.powerUps.kinds.find((k) => k.shieldSeconds)!, r: 12, t: 20, duration: 20, alive: true, ...w.arena.pointFrom(s, w.arena.bearing(s, t), 580), vx: 0, vy: 0 });
+    return new AIPilot(w, s).powerUpToFetch() !== null;
+  };
+  assert.deepEqual([goes(() => {}), goes(limpetsOn(5))], [false, true]);
 });
 
 test('with a gun that points backwards, the computer counts on its turn rate as it is now, and closes in even if it cannot turn', () => {

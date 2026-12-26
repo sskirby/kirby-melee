@@ -2,10 +2,11 @@
 // Nothing is drawn (test/bare-game.ts), so how it looks, and that the shaders compile, is checked in e2e/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Box3, Color, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
-import type { BufferGeometry, Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
+import { Box3, Color, Mesh, NormalBlending, Quaternion, Raycaster, Vector3 } from 'three';
+import type { BufferGeometry, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
 import { byId, duel } from './arena.ts';
+import { ability } from './helpers.ts';
 import { spawnPowerUp } from '../src/sim/power-ups.ts';
 import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
@@ -17,7 +18,7 @@ import { damageTransport } from '../src/sim/convoy.ts';
 import { FireView } from '../src/views/fields.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
-import type { Drone, PowerUp, Projectile, Ship } from '../src/entities.ts';
+import type { Drone, Limpet, PowerUp, Projectile, Ship } from '../src/entities.ts';
 import type { PowerUpKind, TweakFiles } from '../src/types.ts';
 
 const NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
@@ -349,6 +350,7 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   k.setMode('campaign');
   k.newCampaign(7);
   k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+  k.campaign!.state.escorts.length = 2; // (all in the fight from the start)
   k.onMap((c) => c.attackFlagship(), false);
   k.setRendering(true);
   const ring = () => { const { mesh } = k.renderer.shipView(k.world!.ships[0].id)!.highlight!; return { shown: mesh.visible, through: mesh.material.uniforms.uK.value as number }; };
@@ -602,6 +604,9 @@ test('a mine of a player the config has no colour for has a white ring, like the
   assert.equal(second.at(-1)!.getHexString(), 'ffffff');
 });
 
+/** A limpet of the first player's, that hit a hull here. */
+const limpetOn = (id: number, x: number, y: number, r = 8): Limpet => ({ id, does: ability(byId('mire_leech'), 'secondary', 'summon').limpet!, x, y, r, player: 0, hull: '#ffffff' });
+
 test('limpets sit on the hull of the ship they hold, apart from each other, turn with it and go with its cloak', async () => {
   const { w, r } = await fighting(['mire_leech', 'kharr_raptor'], 5), { LIMPET, EXHAUST } = await import('../src/props.ts'), [s, t] = w.ships;
   w.asteroids.length = 0;
@@ -612,7 +617,7 @@ test('limpets sit on the hull of the ship they hold, apart from each other, turn
   }
   assert.equal(t.limpets?.length, 3);
   r.render(w, 0);
-  const { model } = r.shipView(t.id)!, on = model.body.children.filter((o) => o.name === LIMPET);
+  const { model } = r.shipView(t.id)!, on = model.body.getObjectsByProperty('name', LIMPET);
   assert.equal(on.length, 3);
   const at = on.map((o) => o.getWorldPosition(new Vector3()));
   at.forEach((a, i) => {
@@ -630,7 +635,53 @@ test('limpets sit on the hull of the ship they hold, apart from each other, turn
   assert.equal(model.body.visible, false);
   delete t.limpets; // as when a snapshot replaces the world
   r.render(w, 0);
-  assert.equal(model.body.children.filter((o) => o.name === LIMPET).length, 0);
+  assert.equal(model.body.getObjectsByProperty('name', LIMPET).length, 0);
+});
+
+test('limpets are small on a small ship, sit on top of its hull, and cost little to draw', async () => {
+  const { w, r } = await fighting(['mire_leech', 'kharr_raptor'], 5), { LIMPET } = await import('../src/props.ts'), [, t] = w.ships;
+  r.render(w, 0);
+  const { model } = r.shipView(t.id)!, hull = new Box3();
+  model.root.updateWorldMatrix(true, true);
+  model.body.traverse((o) => { if (o instanceof Mesh && o !== model.shield && !model.flames.includes(o)) hull.expandByObject(o); });
+  t.limpets = [limpetOn(1, t.r / 2, 0)];
+  r.render(w, 0);
+  const [on] = model.body.getObjectsByProperty('name', LIMPET), size = new Box3().setFromObject(on).getSize(new Vector3());
+  assert.ok(size.x < t.r, `${size.x} on a ship of ${t.r}`);
+  assert.ok(on.getWorldPosition(new Vector3()).z > 0 && on.getWorldPosition(new Vector3()).z < hull.max.z, `at ${on.getWorldPosition(new Vector3()).z}, the hull from ${hull.min.z} to ${hull.max.z}`);
+  let meshes = 0;
+  on.traverse((o) => { if (o instanceof Mesh) meshes++; });
+  assert.ok(meshes <= 6, `${meshes} meshes`);
+});
+
+test('a limpet goes with the part of the hull it sits on, to another when that is shot away, and to where it turns out to have landed', async () => {
+  const { w, r } = await fighting(['mire_leech', 'variable_kestrel'], 5), { LIMPET } = await import('../src/props.ts'), [, t] = w.ships;
+  t.limpets = [limpetOn(1, t.r, t.r * 0.5)];
+  r.render(w, 0);
+  const { model } = r.shipView(t.id)!, where = () => model.body.getObjectsByProperty('name', LIMPET)[0], [first, part] = [where(), where().parent!];
+  assert.notEqual(part, model.body);
+  const before = first.getWorldPosition(new Vector3());
+  part.position.x += 1;
+  assert.ok(first.getWorldPosition(new Vector3()).distanceTo(before) > 1, 'moves with it');
+  part.position.x -= 1;
+  part.visible = false;
+  r.render(w, 0);
+  assert.notEqual(where().parent, part);
+  part.visible = true;
+  const [was, seat] = [where(), where().getWorldPosition(new Vector3())];
+  r.render(w, 0);
+  assert.equal(where(), was, 'and stays put otherwise');
+  t.limpets = [limpetOn(1, -t.r, -t.r * 0.5)];
+  r.render(w, 0);
+  assert.ok(where().getWorldPosition(new Vector3()).distanceTo(seat) > t.r / 2);
+});
+
+test('a decoy carries the limpets of the ship it copies', async () => {
+  const { w, r } = await fighting(['mire_leech', 'red_marlin'], 5), { LIMPET } = await import('../src/props.ts'), [, t] = w.ships;
+  t.limpets = [limpetOn(1, t.r, 0), limpetOn(2, 0, t.r)];
+  use(w, t, 'secondary');
+  r.render(w, 0);
+  assert.equal(r.scene.getObjectsByProperty('name', LIMPET).length, 4);
 });
 
 test('a quick shot keeps its weapon\'s colour whoever fires it, and shows no owner', async () => {

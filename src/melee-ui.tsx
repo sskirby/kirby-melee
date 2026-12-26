@@ -122,7 +122,7 @@ export function sidesOfHud(g: Game, own: readonly number[]): [number[], number[]
 const DOTS = 4;
 
 /** The place in its player's fleet of the last ship that has flown. */
-const flown = (g: Game, i: number): number => lastFlown((g.world?.ships ?? []).filter((s) => s.player === i || (g.world!.teamed && s.side === g.world!.sides[i])));
+const flown = (g: Game, i: number): number => lastFlown((g.world?.ships ?? []).filter((s) => g.world!.fleets[s.player] === g.world!.fleets[i]));
 
 /** A dot for each ship that player i has besides the one in the fight, or their team besides those: full while it is still to come. More than there is room for are a number. */
 export function ShipsLeft({ g, i }: PlayerProps) {
@@ -166,6 +166,7 @@ export function Fleets({ g }: GameProps) {
           {world.teamed && <p className="m-0 mb-1 text-xs wrap-anywhere opacity-75 phone:text-2xs">{listed(world.sides.flatMap((s, i) => (s === world.sides[p] && !world.ships[i].onCall ? [called(i)] : [])))}</p>}
           <ol className="m-0 list-none p-0 text-sm leading-[1.6] phone:text-2xs">
             {fleet.map((s, k) => <li key={k} data-tip-ship={s.id} className={cx('cursor-help', isLost(g, p, k) && 'lost line-through opacity-40')}>{s.name}</li>)}
+            {world.ships.flatMap((s, i) => (world.joins?.[i] && !s.onCall && s.side === world.sides[p] ? [<li key={`joined ${i}`} data-tip-ship={s.cfg.id} className={cx('cursor-help', isLost(g, i, 0) && 'lost line-through opacity-40')}>{s.cfg.name} ({called(i)})</li>] : []))}
           </ol>
         </Panel>))}
     </div>);

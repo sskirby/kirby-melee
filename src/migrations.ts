@@ -395,6 +395,18 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'market') ? places : [...places, MARKET])),
   },
   {
+    note: 'the campaign has shipyard, shield and rebel worlds, which change the battle against the flagship',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...FLAGSHIP_WORLDS.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
+  },
+  {
+    note: 'some maps of the campaign have a rival captain',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'rival') ? places : [...places, RIVAL])),
+  },
+  {
+    note: 'the campaign has a quest that gives battles odd rules',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'improbable-cargo') ? list : [...list, IMPROBABLE_CARGO])),
+  },
+  {
     note: 'the Mire Leech launches limpets (a summon) in place of its mines (a projectile)',
     run: (m) => {
       const file = 'config/ships/mire_leech.json', special = getAt(m.files[file], ['secondary']);
@@ -549,6 +561,18 @@ const SHOWER_SEASON: Json = {
   failed: 'Nobody answers from the shower any more.',
 };
 
+/** The rival captain, as they first came. */
+const RIVAL: Json = {
+  id: 'rival', look: 'rival', names: ['Magpie', 'Two Suns', 'Old Vinegar'], count: 1, where: [0.2, 0.8], alarm: 0, rare: true,
+  fromAfar: 'One ship, engines cold and lamps on. It isn\'t the Dominion\'s, and somebody aboard is looking at you too.',
+  description: '"Another fool out here!" This captain has time for one thing, and then flies on.',
+  options: [
+    { name: 'Talk', tells: 3 },
+    { name: 'Trade ships', trades: true },
+    { name: 'Duel', guards: { ships: [1, 1], score: [18, 22], from: ['starwing_brawler', 'variable_kestrel', 'nova_ascendant', 'kharr_raptor', 'torch_corvette', 'paradox_box', 'scrap_krusha'], multiply: { crew: 0.75 }, skill: 'normal', hazards: 'low', duel: true, joins: true } },
+  ],
+};
+
 /** The smugglers' market, as it first came. */
 const MARKET: Json = {
   id: 'market', look: 'market', names: ['The Back Room', 'No Questions'], count: 1, where: [0.15, 0.7], fromAfar: 'Old freighters tied together, under lamps of every color. Somebody waves you in.', description: 'Smugglers, and they are always open. Trading takes none of the ark\'s time, and nobody asks where you got it.', alarm: 0, rare: true,
@@ -605,6 +629,13 @@ const RARE_PLACES: Json[] = [
   },
 ];
 
+/** The other worlds that weaken the campaign's flagship, as they first came. */
+const FLAGSHIP_WORLDS: Json[] = [
+  { id: 'shipyard-world', look: 'planet', planet: 'terran', names: ['Forge', 'Drydock', 'Anvil'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'A shipyard world of the Dominion. Free it, and two of the flagship\'s escorts never leave their docks.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { fewerEscorts: 2 } },
+  { id: 'shield-world', look: 'planet', planet: 'ice', names: ['Aegis', 'Glasswall', 'Palisade'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'The flagship\'s shield is made here. Free this world, and once the shield is down it stays down.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { noShield: true } },
+  { id: 'rebel-world', look: 'planet', planet: 'water', names: ['Ember', 'Defiance', 'Last Stand'], count: 1, where: [0.4, 0.8], fromAfar: 'A world that the Dominion holds. What its people could do for you, you will learn there.', description: 'This world never gave in. Free it, and three rebel ships fight on your side against the flagship.', options: [{ name: 'Free the planet', guards: { ships: [2, 3], score: [14, 24], skill: 'normal', hazards: 'normal', platforms: 2 }, gives: { crew: 15 }, holds: true }], eachTurn: { crew: 8 }, alarm: 2, lastBattle: { rebels: { score: [14, 22], skill: 'normal', crew: 0.5 } } },
+];
+
 /** The quest with the egg as it first came, and those who are after it. */
 const EGG: Json = {
   id: 'egg', name: 'The egg', ship: 'hive_kraken', turns: 5, chased: { by: 'kraken', every: 2 },
@@ -620,9 +651,17 @@ const KRAKEN: Json = {
   alarm: 0, moves: 2,
 };
 
-/** What the Mire Leech's special was until it launched limpets, but for what it still has in common with them. */
+const IMPROBABLE_CARGO: Json = {
+  id: 'improbable-cargo', name: 'Improbable cargo', ship: 'golden_improbability', turns: 3, hunted: true, odd: true,
+  text: '"It\'s the heart of a {ship}, and it\'s leaking. Keep it aboard until it settles down. Odd things may happen. The Dominion will come for it, too."',
+  steps: [{ text: 'Keep the cargo aboard for 3 turns. Every battle has an odd rule until then, and every patrol is after the ark.', hold: 3 }],
+  gives: { blueprint: true },
+  failed: 'The cargo has turned into a bowl of flowers.',
+};
+
+/** What the Mire Leech's special was until it launched limpets, but for its colour, which they have too. */
 const MIRE_MINES: Json = {
-  energyCost: 8, speed: 0, inheritVelocity: true, inheritFraction: 0.8, muzzles: [{ x: -36, y: 0 }], damage: 6, lifetime: 0, radius: 7, mass: 2.4, gravity: true,
+  name: 'Spore Mine', energyCost: 8, speed: 0, inheritVelocity: true, inheritFraction: 0.8, muzzles: [{ x: -36, y: 0 }], damage: 6, lifetime: 0, radius: 7, mass: 2.4, gravity: true,
   drift: { acceleration: 200, maxSpeed: 150 }, look: 'mine', shootable: true, triggerRadius: 80, maxActive: 5,
 };
 

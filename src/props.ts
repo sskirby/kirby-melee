@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { kit } from './models.ts';
 import { markShared } from './dispose.ts';
+import { markMoving, mergeHull } from './hull-merge.ts';
 import { lookUp } from './util.ts';
 import { CLAW_EYE, CLAW_SCALE } from './claw-shape.ts';
 import type { Color, DroneType, ModelConfig } from './types.ts';
@@ -25,12 +26,12 @@ export type PartAnim =
 /** A built drone or projectile: its mesh and the parts that move. */
 export interface Prop { obj: THREE.Object3D; anim: THREE.Object3D[] }
 
-/** `owner` is the colour of the player it belongs to, for its lights and exhaust. A shot has one only if players need to tell whose it is. */
 /** The name of what a drone shows only while it flies. */
 export const EXHAUST = 'exhaust';
 /** The name of a limpet's model. */
 export const LIMPET = 'limpet';
 
+/** `owner` is the colour of the player it belongs to, for its lights and exhaust. A shot has one only if players need to tell whose it is. */
 type DroneBuilder = (hullColor: Color, owner: Color) => THREE.Object3D;
 type ProjectileBuilder = (color: Color, hullColor: Color, owner?: Color) => THREE.Object3D;
 
@@ -137,18 +138,15 @@ const wave3Drones: Record<string, DroneBuilder> = {
     const shell = organic('chitin', 1, { color: new THREE.Color(hullColor).lerp(new THREE.Color('#e0d4b0'), 0.35), roughness: 0.55 });
     const foot = organic('flesh', 1, { color: hullColor, roughness: 0.4 });
     mesh(lathe([[-0.3, 0.95], [-0.15, 1], [0.15, 0.72], [0.5, 0.36], [0.7, 0.2], [0.7, 0]], 18).rotateY(-PI / 2), shell, [0, 0, 0], g);
+    const feet = markMoving(new THREE.Group());
+    feet.userData.anim = { type: 'twitch', amp: 0.12, speed: 7, phase: 0, axis: 'z', sign: 1 };
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * PI * 2, x = Math.cos(a), y = Math.sin(a);
       mesh(taperTube([V3(x * 0.98, y * 0.98, -0.12), V3(x * 0.72, y * 0.72, 0.22), V3(x * 0.24, y * 0.24, 0.68)], 0.09, 0.04, 8, 5), shell, [0, 0, 0], g);
-      const leg = new THREE.Group();
-      leg.position.set(x * 0.85, y * 0.85, -0.2);
-      leg.rotation.z = a;
-      const toe = new THREE.Group();
-      mesh(taperTube([V3(0, 0, 0), V3(0.35, 0, 0.05), V3(0.55, 0, -0.2)], 0.12, 0.04, 8, 5), foot, [0, 0, 0], toe);
-      toe.userData.anim = { type: 'twitch', amp: 0.22, speed: 7, phase: i * 1.7, axis: 'z', sign: 1 };
-      leg.add(toe);
-      g.add(leg);
+      mesh(taperTube([V3(0, 0, 0), V3(0.35, 0, 0.05), V3(0.55, 0, -0.2)], 0.12, 0.04, 8, 5), foot, [x * 0.85, y * 0.85, -0.2], feet).rotation.z = a;
     }
+    g.add(feet);
+    mergeHull(g); // (they stay on a hull all fight, so they have to be cheap to draw)
     mesh(new THREE.SphereGeometry(0.24, 12, 8), ownerLight(owner), [0, 0, 0.72], g);
     const flame = addFlame(g, [-0.95, 0, 0], 0.2, 1.1, ownerLight(owner));
     flame.name = EXHAUST;

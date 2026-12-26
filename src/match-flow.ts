@@ -9,7 +9,8 @@
 import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadCoopRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveCoopRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen, type SeatChoice } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
-import { Campaign, crewLeft as crewLeftIn, flewIn, type DominionNews, type Outcome } from './campaign.ts';
+import { Campaign, crewLeft as crewLeftIn, flewIn, rebelsLeft, type DominionNews, type Outcome } from './campaign.ts';
+import { captainOf } from './rival.ts';
 import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
 import { crewCallsFor, type HelpKind } from './ark-help.ts';
@@ -955,13 +956,13 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; mines?: Minefield; convoy?: ConvoyPlan; ambush?: AmbushPlan; holdOut?: HoldOut; arrivals?: number[]; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
+  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; mines?: Minefield; convoy?: ConvoyPlan; ambush?: AmbushPlan; holdOut?: HoldOut; arrivals?: number[]; joins?: (number | undefined)[]; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
     this.practice = !!start.practice;
     this.fightCrowd = null; // (startMelee and OnlineSession.beginMelee set it)
     const hazardLevel = start.hazards ?? this.hazardLevel, theme = battleTheme(this.config.game, hazardLevel, seed ??= Math.floor(Math.random() * 2 ** 32), start.setting);
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills, help: start.help,
-      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, mines: start.mines, convoy: start.convoy, ambush: start.ambush, holdOut: start.holdOut, arrivals: start.arrivals, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
+      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, mines: start.mines, convoy: start.convoy, ambush: start.ambush, holdOut: start.holdOut, arrivals: start.arrivals, joins: start.joins, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
@@ -1355,9 +1356,9 @@ export abstract class MatchFlow {
     this.campaignNews = null;
     this.trackMatch();
     this.newWorld(ships, humans, seed, start);
-    const { foeName } = this.campaign!, foe = foeName === true ? 'Dominion' : foeName, alone = foeName !== true && sides.filter(Boolean).length === 1;
-    this.foes = `The ${foe}`;
-    this.fightNames = sides.map((side, i) => (side ? (alone ? foe : `${foe} ${places[i] + 1}`) : humans[i] ? '' : `Wing ${places[i] + 1}`));
+    const { foeName, here } = this.campaign!, foe = foeName === true ? 'Dominion' : foeName, alone = foeName !== true && sides.filter(Boolean).length === 1;
+    this.foes = here && captainOf(this.campaign!, here)?.name === foeName ? foe : `The ${foe}`; // (a captain goes by a name of their own)
+    this.fightNames = sides.map((side, i) => (side ? (alone ? foe : `${foe} ${places[i] + 1}`) : start.joins?.[i] ? `Rebel ${start.joins[i]}` : humans[i] ? '' : `Wing ${places[i] + 1}`));
     this.fightCrowd = sides.map((side, i) => ({ ...this.firstChoice(1), side, human: humans[i], skill: skills[i], team: teamFleets[side].map((s) => s.id), filter: '' }));
     this.beginPlaying();
   }
@@ -1382,7 +1383,7 @@ export abstract class MatchFlow {
   }
 
   private endBattle(campaign: Campaign, world: World): void {
-    this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)], flewIn(world, 0), world.held, world.convoys[0]?.caught);
+    this.campaignNews = campaign.settle([crewLeftIn(world, 0), crewLeftIn(world, 1)], flewIn(world, 0), world.held, world.convoys[0]?.caught, rebelsLeft(world));
     this.campaigns.save(campaign);
     if (campaign.state.over) countEvent(`campaign/${campaign.state.over}`);
     this.showResult();

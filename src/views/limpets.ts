@@ -1,5 +1,5 @@
 // The limpets clamped to a ship's hull (Ship.limpets): the same model as one in flight (src/props.ts), without its
-// exhaust. They are a part of the hull, so they turn, roll and vanish under a cloak with it.
+// exhaust. Each is fixed to the part of the hull it sits on, so it turns, swings, blows up and vanishes under a cloak with that.
 
 import * as THREE from 'three';
 import { animateParts, buildDrone, EXHAUST } from '../props.ts';
@@ -7,73 +7,93 @@ import type { Limpet, Ship } from '../sim.ts';
 import type { ShipModel } from '../models.ts';
 import type { ViewHost } from './view.ts';
 
-/** Where along the way from where it hit to the middle of the ship it looks for hull to sit on, as shares of the way out. */
-const PLACES = [1, 0.85, 0.7, 0.55, 0.4, 0.25, 0.1];
-/** The ways round the hull from there that it tries, in radians, until it finds room among those already on: limpets that come from one side would sit in a heap. */
-const ROUND = [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.4, -2.4, Math.PI];
-/** How near two may sit, as a share of their size. */
+/** How far out from the middle it makes for, as a share of how far out it hit: hulls aren't round, and their tips are thin. */
+const INWARD = 0.75;
+/** How near two may sit, as a share of their size: limpets that come from one side would sit in a heap. */
 const ELBOW_ROOM = 1.5;
-/** How far above the ship it starts looking down from, in the hull's own units: over anything on it. */
-const ABOVE = 10;
+/** How far round where it sits it looks for the top of the hull, as a share of its size. */
+const FEET = 0.6;
 /** How far into the hull its feet go, as a share of its size. */
 const SUNK = 0.15;
 /** The biggest one is drawn, as a share of the ship's size: at its own, a few would hide a small fighter. */
 const BIGGEST = 0.24;
 
+interface Clamped { obj: THREE.Object3D; moving: THREE.Object3D[]; x: number; y: number; player: number; /** Where it sits, on the body as it was then. */ seat: THREE.Vector3 }
+
 export class HullLimpets {
   /** Those that are drawn, by id. */
-  private readonly drawn = new Map<number, { obj: THREE.Object3D; moving: THREE.Object3D[] }>();
+  private readonly drawn = new Map<number, Clamped>();
   private readonly host: ViewHost;
   private readonly model: ShipModel;
-  /** The hull's own meshes: what a limpet can sit on. */
-  private readonly hull: THREE.Object3D[];
+  /** The solid parts of the hull: what a limpet can sit on. (Not its lights, which blink.) */
+  private readonly hull: THREE.Mesh[] = [];
 
   constructor(host: ViewHost, model: ShipModel) {
     this.host = host;
     this.model = model;
-    this.hull = model.body.children.filter((o) => o !== model.shield && !(model.flames as THREE.Object3D[]).includes(o));
+    model.body.traverse((o) => { if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) this.hull.push(o); });
   }
 
+  /** Draw the limpets on `e`, a ship of the size this hull is for. */
   update(e: Ship, time: number, frameDt: number): void {
     const { limpets } = e;
     if (!limpets && !this.drawn.size) return;
-    for (const [id, { obj }] of this.drawn) if (!limpets?.some((l) => l.id === id)) { obj.removeFromParent(); this.drawn.delete(id); }
+    // One moves if the hull under it is shot away, or if it turns out to have landed elsewhere (online).
+    for (const [id, c] of this.drawn) {
+      if (limpets?.some((l) => l.id === id && l.x === c.x && l.y === c.y && l.player === c.player) && this.shows(c.obj.parent)) continue;
+      c.obj.removeFromParent();
+      this.drawn.delete(id);
+    }
     for (const l of limpets ?? []) {
       if (!this.drawn.has(l.id)) this.drawn.set(l.id, this.clamp(l, e));
       animateParts(this.drawn.get(l.id)!.moving, time, frameDt, l.id);
     }
   }
 
-  private clamp(l: Limpet, ship: Ship): { obj: THREE.Object3D; moving: THREE.Object3D[] } {
+  private clamp(l: Limpet, ship: Ship): Clamped {
+    const { body, root } = this.model, size = 1 / root.scale.x, r = Math.min(l.r, ship.r * BIGGEST) * size;
     const { obj, anim } = buildDrone('limpet', this.host.colors[l.player] ?? '#ffffff', { color: l.hull });
     obj.getObjectByName(EXHAUST)?.removeFromParent();
-    const size = 1 / this.model.root.scale.x, r = Math.min(l.r, ship.r * BIGGEST) * size;
+    obj.traverse((o) => { o.userData.fxSkip = true; }); // (a flash of the hull leaves it out)
+    const { on, seat } = this.seatFor(l.x * size * INWARD, l.y * size * INWARD, r);
     obj.scale.setScalar(r);
-    obj.position.copy(this.seat(l.x * size, l.y * size, r * ELBOW_ROOM));
-    obj.position.z -= r * SUNK;
-    this.model.body.add(obj);
-    return { obj, moving: anim.filter((o) => o.name !== EXHAUST) };
+    obj.position.copy(seat).setZ(seat.z - r * SUNK);
+    body.add(obj);
+    on.attach(obj);
+    return { obj, moving: anim.filter((o) => o.name !== EXHAUST), x: l.x, y: l.y, player: l.player, seat };
   }
 
-  /** The top of the hull at this place, or as near as there is hull and no other limpet within `room`. (On a full hull, on top of one.) */
-  private seat(x: number, y: number, room: number): THREE.Vector3 {
-    const { body } = this.model;
+  /** Whether this part of the hull is there to be seen (whatever hides the whole ship). */
+  private shows(o: THREE.Object3D | null): boolean {
+    for (; o && o !== this.model.body; o = o.parent) if (!o.visible) return false;
+    return !!o;
+  }
+
+  /**
+   * The point of the hull nearest to this place with no other limpet too near it (or the nearest at all, on a full hull),
+   * as high as the hull is there, and the part it is on. It looks at the corners of the hull's shapes, once: much quicker than casting rays at them.
+   */
+  private seatFor(x: number, y: number, r: number): { on: THREE.Object3D; seat: THREE.Vector3 } {
+    const { body } = this.model, others = [...this.drawn.values()].map((c) => c.seat);
     body.updateWorldMatrix(true, true);
-    const down = new THREE.Vector3(0, 0, -1).transformDirection(body.matrixWorld);
-    const others = [...this.drawn.values()].map(({ obj }) => obj.position), at = new THREE.Vector3(x, y, 0), up = new THREE.Vector3(0, 0, 1);
-    let best: THREE.Vector3 | undefined;
-    for (const share of PLACES) {
-      for (const round of ROUND) {
-        const spot = at.clone().multiplyScalar(share).applyAxisAngle(up, round);
-        const free = others.every((o) => Math.hypot(o.x - spot.x, o.y - spot.y) >= room);
-        if (!free && best) continue;
-        const [hit] = new THREE.Raycaster(body.localToWorld(spot.setZ(ABOVE)), down).intersectObjects(this.hull);
-        if (!hit) continue;
-        const seat = body.worldToLocal(hit.point);
-        if (free) return seat;
-        best = seat;
+    const toBody = body.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
+    const meshes = this.hull.filter((mesh) => this.shows(mesh));
+    const eachPoint = (look: (mesh: THREE.Mesh) => void) => {
+      for (const mesh of meshes) {
+        const at = mesh.geometry.attributes.position;
+        m.multiplyMatrices(toBody, mesh.matrixWorld);
+        for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i).applyMatrix4(m); look(mesh); }
       }
-    }
-    return best ?? at.multiplyScalar(PLACES.at(-1)!);
+    };
+    const seat = new THREE.Vector3(x, y, 0);
+    let on: THREE.Object3D = body, nearest = Infinity;
+    eachPoint(() => {
+      // (Any free place comes before all that are taken.)
+      const d = Math.hypot(v.x - x, v.y - y) + (others.every((o) => Math.hypot(o.x - v.x, o.y - v.y) >= r * ELBOW_ROOM) ? 0 : 1000);
+      if (d < nearest) { nearest = d; seat.copy(v); }
+    });
+    let top = -Infinity;
+    eachPoint((mesh) => { if (v.z > top && Math.hypot(v.x - seat.x, v.y - seat.y) <= r * FEET) { top = v.z; on = mesh; } });
+    return { on, seat: seat.setZ(on === body ? 0 : top) };
   }
 }

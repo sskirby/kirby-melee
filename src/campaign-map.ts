@@ -8,7 +8,7 @@ import { approach } from './curves.ts';
 import { FULL_TURN, QUARTER_TURN, angleOf, turned, type Radians } from './angles.ts';
 import { hexCentre, hexDistance, hexesOf, sameHex, WAY_COUNT, type Hex } from './hex.ts';
 import { factOf, guardsOf } from './campaign-words.ts';
-import { cardOf, questsOf } from './quests.ts';
+import { cardOf, hasSpot, questsOf } from './quests.ts';
 import { EMPTY_SPACE, NEBULA_KINDS, SKY_H, SKY_W, type SkySpec } from './skygen.ts';
 import { runBands } from './texture-jobs.ts';
 import { skyPalettes } from './views/sky.ts';
@@ -254,7 +254,7 @@ export class MapPainter {
     }
     for (const q of questsOf(c)) {
       const { x, y, hex: s } = at(q.at), place = c.placeAt(q.at);
-      if (q.lent) continue;
+      if (!hasSpot(q)) continue;
       onMap(g, at(q.at), () => { g.beginPath(); g.arc(0, 0, s * 0.6, 0, FULL_TURN); g.strokeStyle = GOODS; g.lineWidth = 2; g.setLineDash([s * 0.2, s * 0.14]); g.stroke(); g.setLineDash([]); });
       if (sameHex(q.at, state.ark) || (place && c.isSeen(place))) continue; // (which has a name there itself)
       if (!place || !c.isNoticed(place)) write(g, '!', x, y + s * 0.26, s * 0.85, GOODS, true); // (or it has a '?')
@@ -423,6 +423,7 @@ export class MapPainter {
     else if (kind.look === 'convoy') convoy(g, x, y, s * 0.8);
     else if (kind.look === 'listeningPost') listeningPost(g, x, y, s * 0.68);
     else if (kind.look === 'refugees') refugees(g, x, y, s * 0.74);
+    else if (kind.look === 'rival') { g.save(); g.translate(x, y); glow(g, s * 0.8, 'rgba(255,215,106,0.35)'); g.restore(); guardsOf(c, place).slice(0, 1).forEach((id) => picture(g, ship(id), x, y - s * 0.06, s * 1.15, -QUARTER_TURN * 0.4)); }
     else if (kind.look === 'market') market(g, x, y, s * 0.72);
     else if (kind.look === 'nest') { eggs(g, x, y, s * 0.8); guardsOf(c, place).slice(0, 1).forEach((id) => picture(g, ship(id), x, y - s * 0.12, s * 1.15, -QUARTER_TURN * 0.6)); }
     else if (kind.look === 'call') beacon(g, x, y, s * 0.6);

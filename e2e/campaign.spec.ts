@@ -158,6 +158,7 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   // Letting go of it once it has done its work is no click, if by then a click would be enough.
   for (const [press, letGo] of [[() => page.mouse.down(), () => page.mouse.up()], [() => page.keyboard.down('Space'), () => page.keyboard.up('Space')]]) {
     const was = await turn();
+    await end2.hover(); // (it moves with what is said above it)
     await end2.focus();
     await press();
     await tick(page, 70);
@@ -202,6 +203,13 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
     }, what), `the ark's buttons and the clock lie over nothing at ${width}x${height}`).toEqual([]);
   } };
   await clear([[500, 700, false], [640, 480, false], [744, 560, true]]);
+  // (A rebel who has joined in has a box only where there is room for up to seven of them, which end at about 430 px, and the clock below those.)
+  for (const [width, height, shown] of [[640, 590, false], [1280, 720, true]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { joins: [undefined, 1] }); g.render(); });
+    expect(await page.locator('#hud .p1').isVisible(), `${width}x${height}`).toBe(shown);
+  }
+  await page.evaluate(() => { const g = window.kirbyMelee; Object.assign(g.world!, { joins: undefined }); g.render(); });
   // (Or after a convoy, with the longest that it says, and the way to a transport that is out of view.)
   await page.evaluate(() => {
     const w = window.kirbyMelee.world!, spec = window.kirbyMelee.config.campaign.convoys;
@@ -294,6 +302,48 @@ test('the smugglers\' market by mouse: a deal, a swap, a blueprint for another, 
   await expect(page.locator('#map-trade')).toBeVisible();
 });
 
+test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => {
+    const g = window.kirbyMelee;
+    g.setMode('campaign');
+    g.newCampaign(7);
+    const c = g.campaign!, place = c.state.places.find((p) => !c.kindOf(p).moves)!;
+    // (Any place will do, as not every map has a captain.)
+    Object.assign(place, { kind: 'rival', name: 'Magpie', guards: [[], [], ['kharr_raptor']], visited: true });
+    c.state.ark = { row: place.row, col: place.col };
+    c.uncover(place);
+    g.pointAt(place);
+  });
+  const fleet = () => page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.map((f) => f.name ?? f.id));
+  // The second click of a double one gives nothing away, whatever has come up under it.
+  await page.evaluate(async () => {
+    document.getElementById('map-trade-ships')!.click();
+    while (!document.getElementById('trade-ship-0')) await new Promise(requestAnimationFrame);
+    document.getElementById('trade-ship-0')!.click();
+  });
+  await page.waitForTimeout(450);
+  expect(await fleet()).toEqual(['iron_swarm', 'chrome_raider', 'starwing_brawler']);
+  await page.locator('#map-trade-off').click();
+  await page.waitForTimeout(450);
+  await page.locator('#map-trade-ships').click();
+  await page.waitForTimeout(450);
+  // Nor does it send crew to the fleet, which comes up where the list was.
+  const crew = await page.evaluate(async () => {
+    const c = window.kirbyMelee.campaign!;
+    for (const f of c.state.fleet) f.crew = 1;
+    document.getElementById('trade-ship-0')!.click();
+    while (!document.getElementById('map-crew-all')) await new Promise(requestAnimationFrame);
+    const before = c.state.crew;
+    document.getElementById('map-crew-all')!.click();
+    return [before, c.state.crew];
+  });
+  expect(crew[1]).toBe(crew[0]);
+  expect(await fleet()).toEqual(['Magpie', 'chrome_raider', 'starwing_brawler']);
+  await expect(page.locator('#map-news')).toContainText('Magpie flies for you now');
+});
+
 test('the map shows its ships and places, and fits beside its panel on a computer and a phone', async ({ page }) => {
   test.setTimeout(90_000);
   await plainPictures(page);
@@ -345,6 +395,11 @@ test('the map shows its ships and places, and fits beside its panel on a compute
     b.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [rests], changedTouches: [tap] }));
   });
   await expect(page.locator('#hex-info')).toContainText('Reach the liner');
+  // One that is only a matter of time has no mark, and pressing it shows the ark.
+  await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = [{ id: 'improbable-cargo', ship: 'golden_improbability', step: 0, at: { row: 2, col: 9 }, until: 9, held: 9 }]; g.render(); });
+  await expect.poll(async () => { await tick(page, 8); return light({ row: 2, col: 9 }); }, { timeout: 30_000 }).toBeLessThan(90);
+  await page.locator('#quests button').click();
+  expect(await page.evaluate(() => { const g = window.kirbyMelee; return [g.mapCursor, g.campaign!.state.ark].map((h) => `${h!.row},${h!.col}`); })).toEqual(Array(2).fill(`${ark.row},${ark.col}`));
   await page.evaluate(() => { const g = window.kirbyMelee; g.campaign!.state.quests = []; g.render(); });
 
   for (const [width, height] of [[1280, 720], [844, 390], [640, 800]]) {
