@@ -190,6 +190,17 @@ test('in a battle of the campaign the ark\'s buttons are at the top edge, beside
       await page.getByRole('button', { name: 'Not now' }).tap();
     }
   }
+  // On a tablet the list comes up under the finger: the second tap of a double one spends no help, and one a little later does.
+  await fight(false);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const ark = (await page.locator('#btn-ark').boundingBox())!, spot = [ark.x + ark.width / 2, ark.y + ark.height / 2] as const;
+  await page.touchscreen.tap(...spot);
+  await page.touchscreen.tap(...spot);
+  expect(await page.evaluate(([x, y]) => [window.kirbyMelee.help, document.elementFromPoint(x, y)?.id], spot)).toEqual(['asked', 'btn-help-volley']);
+  await page.waitForTimeout(450);
+  await page.touchscreen.tap(...spot);
+  expect(await page.evaluate(() => window.kirbyMelee.help)).toBe('used');
+  await page.setViewportSize({ width: 568, height: 320 });
   // Short on a phone, whole for a screen reader and on a tablet. The pause button between them can still be tapped.
   await fight(false);
   await page.evaluate(() => window.kirbyMelee.retreat());

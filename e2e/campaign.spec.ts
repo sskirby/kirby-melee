@@ -362,6 +362,61 @@ test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }
   await expect(page.locator('#map-news')).toContainText('Magpie flies for you now');
 });
 
+test('by keyboard on the map, a button that goes leaves the focus somewhere useful', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => { const g = window.kirbyMelee; g.setMode('campaign'); g.newCampaign(7); });
+  const change = (what: (g: Window['kirbyMelee']) => void) => page.evaluate(`(${what})(window.kirbyMelee); window.kirbyMelee.render()`);
+  const at = (id: string) => page.locator(`#${id}`), focused = () => page.evaluate(() => document.activeElement!.id || document.activeElement!.tagName);
+  // Each list takes the focus as it opens, and gives it back to the button that opened it: by its own button or by Esc.
+  await change((g) => { const c = g.campaign!; c.state.offers = [['engine', 'gyros', 'mass']]; Object.assign(c.state.fleet[0], { name: 'Old Grudge', perks: ['gyros', 'engine', 'bunks'] }); });
+  for (const [opener, done] of [['map-build', 'map-build-done'], ['map-ark', 'map-ark-done'], ['map-ace', 'map-ace-later'], ['map-improve', 'map-improve-later']]) {
+    await at(opener).press('Enter');
+    await expect(at(done)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(at(opener)).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(at(done)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await tick(page);
+    await expect(at(opener)).toBeFocused();
+  }
+  // Picking an improvement goes back too, and to "Build ships" with nothing left to choose. A step on the way stays in the list.
+  await change((g) => { g.campaign!.state.offers = [['engine', 'gyros', 'mass'], ['engine', 'gyros', 'mass']]; });
+  await at('map-improve').press('Enter');
+  for (const next of ['map-improve-later', 'map-build']) {
+    await at('improve-engine').press('Enter');
+    await page.locator('#improve-ships button:enabled').first().press('Enter');
+    await expect(at(next)).toBeFocused();
+  }
+  // By mouse nothing takes the focus, or Space and Enter would press it.
+  await at('map-build').click();
+  await at('map-build-done').click();
+  expect(await focused()).toBe('BODY');
+
+  // A second Enter on a button that sends crew ends no turn, whether the ship is full by then or the ark has nobody left.
+  const turn = () => page.evaluate(() => window.kirbyMelee.campaign!.state.turn), now = await turn();
+  await change((g) => { const s = g.campaign!.state; s.acted = true; s.crew = 50; for (const f of s.fleet) f.crew -= 2; });
+  const small = (ship: number) => page.locator('#fleet li').nth(ship).getByRole('button').first();
+  for (const [button, says] of [[small(0), 'Full'], [at('map-crew-all'), 'Full']] as const) {
+    await button.press('Enter');
+    await expect(button).toHaveText(says);
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Enter');
+    await tick(page, 2);
+  }
+  await expect(page.locator('#fleet').getByText('Full')).toHaveCount(1); // (the first one went as the focus left it)
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#fleet').getByText('Full')).toHaveCount(0);
+  await change((g) => { const s = g.campaign!.state; s.crew = 1; s.fleet[1].crew -= 2; });
+  await small(1).press('Enter');
+  await page.keyboard.press('Enter');
+  await tick(page, 2);
+  await expect(small(1)).toHaveText('Crew +0');
+  await expect(small(1)).toBeFocused();
+  expect(await turn()).toBe(now);
+});
+
 test('the map shows its ships and places, and fits beside its panel on a computer and a phone', async ({ page }) => {
   test.setTimeout(90_000);
   await plainPictures(page);

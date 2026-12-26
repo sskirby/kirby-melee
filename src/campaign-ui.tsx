@@ -2,8 +2,8 @@
 // rules are in src/campaign.ts, what there is to say and do in src/campaign-words.ts, and the map's picture in
 // src/campaign-map.ts. MatchFlow (src/match-flow.ts) runs it.
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
@@ -87,8 +87,30 @@ export function campaignNews(g: Game): string {
 
 const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id), g.config.campaign.quests.list) : '');
 
+type List = NonNullable<Game['list']> | 'improvements';
+/** The buttons of the map's panel that open its lists. */
+const OPENERS: Record<List, string> = { ships: 'map-build', ark: 'map-ark', ace: 'map-ace', market: 'map-trade', rival: 'map-trade-ships', improvements: 'map-improve' };
+
+/**
+ * A button that opens or closes a list of the panel goes as it does so, and so does one that picks something from it. If it had
+ * the focus, that goes to the list's first button, which closes it, or back to the button that opened it. (A mouse gives no
+ * button the focus: see mountUi.) Where that one has gone too, "Build ships" is as good: from nowhere, Enter would end the turn.
+ */
+function useFocusInLists(g: Game) {
+  const panel = useRef<HTMLElement>(null), list: List | null = g.list ?? (g.improving === null ? null : 'improvements'), was = useRef(list);
+  const had = panel.current?.contains(document.activeElement) ? document.activeElement : null; // (before this is drawn)
+  useLayoutEffect(() => {
+    const closed = list ? null : was.current;
+    was.current = list;
+    if (!had || had.isConnected || !(list || closed)) return;
+    const to = closed ? document.getElementById(OPENERS[closed]) ?? document.getElementById(OPENERS.ships) : panel.current?.querySelector('button');
+    to?.focus();
+  });
+  return panel;
+}
+
 export function CampaignScreen({ g }: GameProps) {
-  const c = g.campaign, trading = g.list === 'rival', last = useRef({ trading, at: -Infinity });
+  const c = g.campaign, trading = g.list === 'rival', last = useRef({ trading, at: -Infinity }), panel = useFocusInLists(g);
   // (The panel moves as the list to trade a ship from opens or closes: the second click of a double one is not for what comes up under it.)
   useLayoutEffect(() => { if (last.current.trading !== trading) last.current = { trading, at: performance.now() }; }, [trading]);
   if (!c) return null;
@@ -97,7 +119,7 @@ export function CampaignScreen({ g }: GameProps) {
       <TopBar g={g} c={c} />
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
-        <aside id="map-panel" onClickCapture={(e) => { if (performance.now() - last.current.at < TOO_SOON) e.stopPropagation(); }} className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
+        <aside ref={panel} id="map-panel" onClickCapture={(e) => { if (performance.now() - last.current.at < TOO_SOON) e.stopPropagation(); }} className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
           {g.list === 'ships' ? <BuildList g={g} c={c} /> : g.list === 'ark' ? <ArkList g={g} c={c} /> : g.list === 'ace' && c.newAce ? <AcePanel g={g} c={c} /> : g.list === 'market' && marketOf(c) ? <MarketPanel g={g} c={c} /> : g.list === 'rival' && shipTrade(c) ? <TradePanel g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
@@ -254,6 +276,18 @@ function QuestList({ g, c }: MapProps) {
 /** The small buttons of the fleet. */
 const SMALL = 'px-1.5 py-0.5 text-xs whitespace-nowrap phone:text-2xs';
 
+/**
+ * Sends people from the ark: `need` of them, if it has that many. It goes once nobody is needed, but not from under the keyboard's
+ * focus: a second Enter would end the turn.
+ */
+function CrewButton({ need, has, label = 'Crew', className, onClick, ...props }: Omit<ComponentProps<typeof Button>, 'onClick'> & { need: number; has: number; label?: string; onClick: () => void }) {
+  const [kept, keep] = useState(false), off = !need || !has;
+  if (!need && !kept) return null;
+  return (
+    <Button {...props} className={cx(SMALL, 'aria-disabled:opacity-45', className)} disabled={off && !kept} aria-disabled={(off && kept) || undefined} onBlur={() => keep(false)}
+            onClick={(e) => { if (off) return; keep(e.currentTarget === document.activeElement); onClick(); }}>{need ? `${label} +${Math.min(need, has)}` : 'Full'}</Button>);
+}
+
 /** The fleet: who flies, who waits in reserve, and the crew each ship has left. */
 function FleetList({ g, c }: MapProps) {
   const { fleet, crew } = c.state, { wing } = c.rules, short = fleet.map((f) => c.shortOf(f)).filter((n) => n > 0), all = short.reduce((sum, n) => sum + n, 0);
@@ -262,7 +296,7 @@ function FleetList({ g, c }: MapProps) {
       <div className="flex items-center justify-between gap-2">
         <ListHeading>Your fleet, {fleet.length > c.ark.docks ? `${fleet.length} ships, ${c.ark.docks} docks` : `${fleet.length} of ${c.ark.docks} docks`}</ListHeading>
         {/* (No taller than the line it is on, so that the ships below stay where they are when it comes and goes.) */}
-        {short.length > 1 && !c.state.battle && <Button id="map-crew-all" className={cx(SMALL, '-my-1')} disabled={!crew} title={`Send up to ${all} people from the ark, to the first ships of your fleet first`} onClick={() => g.onFleet((x) => x.fillAll())}>Crew all +{Math.min(all, crew)}</Button>}
+        {!c.state.battle && <CrewButton id="map-crew-all" label="Crew all" className="-my-1" need={short.length > 1 ? all : 0} has={crew} title={`Send up to ${all} people from the ark, to the first ships of your fleet first`} onClick={() => g.onFleet((x) => x.fillAll())} />}
       </div>
       {fleet.length === 0 && <p className="m-0">{shipsLeft(c) ? 'No others. Build some.' : 'No ships. Build some.'}</p>}
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
@@ -288,7 +322,7 @@ function FleetCard({ g, c, f, role, first }: MapProps & { f: FleetShip; role: st
         {(perk || c.improvementsOf(s.id).length > 0) && <div className="mt-0.5 leading-none"><Improvements c={c} id={s.id} own={perk} /></div>}
       </div>
       <span data-no-tip className="flex flex-none gap-1">
-        {short > 0 && !c.state.battle && <Button className={SMALL} disabled={!c.state.crew} title={`Send up to ${short} people from the ark`} onClick={() => g.onFleet((x) => x.fill(f))}>Crew +{Math.min(short, c.state.crew)}</Button>}
+        {!c.state.battle && <CrewButton need={short} has={c.state.crew} title={`Send up to ${short} people from the ark`} onClick={() => g.onFleet((x) => x.fill(f))} />}
         {!first && !c.state.battle && <Button className={SMALL} title="Put this ship first: the one you fly" onClick={() => g.onFleet((x) => x.lead(f))}>Lead</Button>}
       </span>
     </Card>);
@@ -564,15 +598,16 @@ export const CampaignOver = ({ g }: GameProps) => <p id="battle-news" className=
  * And, held for a moment, opens a gate to leave the battle through.
  */
 export function ArkBar({ g }: GameProps) {
-  const { world, arkKey, retreatKey } = g, help = g.mayAskArk ? g.setup?.help : undefined, look = 'pointer-events-auto bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
+  const { world, arkKey, retreatKey } = g, help = g.mayAskArk ? g.setup?.help : undefined, open = !!help && g.help === 'asked', since = useRef(0), look = 'pointer-events-auto bg-space/60 px-3 py-1.5 phone:px-2.5 phone:text-sm';
+  // (The list comes up under the finger that opened it, but on a phone: the second tap of a double one is not for what the ark does once.)
+  useLayoutEffect(() => { since.current = performance.now(); }, [open]);
   if (!world) return null;
   const next = nextInReserve(world);
   const names: Record<HelpKind, string> | undefined = help && { crate: help.crate.name, volley: 'Volley', reserve: next ? `Send in ${next.name}` : world.leaving !== null ? 'Reserve stays home' : 'No reserve left' };
   const letter = (code: string | undefined) => !g.touchUi && code && <small> ({keyLabel(code)})</small>;
   // (By touch there is no room for the name of the ship in reserve, and on a phone for no more than two words about it.)
   const reserve = next ? 'Reserve' : <>{world.leaving !== null ? 'Reserve stays' : 'No reserve'}<span className="phone:[display:none]">{world.leaving !== null ? ' home' : ' left'}</span></>;
-  const open = !!names && g.help === 'asked';
-  const helpButton = (kind: HelpKind) => names && <Button key={kind} data-keep-clear id={`btn-help-${kind}`} className={cx(look, 'phone:max-w-full phone:truncate')} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => g.callArk(kind)}>{kind === 'reserve' && g.touchUi ? reserve : names[kind]}{letter(g.helpKey(HELP_KINDS.indexOf(kind)))}</Button>;
+  const helpButton = (kind: HelpKind) => names && <Button key={kind} data-keep-clear id={`btn-help-${kind}`} className={cx(look, 'phone:max-w-full phone:truncate')} aria-label={g.touchUi ? names[kind] : undefined} disabled={!canHelp(world, kind)} onClick={() => { if (performance.now() - since.current > TOO_SOON) g.callArk(kind); }}>{kind === 'reserve' && g.touchUi ? reserve : names[kind]}{letter(g.helpKey(HELP_KINDS.indexOf(kind)))}</Button>;
   // On a phone they are at the top edge, on both sides of the pause button, clear of the ships' boxes (`besideArk` in ui.tsx keeps those narrow enough): one under the other where there is no room for two. Elsewhere all in a row.
   const beside = (column: string) => g.touchUi ? cx('contents phone:row-start-1 phone:flex phone:max-w-[max(116px,50vw-220px)] phone:flex-wrap phone:gap-1.5', column) : 'contents';
   const left = beside('phone:col-start-1 phone:justify-end');
