@@ -720,7 +720,7 @@ export class AIPilot {
 
   private whereToFetch(p: PowerUp): Point | null {
     const w = this.world, s = this.ship;
-    if (!this.wantsPowerUp(p.what)) return null;
+    if (p.held || !this.wantsPowerUp(p.what)) return null;
     const speed = Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
     let meet: Point = p, time = 0;
     // It moves while we fly: work out where it will be when we get there, then how long that takes.
