@@ -7,7 +7,7 @@ import { secondsToHold } from './sim/hold-out.ts';
 import { stillHere, wayOutOf } from './sim/way-out.ts';
 import type { World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
-import { canHear, choose, cardOf, couldBe, giveFor, handsFull, hasFoes, hasSpot, lacksShip, lend, mayFight, mayGive, mayLend, oddityOf, questsHere, questsOf, questText, roundsOf, stepOf, takeReading, toLend, walkAway, withNames, type QuestState } from './quests.ts';
+import { canHear, choose, cardOf, couldBe, giveFor, handsFull, hasFoes, hasSpot, lacksShip, lend, mayFight, mayGive, mayLend, oddityOf, questsHere, questsOf, questText, roundsOf, stepOf, takeReading, tellsMore, toLend, walkAway, withNames, type QuestState } from './quests.ts';
 import { isOfUse, marketOf, onTheTable, type Lot } from './market.ts';
 import { captainOf, duelOf, placesToTell, type RivalNews, shipTrade } from './rival.ts';
 import { trialOf } from './vault.ts';
@@ -163,16 +163,17 @@ const workFacts = (c: Campaign, place: Place): [string, string][] =>
 /** Name of the fact that says what readings tell of a hex. */
 export const SIGNAL = 'Signal';
 function signalFacts(c: Campaign, at: Hex): [string, string][] {
-  return questsOf(c).filter((q) => q.signal).flatMap((q): [string, string][] => {
-    const heard = q.readings!.find((r) => sameHex(r, at)), hexes = couldBe(c, q);
-    if (heard) return [[SIGNAL, `${hexesText(heard.away)} away from here`]];
-    return hexes.some((h) => sameHex(h, at)) ? [[SIGNAL, hexes.length > 1 ? `it could come from here, or from ${hexesText(hexes.length - 1).replace(/ /, ' other ')}` : 'it has to come from here']] : [];
+  const tracked = questsOf(c).filter((q) => q.signal), told = tracked.flatMap((q) => {
+    const heard = q.readings!.find((r) => sameHex(r, at)), hexes = couldBe(c, q), whose = tracked.length > 1 ? `${cardOf(c, q.id).name}: ` : '';
+    if (heard) return [`${whose}${hexesText(heard.away)} away from here`];
+    return hexes.some((h) => sameHex(h, at)) ? [`${whose}${hexes.length > 1 ? `it could come from here, or from ${hexesText(hexes.length - 1).replace(/ /, ' other ')}` : 'it has to come from here'}`] : [];
   });
+  return told.length ? [[SIGNAL, told.join('. ')]] : [];
 }
 /** What the readings for a quest tell so far. */
 export function signalText(c: Campaign, q: QuestState): string {
   const n = couldBe(c, q).length;
-  return `${q.readings!.length} reading${q.readings!.length === 1 ? '' : 's'} so far. ${n === 1 ? 'It can only come from one hex now.' : `It could come from ${n} hexes.`}${n > 1 && !c.state.acted && !canHear(c).includes(q) ? ' All of them are as far from here, so another reading has to be somewhere else.' : ''}`;
+  return `${q.readings!.length} reading${q.readings!.length === 1 ? '' : 's'} so far. ${n === 1 ? 'It can only come from one hex now.' : `It could come from ${n} hexes.`}${n > 1 && !c.state.acted && !tellsMore(c, q) ? ' All of them are as far from here, so another reading has to be somewhere else.' : ''}`;
 }
 
 /** What the odd rule of a battle stands under. */
@@ -253,8 +254,9 @@ export function actionsAt(c: Campaign, at: Hex, probing = false): MapAction[] {
     ...(c.canAttackFlagship && state.fleet.length ? [attack] : []),
     ...c.options.flatMap((o, i): MapAction[] => (o.trades ? (shipTrade(c) ? [{ id: 'trade-ships', label: o.name, opens: 'rival', run: () => null }] : []) : c.needsShips(i) || nothingToTell(c, o) || o.market || (o.quest && (!c.here!.quest || handsFull(c))) ? [] : [{ id: `option-${i}`, label: o.name, fights: surelyGuarded(c.options, i) && c.here!.guards[i].length > 0, run: (x) => x.act(i) }])),
     ...(marketOf(c) ? [{ id: 'trade', label: c.kindOf(c.here!).options.find((o) => o.market)!.name, opens: 'market' as const, run: () => null }] : []),
-    ...canHear(c).map((q): MapAction => ({ id: `read-${q.id}`, label: 'Take a reading', run: (x) => takeReading(x, q) })),
     ...(c.exit ? [{ id: 'through', label: c.exit.through === 'gate' ? 'Go through the gate' : 'Go back through', run: (x: Campaign) => x.goThrough() }] : []),
+    // (After the way through, which it would close: it is the ark's work for the turn.)
+    ...canHear(c).map((q): MapAction => ({ id: `read-${q.id}`, label: questsOf(c).filter((one) => one.signal).length > 1 ? `Take a reading: ${cardOf(c, q.id).name}` : 'Take a reading', run: (x) => takeReading(x, q) })),
   ];
 }
 

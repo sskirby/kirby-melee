@@ -434,7 +434,7 @@ campaign has a new map. It is saved in the browser after every step, and goes on
 
 A campaign that doesn't fit your tweaks any more, such as one with a ship you took out, stays kept until you undo them or start a new one.
 
-`config/campaign.json` sets the map, the places, the guards and what things cost. A new quest is a card in its `quests.list`: up to three steps, each one of go, fight, lend and choose. Every setting is in
+`config/campaign.json` sets the map, the places, the guards and what things cost. A new quest is a card in its `quests.list`: up to three steps, each one of go, track, give, fight, lend, hold and choose. Every setting is in
 [docs/config-reference.md](docs/config-reference.md#configcampaignjson). The campaign isn't played online.
 
 ## Online play

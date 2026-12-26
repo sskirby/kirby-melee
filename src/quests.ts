@@ -122,8 +122,8 @@ const hasTerrain = (c: Campaign, { steps }: CampaignQuest): boolean => steps.eve
   return !!nearest && (i > 0 || (n >= go.distance[0] && n <= go.distance[1]));
 });
 
-/** Is there still a rare part to win, if that is what a quest gives? */
-const hasPrize = (c: Campaign, card: CampaignQuest): boolean => !gifts(card).some((g) => g.refits) || c.hasPartsToFind;
+/** Is there still a rare part to win, or a blueprint with room for a rare improvement, if that is what a quest gives? */
+const hasPrize = (c: Campaign, card: CampaignQuest): boolean => (!gifts(card).some((g) => g.refits) || c.hasPartsToFind) && (!gifts(card).some((g) => g.rareImprovements) || c.hasRoomToImprove);
 
 /** Could this quest be taken on now, as far as what it is about goes? */
 function makesSense(c: Campaign, card: CampaignQuest): boolean {
@@ -169,7 +169,7 @@ function begin(c: Campaign, q: QuestState): void {
   }
   if (go || track) {
     const [least, most] = (go ?? track!).distance, off = (h: Hex) => { const n = hexDistance(h, c.state.ark); return Math.max(0, least - n, n - most); };
-    const free = go?.terrain ? hexesWith(c, go.terrain) : c.shuffle(c.freeHexes.filter((h) => !sameHex(h, c.state.ark) && !questsOf(c).some((other) => sameHex(other.at, h))), QUEST_SEED);
+    const free = go?.terrain ? hexesWith(c, go.terrain) : c.shuffle(c.freeHexes.filter((h) => !sameHex(h, c.state.ark) && !questsOf(c).some((other) => [other.at, other.signal].some((one) => one && sameHex(one, h)))), QUEST_SEED);
     const to = free.sort((a, b) => off(a) - off(b))[0] ?? q.at;
     if (go) q.at = to;
     else {
@@ -190,8 +190,10 @@ export function couldBe(c: Campaign, { signal, readings = [], tried = [] }: Ques
   return c.hexes.filter((h) => sameHex(h, signal!) || (readings.every((r) => hexDistance(r, h) === r.away) && !known(h)));
 }
 
-/** The quests with a signal that another reading, here and now, could tell more of. */
-export const canHear = (c: Campaign): QuestState[] => (!c.canDoQuests || c.state.acted ? [] : questsOf(c).filter((q) => q.signal && new Set(couldBe(c, q).map((h) => hexDistance(h, c.state.ark))).size > 1));
+/** Could another reading from where the ark is tell more? Not if all the hexes that are left are as far away. */
+export const tellsMore = (c: Campaign, q: QuestState): boolean => new Set(couldBe(c, q).map((h) => hexDistance(h, c.state.ark))).size > 1;
+/** The quests with a signal that the ark can take another reading for, here and now. */
+export const canHear = (c: Campaign): QuestState[] => (!c.canDoQuests || c.state.acted ? [] : questsOf(c).filter((q) => q.signal && tellsMore(c, q)));
 
 /** Take a reading where the ark is, which is all of its work for this turn. */
 export function takeReading(c: Campaign, q: QuestState): Outcome | null {
@@ -229,6 +231,7 @@ export function advance(c: Campaign, q: QuestState, gives?: CampaignGift): Outco
   delete q.guards;
   delete q.held;
   delete q.won;
+  if (q.signal) q.at = q.signal; // (what comes next is where it was found)
   delete q.signal;
   delete q.readings;
   delete q.tried;
@@ -282,7 +285,8 @@ function isThere(c: Campaign, q: QuestState): boolean {
 export function arrive(c: Campaign): Outcome | null {
   const { row, col } = c.state.ark;
   for (const q of questsOf(c)) if (q.signal && !q.tried!.some((h) => sameHex(h, c.state.ark))) q.tried!.push({ row, col });
-  return questsOf(c).filter((q) => isThere(c, q)).map((q) => advance(c, q)).reduce(both, null);
+  // (What one of them gives may bring the ark to look around, and here again: then the others are a step further already, or over.)
+  return questsOf(c).filter((q) => isThere(c, q)).map((q) => ({ q, step: q.step })).map(({ q, step }) => (questsOf(c).includes(q) && q.step === step ? advance(c, q) : null)).reduce(both, null);
 }
 
 /** A turn has begun: ships that were lent come back, and quests whose time is up are over. */
@@ -310,8 +314,8 @@ export function sendChasers(c: Campaign, only?: string): string[] {
   return questsOf(c).flatMap((q) => {
     const { chased } = cardOf(c, q.id), kind = rules.places.find((p) => p.id === chased?.by);
     if (!chased || !kind?.moves || (only && q.id !== only) || (state.turn - (q.taken ?? q.until - cardOf(c, q.id).turns)) % chased.every) return [];
-    const guards = kind.options.map((o) => (o.guards ? c.drawGuards(o.guards, QUEST_SEED) : [])), off = (h: Hex) => Math.abs(hexDistance(h, state.ark) - CHASED_FROM);
-    const at = c.shuffle(c.freeHexes.filter((h) => !sameHex(h, state.ark) && !c.keepsOut(h)), QUEST_SEED).sort((a, b) => off(a) - off(b) || hexDistance(a, q.at) - hexDistance(b, q.at))[0];
+    const guards = kind.options.map((o) => (o.guards ? c.drawGuards(o.guards, QUEST_SEED) : [])), off = (h: Hex) => Math.abs(hexDistance(h, state.ark) - CHASED_FROM), to = q.signal ? lookAt(c, q) : q.at;
+    const at = c.shuffle(c.freeHexes.filter((h) => !sameHex(h, state.ark) && !c.keepsOut(h)), QUEST_SEED).sort((a, b) => off(a) - off(b) || hexDistance(a, to) - hexDistance(b, to))[0];
     if (!at || !guards.some((g) => g.length)) return [];
     const others = state.places.filter((p) => p.kind === kind.id).map((p) => p.name), names = c.shuffle(kind.names, QUEST_SEED), name = names.find((n) => !others.includes(n)) ?? names[0];
     state.places.push({ row: at.row, col: at.col, kind: kind.id, name, guards, held: false, after: q.id, goal: { ...state.ark } });

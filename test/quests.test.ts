@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Campaign, parseCampaign, type Outcome } from '../src/campaign.ts';
 import { hexDistance, hexesOf, sameHex } from '../src/hex.ts';
 import { loadConfig } from '../src/config.ts';
-import { arrive, both, canHear, choose, couldBe, giveFor, hasSpot, lend, lookAt, nothing, oddityOf, questsHere, stepOf, takeReading, walkAway, type Call, type QuestState } from '../src/quests.ts';
+import { arrive, both, canHear, choose, couldBe, giveFor, hasSpot, lend, lookAt, nothing, oddityOf, questsHere, stepOf, takeReading, walkAway, type Call, type QuestState, sendChasers, takeOn } from '../src/quests.ts';
 import { readJson, shipById } from './helpers.ts';
 import type { CampaignQuest } from '../src/types.ts';
 
@@ -732,6 +732,91 @@ test('a signal can be a step before others, and a kept one that could not be is 
   assert.ok(parse());
   q.signal = { row: 1, col: 1 };
   assert.equal(parse(), null);
+});
+
+test('what is looked at for a signal is the nearest hex it could come from, which gives nothing away', () => {
+  let elsewhere = 0;
+  for (let seed = 1; seed < 9; seed++) {
+    const { c, q, at } = tracking(seed);
+    at({ row: 1, col: 6 });
+    const far = (h: { row: number; col: number }) => hexDistance(h, c.state.ark), seen = lookAt(c, q);
+    assert.equal(far(seen), Math.min(...couldBe(c, q).map(far)));
+    if (!sameHex(seen, q.signal!)) elsewhere++;
+  }
+  assert.ok(elsewhere > 0);
+});
+
+test('a signal can\'t come from the flagship, or a place that is uncovered, but from a nebula', () => {
+  const { c, q } = tracking(), [one, two, three] = couldBe(c, q).filter((h) => !sameHex(h, q.signal!));
+  c.state.flagship = one;
+  c.state.places = [{ ...two, kind: 'mine', name: 'X', held: false, guards: c.rules.places.find((p) => p.id === 'mine')!.options.map(() => []) }];
+  c.state.terrain = [{ kind: c.rules.terrain.find((t) => t.look === 'nebula')!.id, hexes: [three] }];
+  for (const h of [two, three]) c.uncover(h);
+  assert.equal(c.isNoticed(c.state.places[0]), false);
+  assert.deepEqual([one, two, three].map((h) => has(couldBe(c, q), h)), [false, false, true]);
+});
+
+test('no reading while a battle is on', () => {
+  const { c, q, at } = tracking(), ark = { ...c.state.ark };
+  at(hexesOf(c.rules.map).find((h) => hexDistance(h, ark) === 2 && !has(couldBe(c, q), h) && new Set(couldBe(c, q).map((one) => hexDistance(one, h))).size > 1)!);
+  assert.deepEqual(canHear(c), [q]);
+  c.state.battle = 'flagship';
+  assert.deepEqual(canHear(c), []);
+});
+
+test('the step after a signal is where it was found', () => {
+  const { c, q } = onCard({ steps: [{ ...step, track: { distance: [2, 3] } }, { ...step, give: { name: 'Pay', metal: 1, crew: 0 } }], gives: { crew: 1 } }), to = q.signal!;
+  c.state.ark = { ...to };
+  arrive(c);
+  assert.deepEqual([q.step, q.at, questsHere(c)], [1, to, [q]]);
+});
+
+test('no other quest is drawn on a hidden signal', () => {
+  for (let seed = 1; seed < 30; seed++) {
+    const { c, q } = tracking(seed), free = c.freeHexes.filter((h) => !sameHex(h, c.state.ark) && !sameHex(h, q.signal!));
+    // (All other hexes are taken.)
+    c.state.places = free.slice(1).map((h) => ({ ...h, kind: 'mine', name: 'X', held: false, guards: c.rules.places.find((p) => p.id === 'mine')!.options.map(() => []) }));
+    takeOn(c, { id: 'smugglers-run' }, c.state.ark);
+    assert.deepEqual(c.state.quests![1].at, { row: free[0].row, col: free[0].col });
+  }
+});
+
+test('a quest that ends where another does is paid once, though the first gives a rare part', () => {
+  for (const steps of [[{ ...step, go: { distance: [2, 3] as [number, number] } }], [{ ...step, go: { distance: [2, 3] as [number, number] } }, { ...step, hold: 3 }]]) {
+    const other: CampaignQuest = { ...shipped.quests.list[0], id: 'other', ship: undefined, steps, gives: { metal: 100 } };
+    const card: CampaignQuest = { ...other, id: 'own', steps: [{ ...step, go: { distance: [2, 3] } }], gives: { refits: 1 } }, c = start([card, other]);
+    for (const { id } of [card, other]) takeOn(c, { id }, c.state.ark);
+    const [one, two] = c.state.quests!;
+    c.state.ark = { ...one.at };
+    two.at = { ...one.at };
+    const came = arrive(c)!;
+    assert.equal(came.fitted?.length, 1);
+    assert.deepEqual([came.metal, came.quests!.filter((q) => q.id === 'other').length, c.state.quests!.length], steps.length > 1 ? [0, 0, 1] : [100, 1, 0]);
+  }
+});
+
+test('nobody calls about the ghost signal when no blueprint has room for an improvement', () => {
+  const comes = (room: number) => {
+    const c = start([shipped.quests.list.find((q) => q.id === 'ghost-signal')!]), call = callOf(c);
+    shipped.blueprints.room = room;
+    Object.assign(c.state, { ark: { row: call.row, col: call.col - 1 }, moved: 0 });
+    c.move(call);
+    return call.quest;
+  };
+  const { room } = shipped.blueprints;
+  try { assert.deepEqual([!!comes(room), !!comes(0)], [true, false]); } finally { shipped.blueprints.room = room; }
+});
+
+test('ships that are after the ark for a signal come from the way it could be', () => {
+  const chased = shipped.quests.list.find((q) => q.chased)!.chased!, { c, q } = onCard({ steps: [{ ...step, track: { distance: [4, 6] } }], chased, gives: { metal: 1 } }, {}, ['call', 'mine', chased.by]);
+  c.state.places = [];
+  c.state.noticed = [];
+  c.state.terrain = [];
+  c.state.ark = { row: 4, col: 6 };
+  const free = c.freeHexes.filter((h) => !c.keepsOut(h));
+  sendChasers(c, 'own');
+  const [chaser] = c.state.places, near = lookAt(c, q), ring = free.filter((h) => hexDistance(h, c.state.ark) === hexDistance(chaser, c.state.ark));
+  assert.equal(hexDistance(chaser, near), Math.min(...ring.map((h) => hexDistance(h, near))));
 });
 
 test('a round with nobody to beat is won at once, and the ship is home after the last', () => {
