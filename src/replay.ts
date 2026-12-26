@@ -143,6 +143,8 @@ export class Replay {
   /** It has got near enough to the part to show to `land`. */
   get ready(): boolean { return this.step >= this.runIn; }
   get over(): boolean { return this.step >= this.recording.steps; }
+  /** The step that comes next. */
+  get at(): number { return this.step; }
   get still(): boolean { return this.paused || this.held; }
   /** How long the whole fight took, in seconds. */
   get length(): number { return this.recording.steps * this.world.dt; }

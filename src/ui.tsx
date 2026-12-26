@@ -39,6 +39,7 @@ import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import { TEAM_NAMES, TEAMS } from './sides.ts';
 import type { Fleet } from './fleets.ts';
 import type { Game } from './main.ts';
+import type { TakeOver } from './match-flow.ts';
 import { MODES, type Mode } from './modes.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
@@ -158,15 +159,18 @@ export function App({ g }: GameProps) {
   );
 }
 
-/** Says which ship a player who lost theirs gets, and then that they fly it. (Below the clock and the frame rate.) */
+/** Says which ship a player who lost theirs gets, and then that they fly it. (Below the clock and the frame rate, by touch the ark's buttons too, and between the ships' boxes. Said by the Announcer.) */
 const TakingOver = ({ g }: GameProps) => (
-  <div id="taking-over" role="status" className="pointer-events-none absolute top-24 left-1/2 z-10 flex -translate-x-1/2 flex-col gap-1.5">
-    {g.takeOvers.map(({ player, seat, until }) => (
-      <div key={player} data-keep-clear className="w-max max-w-[calc(100vw-2rem)] self-center rounded-md border border-(--pc) bg-space/80 px-3.5 py-1.5 text-center font-semibold phone:text-sm" style={playerColor(g.colors[seat])}>
-        {takeOverText(g.playersHere().length > 1 ? `Player ${player + 1}` : null, g.world!.ships[seat].cfg.name, until !== null)}
+  <div id="taking-over" className={cx('pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 flex-col gap-1.5', g.touchUi ? 'top-48 phone:top-24' : 'top-24 narrow:top-auto narrow:bottom-36')}>
+    {g.takeOvers.map((t) => (
+      <div key={t.player} data-keep-clear className="w-max max-w-[max(11rem,calc(100vw-36rem))] self-center phone:max-w-[calc(100vw-22rem)] rounded-md border border-(--pc) bg-space/80 px-3.5 py-1.5 text-center font-semibold phone:text-sm" style={playerColor(g.colors[t.seat])}>
+        {takeOverText(g, t)}
       </div>))}
   </div>);
-const takeOverText = (who: string | null, ship: string, flies: boolean) => (flies ? `${who ?? 'You'} ${who ? 'flies' : 'fly'} the ${ship} now` : `Get ready: ${who ? `${who} takes` : 'you take'} over the ${ship}`);
+function takeOverText(g: Game, { player, seat, until }: TakeOver): string {
+  const { name } = g.world!.ships[seat].cfg, who = g.playersHere().length > 1 ? `Player ${player + 1}` : null;
+  return until === null ? `Get ready: ${who ? `${who} takes` : 'you take'} over the ${name}` : `${who ? `${who} flies` : 'You fly'} the ${name} now`;
+}
 
 /** How a number of the countdown looks. */
 const LAUNCHED_NUMBER = 'absolute -translate-1/2 bg-linear-to-b from-white from-20% via-[color-mix(in_srgb,var(--pc),white_45%)] via-55% to-(--pc) to-85% bg-clip-text font-black whitespace-nowrap text-transparent phone:top-[40%]';
@@ -241,6 +245,7 @@ function Announcer({ g }: GameProps) {
   const result = g.overlay === 'over' || g.overlay === 'between' || g.overlay === 'gauntlet';
   const lines: Record<string, string | null | undefined> = {
     toast: g.toastText,
+    'taking over': g.overlay === null ? g.takeOvers.map((t) => `${takeOverText(g, t)}.`).join(' ') : '',
     ...waitNews(g),
     screen: screenNews(g),
     tally: g.overlay === 'over' || g.overlay === 'replay' /* or it is read again afterwards */ ? (g.gauntlet || g.coopRun ? runScoreNews(g) : tallyNews(g)) : '',
@@ -856,7 +861,7 @@ function Pause({ g }: GameProps) {
         </div>
         {ships.map((s, i) => !s.onCall && (
           <SheetBox key={i} color={g.colors[i]} seeThrough className={cx('pause-ship', `p${i}`, 'text-left', ships.length < 3 ? 'w-[300px]' : 'w-[280px]', i === 0 && ships.length < 3 && 'xl:-order-1')}>
-            <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">{practiceName(g, i) || othersName(g, i) || `Player ${i + 1}`}{playerTag(g, i)}</div>
+            <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">{practiceName(g, i) || othersName(g, i) || `Player ${g.playerAt(i) + 1}`}{playerTag(g, i)}</div>
             <ShipSheet s={g.flownBy(i) ?? s.cfg} />
           </SheetBox>))}
       </div>

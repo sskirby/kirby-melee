@@ -495,13 +495,15 @@ export class Game extends MatchFlow {
     const { renderer } = this, own = renderer.ownSeats = this.sound.ownSeats = new Set([...renderer.ownSeats, seat]);
     renderer.people = new Set([...renderer.people, seat]);
     renderer.pointedOut = own;
+    if (renderer.followed !== null) renderer.followed = seat;
   }
 
   /** Have the renderer show this world, with the camera on its ships. */
   private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
-    const own = this.renderer.ownSeats = new Set(this.playersHere());
-    this.renderer.people = new Set(this.people().filter((i) => i !== this.online?.wingman)); // (for good: a replay may come once the session with a wingman is over)
+    const here = this.playersHere(), next = this.takeOvers.map((t) => t.seat), own = this.renderer.ownSeats = new Set([...here, ...next]);
+    this.renderer.followed = here.length === 1 ? next[0] ?? here[0] : null;
+    this.renderer.people = new Set([...this.people().filter((i) => i !== this.online?.wingman), ...next]); // (for good: a replay may come once the session with a wingman is over)
     this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a bright ring on each, none stands out)
     this.renderer.updateCamera(world, 0, true);
   }
@@ -518,7 +520,7 @@ export class Game extends MatchFlow {
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
-    const humans = this.inCoop ? 2 : isAgainstComputer(this.mode) ? (!this.campaign ? 1 : this.crewFlies ? 0 : this.twoFly ? 2 : 1) : this.picks.filter((p) => p.human).length;
+    const humans = this.inCoop ? 2 : isAgainstComputer(this.mode) ? (this.campaign ? this.playersHere().length : 1) : this.picks.filter((p) => p.human).length;
     const who = this.practising ? 'practice' : this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
     countEvent(`match/${this.mode}${this.inTeams ? '-teams' : ''}/${who}`);
@@ -565,8 +567,8 @@ export class Game extends MatchFlow {
   touchPlayer(): number | null {
     if (this.state !== 'playing' || this.spectating) return null;
     if (this.online) return 0; // OnlineSession.localInput reads both players' keys
-    const c = this.controllers.find((c) => 'human' in c);
-    return c && 'human' in c ? c.human : null;
+    const [first] = this.playersHere();
+    return first === undefined ? null : this.playerAt(first);
   }
 
   /**
@@ -884,6 +886,7 @@ export class Game extends MatchFlow {
   endReplay(): void {
     const result = this.resultWorld;
     this.replay = this.resultWorld = null;
+    this.showHands(Infinity);
     if (result) this.switchWorld(result);
     this.setOverlay('over');
   }
@@ -912,6 +915,11 @@ export class Game extends MatchFlow {
     this.render();
   }
 
+  showHands(step: number): void {
+    super.showHands(step);
+    this.renderer.followed = this.you;
+  }
+
   /** `dt` seconds of the replay. */
   playReplay(replay: Replay, dt: number): void {
     const { world } = replay;
@@ -927,12 +935,14 @@ export class Game extends MatchFlow {
       this.renderer.cut(world, replay.rockOrigins);
       replay.land(this.rendering ? (dt) => this.renderer.runOn(world, dt) : undefined);
       this.acc = 0;
+      this.showHands(replay.at);
       this.renderer.updateCamera(world, 0, true);
       if (!replay.held) this.waitAtEnd();
       return;
     }
     if (replay.still) return;
     for (this.acc += dt; this.acc >= world.dt && !replay.over; this.acc -= world.dt) replay.advance();
+    this.showHands(replay.at);
     if (replay.over) this.endReplay();
   }
 
