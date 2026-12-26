@@ -140,7 +140,7 @@ async function flown({ fleet = 4, crewFlies = false, safe = true }: { fleet?: nu
   p.game.newCampaign(7);
   const c = p.game.campaign!, [first] = c.state.fleet;
   while (c.state.fleet.length < fleet) c.state.fleet.push({ ...first });
-  c.state.alarm = c.rules.alarm.max; // the flagship is there
+  c.state.ark = { ...c.state.flagship };
   c.state.escorts.length = 2; // (all in the fight from the start)
   p.game.onMap((x) => x.attackFlagship(), crewFlies);
   p.game.startsIn = 0;
@@ -181,6 +181,17 @@ test('the ark has no ship to send when all of them are in the fight', async () =
   p.press('Digit2');
   assert.equal(p.game.help, 'used');
   assert.ok(world.projectiles.length >= help.volley.rows * help.volley.shells);
+});
+
+test('by touch the crate has its own name too, and the reserve is only gone if it is', async () => {
+  const { p, world } = await flown();
+  p.game.touchUi = true;
+  Object.assign(p.game.setup!, { help: { ...help, crate: { ...help.crate, name: 'Med kit' } } });
+  p.game.askArk();
+  assert.deepEqual(['btn-help-crate', 'btn-help-reserve'].map((id) => p.text(id)), ['Med kit', 'Reserve']);
+  p.game.retreat();
+  assert.equal(world.leaving, 0);
+  assert.equal(p.text('btn-help-reserve'), 'Reserve stays home');
 });
 
 test('a crew that flies has no button for it, and calls by itself', async () => {

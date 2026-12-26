@@ -423,9 +423,6 @@ test('a probe is stopped by the flagship, a star and a place, and the way that i
   assert.equal(c.probeWay(2).length, 4);
   c.state.noticed = [0];
   assert.deepEqual(c.probeWay(2).at(-1), at(7, 2), 'a ? is on it too');
-  const hunted = on([]);
-  hunted.state.alarm = shipped.alarm.max;
-  assert.equal(hunted.canProbe, false);
 });
 
 test('the way of a patrol through a gate is shown only once both gates are found', () => {

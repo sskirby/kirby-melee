@@ -242,6 +242,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `droneRadius` | `7` | Size of each drone. |
 | `speed` | `260` | Drone flying speed (a decoy's launch speed). |
 | `turnRate` | `180` | Drone turn rate, in degrees per second. |
+| `sides` |  | Where drones leave the ship, and the way they set off, in degrees anticlockwise from the nose: [90, -90] is left and right, [180] the back. They take turns. Without it they leave beside the nose, straight ahead. (A decoy always flies off ahead.) |
 | `fireCooldown` | `0.7` | Fighters: seconds between shots. |
 | `drainPerSecond` | `4` | Leeches: energy drained per second while latched on, even through a shield. |
 | `drainTime` | `6` | Leeches: seconds they stay latched on. |
@@ -748,12 +749,12 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `retreat.openSeconds` | How long it takes to open. Then it stands open until the battle is over. |
 | `retreat.radius` | How big it is. |
 | `countdown` | How many seconds are counted down before a fight that you fly begins, and before it goes on after a pause, to get your fingers to its keys (0: at once). That goes for every mode, not just the campaign. Online it is the host's that counts, for everyone. There is none if your crew, or only computers, fly. |
-| `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
+| `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship leaves home and goes after the ark, like the patrols: to where it was last seen. |
 | `alarm.max` | When it is full. |
 | `alarm.eachTurn` | How much it rises every turn. |
 | `patrols` | How the Dominion's ships that go about the map (places[].moves) look for the ark. |
 | `patrols.sight` | How many hexes away they see it. |
-| `patrols.huntFrom` | With at least this much alarm they go where the ark was last seen. Before that they go their own ways. |
+| `patrols.huntFrom` | With at least this much alarm they go where the ark was last seen. Before that they go their own ways. They always do once the flagship has left home. |
 | `raids` | How the Dominion takes back what you hold. |
 | `raids.from` | It sends raiders with at least this much alarm. |
 | `raids.every` | How many turns there are from one raid to the next. |
@@ -970,6 +971,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `dominion` | The ships the Dominion flies. |
 | `flagship` | The Dominion's flagship. Beating it wins the campaign. |
 | `flagship.ship` | The ship it is a stronger copy of. |
+| `flagship.moves` | How many hexes a turn it goes once the alarm is full. |
 | `flagship.name` | What it is called in battle. |
 | `flagship.fit` | What makes it more than a big ship: a hull in parts, each with armour and guns of its own, and a battle in three phases. First it is behind its shield for as long as it has escorts, and only its nose gun fires. Then the shield is down, and all its guns fire. Badly damaged, it launches fighters and tries to ram. |
 | `flagship.fit.size` | How big its hull is: the nose is 1.25 times this far from the middle. |

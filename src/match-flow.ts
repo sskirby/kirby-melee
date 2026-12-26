@@ -1418,7 +1418,7 @@ export abstract class MatchFlow {
     this.showResult();
   }
 
-  /** It ended without a battle: the flagship came, and there was no ship left to meet it. */
+  /** It ended without a battle: the flagship caught the ark, and there was no ship left to meet it. */
   private campaignOver({ state }: Campaign): void {
     countEvent(`campaign/${state.over}`);
     this.state = 'over';

@@ -809,8 +809,11 @@ export class Game extends MatchFlow {
     this.wanted = null;
     this.probing = false;
     this.hold = null; // what it was held for may be different now
-    super.onMap(what, crewFlies);
-    if (this.campaign && (this.campaign.state.ark !== at || this.campaign.caughtBy)) this.mapCursor = null; // on to where the ark is now, or who caught it
+    super.onMap((c) => {
+      const came = what(c);
+      if (c.state.ark !== at || c.state.battle) this.mapCursor = null; // on to where the ark is now, or who caught it
+      return came;
+    }, crewFlies);
   }
 
   /** The same for the buttons of the fleet. What the map says above them stays, so that they don't move away from under the finger. */

@@ -31,6 +31,7 @@ test('a campaign by mouse: set off, move over the map, build a ship, fly a battl
   await page.locator('#map-aim-off').click();
   await page.locator('#map-move').click();
   expect(await ark()).toEqual(to);
+  await page.waitForTimeout(550); // (sooner, it would be the second click of a double one)
   await page.locator('#map-end').click();
   // The button that was clicked doesn't take the Space that is meant for the map, and nothing scrolls by it: not the map either,
   // which Tab goes to where it is larger than its room.
@@ -318,6 +319,11 @@ test('the smugglers\' market by mouse: a deal, a swap, a blueprint for another, 
   expect(await has()).toEqual([39, 55]);
   await page.locator('#map-market-done').click();
   await expect(page.locator('#map-trade')).toBeVisible();
+  // By keyboard the focus goes in and comes back.
+  await page.locator('#map-trade').press('Enter');
+  await expect(page.locator('#map-market-done')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#map-trade')).toBeFocused();
 });
 
 test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }) => {
@@ -341,12 +347,19 @@ test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }
     while (!document.getElementById('trade-ship-0')) await new Promise(requestAnimationFrame);
     document.getElementById('trade-ship-0')!.click();
   });
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(550);
   expect(await fleet()).toEqual(['iron_swarm', 'chrome_raider', 'starwing_brawler']);
   await page.locator('#map-trade-off').click();
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(550);
+  // By keyboard the focus goes in and comes back.
+  await page.locator('#map-trade-ships').press('Enter');
+  await expect(page.locator('#map-trade-off')).toBeFocused();
+  await page.waitForTimeout(550);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#map-trade-ships')).toBeFocused();
+  await page.waitForTimeout(550);
   await page.locator('#map-trade-ships').click();
-  await page.waitForTimeout(450);
+  await page.waitForTimeout(550);
   // Nor does it send crew to the fleet, which comes up where the list was.
   const crew = await page.evaluate(async () => {
     const c = window.kirbyMelee.campaign!;
@@ -360,6 +373,189 @@ test('a rival captain by mouse: a ship of the fleet for theirs', async ({ page }
   expect(crew[1]).toBe(crew[0]);
   expect(await fleet()).toEqual(['Magpie', 'chrome_raider', 'starwing_brawler']);
   await expect(page.locator('#map-news')).toContainText('Magpie flies for you now');
+});
+
+test('by keyboard on the map, a button that goes leaves the focus somewhere useful', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => { const g = window.kirbyMelee; g.setMode('campaign'); g.newCampaign(7); });
+  const change = (what: (g: Window['kirbyMelee']) => void) => page.evaluate(`(${what})(window.kirbyMelee); window.kirbyMelee.render()`);
+  const at = (id: string) => page.locator(`#${id}`), focused = () => page.evaluate(() => document.activeElement!.id || document.activeElement!.tagName);
+  // Each list takes the focus as it opens, and gives it back to the button that opened it: by its own button or by Esc.
+  await change((g) => { const c = g.campaign!; c.state.offers = [['engine', 'gyros', 'mass']]; Object.assign(c.state.fleet[0], { name: 'Old Grudge', perks: ['gyros', 'engine', 'bunks'] }); });
+  for (const [opener, done] of [['map-build', 'map-build-done'], ['map-ark', 'map-ark-done'], ['map-ace', 'map-ace-later'], ['map-improve', 'map-improve-later']]) {
+    await at(opener).press('Enter');
+    await expect(at(done)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(at(opener)).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(at(done)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await tick(page);
+    await expect(at(opener)).toBeFocused();
+  }
+  // Picking an improvement goes back too, and to "Build ships" with nothing left to choose. A step on the way stays in the list.
+  await change((g) => { g.campaign!.state.offers = [['engine', 'gyros', 'mass'], ['engine', 'gyros', 'mass']]; });
+  await at('map-improve').press('Enter');
+  for (const next of ['map-improve-later', 'map-build']) {
+    await at('improve-engine').press('Enter');
+    await page.locator('#improve-ships button:enabled').first().press('Enter');
+    await expect(at(next)).toBeFocused();
+  }
+  // A probe that is kept gives it back too, but takes none: the Space that sends it is not for a button.
+  await at('map-aim').press('Enter');
+  expect(await focused()).toBe('BODY');
+  await at('map-aim-off').press('Enter');
+  await expect(at('map-aim')).toBeFocused();
+  // By mouse nothing takes the focus, or Space and Enter would press it.
+  await at('map-build').click();
+  await at('map-build-done').click();
+  expect(await focused()).toBe('BODY');
+
+  // A second Enter on a button that sends crew ends no turn, whether the ship is full by then or the ark has nobody left.
+  const turn = () => page.evaluate(() => window.kirbyMelee.campaign!.state.turn), now = await turn();
+  await change((g) => { const s = g.campaign!.state; s.acted = true; s.crew = 50; for (const f of s.fleet) f.crew -= 2; });
+  const small = (ship: number) => page.locator('#fleet li').nth(ship).getByRole('button').first();
+  for (const [button, says] of [[small(0), 'Full'], [at('map-crew-all'), 'Full']] as const) {
+    await button.press('Enter');
+    await expect(button).toHaveText(says);
+    await expect(button).toBeFocused();
+    await expect(button).not.toHaveAttribute('title');
+    // (As when the window loses the focus, which stays with the button for when it is back.)
+    await button.evaluate((b) => { for (const type of ['blur', 'focusout']) b.dispatchEvent(new FocusEvent(type, { bubbles: type === 'focusout' })); });
+    await tick(page, 2);
+    await page.keyboard.press('Enter');
+    await tick(page, 2);
+  }
+  await expect(page.locator('#fleet').getByText('Full')).toHaveCount(1); // (the first one went as the focus left it)
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#fleet').getByText('Full')).toHaveCount(0);
+  await change((g) => { const s = g.campaign!.state; s.crew = 1; s.fleet[1].crew -= 2; });
+  await small(1).press('Enter');
+  await page.keyboard.press('Enter');
+  await tick(page, 2);
+  await expect(small(1)).toHaveText('Crew +0');
+  await expect(small(1)).toBeFocused();
+  // With one ship left short, "Crew all" doesn't say that all are full.
+  await change((g) => { const s = g.campaign!.state; s.crew = 4; for (const f of s.fleet) f.crew = g.campaign!.builtAs(f).crew - 2; });
+  await at('map-crew-all').press('Enter');
+  await expect(at('map-crew-all')).toHaveText('Crew all +0');
+  // By mouse the button goes at once.
+  await change((g) => { g.campaign!.state.crew = 50; });
+  await page.locator('#fleet li').nth(2).getByRole('button', { name: 'Crew +2' }).click();
+  await expect(page.locator('#fleet').getByText(/Full|Crew/)).toHaveCount(0);
+  expect(await turn()).toBe(now);
+});
+
+test('the second click of a double one is not for what the first has brought under it, and the panel shows another hex from its top', async ({ page }) => {
+  await noPixels(page);
+  await page.setViewportSize({ width: 700, height: 500 }); // where the map is larger than its room
+  await openGame(page);
+  /** The ark in the middle of an open galaxy without a place in it, or with a mine beside the ark. */
+  const start = async (mine = false) => {
+    await page.waitForTimeout(550); // (what is clicked now is no second click of one before)
+    await page.evaluate((mine) => {
+      const g = window.kirbyMelee;
+      g.setMode('campaign');
+      g.newCampaign(7);
+      const { state, rules } = g.campaign!, { names } = rules.places.find((p) => p.id === 'mine')!, ark = { row: 4, col: 6 };
+      Object.assign(state, { terrain: [], ark, from: ark, noticed: [], seen: Array.from({ length: rules.map.width * rules.map.height }, (_, i) => i) });
+      state.places = mine ? [{ row: 4, col: 7, kind: 'mine', name: names[0], held: false, guards: [['iron_swarm']] }] : [];
+      g.pointAt({ row: 4, col: 7 });
+    }, mine);
+  };
+  const now = () => page.evaluate(() => { const g = window.kirbyMelee, { ark, turn, battle } = g.campaign!.state; return { ark, turn, fights: g.state !== 'between' || !!battle }; });
+
+  // "Move here" only moves: it doesn't end the turn as well, or attack the mine.
+  for (const mine of [false, true]) {
+    await start(mine);
+    await page.locator('#map-move').dblclick();
+    expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+  }
+  // Once there has been time to read what the button under the mouse is now, it works.
+  await page.waitForTimeout(550);
+  await page.getByRole('button', { name: '(Space)' }).click();
+  expect(await now()).not.toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+  /** Clicks at the middle of a button, `every` so many milliseconds. */
+  const press = async (id: string, times: number, every: number) => {
+    const { x, y, width, height } = (await page.locator(id).boundingBox())!;
+    for (let i = 0; i < times; i++) { if (i) await page.waitForTimeout(every); await page.mouse.click(x + width / 2, y + height / 2); }
+  };
+  // Nor do a slow double click, by the system's idea of one too, or three quick ones, or a double tap beside a finger that rests on the screen, which browsers send no click for.
+  await start();
+  await press('#map-move', 2, 420);
+  expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+  await start();
+  await page.locator('#map-move').click();
+  await page.waitForTimeout(550);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+  await start();
+  await press('#map-move', 3, 280);
+  expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+  await start();
+  await page.locator('#map-move').evaluate((b) => {
+    const { x, y } = b.getBoundingClientRect(), touch = (identifier: number, target: Element) => new Touch({ identifier, target, clientX: x + 9, clientY: y + 9 });
+    for (let i = 0; i < 2; i++) {
+      const on = document.elementFromPoint(x + 9, y + 9)!, rests = touch(1, document.body), tap = touch(2, on);
+      on.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [rests, tap], changedTouches: [tap] }));
+      on.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [rests], changedTouches: [tap] }));
+    }
+  });
+  expect(await now()).toEqual({ ark: { row: 4, col: 7 }, turn: 1, fights: false });
+  // It is the same for one turn, one ship to lead (whose place in the list the next one takes) and one lent, and a probe, which waits for its way.
+  await start();
+  await page.evaluate(() => window.kirbyMelee.pointAt(window.kirbyMelee.campaign!.state.ark));
+  await press('#map-end', 2, 100);
+  expect((await now()).turn).toBe(2);
+  const fleet = () => page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.map((f) => f.id));
+  await start();
+  const [one, two, three] = await fleet();
+  await page.locator('#fleet').getByRole('button', { name: 'Lead' }).last().dblclick();
+  expect(await fleet()).toEqual([three, one, two]);
+  await start(); // (two of one kind)
+  await page.evaluate(() => { const g = window.kirbyMelee, { state } = g.campaign!; state.fleet = [{ id: 'iron_swarm', crew: 8 }, { id: 'iron_swarm', crew: 7 }]; g.render(); });
+  await page.locator('#fleet').getByRole('button', { name: 'Lead' }).dblclick();
+  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.fleet.map((f) => f.crew))).toEqual([7, 8]);
+  await start();
+  await page.evaluate(() => { const g = window.kirbyMelee, { state } = g.campaign!; state.quests = [{ id: 'trojan-freighter', step: 0, at: state.ark, until: 20 }]; g.pointAt(state.ark); });
+  await page.locator('[id^=map-lend]').first().dblclick();
+  expect([await now(), (await fleet()).length, await page.evaluate(() => window.kirbyMelee.list)]).toEqual([{ ark: { row: 4, col: 6 }, turn: 1, fights: false }, 2, null]);
+  await start();
+  await page.locator('#map-aim').dblclick();
+  expect(await page.evaluate(() => [window.kirbyMelee.probing, window.kirbyMelee.campaign!.probes.left])).toEqual([true, 2]);
+  // A hex by the edge of the room: the first click scrolls the map to show all of it, and the ark still goes to that one.
+  await start();
+  const room = page.locator('#map-room'), to = { row: 6, col: 6 }, scrolled = () => room.evaluate((r) => r.scrollTop);
+  await room.evaluate((r) => { r.scrollTop = 0; });
+  const { x, y } = await spot(page, to);
+  await page.mouse.dblclick(x, y);
+  expect(await scrolled()).toBeGreaterThan(20);
+  expect((await now()).ark).toEqual(to);
+
+  // A quick click on one hex and a double one on the next, close by, are for two hexes.
+  await start();
+  const [a, b] = [await spot(page, { row: 4, col: 7 }), await spot(page, { row: 4, col: 8 })], edge = (a.x + b.x) / 2;
+  await page.mouse.click(edge - 6, a.y);
+  await page.mouse.dblclick(edge + 6, a.y);
+  expect((await now()).ark).toEqual({ row: 4, col: 8 });
+
+  // For another hex the panel starts at its top, where that one's buttons are, however far it was scrolled down.
+  await start();
+  const panel = page.locator('#map-panel'), down = () => panel.evaluate((p) => p.scrollTop);
+  await panel.evaluate((p) => { p.scrollTop = 9999; });
+  expect(await down()).toBeGreaterThan(50);
+  await page.waitForTimeout(550);
+  const other = await spot(page, { row: 4, col: 5 });
+  await page.mouse.click(other.x, other.y);
+  await expect(page.locator('#map-move')).toBeInViewport({ ratio: 1 });
+  expect(await down()).toBe(0);
+  // What changes nothing about that leaves it where it is.
+  await panel.evaluate((p) => { p.scrollTop = 9999; });
+  const far = await down();
+  await page.locator('#who-flies button').last().click();
+  expect(await down()).toBe(far);
 });
 
 test('the map shows its ships and places, and fits beside its panel on a computer and a phone', async ({ page }) => {

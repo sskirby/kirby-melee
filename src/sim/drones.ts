@@ -165,8 +165,8 @@ function letGo(world: World, d: Drone, t: Ship): void {
     const room = (way: Radians) => { const at = world.arena.pointFrom(t, way, off); return Math.min(...near.map((b) => world.arena.distance(at, b) - b.r)); };
     away = ways.sort((a, b) => fromHome(a) - fromHome(b)).reduce((best, way) => (room(way) > room(best) + d.r ? way : best));
     world.arena.placeFrom(d, t, away, off);
-    setCourse(d, away, d.ab.speed);
   }
+  setCourse(d, away, d.ab.speed);
 }
 
 /** A latched leech drains the enemy's energy until its time runs out. */

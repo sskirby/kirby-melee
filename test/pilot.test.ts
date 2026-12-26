@@ -596,7 +596,7 @@ function droneAt(distance: number, type: DroneType, returning = false): Setup {
     assert.ok(w.useAbility(t, 'secondary'));
     t.cfg = cfg;
     w.arena.placeFrom(w.drones[0], s, radians(0), distance);
-    w.drones[0].returning = returning;
+    Object.assign(w.drones[0], { vx: 0, vy: 0, returning });
   };
 }
 function crewLeft(share: number): Setup { return ({ s }) => { s.crew = Math.floor(s.crewMax * share); }; }

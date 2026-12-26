@@ -1174,6 +1174,13 @@
     "turnRate": {
      "$ref": "#/definitions/Degrees"
     },
+    "sides": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Degrees"
+     },
+     "minItems": 1
+    },
     "damage": {
      "type": "number"
     },

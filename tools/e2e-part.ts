@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run one part of the browser tests, for CI, which spreads them over several machines.
 //
-//   node tools/e2e-part.ts 3 8               # the third of eight parts
+//   node tools/e2e-part.ts 3 6               # the third of six parts
 //   node tools/e2e-part.ts times <run ids>   # note the slow tests again, from the logs of green runs of the Tests workflow
 //
 // The machines should finish together, as CI waits for the last. So the slow tests are dealt out first, the

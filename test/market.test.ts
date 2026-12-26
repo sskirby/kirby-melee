@@ -126,7 +126,7 @@ test('with every blueprint and part there is, the market has other things left',
   for (const lot of [...stalls(c).shop, stalls(c).deal!]) assert.ok(!lot.gives.blueprint && !lot.gives.refit);
 });
 
-test('trading takes none of the ark\'s time and leaves the market open, but not in a battle or with the flagship on its way', () => {
+test('trading takes none of the ark\'s time and leaves the market open, but not in a battle', () => {
   const c = trading(), left = c.movesLeft;
   swapGoods(c, 0);
   buy(c, stalls(c).deal!);
@@ -135,9 +135,6 @@ test('trading takes none of the ark\'s time and leaves the market open, but not 
   c.state.acted = true;
   assert.ok(marketOf(c), 'also after the work of the turn');
   c.state.battle = 'flagship';
-  assert.equal(marketOf(c), null);
-  c.state.battle = null;
-  c.state.alarm = c.rules.alarm.max;
   assert.equal(marketOf(c), null);
   assert.equal(swapGoods(c, 0), null);
 });

@@ -55,7 +55,7 @@ export interface Reading extends Hex { away: number }
 /** What became of a quest, for the player to read. */
 export interface QuestNews {
   id: string;
-  /** `taken` on, on to its `next` step, or over: `done`, `failed`, `left` by the player, or `off` as the flagship comes. */
+  /** `taken` on, on to its `next` step, or over: `done`, `failed`, `left` by the player, or `off` as its ship is needed against the flagship. */
   how: 'taken' | 'next' | 'done' | 'failed' | 'left' | 'off';
   /** The ship (id) that is back from it. */
   back?: string;
@@ -185,7 +185,7 @@ const hear = (c: Campaign, q: QuestState): void => { const { row, col } = c.stat
 
 /** The hexes that a signal could come from, as far as the player can know: those that all readings agree on, without anything there that the ark has seen. */
 export function couldBe(c: Campaign, { signal, readings = [], tried = [] }: QuestState): Hex[] {
-  const { flagship, places } = c.state, known = (h: Hex) => sameHex(h, flagship) || tried.some((t) => sameHex(t, h))
+  const { flagship, home = flagship, places } = c.state, known = (h: Hex) => sameHex(h, home) /* (where the flagship goes later says nothing) */ || tried.some((t) => sameHex(t, h))
     || places.some((p) => sameHex(p, h) && !c.kindOf(p).moves && (c.isSeen(p) || c.isNoticed(p))) || (c.isSeen(h) && c.terrainAt(h).some((t) => isSolid(t) && !t.drifts));
   return c.hexes.filter((h) => sameHex(h, signal!) || (readings.every((r) => hexDistance(r, h) === r.away) && !known(h)));
 }
@@ -256,7 +256,7 @@ function end(c: Campaign, q: QuestState): void {
 export function fail(c: Campaign, q: QuestState, how: 'failed' | 'left' | 'off' = 'failed'): QuestNews {
   const place = q.target && c.placeAt(q.target)?.name;
   end(c, q);
-  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q, how === 'left') };
+  return { id: q.id, how, ...(q.ship ? { ship: q.ship } : {}), ...(place ? { place } : {}), ...comeBack(c, q, how !== 'failed') };
 }
 
 /** `first`: a ship that was between two rounds leads the fleet again. Otherwise the player may have made another the first since. */
