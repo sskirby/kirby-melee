@@ -10,12 +10,15 @@ export type Improvement = GauntletUpgrade & { room: number; build?: CampaignImpr
 
 /** All that the campaign can offer. */
 export function improvementsOf({ blueprints, improvements }: CampaignConfig, upgrades: readonly GauntletUpgrade[]): Improvement[] {
-  const found = blueprints.upgrades.flatMap((id) => upgrades.find((u) => u.id === id) ?? []);
+  const found = [...new Set([...blueprints.upgrades, ...blueprints.rare])].flatMap((id) => upgrades.find((u) => u.id === id) ?? []);
   return [
     ...found.map((u) => ({ ...u, room: 1 })),
     ...improvements.filter(({ id }, i) => !found.some((u) => u.id === id) && improvements.findIndex((one) => one.id === id) === i).map((own) => ({ ...own, limit: 1 })),
   ];
 }
+
+/** Is this improvement only found where there is a rare one? */
+export const onlyRare = ({ blueprints: { upgrades, rare } }: CampaignConfig, id: string): boolean => rare.includes(id) && !upgrades.includes(id);
 
 /** The gauntlet's upgrades that can be the perk of an ace. */
 export const perksOf = ({ aces }: CampaignConfig, upgrades: readonly GauntletUpgrade[]): GauntletUpgrade[] => aces.perks.flatMap((id) => upgrades.find((u) => u.id === id) ?? []);
