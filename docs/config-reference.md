@@ -68,7 +68,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `damage` | `1` | Crew each shot kills on a hit. A shot with `explode` does only its blast's damage, unless a mine's `triggerRadius` sets it off. |
 | `count` |  | Shots per use, fanned out over `spread` or side by side `spacing` apart. |
-| `salvo` |  | Fires a burst: { count, interval (s) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
+| `salvo` |  | Fires a burst: { count, interval (s), turn (°) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. With `turn`, the guns swivel that far to the left after each volley (to the right if negative), which draws a spiral, and start again from the front with the next use. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
@@ -217,7 +217,7 @@ Puts the ship back where it was a few seconds ago: place, speed and heading.
 
 ### `summon`
 
-Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship, and homing shots, mines that chase and drones go for it instead of that ship while it lasts. Drones can be shot down, die on the central body and bounce off asteroids.
+Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "limpet" clamps on to the hull for good and weighs the ship down, a "decoy" looks like the ship, and homing shots, mines that chase and drones go for it instead of that ship while it lasts. Drones can be shot down, die on the central body and bounce off asteroids.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -225,7 +225,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `energyCost` | `10` | Energy each use takes. A use that would leave less than zero does nothing. |
 | `color` | `"#ffd27a"` | Main colour of its shots, beams and effects (#hex). |
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
-| `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder or decoy. |
+| `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder, limpet or decoy. |
 | `count` | `1` | Drones per launch. |
 | `maxActive` | `4` | Most drones out at once. A launch sends only as many as there is room for, at full price, and none when all are out. 0 for no limit. Drones it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
 | `droneCrew` | `2` | Crew on each drone: the damage it takes to destroy. (A beam destroys it at a touch, whatever its crew.) |
@@ -234,6 +234,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `crewFromShip` | `false` | The drones' crew comes off the ship, and comes back if a drone docks again. The ship won't launch its last hands. |
 | `crewPerSecond` | `1` | Boarders: crew killed per second while latched on. |
 | `helmMultiplier` | `1` | Boarders: multiplies the thrust and turn rate of the ship they are latched on to. More of them don't make it worse. |
+| `limpet` |  | Limpets: what each one on a hull does to the ship, for the rest of its fight: { turnMultiplier, thrustMultiplier, maxSpeedMultiplier, most }. They multiply, up to `most` on one ship; any more fall off. A shield keeps them off. |
 | `droneRadius` | `7` | Size of each drone. |
 | `speed` | `260` | Drone flying speed (a decoy's launch speed). |
 | `turnRate` | `180` | Drone turn rate, in degrees per second. |
@@ -895,17 +896,23 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].chased` | Others come up near the ark as the quest is taken on and while it lasts, and go after it wherever it hides. If they beat it, or find it without a ship, the quest is over. |
 | `quests.list[].chased.by` | Who comes: the `id` of one of the places, one with `moves` and guards. |
 | `quests.list[].chased.every` | After how many turns another one comes. |
-| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `fight`, `lend`, `hold` and `choose`. |
+| `quests.list[].steps` | What there is to do, one after the other. Each step has one of `go`, `give`, `fight`, `lend`, `hold` and `choose`. |
 | `quests.list[].steps[].text` | What the player reads while this step is next. |
 | `quests.list[].steps[].go` | Go to a hex, which is marked on the map. |
 | `quests.list[].steps[].go.distance` | [nearest, furthest] it is, in hexes from the ark. |
 | `quests.list[].steps[].go.terrain` | Go to terrain of this kind (the `id` of one of `terrain`), the nearest there is. If the first step needs some, the quest comes up only where there is some at that `distance`. Any free hex, if left out. |
+| `quests.list[].steps[].give` | Give something, where the quest is. |
+| `quests.list[].steps[].give.name` | What the player reads on its button, in front of what it takes. |
+| `quests.list[].steps[].give.metal` | How much metal. |
+| `quests.list[].steps[].give.crew` | How many of the crew aboard the ark. |
 | `quests.list[].steps[].fight` | Win a battle. |
 | `quests.list[].steps[].fight.name` | What the player reads on its button. |
+| `quests.list[].steps[].fight.foe` | What the others are called, after "The". The Dominion, if left out. |
 | `quests.list[].steps[].fight.guards` | Who has to be beaten. |
 | `quests.list[].steps[].fight.guards.chance` | How likely it is that they are there (0 to 1). Always, if left out. With nobody there the step is done without a battle. |
 | `quests.list[].steps[].fight.guards.ships` | [how many there are while nobody is alarmed, how many when the alarm is full]. |
 | `quests.list[].steps[].fight.guards.score` | [min, max] balance score of each. |
+| `quests.list[].steps[].fight.guards.from` | The ships (ids) that they are drawn from. Those of the `dominion`, if left out. |
 | `quests.list[].steps[].fight.guards.skill` | How well computers fly them: "easy", "normal" or "hard". |
 | `quests.list[].steps[].fight.guards.hazards` | How many hazards and rocks the battle has: "low", "normal" or "high". |
 | `quests.list[].steps[].fight.guards.holdOut` | The battle is won by lasting for a while: the guards come in one after another, and those who are left fly off when the time is up. Beating them all wins too. An ordinary battle, if left out. |
@@ -920,6 +927,9 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `quests.list[].steps[].fight.guards.setting.powerUps` | How many times as often power-ups come. |
 | `quests.list[].steps[].fight.ship` | The ship that the quest is about is one of those to beat. |
 | `quests.list[].steps[].fight.fly` | Who fights for the ark: only the "first" ship of the fleet, or only the "ship" that the quest is about. All of the fleet, if left out. |
+| `quests.list[].steps[].fight.rounds` | More battles after the first, one by one, for the same ship: it gets no new crew between them, but the player can walk away with it. Only with `fly` "first". One battle, if left out. |
+| `quests.list[].steps[].fight.rounds[].score` | [min, max] balance score of those to beat in this one. |
+| `quests.list[].steps[].fight.rounds[].skill` | How well computers fly them: "easy", "normal" or "hard". |
 | `quests.list[].steps[].lend` | Lend a ship for this many turns. |
 | `quests.list[].steps[].hold` | Keep something aboard for this many turns, wherever the ark goes. |
 | `quests.list[].steps[].choose` | Choose how the quest ends. This has to be the last step. |

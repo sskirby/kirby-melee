@@ -585,6 +585,9 @@
     },
     "interval": {
      "$ref": "#/definitions/Positive"
+    },
+    "turn": {
+     "$ref": "#/definitions/Degrees"
     }
    },
    "required": [
@@ -592,6 +595,7 @@
     "interval"
    ],
    "additionalProperties": false,
+   "description": "A burst: so many volleys, this far apart (s), each turned this much further round from the nose than the one before.",
    "patternProperties": {
     "^_": {}
    }
@@ -1182,6 +1186,9 @@
     },
     "crewFromShip": {
      "type": "boolean"
+    },
+    "limpet": {
+     "$ref": "#/definitions/LimpetConfig"
     }
    },
    "required": [
@@ -1199,8 +1206,37 @@
     "leech",
     "swarmer",
     "boarder",
+    "limpet",
     "decoy"
    ]
+  },
+  "LimpetConfig": {
+   "type": "object",
+   "properties": {
+    "turnMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "thrustMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "maxSpeedMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "most": {
+     "$ref": "#/definitions/Count"
+    }
+   },
+   "required": [
+    "maxSpeedMultiplier",
+    "most",
+    "thrustMultiplier",
+    "turnMultiplier"
+   ],
+   "additionalProperties": false,
+   "description": "What each limpet on a hull does to the ship, and how many of them find room on one.",
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "BuffAbility": {
    "type": "object",

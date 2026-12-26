@@ -106,7 +106,7 @@ export type { ShieldAbility } from './abilities/shield.ts';
 export type { BlinkAbility } from './abilities/blink.ts';
 export type { TeleportAbility } from './abilities/teleport.ts';
 export type { RewindAbility } from './abilities/rewind.ts';
-export type { SummonAbility, DroneType } from './abilities/summon.ts';
+export type { SummonAbility, DroneType, LimpetConfig } from './abilities/summon.ts';
 export type { BuffAbility, StatMultipliers } from './abilities/buff.ts';
 export type { AreaAbility, PulseLook } from './abilities/area.ts';
 export type { CloakAbility } from './abilities/cloak.ts';
@@ -946,11 +946,23 @@ export interface CampaignOddity {
   setting?: { body?: CentralBodyKind; shower?: boolean; asteroids?: Positive };
 }
 
-/** One step of a quest: exactly one of `go`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
+/** One step of a quest: exactly one of `go`, `give`, `fight`, `lend`, `hold` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
   go?: { distance: CountRange; terrain?: string };
-  fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
+  give?: { name: string; metal: NonNegative; crew: NonNegative };
+  fight?: {
+    name: string;
+    foe?: string;
+    guards: CampaignGuards;
+    ship?: boolean;
+    fly?: 'first' | 'ship';
+    /**
+     * What is different about the guards of each battle after the first.
+     * @minItems 1
+     */
+    rounds?: { score: NonNegativeRange; skill: CampaignGuards['skill'] }[];
+  };
   /** @asType integer @minimum 1 */
   lend?: number;
   /** @asType integer @minimum 1 */
