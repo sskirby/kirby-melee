@@ -11,6 +11,7 @@ import { OWN_RING_WIDTH, OwnRing } from '../fx/own-ring.ts';
 import { RING_INSET, ringShape, shapedRing, type RingShape } from '../fx/ring-shape.ts';
 import { RamWave } from '../fx/ram.ts';
 import { ChargeGlow } from '../fx/charge-glow.ts';
+import { STERN } from '../sim/flagship.ts';
 import { SLOTS } from '../abilities/index.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
 import { onTheWayOut, wayOut, type LastWay } from '../way-out.ts';
@@ -171,7 +172,7 @@ export class ShipView implements EntityView<Ship> {
   constructor(host: ViewHost, e: Ship) {
     this.host = host;
     const model = host.shipYard.take(e.cfg) as ShipParts;
-    const r = host.game.render, shape = ringShape(e.r, host.teamed && e.side === DIAMONDS);
+    const r = host.game.render, shape = ringShape(e.cfg.flagship?.size ?? e.r, host.teamed && e.side === DIAMONDS);
     if (r.showPlayerRings) {
       // A faint ring in the player's color, so mirror matches stay readable.
       const color = host.colors[e.player] ?? '#ffffff';
@@ -251,8 +252,12 @@ export class ShipView implements EntityView<Ship> {
     const m = this.model;
     this.obj.visible = e.alive;
     this.obj.rotation.set(0, 0, e.angle);
-    this.bankIntoTurn(e, frameDt);
-    for (const flame of m.flames) flame.scale.set(1, e.thrusting ? 0.7 + 0.5 * flicker(world.time, e.id) : 0.12, 1);
+    if (!e.flagship) this.bankIntoTurn(e, frameDt); // (one that big lies flat, and its guns, which the parts' views draw, stay on it)
+    const engines = !e.flagship?.lost.includes('engines');
+    for (const flame of m.flames) {
+      flame.visible = engines;
+      flame.scale.set(1, e.thrusting ? 0.7 + 0.5 * flicker(world.time, e.id) : 0.12, 1);
+    }
     const claw = world.projectiles.find((p) => p.alive && p.tether && p.owner === e);
     m.update(world.time, e, !!claw);
 
@@ -292,7 +297,7 @@ export class ShipView implements EntityView<Ship> {
     }
     this.held.update(e, world.time, frameDt);
     this.chain.update(e, claw, world.time);
-    if (e.thrusting && e.alive && !cloaked) this.exhaust(e, frameDt);
+    if (e.thrusting && e.alive && !cloaked && engines) this.exhaust(e, frameDt);
   }
 
   /**
@@ -348,7 +353,7 @@ export class ShipView implements EntityView<Ship> {
     const puffs = this.exhaustPuffs.due(EXHAUST_RATE, dt);
     if (!puffs) return;
     const noseX = Math.cos(e.angle), noseY = Math.sin(e.angle);
-    const tailX = e.x - noseX * e.r * 1.1, tailY = e.y - noseY * e.r * 1.1;
+    const back = e.cfg.flagship ? e.cfg.flagship.size * STERN : e.r * 1.1, tailX = e.x - noseX * back, tailY = e.y - noseY * back;
     this.host.spawnParticles(tailX, tailY, puffs, e.cfg.model.engine, 30, 0.35, -noseX * 80 + e.vx, -noseY * 80 + e.vy);
   }
 

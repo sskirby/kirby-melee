@@ -23,7 +23,7 @@ import { drawTerrain, drifted, isSolid, terrainFits, type BattleSetting, type Te
 import type { HazardLevel } from './hazard-level.ts';
 import type { World } from './sim.ts';
 import type { Skill } from './skill.ts';
-import type { CampaignHelp, CampaignConfig, CampaignGift, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, CampaignRefit, CampaignTerrain, ConvoyGift, FittedShip, GauntletUpgrade, ShipConfig } from './types.ts';
+import type { CampaignHelp, CampaignConfig, CampaignGift, CampaignGoods, CampaignGuards, CampaignOption, CampaignPlace, CampaignRefit, CampaignTerrain, ConvoyGift, FittedShip, GauntletUpgrade, ShipConfig, WayOutConfig } from './types.ts';
 
 /** A ship of the ark's fleet, with the crew it has left. */
 export interface FleetShip {
@@ -145,6 +145,8 @@ export interface CampaignBattle {
   convoy?: ConvoyPlan;
   /** Their ships lie in wait, and come in on both sides of ours. */
   ambush?: AmbushPlan;
+  /** The gate that ours may leave through. */
+  wayOut: WayOutConfig;
   /** The battle is won by lasting this long, and when the first ship of each player comes in. */
   holdOut?: HoldOut;
   arrivals?: number[];
@@ -729,9 +731,10 @@ export class Campaign {
 
   /** The flagship as it is now, weaker for every place held that keeps it strong. */
   get flagship(): FittedShip {
-    const { ship, multiply } = this.rules.flagship;
+    const { name, ship, fit, multiply } = this.rules.flagship, of = this.shipOf(ship) ?? cheapest(this.ships);
     const weaker = this.state.places.flatMap((p) => (p.held ? this.kindOf(p).weakens ?? [] : []));
-    return [multiply, ...weaker].reduce<FittedShip>(upgraded, this.shipOf(ship) ?? cheapest(this.ships));
+    const huge = { ...of, name, radius: fit.radius, mass: fit.mass, model: { ...of.model, type: 'flagship', scale: fit.size / fit.radius }, flagship: fit };
+    return [multiply, ...weaker].reduce<FittedShip>(upgraded, huge);
   }
 
   /** The place that a battle is about, and which of its options. Null for the flagship and for a quest. */
@@ -788,7 +791,7 @@ export class Campaign {
       ...(convoy ? { convoy: { side: 1, count: convoy.transports, spec: this.rules.convoys } } : {}),
       ...(holdOut && !convoy ? { holdOut: { side: 0, seconds: holdOut.seconds, ...(holdOut.toTheEnd ? { toTheEnd: true } : {}) }, arrivals: sides.map((side, i) => (side ? holdOut.first + holdOut.every * placesInTeam(sides)[i] : 0)) } : {}),
       ...(waits && !convoy && !holdOut ? { ambush: { side: 1, spec: ambushes }, arrivals: sides.map((side) => (side ? ambushes.after : 0)) } : {}),
-      ...(fight?.fly || duel ? {} : { help: this.rules.help }), ...(spareSeat ? { spareSeat } : {}),
+      wayOut: this.rules.retreat, ...(fight?.fly || duel ? {} : { help: this.rules.help }), ...(spareSeat ? { spareSeat } : {}),
       skills: sides.map((side) => (side ? skill : 'normal')),
     };
   }

@@ -2,7 +2,9 @@
 // (src/campaign-ui.tsx draws them, Space presses the first of them, and Enter ends the turn). No page here, so the tests read it as it is.
 
 import { underWay } from './sim/convoy.ts';
+import { escortsLeft } from './sim/flagship.ts';
 import { secondsToHold } from './sim/hold-out.ts';
+import { stillHere, wayOutOf } from './sim/way-out.ts';
 import type { World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
 import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
@@ -137,7 +139,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
   if (sameHex(at, state.flagship)) {
     const { flagship } = c, weak = state.places.filter((p) => c.kindOf(p).weakens), held = weak.filter((p) => p.held).length;
     return {
-      title: 'The flagship', text: c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.',
+      title: 'The flagship', text: `${c.hunted ? 'It has left home, and it has found you.' : 'Beat it, and the galaxy is free. When the alarm is full, it comes for you.'}${state.escorts.length ? ' Its shield holds until its escorts are beaten.' : ''}`,
       facts: [['Crew', String(flagship.crew)], ['Energy', String(Math.round(flagship.energy.max))], ...(weak.length ? [['Weakened by', `${held} of ${weak.length} worlds`] as [string, string]] : []), ...lies],
       ships: [flagship, ...named(state.escorts)] as ShipConfig[],
     };
@@ -298,6 +300,22 @@ export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held =
 /** What stands over a battle that is about more than beating the others: how long to last, or how a convoy fares. '' in any other, or once it is decided. */
 export function holdText(world: World | null | undefined): string {
   const left = world ? secondsToHold(world) : null, convoy = world?.convoys[0];
+  if (world && world.leaving !== null) return wayOutText(world);
   if (convoy) return world.held || world.endTimer !== null ? '' : [convoy.caught || convoy.away ? `${underWay(convoy)} to stop` : `${convoy.count} transport${convoy.count === 1 ? '' : 's'} to stop`, convoy.caught && `${convoy.caught} stopped`, convoy.away && `${convoy.away} got away`].filter(Boolean).join(', '); // (short: small screens have little room)
-  return left === null ? '' : `Hold out: ${Math.ceil(left)} s`;
+  return left === null ? flagshipText(world) : `Hold out: ${Math.ceil(left)} s`;
+}
+
+/** How long it is until the way out opens, and then how many ships still have to fly into it. */
+function wayOutText(world: World): string {
+  const gate = wayOutOf(world, world.leaving!), here = stillHere(world);
+  if (!gate || !here || world.endTimer !== null) return '';
+  return gate.t > 0 ? `Gate opens in ${Math.ceil(gate.t)} s` : `Fly into the gate: ${here} ship${here === 1 ? '' : 's'} to go`;
+}
+
+/** What to do about the flagship in this phase of its battle, if it is there. */
+function flagshipText(world: World | null | undefined): string {
+  const boss = world?.ships.find((s) => s.flagship);
+  if (!world || !boss?.alive || world.endTimer !== null) return '';
+  const { phase } = boss.flagship!, escorts = escortsLeft(world, boss);
+  return ['', `Shielded: beat its ${escorts === 1 ? 'last escort' : `${escorts} escorts`}`, 'Shield down: shoot it apart', 'Desperate: don\'t get rammed'][phase === 1 && !escorts ? 2 : phase]; // (the last escort can go before the flagship has noticed)
 }

@@ -2,13 +2,14 @@
 // input shape a keyboard player produces: { thrust, left, right, primary, secondary }.
 //
 // Priorities, in order: don't hit the central body, get out of the way of its
-// flare or jets, don't hit an asteroid, fetch a power-up, then fight.
+// flare or jets, don't hit an asteroid, fly to the way out if their side is leaving, or else
+// fetch a power-up, then fight.
 
 import { clamp, type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Point, PowerUp, Projectile, Target } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
-import type { Moving } from './entities.ts';
+import type { FlagshipState, Moving } from './entities.ts';
 import { SLOTS } from './abilities/index.ts';
 import { proximityOf } from './abilities/projectile.ts';
 import { skillLevel, type Skill } from './skill.ts';
@@ -19,7 +20,9 @@ import { EMPTY_INPUT, isLoose, isOwn } from './sim/common.ts';
 import { arcGap, arcsOnTo, behindBody, stopsOnBody, trackedTarget } from './sim/beams.ts';
 import { letGoShare, whirledRocks } from './sim/claw.ts';
 import { chasesDecoys } from './sim/drones.ts';
+import { hullReach, isBehindEscorts, isInNoseLine } from './sim/flagship.ts';
 import { isAimedAt, structures } from './sim/platforms.ts';
+import { wayOutOf } from './sim/way-out.ts';
 import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
@@ -459,24 +462,28 @@ export class AIPilot {
     if (!s.alive) return out;
 
     const enemy = this.transportToStop() ?? this.visibleEnemy();
-    const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + s.r + this.cfg.centralBodySafetyMargin * w.theme.centralBody.densityMultiplier);
+    const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + hullReach(s) + this.cfg.centralBodySafetyMargin * w.theme.centralBody.densityMultiplier);
     const steer: Steering = { heading: null, thrust: false };
 
-    sit.fetch = this.powerUpToFetch();
+    const wayOut = s.side === w.leaving ? wayOutOf(w, s.side) : undefined;
+    if (!wayOut) sit.fetch = this.powerUpToFetch();
     this.avoidCentralBody(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) this.avoidPlatformBeams(sit, steer);
-    const atRock = !sit.danger && this.avoidAsteroids(sit, steer);
-    if (enemy) this.fight(sit, steer, enemy);
+    const atRock = !sit.danger && !s.flagship /* (too big to mind them) */ && this.avoidAsteroids(sit, steer);
+    if (isBehindEscorts(s)) { if (!sit.danger) this.cruise(sit, steer); } // (it leaves the fight to them)
+    else if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
     // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy. One that is held once it is charged can wait.)
-    if (sit.fetch && !sit.danger && !(s.charging && !isHeldReady(s.charging)) && !s.sweep) { this.fetch(sit.fetch, steer); this.gunFirst = false; }
+    const goal = wayOut ?? sit.fetch;
+    if (goal && !sit.danger && !(s.charging && !isHeldReady(s.charging)) && !s.sweep) { this.fetch(goal, steer); this.gunFirst = false; }
 
     // (A beam that fires on release is let go at a rock once it is charged.)
     out.primary = atRock ? !(s.charging?.slot === 'primary' && isHeldReady(s.charging)) : this.mayUse('primary', sit) && this.want('primary', sit);
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
     // Of two held abilities the primary's runs, so let go of it for a secondary that burns.
     if (out.secondary && s.cfg.primary?.type === 'channel' && !(s.cfg.primary.damagePerSecond > 0) && s.cfg.secondary?.type === 'channel' && s.cfg.secondary.damagePerSecond > 0) out.primary = false;
+    if (s.flagship && enemy) this.flyFlagship(s.flagship, sit, steer, enemy);
     if (sit.thrustOverride) steer.thrust = true;
     if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
@@ -497,6 +504,14 @@ export class AIPilot {
       if (out.thrust && !sit.danger && !sit.thrustOverride && this.fallsIn(PURSUIT_BURN)) out.thrust = false;
     }
     return out;
+  }
+
+  /** What is special about flying the flagship: once it is desperate it goes straight for the enemy, to run into them. */
+  flyFlagship({ phase }: FlagshipState, sit: Situation, steer: Steering, enemy: Ship): void {
+    if (phase !== 3 || sit.danger) return;
+    const s = this.ship, w = this.world, dx = w.arena.dx(s, enemy), dy = w.arena.dy(s, enemy);
+    steer.heading = aimAgainstDrift(dx, dy, s.vx - enemy.vx, s.vy - enemy.vy, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier'));
+    steer.thrust = true;
   }
 
   /** The enemy ship, unless it is cloaked and too far off to notice. */
@@ -550,7 +565,7 @@ export class AIPilot {
    */
   fallsIn(burnFor = 0, from: Point = this.ship): boolean {
     const w = this.world, s = this.ship;
-    const tooClose = w.centralBody.r + s.r + FALL_CLEARANCE;
+    const tooClose = w.centralBody.r + hullReach(s) + FALL_CLEARANCE;
     const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
     const ghost = { x: from.x, y: from.y, vx: s.vx, vy: s.vy };
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
@@ -587,9 +602,10 @@ export class AIPilot {
     }
   }
 
-  /** The same for the line that an enemy's platform is about to fire along. */
+  /** The same for the line that an enemy's platform, or the nose gun of a flagship, is about to fire along. */
   avoidPlatformBeams(sit: Situation, steer: Steering): void {
-    const w = this.world, s = this.ship, p = w.platforms.find((one) => one.side !== s.side && isAimedAt(w, one, s, PLATFORM_BEAM_MARGIN));
+    const w = this.world, s = this.ship, p = w.platforms.find((one) => one.side !== s.side && isAimedAt(w, one, s, PLATFORM_BEAM_MARGIN))
+      ?? w.parts.find((one) => one.side !== s.side && isInNoseLine(w, one, s, PLATFORM_BEAM_MARGIN));
     if (!p) return;
     sit.danger = true;
     const dx = w.arena.dx(p, s), dy = w.arena.dy(p, s), leftOfLine = dy * cos(p.angle) - dx * sin(p.angle) > 0;
@@ -751,7 +767,7 @@ export class AIPilot {
     return arena.pointFrom(centralBody, turned(angleOf(dx, dy), radians(turnRate * seconds)), d);
   }
 
-  /** Priority 4: fly to where a power-up will be, against our drift. The guns still fire at whatever they happen to point at. */
+  /** Priority 4: fly to where a power-up will be, or to the way out, against our drift. The guns still fire at whatever they happen to point at. */
   fetch(meet: Point, steer: Steering): void {
     const { arena } = this.world, s = this.ship;
     const dx = arena.dx(s, meet), dy = arena.dy(s, meet);

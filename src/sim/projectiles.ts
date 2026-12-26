@@ -5,6 +5,7 @@ import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRa
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { afterTurns, isCloaked, isLoose, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
+import { hullId, oncePerHull } from './flagship.ts';
 import { quarryOf } from './drones.ts';
 import { bankOff, banks, canBank, swing } from './gear.ts';
 import { countActive } from './abilities.ts';
@@ -81,9 +82,8 @@ export function updateProjectile(world: World, p: Projectile): void {
       if (t.kind !== 'mine' && world.arena.distance(p, t) < p.triggerRadius + t.r) {
         p.alive = false;
         world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.triggerRadius, color: p.color, debris: true, what: 'mine' });
-        for (const u of world.hostileTargets(p.owner)) {
-          if (world.arena.distance(p, u) < p.triggerRadius + u.r) damage(world, u, p.damage, p.x, p.y, p.owner);
-        }
+        const caught = world.hostileTargets(p.owner).filter((u) => world.arena.distance(p, u) < p.triggerRadius! + u.r);
+        for (const u of oncePerHull(world, p, caught)) damage(world, u, p.damage, p.x, p.y, p.owner);
         break;
       }
     }
@@ -309,8 +309,10 @@ function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void 
     const f = ex.push * k * Math.max(0, 1 - d / (at.radius + e.r));
     kick(e, dx / d, dy / d, f);
   };
+  // Of a flagship, only what is nearest is hit.
+  const caught = new Set(oncePerHull(world, at, [...world.ships, ...world.parts].filter((t) => t.alive && inBlast(world, at, t))));
   for (const t of world.ships) {
-    if (!t.alive || hurt.has(t.id) || !inBlast(world, at, t)) continue;
+    if (!t.alive || hurt.has(t.id) || !caught.has(t)) continue;
     if (t.side === owner.side && !(ex.hurtsOwner && t === owner)) continue;
     hurt.add(t.id);
     shove(t);
@@ -320,7 +322,10 @@ function blast(world: World, p: Projectile, at: Blast, hurt: Set<number>): void 
     if (d.alive && !hurt.has(d.id) && d.owner.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
   }
   for (const d of structures(world)) {
-    if (d.alive && !hurt.has(d.id) && d.side !== owner.side && inBlast(world, at, d)) { hurt.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
+    if (!d.alive || hurt.has(hullId(d)!) || d.side === owner.side || !inBlast(world, at, d) || (d.kind === 'part' && !caught.has(d))) continue;
+    hurt.add(hullId(d)!);
+    if (d.kind === 'part') shove(d.owner);
+    damage(world, d, dmg, d.x, d.y, owner, BLAST);
   }
   for (const q of world.projectiles) {
     if (!isLoose(q) || q === p || q.owner.side === owner.side || !inBlast(world, at, q)) continue;

@@ -19,6 +19,7 @@ import { damage, damageShip, damageAsteroid, together } from './sim/damage.ts';
 import { followSight, framed, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, quarryOf, updateDrone } from './sim/drones.ts';
+import { endParts, isBehindEscorts, moveParts, updateFlagships } from './sim/flagship.ts';
 import { placeMines, updateMines, type Minefield } from './sim/mines.ts';
 import { placePlatforms, structures, updatePlatforms, type PlatformGuard } from './sim/platforms.ts';
 import { updateZones } from './sim/fields.ts';
@@ -33,8 +34,8 @@ import { updateProjectile } from './sim/projectiles.ts';
 import { takeTurns, updateTether } from './sim/ships.ts';
 import { moveClaws } from './sim/claw.ts';
 import { hypot } from './trig.ts';
-import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Gate, Hazard, Mine, Moving, CentralBody, Convoy, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
+import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot, WayOutConfig } from './types.ts';
+import type { Asteroid, Drone, Gate, Hazard, Mine, Moving, CentralBody, Convoy, Part, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -72,6 +73,8 @@ export interface WorldOptions {
   convoy?: ConvoyPlan;
   /** The gates of this side's first ships open on both sides of the others. `arrivals` says when (default: nobody lies in wait). */
   ambush?: AmbushPlan;
+  /** A side may leave the fight, through a gate like this (default: nobody can). */
+  wayOut?: WayOutConfig;
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
   endless?: boolean;
   /** The most things there may be in it: creating more throws (default: no limit). */
@@ -91,9 +94,9 @@ export class WorldFullError extends Error {}
 const WALLS_PER_BODY = 10;
 
 /** How many things there are in a world, or a saved one. */
-export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'mines' | 'transports' | 'convoys' | 'asteroidRespawnTimers', unknown[]>): number {
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'mines' | 'transports' | 'convoys' | 'parts' | 'asteroidRespawnTimers', unknown[]>): number {
   return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
-    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length + w.mines.length + w.transports.length + w.convoys.length;
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length + w.mines.length + w.transports.length + w.convoys.length + w.parts.length;
 }
 
 export class World {
@@ -126,8 +129,9 @@ export class World {
   readonly ambush?: AmbushPlan;
   /** The side that had something else to do than beat the others (`tasked`) has done so. */
   held = false;
-  /** The side that has given up the fight and flown away (`retreat`, src/sim/hold-out.ts). */
-  retreated: number | null = null;
+  /** The side that has called for a way out of the fight, and is on its way there (src/sim/way-out.ts). */
+  leaving: number | null = null;
+  readonly wayOut?: WayOutConfig;
   /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
   readonly teamed: boolean;
   /** Which side each player fights for. */
@@ -160,6 +164,8 @@ export class World {
   /** The convoy that crosses the arena, if there is one, and its ships that are on their way. */
   convoys: Convoy[] = [];
   transports: Transport[] = [];
+  /** The parts of the Dominion's flagship that haven't been shot off. */
+  parts: Part[] = [];
   asteroidRespawnTimers: number[] = [];
   /** Where the players' cameras are looking, followed here so shower rocks leave only out of sight (src/framing.ts). */
   sight: Sight;
@@ -218,6 +224,7 @@ export class World {
     this.arrivals = opts.arrivals;
     this.holdOut = opts.holdOut;
     this.ambush = opts.ambush;
+    this.wayOut = opts.wayOut;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
     this.fleets = ships.map((cfg, i) => teamFleets?.[sides[i]] ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
@@ -245,6 +252,7 @@ export class World {
     if (opts.platforms) placePlatforms(this, opts.platforms);
     if (opts.mines) placeMines(this, opts.mines);
     if (opts.convoy) placeConvoy(this, opts.convoy);
+    updateFlagships(this);
   }
 
   /** A ship pays for an ability. One that has just come through a gate can be hurt from then on. */
@@ -409,14 +417,15 @@ export class World {
 
   /**
    * The nearest living enemy ship of `ship`'s side, measured from `from` (the ship itself unless something it launched is asking).
-   * A cloaked one only if all of them are, or it would hide the others from whoever looks for an enemy.
+   * A cloaked one only if all of them are, or it would hide the others from whoever looks for an enemy. The same goes for a flagship that nothing hurts while it has escorts.
    */
   enemyOf(ship: { side: number } & Point, from: Point = ship): Ship | null {
     let best: Ship | null = null, bestD = Infinity;
     const isEnemy = (s: Ship) => s !== ship && s.alive && s.side !== ship.side;
-    const seen = this.ships.some((s) => isEnemy(s) && s.cloak <= 0);
+    const open = this.ships.some((s) => isEnemy(s) && !isBehindEscorts(s)), isWorthIt = (s: Ship) => isEnemy(s) && !(open && isBehindEscorts(s));
+    const seen = this.ships.some((s) => isWorthIt(s) && s.cloak <= 0);
     for (const s of this.ships) {
-      if (!isEnemy(s) || (seen && s.cloak > 0)) continue;
+      if (!isWorthIt(s) || (seen && s.cloak > 0)) continue;
       const d = this.arena.distance(from, s);
       if (d < bestD) { bestD = d; best = s; }
     }
@@ -449,6 +458,7 @@ export class World {
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
     takeTurns(this, inputs);
+    if (this.ships.some((s) => s.cfg.flagship)) together(this, () => updateFlagships(this));
     together(this, () => { for (const p of this.projectiles) if (p.alive) updateProjectile(this, p); });
     together(this, () => { for (const d of this.drones) if (d.alive) updateDrone(this, d); });
     together(this, () => updatePlatforms(this));
@@ -461,12 +471,15 @@ export class World {
     moveClaws(this);
 
     collide(this);
+    moveParts(this);
+    endParts(this);
 
     this.projectiles = this.projectiles.filter((p) => p.alive);
     this.drones = this.drones.filter((d) => d.alive);
     this.platforms = this.platforms.filter((p) => p.alive);
     this.mines = this.mines.filter((m) => m.alive);
     this.transports = this.transports.filter((t) => t.alive);
+    this.parts = this.parts.filter((p) => p.alive);
     this.asteroids = this.asteroids.filter((a) => a.alive);
     this.walls = this.walls.filter((w) => w.alive);
     updateAsteroidSupply(this);
@@ -492,7 +505,7 @@ export class World {
       this.endTimer -= this.dt;
       if (this.endTimer <= 0) {
         this.over = true;
-        this.winner = this.held ? this.doneBy() : this.sidesLeft().find((side) => side !== this.retreated) ?? -1;
+        this.winner = this.held ? this.doneBy() : this.sidesLeft()[0] ?? this.gotAway();
         this.emit({ type: 'over', winner: this.winner });
       }
     }
@@ -500,6 +513,9 @@ export class World {
 
   /** The side that has won by what it had to do. A convoy that has got away whole has won. */
   private doneBy(): number { const [c] = this.convoys; return c && !c.caught ? c.side : this.tasked!; }
+
+  /** With nobody left in the fight, those who flew out of it have outlived the others: they win, but for what they had to do. */
+  private gotAway(): number { return this.leaving !== null && !this.convoys.length && !this.holdOut?.toTheEnd && this.ships.some((s) => s.left) ? this.leaving : -1; }
 
   // ---------------------------------------------------------------- systems
   // What happens in a step lives in src/sim/*.ts, as functions of the world:

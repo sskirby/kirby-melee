@@ -31,6 +31,7 @@ import { RELEASE, type Release } from './release.ts';
 import { Recording, type FightSetup, type Replay } from './replay.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { shipAfter, swapShip } from './sim/gates.ts';
+import { canLeave } from './sim/way-out.ts';
 import { isSkill, type Skill } from './skill.ts';
 import { packInput } from './net.ts';
 import { KeyLog } from './run-keys.ts';
@@ -45,7 +46,7 @@ import type { SimEvent } from './entities.ts';
 import type { Keyboard } from './input.ts';
 import type { BrokerState, Channel, NetLink } from './net.ts';
 import { cleanName } from './player-name.ts';
-import type { CampaignHelp, Config, FittedShip, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
+import type { CampaignHelp, Config, FittedShip, Input, PlayerKeys, ShipConfig, TweakFiles, WayOutConfig } from './types.ts';
 
 /**
  * What takes holding a button (HoldButton) or its key, as it can't be undone: build a ship (its id) in a campaign, leave a team battle or a gauntlet run, between its
@@ -955,13 +956,13 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; mines?: Minefield; convoy?: ConvoyPlan; ambush?: AmbushPlan; holdOut?: HoldOut; arrivals?: number[]; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
+  newWorld(shipCfgs: FittedShip[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel; reserves?: ShipConfig[][]; sides?: number[]; teamFleets?: FittedShip[][]; practice?: boolean; setting?: BattleSetting; platforms?: PlatformGuard; mines?: Minefield; convoy?: ConvoyPlan; ambush?: AmbushPlan; wayOut?: WayOutConfig; holdOut?: HoldOut; arrivals?: number[]; spareSeat?: boolean; help?: CampaignHelp } = {}): void {
     this.practice = !!start.practice;
     this.fightCrowd = null; // (startMelee and OnlineSession.beginMelee set it)
     const hazardLevel = start.hazards ?? this.hazardLevel, theme = battleTheme(this.config.game, hazardLevel, seed ??= Math.floor(Math.random() * 2 ** 32), start.setting);
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills, help: start.help,
-      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, mines: start.mines, convoy: start.convoy, ambush: start.ambush, holdOut: start.holdOut, arrivals: start.arrivals, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
+      options: { crew: start.crew, energy: start.energy, reserves: start.reserves, sides: start.sides, teamFleets: start.teamFleets, endless: this.practice, hazardLevel, theme, platforms: start.platforms, mines: start.mines, convoy: start.convoy, ambush: start.ambush, wayOut: start.wayOut, holdOut: start.holdOut, arrivals: start.arrivals, spareSeat: start.spareSeat, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
@@ -1382,11 +1383,11 @@ export abstract class MatchFlow {
   }
 
   /** Can the player's ships still leave the battle that is on? Also while the crew flies them. */
-  get mayRetreat(): boolean { return !!this.campaign && this.state === 'playing' && !(this.startsIn > 0) && this.world?.endTimer === null; }
+  get mayRetreat(): boolean { return !!this.campaign && this.state === 'playing' && !(this.startsIn > 0) && !!this.world && canLeave(this.world, 0); }
 
-  /** Give up the battle: whoever is left of the player's ships gets away, and the ark falls back. */
+  /** Call for a way out of the battle: a gate opens some way off, and the player's ships that reach it get away. */
   retreat(): void {
-    if (!this.mayRetreat || !this.recording?.retreat()) return;
+    if (!this.mayRetreat || !this.recording?.callWayOut()) return;
     countEvent('campaign/retreat');
     this.render();
   }

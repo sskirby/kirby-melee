@@ -569,7 +569,7 @@ The keyboard keys a player has until they pick others on the Settings page's Key
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `replay` | On the result screen: watch the end of the fight again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `ark` | In a battle of the campaign: call the ark for help, and then 1, 2 or 3 for which. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
-| `retreat` | In a battle of the campaign: held for a while, your ships leave it (campaign.json `retreat`). Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `retreat` | In a battle of the campaign: held for a second, a gate opens some way off for your ships to leave it through (campaign.json `retreat`). Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `settings` | On every screen but a fight: open the Settings page, and close it again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
 ## `config/sound.json`
@@ -727,8 +727,10 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `start.crew` | People aboard the ark, who crew new ships and take the place of those lost. |
 | `start.ships` | The ships of the fleet. Their blueprints are known too, so more of them can be built. |
 | `wing` | The most ships of each side that fight at the same time. The others wait in reserve. |
-| `retreat` | Leaving a battle: whoever is left gets away, and the ark falls back. |
-| `retreat.seconds` | How long its key or button has to be held. |
+| `retreat` | Leaving a battle, once in each: a gate opens some way off, and the ships that reach it get away. The reserve stays at home, and the ark falls back. |
+| `retreat.away` | How far from the ark's first ship the gate is. |
+| `retreat.openSeconds` | How long it takes to open. Then it stands open until the battle is over. |
+| `retreat.radius` | How big it is. |
 | `countdown` | How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. In the other modes, every fight of two people at one keyboard has it too. |
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
@@ -905,6 +907,57 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `dominion` | The ships the Dominion flies. |
 | `flagship` | The Dominion's flagship. Beating it wins the campaign. |
 | `flagship.ship` | The ship it is a stronger copy of. |
+| `flagship.name` | What it is called in battle. |
+| `flagship.fit` | What makes it more than a big ship: a hull in parts, each with armour and guns of its own, and a battle in three phases. First it is behind its shield for as long as it has escorts, and only its nose gun fires. Then the shield is down, and all its guns fire. Badly damaged, it launches fighters and tries to ram. |
+| `flagship.fit.size` | How big its hull is: the nose is 1.25 times this far from the middle. |
+| `flagship.fit.radius` | How big its middle is, which is hit when no part is in the way. |
+| `flagship.fit.mass` | How heavy it is. |
+| `flagship.fit.hp` | How much damage each part takes before it is shot off. The flagship is behind its shield in the first phase, and so are they. |
+| `flagship.fit.hp.nose` | The nose, with its gun. |
+| `flagship.fit.hp.battery` | Each of the two gun batteries on the stern corners. |
+| `flagship.fit.hp.hangar` | The hangar. |
+| `flagship.fit.hp.engines` | The engines. |
+| `flagship.fit.crewPerPart` | How much crew it loses with each part. |
+| `flagship.fit.nose` | The nose gun. It aims for a while, along a line that all can see, and then fires a heavy beam. It is silent in the last phase. |
+| `flagship.fit.nose.arc` | How many degrees ahead of the ship it covers, both sides together. |
+| `flagship.fit.nose.turnRate` | Degrees a second that it turns to find an enemy. |
+| `flagship.fit.nose.aimTurnRate` | Degrees a second that it still turns while it aims. |
+| `flagship.fit.nose.aimSeconds` | How long it aims before it fires. |
+| `flagship.fit.nose.restSeconds` | How long it waits after a shot before it aims again. |
+| `flagship.fit.nose.range` | How far the beam reaches. It aims at nobody further off. |
+| `flagship.fit.nose.damage` | What the beam does to a ship it hits. |
+| `flagship.fit.nose.width` | How wide the beam is. |
+| `flagship.fit.nose.energyCost` | What a shot takes from the flagship's energy. |
+| `flagship.fit.nose.color` | The colour of the beam and of the line it aims along. |
+| `flagship.fit.battery` | The guns on each stern corner. They fire fans of bolts at whoever is on their side of the ship, and can't hit what is right behind it. |
+| `flagship.fit.battery.every` | Seconds between two fans. |
+| `flagship.fit.battery.shots` | How many bolts a fan has. |
+| `flagship.fit.battery.spread` | How many degrees wide a fan is. |
+| `flagship.fit.battery.damage` | What each bolt does. |
+| `flagship.fit.battery.speed` | How fast the bolts are. |
+| `flagship.fit.battery.range` | How far they fly. |
+| `flagship.fit.battery.energyCost` | What a fan takes from the flagship's energy. |
+| `flagship.fit.battery.color` | The colour of the bolts. |
+| `flagship.fit.hangar` | The hangar, which launches fighters in the last phase. |
+| `flagship.fit.hangar.every` | Seconds between two launches. |
+| `flagship.fit.hangar.count` | How many fighters a launch has. |
+| `flagship.fit.hangar.maxActive` | The most that are out at the same time. |
+| `flagship.fit.hangar.crew` | How much damage a fighter takes. |
+| `flagship.fit.hangar.seconds` | How long a fighter flies. |
+| `flagship.fit.hangar.speed` | How fast a fighter is. |
+| `flagship.fit.hangar.turnRate` | Degrees a second that a fighter turns. |
+| `flagship.fit.hangar.damage` | What each of a fighter's shots does. |
+| `flagship.fit.hangar.fireCooldown` | Seconds between a fighter's shots. |
+| `flagship.fit.hangar.color` | The colour of the fighters' shots. |
+| `flagship.fit.crippled` | What its flying is multiplied by once its engines are shot off. |
+| `flagship.fit.crippled.thrust` | Its thrust. |
+| `flagship.fit.crippled.turnRate` | How fast it turns. |
+| `flagship.fit.rage` | The last phase, in which it is desperate. |
+| `flagship.fit.rage.crewShare` | It begins with this share of the crew left (0 to 1). |
+| `flagship.fit.rage.shieldSeconds` | For how long the shield comes back as it begins. |
+| `flagship.fit.rage.thrust` | What its thrust is multiplied by, unless its engines are gone. |
+| `flagship.fit.rage.maxSpeed` | What its top speed is multiplied by, unless its engines are gone. |
+| `flagship.fit.rage.ramDamage` | What it does to a ship that it rams. |
 | `flagship.multiply` | What its stats are multiplied by, as in a gauntlet's upgrades (gauntlet.json upgrades[].multiply). |
 | `flagship.multiply.*` | Multiplies this stat of the flagship. |
 | `flagship.escorts` | The ships that fly with it. |

@@ -38,7 +38,7 @@ function target(world: World): Ship | Transport | undefined {
 
 /** The ship that would come in early, if there is one left in reserve. */
 export function nextInReserve(world: World): ShipConfig | undefined {
-  const seat = spareSeat(world);
+  const seat = world.leaving === ARKS ? undefined : spareSeat(world);
   return seat && shipAfter(world, seat);
 }
 
