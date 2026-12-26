@@ -1007,6 +1007,17 @@ export interface CampaignImprovement {
   room: number;
 }
 
+/** What a signature changes about an ability: any of its settings, for an ability of this type only. */
+export interface SignatureChange { type: AbilityType; [setting: string]: Json }
+
+/** The improvement that only the blueprint of one ship can get: something new that the ship can do. */
+export interface CampaignSignature {
+  ship: string;
+  name: string;
+  description: string;
+  change: { primary?: SignatureChange; secondary?: SignatureChange };
+}
+
 /** Something that makes the ark better, for good. */
 export interface CampaignRefit {
   /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
@@ -1074,12 +1085,14 @@ export interface CampaignConfig {
     room: Count;
     /** @asType integer @minimum 1 @maximum 6 */
     choices: number;
+    signatures: Count;
     /** @uniqueItems true */
     upgrades: string[];
     /** @uniqueItems true */
     rare: string[];
   };
   improvements: CampaignImprovement[];
+  signatures: CampaignSignature[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
   mines: MineConfig;

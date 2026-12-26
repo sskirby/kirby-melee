@@ -614,6 +614,21 @@ test('why a blueprint can\'t take an improvement', async () => {
   assert.match(p.text('improve-ships'), /Starwing Brawler.*Has it already/);
 });
 
+test('a signature says whose it is, and is offered to no other blueprint', async () => {
+  const { p, c } = await campaign();
+  c.state.offers = [['signature:chrome_raider', 'engine']];
+  p.game.showImprovements('');
+  assert.match(p.text('campaign'), /Proximity fuses for the Chrome Raider/);
+  assert.doesNotMatch(p.html('id="improve-signature:chrome_raider"'), /<svg/, 'with its picture for an icon');
+  assert.match(p.html('id="improve-engine"'), /<svg/);
+  assert.match(p.text('announcer'), /Proximity fuses, only for the Chrome Raider: Blast Shells/);
+  p.game.showImprovements('signature:chrome_raider');
+  assert.match(p.text('improve-ships'), /Chrome Raider/);
+  assert.doesNotMatch(p.text('improve-ships'), /Iron Swarm/);
+  p.game.improve('chrome_raider');
+  assert.match(p.text('fleet'), /Proximity fuses/);
+});
+
 test('what a station gives, once the ark has been there', async () => {
   const { p, c } = await campaign(), station = arkAt(p, c, 'station');
   station.guards = [[]];

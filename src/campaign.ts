@@ -7,7 +7,7 @@
 //
 // Pure TypeScript with no DOM, so the tests and tools run it in Node.
 
-import { improved, improvementsOf, perksOf, takes, type Improvement } from './improvements.ts';
+import { improved, improvementsOf, perksOf, signatureId, takes, type Improvement } from './improvements.ts';
 import { suits, upgraded, withUpgrade } from './gauntlet.ts';
 import { hexDistance, hexesOf, hexToward, wayTo, sameHex, type Hex } from './hex.ts';
 import { placesInTeam, starters } from './sides.ts';
@@ -761,7 +761,9 @@ export class Campaign {
     state.blueprints.push(...learnt);
     for (const id of state.blueprints) delete scans[id];
     this.hear();
-    if (state.offers) state.offers = state.offers.filter((ids) => ids.some((id) => this.anyTakes(this.improvement(id)!)));
+    // (A signature that its ship can't take now never can. One that a tweak has taken away stays, as the player may undo that.)
+    const may = (id: string) => { const one = this.improvement(id); return !!one && this.anyTakes(one); };
+    if (state.offers) state.offers = state.offers.map((ids) => ids.filter((id) => may(id) || !this.improvement(id)?.signature)).filter((ids) => ids.some(may));
     return learnt;
   }
 
@@ -1119,18 +1121,26 @@ export class Campaign {
   /** The same for the whole fleet, in its order: where there are too few people, those that fly first come first. */
   fillAll(): number { return this.state.fleet.reduce((sent, ship) => sent + this.fill(ship), 0); }
 
-  /** Lists of improvements to choose from, of those that any of the blueprints can take. `rare`: of the rare ones, as long as there are any. */
+  /**
+   * Lists of improvements to choose from, of those that any of the blueprints can take. So many of each list are signatures, as far as there are any that no list has yet.
+   * `rare`: as many signatures as there are, and then the rare ones. The others only if there are none of either.
+   */
   private offer(count: number, rare = false): void {
-    const { state, rules: { blueprints: { choices } } } = this, rng = this.rngFor(IMPROVEMENT_SEED);
+    const { state, rules: { blueprints } } = this, { choices } = blueprints, own = rare ? choices : blueprints.signatures, rng = this.rngFor(IMPROVEMENT_SEED);
     for (let i = 0; i < count; i++) {
-      const open = this.improvements.filter((one) => this.anyTakes(one)), scarce = rare ? open.filter((one) => this.rules.blueprints.rare.includes(one.id)) : [];
-      const drawn = shuffled(scarce.length ? scarce : open, rng).slice(0, choices);
+      const all = shuffled(this.improvements.filter((one) => this.anyTakes(one)), rng), signatures = all.filter((one) => one.signature && !state.offers?.some((ids) => ids.includes(one.id))).slice(0, own);
+      const others = all.filter((one) => !one.signature), scarce = [...signatures, ...others.filter((one) => blueprints.rare.includes(one.id))];
+      const drawn = (rare && scarce.length ? scarce : [...signatures, ...others]).slice(0, choices);
       if (drawn.length) (state.offers ??= []).push(drawn.map((one) => one.id));
     }
   }
 
   private anyTakes(one: Improvement): boolean { return this.state.blueprints.some((id) => this.takes(id, one)); }
-  private takes(id: string, one: Improvement): boolean { return takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room); }
+  private takes(id: string, one: Improvement): boolean { return takes(this.shipOf(id)!, this.improvementsOf(id), one, this.rules.blueprints.room - this.keptRoom(id)); }
+  /** The room of a blueprint that is kept for what a tweak has taken away for now. */
+  private keptRoom(id: string): number { return (this.state.improved?.[id]?.length ?? 0) - this.improvementsOf(id).length; }
+  /** How much room a blueprint has left for improvements. */
+  roomLeft(id: string): number { return this.rules.blueprints.room - this.keptRoom(id) - this.improvementsOf(id).reduce((sum, one) => sum + one.room, 0); }
 
   /** The improvements that the player may choose one of now. None if there is no such choice. */
   get choices(): Improvement[] { return (this.state.offers?.[0] ?? []).flatMap((id) => this.improvement(id) ?? []); }
@@ -1451,7 +1461,7 @@ function fits(s: CampaignState, rules: CampaignConfig, ships: readonly ShipConfi
   const shipIds = (ids: string[]) => ids.every((id) => ships.some((ship) => ship.id === id));
   const partIds = (ids: string[]) => ids.every((id) => rules.refits.some((r) => r.id === id));
   const kind = (p: Place) => rules.places.find((k) => k.id === p.kind);
-  const here = s.places.find((p) => sameHex(p, s.ark)), offered = improvementsOf(rules, upgrades).map((i) => i.id), known = (ids: string[]) => ids.every((id) => offered.includes(id));
+  const here = s.places.find((p) => sameHex(p, s.ark)), offered = [...improvementsOf(rules, upgrades).map((i) => i.id), ...ships.map((ship) => signatureId(ship.id)) /* (a tweak may have left a ship without its own: the game does without) */], known = (ids: string[]) => ids.every((id) => offered.includes(id));
   const perks = perksOf(rules, upgrades).map((p) => p.id);
   const aceFits = (f: FleetShip) => (f.wins === undefined || count(f.wins)) && (f.name === undefined || typeof f.name === 'string') && (f.perk === undefined || perks.includes(f.perk)) && (f.perks === undefined || (f.perks.length > 0 && f.perks.every((id) => perks.includes(id))));
   const { quests = [] } = s, fleet = s.fleet.length > 0;

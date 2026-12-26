@@ -228,6 +228,9 @@
      "minimum": 1,
      "maximum": 6
     },
+    "signatures": {
+     "$ref": "#/definitions/Count"
+    },
     "upgrades": {
      "type": "array",
      "items": {
@@ -247,6 +250,7 @@
     "scans",
     "room",
     "choices",
+    "signatures",
     "upgrades",
     "rare"
    ],
@@ -259,6 +263,12 @@
    "type": "array",
    "items": {
     "$ref": "#/definitions/CampaignImprovement"
+   }
+  },
+  "signatures": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/CampaignSignature"
    }
   },
   "refits": {
@@ -408,6 +418,7 @@
   "terrain",
   "blueprints",
   "improvements",
+  "signatures",
   "refits",
   "platforms",
   "mines",
@@ -648,6 +659,86 @@
    "patternProperties": {
     "^_": {}
    }
+  },
+  "CampaignSignature": {
+   "type": "object",
+   "properties": {
+    "ship": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "change": {
+     "type": "object",
+     "properties": {
+      "primary": {
+       "$ref": "#/definitions/SignatureChange"
+      },
+      "secondary": {
+       "$ref": "#/definitions/SignatureChange"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "ship",
+    "name",
+    "description",
+    "change"
+   ],
+   "additionalProperties": false,
+   "description": "The improvement that only the blueprint of one ship can get: something new that the ship can do.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "SignatureChange": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "$ref": "#/definitions/AbilityType"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": {
+    "$ref": "#/definitions/Json"
+   },
+   "description": "What a signature changes about an ability: any of its settings, for an ability of this type only.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "AbilityType": {
+   "type": "string",
+   "enum": [
+    "projectile",
+    "beam",
+    "channel",
+    "shield",
+    "blink",
+    "teleport",
+    "rewind",
+    "summon",
+    "buff",
+    "area",
+    "cloak",
+    "maneuver",
+    "transform",
+    "improbability"
+   ]
+  },
+  "Json": {
+   "description": "Any parsed JSON value. Code that edits config generically (tweaks, migrations) works on these."
   },
   "CampaignRefit": {
    "type": "object",
