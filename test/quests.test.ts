@@ -486,7 +486,7 @@ test('what is held on to can come before another step, which has its own time', 
   q.held = -1;
   assert.equal(parse(), null);
   q.held = held;
-  c.state.places = [];
+  Object.assign(c.state, { places: [], noticed: [] });
   for (let i = 0; i < 3; i++) assert.equal(ended(c), undefined);
   assert.deepEqual(ended(c), { ...nothing(), quests: [{ id: 'own', how: 'next' }] });
   assert.ok(parse());
@@ -513,7 +513,7 @@ function oddly(name: string, seed = 1) {
 
 test('the battle that ends the last turn of an odd quest still has the rule that was foretold, and the next has none', () => {
   const { c, patrol } = oddly('Slippery space'), parse = (over = {}) => parseCampaign(JSON.stringify({ ...c.state, ...over }), c.rules, ships, upgrades);
-  c.state.places = [];
+  Object.assign(c.state, { places: [], noticed: [] });
   ended(c); ended(c);
   const { row, col } = c.state.ark, next = oddityOf(c)!;
   c.state.places = [{ ...patrol, row, col: col ? col - 1 : col + 1, goal: { row, col } }];

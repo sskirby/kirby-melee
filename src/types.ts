@@ -415,6 +415,8 @@ export interface GameConfig {
       /** @minItems 3 */
       orange: Color[];
     };
+    /** @minItems 1 */
+    rebelColors: Color[];
     showPlayerRings: boolean;
     /** Seconds the player ring takes to close in onto each ship that a person flies at the start of a duel; 0 turns it off. */
     startHighlightSeconds: number;
@@ -862,6 +864,16 @@ export interface CampaignPlace {
   eachTurn?: CampaignGoods;
   alarm: NonNegative;
   weakens?: UpgradeStats;
+  lastBattle?: {
+    fewerEscorts?: Count;
+    noShield?: boolean;
+    rebels?: {
+      score: NonNegativeRange;
+      skill: Skill;
+      /** @minimum 0.01 @maximum 1 */
+      crew: number;
+    };
+  };
   /** Hexes a turn, for ships that go about. */
   moves?: Count;
   /** They look for nobody, and let the ark come to them. */
@@ -1010,6 +1022,7 @@ export interface CampaignConfig {
     height: number;
     spacing: Count;
     rare: Count;
+    worlds: Count;
   };
   ark: {
     ship: ShipId;
