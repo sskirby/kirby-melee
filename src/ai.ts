@@ -25,6 +25,7 @@ import { isAimedAt, structures } from './sim/platforms.ts';
 import { wayOutOf } from './sim/way-out.ts';
 import { wallDist } from './sim/fields.ts';
 import { Ray } from './ray.ts';
+import { isGuarded } from './sim/damage.ts';
 import { sparesOwnerYet } from './sim/projectiles.ts';
 import { inHazardPath } from './sim/hazards.ts';
 import { burnEngine, flyOn, statMultiplier } from './sim/ships.ts';
@@ -173,7 +174,7 @@ const AT_REST = {
 const ESCORT_NEAR = 450;
 /** Room it leaves beside the line that a platform is about to fire along. */
 const PLATFORM_BEAM_MARGIN = 30;
-/** Too few of us left to live through a hard knock, so a last charge that hurts them as we go is the best we can do. */
+/** With no more of us than this left, a hard knock is the end of us, so we may as well make it count. */
 const KAMIKAZE_CREW = 3;
 /** Launch drones at an enemy within this distance: further off, they'd spend their lives getting there. */
 const DRONE_LAUNCH_DISTANCE = 1000;
@@ -867,8 +868,8 @@ export class AIPilot {
     const w = this.world, s = this.ship, { enemy, target } = sit;
     if (!enemy || !target) return false;
     const guard = guardLeft(enemy), aimed = target === enemy;
-    if (aimed && lightPasses(enemy) && ((ab.type === 'beam' && !ab.chain) || (ab.type === 'channel' && ab.damagePerSecond > 0))) return true;
-    if (guard <= 0) return false;
+    const passes = (ab.type === 'beam' || ab.type === 'channel') && lightPasses(enemy); // (its cloak is as good as a shield then)
+    if (guard <= 0 && !passes) return false;
     const gap = Math.max(0, w.arena.distance(s, enemy) - s.r - enemy.r);
     switch (ab.type) {
       case 'projectile': {
@@ -882,8 +883,8 @@ export class AIPilot {
       }
       case 'beam':
         if (ab.firesOnRelease && s.charging?.ab === ab) return false; // see wantHeldBeam
-        if (ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
-        return guard > ab.chargeTime && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
+        if (!passes && ab.chain && this.arcsOnFrom(enemy, ab.chain.range)) return false;
+        return (passes || guard > ab.chargeTime) && (ab.autoAim ? w.autoTargets(s, ab)[0] === enemy : aimed);
       case 'channel':
         return ab.damagePerSecond > 0 && !ab.trail && aimed && !trackedTarget(w, s, ab); // (see wantChannel for one that tracks somebody)
       case 'summon':
@@ -1001,8 +1002,8 @@ export class AIPilot {
     const { enemy, distance, danger } = sit;
     // Already charging: keep the prow on the enemy, whether or not another charge is ready.
     if (ab.ramDamage && s.buff?.ab === ab) { sit.thrustOverride = sit.ramming = true; return false; }
-    // Too few of us left to live through a hard knock: a last charge that hurts them as we go, with or without the energy for the boost.
-    if (ab.kamikaze && s.crew <= KAMIKAZE_CREW && enemy && !danger && distance <= RAM_DISTANCE && !this.isTransport(enemy) && guardLeft(enemy) <= 0) {
+    // With too few of us left to live through a hard knock, charge them, with or without the energy for the boost.
+    if (enemy && !danger && distance <= RAM_DISTANCE && this.lastChargePays(ab, enemy, sit)) {
       sit.thrustOverride = sit.ramming = true;
       return affordable && sit.noseWithin(RAM_AIM);
     }
@@ -1017,6 +1018,13 @@ export class AIPilot {
     if (ab.zeroVelocity) return sit.fallingIntoCentralBody(1);
     if (danger) { sit.thrustOverride = true; return true; }
     return !!enemy && distance > BOOST_DISTANCE && sit.aimedWithin(BOOST_AIM);
+  }
+
+  /** Is it time to die ramming this enemy? Only if that takes them along, or as the last of our side; not while there is a power-up to fetch. */
+  lastChargePays(ab: BuffAbility, enemy: Ship, sit: Situation): boolean {
+    const w = this.world, s = this.ship;
+    if (!ab.kamikaze || s.crew > KAMIKAZE_CREW || sit.fetch || this.isTransport(enemy) || isGuarded(enemy) || s.side === w.tasked) return false;
+    return enemy.crew <= ab.kamikaze || !w.ships.some((o) => o !== s && o.alive && o.side === s.side);
   }
 
   /** Set off a field around us, with the energy for it? */
@@ -1235,7 +1243,7 @@ export class AIPilot {
   wantHeldBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
     const { charging } = this.ship, { enemy, target, distance } = sit;
     // Once it is charged, hold it until it would hit, and not a shield.
-    if (charging?.ab === ab) return charging.t > 0 || !enemy || !target || (target === enemy && guardLeft(enemy) > 0) || !this.wouldHit(ab, sit, target);
+    if (charging?.ab === ab) return charging.t > 0 || !enemy || !target || (target === enemy && (guardLeft(enemy) > 0 || lightPasses(enemy))) || !this.wouldHit(ab, sit, target);
     return affordable && !!enemy && this.hasSuperweaponEnergy(ab) && distance < ab.range * CHARGE_START_RANGES && sit.aimedWithin(CHARGE_START_AIM);
   }
 
@@ -1333,7 +1341,7 @@ export class AIPilot {
   behindAShip(enemy: Ship, distance: number): boolean {
     const { arena, ships } = this.world, toUs = arena.bearing(enemy, this.ship), ours = angularRadius(this.ship.r, distance);
     return ships.some((o) => {
-      if (o === this.ship || !o.alive || o.side === enemy.side) return false;
+      if (o === this.ship || !o.alive || o.side === enemy.side || lightPasses(o)) return false;
       const d = arena.distance(enemy, o);
       return d < distance && within(normAngle(arena.bearing(enemy, o) - toUs), angularRadius(o.r, d) - ours);
     });

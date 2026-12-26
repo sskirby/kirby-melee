@@ -281,6 +281,8 @@ export interface Projectile extends Body {
   piercesRocks: boolean;
   /** How many more hits it takes to shoot it down. */
   hitPoints: number;
+  /** The shots that it has met and that both lived through: they hit each other only once. */
+  struckBy?: Set<number>;
   hits: Set<number> | null;
   orbit: ProjectileAbility['orbit'] | null;
   launched: boolean;

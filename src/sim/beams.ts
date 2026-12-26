@@ -1,7 +1,7 @@
 // Hit-scan beams: what a beam hits along its line, chain arcs, and auto-aim.
 
 import { afterTurns, isCloaked, isLoose, isNew, type BeamSpec, type BeamTarget } from './common.ts';
-import { abilityOfType } from '../abilities/index.ts';
+import { abilitiesOfType } from '../abilities/index.ts';
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
@@ -137,7 +137,7 @@ function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, Cen
 }
 
 /** Do beams go through this ship, cloaked as it is (beamsPass)? */
-export const lightPasses = (s: Ship): boolean => s.cloak > 0 && !!abilityOfType(s.cfg, 'cloak')?.beamsPass;
+export const lightPasses = (s: Ship): boolean => s.cloak > 0 && abilitiesOfType(s.cfg, 'cloak').some((ab) => ab.beamsPass);
 
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */
 function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number): { t: BeamTarget; at: number }[] {

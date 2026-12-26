@@ -69,9 +69,9 @@ for (const [name, look] of Object.entries(LOOKS)) test(`${name} draws its own lo
 });
 
 // Reversed controls (Point-of-View Gun), freeze (Flash Rifle), shutdown (Shutdown Field).
-for (const kind of ['invert', 'freeze', 'shutdown'] as const) test(`${kind} status draws its own look, not the plain halo ring`, async () => {
+for (const kind of ['invert', 'scramble', 'freeze', 'shutdown'] as const) test(`${kind} status draws its own look, not the plain halo ring`, async () => {
   const { k, w, r } = await fighting(), [, s] = w.ships;
-  const look = () => [!!r.abilityFx.auras.get(s.id)?.layers.get(kind)?.obj.visible, r.shipView(s.id)!.model.halo.visible];
+  const look = () => [!!r.abilityFx.auras.get(s.id)?.layers.get(kind === 'scramble' ? 'invert' : kind)?.obj.visible, r.shipView(s.id)!.model.halo.visible];
   s.status[kind] = 2.5;
   k.tick(1 / 20);
   assert.deepEqual(look(), [true, false]);

@@ -11,7 +11,7 @@ import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, to
 import { banks, builtInRam } from './gear.ts';
 import { flagshipRam, hullId, isInHull, partsOffBody, pushOut, spendFlagshipRam, touchesHull } from './flagship.ts';
 import { solidStructures, structures } from './platforms.ts';
-import { abilityOfType } from '../abilities/index.ts';
+import { abilitiesOfType } from '../abilities/index.ts';
 import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
@@ -112,7 +112,7 @@ function spendRam(s: Ship): void {
 
 /** If a ship has just died against this other one, it takes that along with what it does then (kamikaze). */
 function lastBlow(world: World, s: Ship, other: Ship): void {
-  const amount = s.alive ? 0 : abilityOfType(s.cfg, 'buff')?.kamikaze;
+  const amount = s.alive ? 0 : Math.max(0, ...abilitiesOfType(s.cfg, 'buff').map((ab) => ab.kamikaze));
   if (!amount || !other.alive) return;
   damageShip(world, other, amount, s.x, s.y, null, BLAST);
   world.emit({ type: 'ram', id: s.id, x: other.x, y: other.y });
@@ -243,6 +243,7 @@ function shotsHitShots(world: World): void {
       if (!isLoose(b) || b.tether || a.owner.side === b.owner.side) continue;
       const killB = a.destroysProjectiles || b.shootable || b.stoppedByShots, killA = b.destroysProjectiles || a.shootable || a.stoppedByShots;
       if (!killA && !killB) continue;
+      if (a.struckBy?.has(b.id) || b.struckBy?.has(a.id)) continue; // (they have hit each other, and are still passing)
       if (metInStep(world, a, b, SHOT_ROOM)) {
         world.emit({ type: 'impact', x: a.x, y: a.y, color: '#ffffff' });
         if (killB) shootDown(world, b);
@@ -250,6 +251,7 @@ function shotsHitShots(world: World): void {
         else spendOnShot(world, a, b);
         if (!killB) spendOnShot(world, b, a);
         if (!a.alive) break;
+        if (b.alive) (a.struckBy ??= new Set()).add(b.id);
       }
     }
   }
