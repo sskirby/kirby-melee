@@ -294,7 +294,7 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said(quests({ ...duel, ship: 'raft' }), 'quests.list[0].ship is "raft", which is not a ship in the ship list, so the quest never comes up');
   await said(quests({ ...boat, gives: { ship: true } }), 'quests.list[0].ship is missing, but the quest speaks of one, so it never comes up');
   await said(quests({ ...duel, steps: [{ ...go, lend: 2 }, end, go] }),
-    'quests.list[0].steps[0] needs one of go, fight, lend and choose, so the quest never comes up',
+    'quests.list[0].steps[0] needs one of go, fight, lend, hold and choose, so the quest never comes up',
     'quests.list[0].steps[1].choose ends the quest, so the steps after it are never played');
   const egg = campaign.quests.list.find((q) => q.id === 'egg')!, to = (terrain: string) => quests({ ...egg, steps: [{ ...egg.steps[0], go: { distance: [2, 8], terrain } }] });
   await said(quests({ ...egg, chased: { by: 'mine', every: 2 } }), 'quests.list[0].chased.by is "mine", which is not a place with moves and guards, so nobody comes');
@@ -302,6 +302,8 @@ test('campaign settings that can not go together are pointed out, but can be pla
   const from = (id: string) => ({ ...option, guards: { ...option.guards, from: ['hive_kraken', id] } });
   await said({ places: [{ ...a, options: [from('krakn')] }, ...campaign.places.slice(1)] }, 'places[0].options[0].guards.from[1] is "krakn", which is not a ship in the ship list');
   await said(quests({ ...duel, steps: [{ text: '', fight: { name: '', guards: from('krakn').guards } }] }), 'quests.list[0].steps[0].fight.guards.from[1] is "krakn", which is not a ship in the ship list');
+  const cargo = campaign.quests.list.find((q) => q.id === 'improbable-cargo')!;
+  await said({ quests: { list: [cargo], oddities: [] } }, 'quests.list[0].odd does nothing without quests.oddities');
   await said(to('swamp'), 'quests.list[0].steps[0].go.terrain is "swamp", which is not in terrain, so the quest never comes up');
   await said(to('star'), 'quests.list[0].steps[0].go.terrain is "star", which the ark can\'t enter');
   await said(to('storm'), 'quests.list[0].steps[0].go.terrain is "storm", which drifts away from where the map marks it');

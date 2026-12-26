@@ -8,7 +8,7 @@ import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
 import { ability, readJson, shipById } from './helpers.ts';
 import type { ChannelAbility, FittedShip, GauntletConfig, GauntletUpgrade, ShipConfig, UpgradeStats } from '../src/types.ts';
 
-const { ships, gauntlet } = await loadConfig(readJson);
+const { ships, gauntlet, campaign } = await loadConfig(readJson);
 const talon = shipById(ships, 'talon_interceptor');
 
 const start = (ship: ShipConfig = talon, rules: Partial<GauntletConfig> = {}, seed = 5) => new GauntletRun(ship, ships, { ...gauntlet, ...rules }, seed);
@@ -170,6 +170,8 @@ test('an upgrade changes every stat it names, and leaves the ship it came from a
   const marlin = upgraded(shipById(ships, 'red_marlin'), { abilityCost: 0.5 }), disc = upgraded(shipById(ships, 'grid_lightjet'), { abilityCost: 0.5 });
   assert.deepEqual([ability(marlin, 'primary', 'projectile').holdCharge!.drainPerSecond, ability(disc, 'primary', 'projectile').returns!.refund], [3, 1.5], 'charging up, and a disc caught');
   assert.equal(upgraded(shipById(ships, 'mire_leech'), { crew: 2 }).crewMax, 60);
+  const { fit } = campaign.flagship, cheap = upgraded({ ...wedge, flagship: fit }, { abilityCost: 0.5 }).flagship!;
+  assert.deepEqual([cheap.nose.energyCost, cheap.battery.energyCost], [fit.nose.energyCost / 2, fit.battery.energyCost / 2], 'the parts of the Dominion\'s flagship too');
   assert.deepEqual(ships, before);
   assert.deepEqual(upgraded(wedge, {}), wedge);
 });

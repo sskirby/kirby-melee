@@ -39,7 +39,8 @@ import { isAgainstComputer } from './modes.ts';
 import { actionsAt, END_TURN, hasWorkLeft, mayEndTurn, type MapAction } from './campaign-words.ts';
 import { sameHex, type Hex } from './hex.ts';
 import { Portraits } from './portraits.ts';
-import type { Campaign } from './campaign.ts';
+import type { Campaign, FleetShip } from './campaign.ts';
+import { tradeShip } from './rival.ts';
 import { rampUp } from './curves.ts';
 import type { Spot } from './framing.ts';
 import { clamp, clock, notDownloaded } from './util.ts';
@@ -124,7 +125,7 @@ export class Game extends MatchFlow {
   /** The hex the player looks at on the campaign's map. Null: the ark's. */
   mapCursor: Hex | null = null;
   /** The list in the map's panel: the ships that can be built, what makes the ark better, or the perks of a new ace. */
-  list: 'ships' | 'ark' | 'ace' | 'market' | null = null;
+  list: 'ships' | 'ark' | 'ace' | 'market' | 'rival' | null = null;
   /** The blueprint (ship id) that the player wants from the market's table, while they pick one to give. */
   wanted: string | null = null;
   /** The player is picking a way to send a probe. */
@@ -789,6 +790,11 @@ export class Game extends MatchFlow {
   wantPlans(id: string | null): void {
     this.wanted = id;
     this.render();
+  }
+
+  /** Give the captain that the ark has met this ship of the fleet for theirs. */
+  tradeShip(ship: FleetShip): void {
+    this.onMap((c) => { this.list = null; return tradeShip(c, ship); });
   }
 
   /** Do what a button of the map does. */

@@ -398,6 +398,14 @@ export const MIGRATIONS: Migration[] = [
     note: 'the campaign has shipyard, shield and rebel worlds, which change the battle against the flagship',
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...FLAGSHIP_WORLDS.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
   },
+  {
+    note: 'some maps of the campaign have a rival captain',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'rival') ? places : [...places, RIVAL])),
+  },
+  {
+    note: 'the campaign has a quest that gives battles odd rules',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'improbable-cargo') ? list : [...list, IMPROBABLE_CARGO])),
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
@@ -536,6 +544,18 @@ const SHOWER_SEASON: Json = {
   failed: 'Nobody answers from the shower any more.',
 };
 
+/** The rival captain, as they first came. */
+const RIVAL: Json = {
+  id: 'rival', look: 'rival', names: ['Magpie', 'Two Suns', 'Old Vinegar'], count: 1, where: [0.2, 0.8], alarm: 0, rare: true,
+  fromAfar: 'One ship, engines cold and lamps on. It isn\'t the Dominion\'s, and somebody aboard is looking at you too.',
+  description: '"Another fool out here!" This captain has time for one thing, and then flies on.',
+  options: [
+    { name: 'Talk', tells: 3 },
+    { name: 'Trade ships', trades: true },
+    { name: 'Duel', guards: { ships: [1, 1], score: [18, 22], from: ['starwing_brawler', 'variable_kestrel', 'nova_ascendant', 'kharr_raptor', 'torch_corvette', 'paradox_box', 'scrap_krusha'], multiply: { crew: 0.75 }, skill: 'normal', hazards: 'low', duel: true, joins: true } },
+  ],
+};
+
 /** The smugglers' market, as it first came. */
 const MARKET: Json = {
   id: 'market', look: 'market', names: ['The Back Room', 'No Questions'], count: 1, where: [0.15, 0.7], fromAfar: 'Old freighters tied together, under lamps of every color. Somebody waves you in.', description: 'Smugglers, and they are always open. Trading takes none of the ark\'s time, and nobody asks where you got it.', alarm: 0, rare: true,
@@ -612,6 +632,14 @@ const KRAKEN: Json = {
   fromAfar: 'A Hive Kraken. It smells the egg, wherever the ark hides.', description: 'A Hive Kraken. It smells the egg, wherever the ark hides.',
   options: [{ name: 'Fight it off', guards: { from: ['hive_kraken'], ships: [1, 1], score: [0, 99], skill: 'normal', hazards: 'low' } }],
   alarm: 0, moves: 2,
+};
+
+const IMPROBABLE_CARGO: Json = {
+  id: 'improbable-cargo', name: 'Improbable cargo', ship: 'golden_improbability', turns: 3, hunted: true, odd: true,
+  text: '"It\'s the heart of a {ship}, and it\'s leaking. Keep it aboard until it settles down. Odd things may happen. The Dominion will come for it, too."',
+  steps: [{ text: 'Keep the cargo aboard for 3 turns. Every battle has an odd rule until then, and every patrol is after the ark.', hold: 3 }],
+  gives: { blueprint: true },
+  failed: 'The cargo has turned into a bowl of flowers.',
 };
 
 /** The keys both players had until they could pick them. */

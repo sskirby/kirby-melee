@@ -279,6 +279,30 @@ test('the keel railgun kicks the ship backwards', () => {
   assert.ok(s.vy < -0.9 * (ab.mass * ab.speed) / s.mass, `vy ${s.vy}`);
 });
 
+test('the keel railgun reaches an enemy nearly half the arena away', () => {
+  const { w, s, t } = duel('torch_corvette', 'iron_swarm', { rules: weightless });
+  s.y = t.y = 900; // clear of the central body
+  t.x = 2300;
+  w.step([{ secondary: true }]);
+  hold(w, 3, [{}], s, t);
+  assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'secondary', 'projectile').damage);
+});
+
+test('a railgun slug that flies all the way round the arena spares the ship that fired it', () => {
+  const forEver = withAbility('torch_corvette', 'secondary', { lifetime: 0 });
+  for (const [angle, aCfg] of [[Math.PI / 2, byId('torch_corvette')], [-Math.PI / 2, byId('torch_corvette')], [Math.PI / 2, forEver]] as const) {
+    const { w, s, t } = duel('torch_corvette', 'iron_swarm', { aCfg, rules: weightless });
+    s.x = 1200; s.y = -300; s.angle = radians(angle);
+    t.x = -1200;
+    w.step([{ secondary: true }]);
+    const slug = w.projectiles[0];
+    let past = false; // has it been where the ship is, from behind?
+    for (let i = 0; i < 3 / w.dt; i++) { w.step([{}]); past ||= slug.age > 2 && w.arena.distance(slug, s) < s.r; }
+    assert.ok(past, 'it came round');
+    assert.equal(s.crew, s.cfg.crew);
+  }
+});
+
 test('the wave cannon pours in the whole battery and hits harder and wider for it', () => {
   const hit = (energy: number) => {
     const { w, s, t } = duel('dawnstar_battleship', 'dominion_wedge');

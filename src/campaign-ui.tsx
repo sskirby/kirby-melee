@@ -7,11 +7,13 @@ import type { ReactNode } from 'react';
 import { canHelp, HELP_KINDS, nextInReserve, type HelpKind } from './ark-help.ts';
 import { keyLabel } from './key-letters.ts';
 import { hexAt, MapPainter, placeOf, type MapSize } from './campaign-map.ts';
-import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
+import { actionsAt, battleResult, END_TURN, goodsText, hasWorkLeft, HEADED, hexInfo, holdText, mayEndTurn, ODD, oddText, outcomeText, PROBE_TEXT, probeWayText, scansText, turnsText, whyNot, type MapAction, placesWithFact, lotText, marketNews, marketText, newGoodsText } from './campaign-words.ts';
 import { buy, canBuy, canPay, isOfUse, marketOf, onTheTable, swapGoods, swapPlans, type Lot } from './market.ts';
+import { shipTrade } from './rival.ts';
+import { listed } from './util.ts';
 import { Icon } from './gauntlet-ui.tsx';
 import { sameHex } from './hex.ts';
-import { cardOf, questsOf, questText, stepOf } from './quests.ts';
+import { cardOf, lookAt, questsOf, questText, stepOf } from './quests.ts';
 import type { Improvement } from './improvements.ts';
 import { scoreText } from './teams.ts';
 import { Badge, Button, Card, CardList, cx, Detail, Hint, HoldButton, ListHeading, Panel, SwitchButton, SwitchRow, useKeysTakeFocus } from './ui-kit.tsx';
@@ -76,24 +78,27 @@ export function campaignNews(g: Game): string {
   if (g.list === 'ships') return `Build ships. ${buildText(c)}`;
   if (g.list === 'ark') return [g.improvedNow, news(g), arkText(c), ...c.knownRefits.filter((one) => !c.refits.includes(one)).map((one) => `${one.name}, ${one.metal} metal: ${one.description}.`)].filter(Boolean).join(' ');
   if (g.list === 'market' && marketOf(c)) return [news(g), marketNews(c)].filter(Boolean).join(' ');
+  if (g.list === 'rival' && shipTrade(c)) return `${tradeText(c)} Your ships: ${listed(c.state.fleet.map((f) => c.builtAs(f).name))}.`;
   if (g.improving !== null) return [g.improvedNow, news(g), 'Improve a blueprint.', ...c.choices.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
   if (g.probing) return ['Send a probe.', PROBE_TEXT, probeWayText(c, g.cursor)].filter(Boolean).join(' ');
   const { title, text, facts, ships, quest } = hexInfo(c, g.cursor, (id) => g.shipById(id));
-  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => quest || what === HEADED).map(([what, that]) => `${what}${what === HEADED ? '' : ':'} ${that.replace(/\.$/, '')}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
+  return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => quest || what === HEADED || what === ODD).map(([what, that]) => `${what}${what === HEADED ? '' : ':'} ${that.replace(/\.$/, '')}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
 }
 
 const news = (g: Game): string => (g.campaignNews ? outcomeText(g.campaignNews, (id) => g.shipById(id), g.config.campaign.quests.list) : '');
 
 export function CampaignScreen({ g }: GameProps) {
-  const c = g.campaign;
+  const c = g.campaign, trading = g.list === 'rival', last = useRef({ trading, at: -Infinity });
+  // (The panel moves as the list to trade a ship from opens or closes: the second click of a double one is not for what comes up under it.)
+  useLayoutEffect(() => { if (last.current.trading !== trading) last.current = { trading, at: performance.now() }; }, [trading]);
   if (!c) return null;
   return (
     <div id="campaign" className="absolute inset-0 flex flex-col bg-space">
       <TopBar g={g} c={c} />
       <div className="flex min-h-0 flex-1 max-[720px]:flex-col phone:flex-row!">
         <GalaxyMap g={g} c={c} />
-        <aside id="map-panel" className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
-          {g.list === 'ships' ? <BuildList g={g} c={c} /> : g.list === 'ark' ? <ArkList g={g} c={c} /> : g.list === 'ace' && c.newAce ? <AcePanel g={g} c={c} /> : g.list === 'market' && marketOf(c) ? <MarketPanel g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
+        <aside id="map-panel" onClickCapture={(e) => { if (performance.now() - last.current.at < TOO_SOON) e.stopPropagation(); }} className="flex w-[340px] flex-none flex-col gap-3 overflow-y-auto border-l border-line bg-panel px-4 pt-3 pb-14 max-[720px]:h-1/2 max-[720px]:w-auto max-[720px]:border-t max-[720px]:border-l-0 phone:h-auto! phone:w-[270px]! phone:gap-2 phone:border-t-0! phone:border-l! phone:px-3 phone:pt-2 phone:text-xs">
+          {g.list === 'ships' ? <BuildList g={g} c={c} /> : g.list === 'ark' ? <ArkList g={g} c={c} /> : g.list === 'ace' && c.newAce ? <AcePanel g={g} c={c} /> : g.list === 'market' && marketOf(c) ? <MarketPanel g={g} c={c} /> : g.list === 'rival' && shipTrade(c) ? <TradePanel g={g} c={c} /> : g.improving !== null && c.choices.length > 0 ? <ImproveList g={g} c={c} /> : g.probing ? <ProbePanel g={g} c={c} /> : <HexPanel g={g} c={c} />}
         </aside>
       </div>
     </div>);
@@ -233,11 +238,12 @@ function QuestList({ g, c }: MapProps) {
     <section id="quests" className="flex flex-col gap-1.5">
       <ListHeading>Your quests, {quests.length} of {c.rules.quests.carried}</ListHeading>
       {quests.map((q) => {
-        const left = (q.lent ? q.lent.back : q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name;
+        const left = (q.lent?.back ?? q.held ?? q.until) - turn, lent = q.lent && g.shipById(q.lent.id)!.name;
         return (
-          <Button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(q.at)} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
-            <span className="flex items-baseline justify-between gap-2"><b>{cardOf(c, q.id).name}</b><span className={cx('text-xs whitespace-nowrap phone:text-2xs', !lent && left < 2 ? 'text-error' : 'text-gold')}>{lent ? `Back in ${turnsText(left)}` : left > 0 ? `${turnsText(left)} left` : 'Last turn'}</span></span>
+          <Button key={q.id} type="button" title="Show it on the map" onClick={() => g.pointAt(lookAt(c, q))} className="rounded-md border border-line bg-field px-2.5 py-1.5 text-left hover:border-card-hover phone:py-1">
+            <span className="flex items-baseline justify-between gap-2"><b>{cardOf(c, q.id).name}</b><span className={cx('text-xs whitespace-nowrap phone:text-2xs', !lent && q.held === undefined && left < 2 ? 'text-error' : 'text-gold')}>{lent ? `Back in ${turnsText(left)}` : left > 0 ? `${turnsText(left)} left` : 'Last turn'}</span></span>
             <Detail>{lent ? `The ${lent} is away.` : questText(c, q, stepOf(c, q).text)}</Detail>
+            {cardOf(c, q.id).odd && <Detail>{oddText(c)}</Detail>}
           </Button>);
       })}
     </section>);
@@ -435,6 +441,28 @@ function MarketPanel({ g, c }: MapProps) {
           })}
         </Wares></>)}
       {shop.length > 0 && <><ListHeading>For sale, {newGoodsText(c, next)}</ListHeading><Wares>{shop.map((lot, i) => row(lot, `buy-${i}`))}</Wares></>}
+    </>);
+}
+
+const tradeText = (c: Campaign): string => { const { captain } = shipTrade(c)!; return `Which ship do you give ${captain.name}? It goes with its crew, and you get the ${c.ships.find((s) => s.id === captain.id)!.name}, captain and all.`; };
+
+/** The player picks a ship of the fleet to give a rival captain for theirs. */
+function TradePanel({ g, c }: MapProps) {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Trade ships</h2><Button id="map-trade-off" onClick={() => g.showList(null)}>Keep mine</Button></div>
+      <p className="m-0">{tradeText(c)}</p>
+      <CardList className="m-0 flex-none list-none overflow-visible p-0">
+        {c.state.fleet.map((f, i) => {
+          const s = c.builtAs(f), perk = c.perkOf(f);
+          return (
+            <Card key={i} data-tip-ship={f.id} data-tip-own={i} className="flex items-center gap-2 px-2! py-1!">
+              <ShipPicture g={g} s={g.shipById(f.id)!} className="size-11 flex-none phone:size-8" />
+              <div className="min-w-0 flex-1"><div className="font-semibold">{f.name && <span className="text-gold" title="An ace">★ </span>}{s.name} <Improvements c={c} id={f.id} own={perk} /></div><Detail>{f.crew} of {s.crew} crew</Detail></div>
+              <span data-no-tip><Button id={`trade-ship-${i}`} className="px-2.5 py-1" aria-label={`Give the ${s.name}`} onClick={() => g.tradeShip(f)}>Give</Button></span>
+            </Card>);
+        })}
+      </CardList>
     </>);
 }
 
