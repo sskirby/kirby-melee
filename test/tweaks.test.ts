@@ -564,7 +564,7 @@ test('migration 22: a speed for every ship out of a gate is dropped with a warni
 });
 
 test('migration 23: tweaked places of the campaign get the rare ones', async () => {
-  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, rare = places.filter((p) => ['listening-post', 'refugees', 'nest'].includes(p.id));
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, rare = places.filter((p) => p.rare); // (with the market of migration 25)
   const old = places.filter((p) => !p.rare) as unknown as Json[], { files } = migrateTweaks({ [file]: { places: old } }, 22), problems: string[] = [];
   const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
   assert.deepEqual([campaign.places, problems], [[...old, ...rare], []]);
@@ -578,6 +578,14 @@ test('migration 24: tweaked quests of the campaign get the egg, and tweaked plac
   const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
   assert.deepEqual([campaign.places.at(-1), campaign.quests.list.at(-1), problems], [kraken, egg, []]);
   assert.deepEqual(migrateTweaks(files, 23).files, files, 'and those that have them keep their own');
+});
+
+test('migration 25: tweaked places of the campaign get the smugglers\' market', async () => {
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, market = places.filter((p) => p.id === 'market');
+  const old = places.filter((p) => p.id !== 'market') as unknown as Json[], { files } = migrateTweaks({ [file]: { places: old } }, 24), problems: string[] = [];
+  const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
+  assert.deepEqual([campaign.places, problems], [[...old, ...market], []]);
+  assert.deepEqual(migrateTweaks(files, 24).files, files, 'and those that have it keep their own');
 });
 
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
