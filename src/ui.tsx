@@ -126,7 +126,7 @@ export function App({ g }: GameProps) {
       <div className="contents" inert={ov === 'tweaks' && !!g.editor}>
         <Hud g={g} hidden={!hud} low={paused} />
         {g.practice && ov === null && <PracticeBar g={g} />}
-        {hud && ov === null && g.shown?.holdOut && <HoldClock g={g} />}
+        {hud && ov === null && (g.shown?.holdOut || !!g.shown?.convoys.length) && <HoldClock g={g} />}
         {g.mayAskArk && ov === null && <ArkBar g={g} />}
         {/* (They would lie over the pause menu, the result and the settings.) */}
         {((ov === null && !g.onlinePaused) || (ov === 'replay' && !g.sidePage)) && <EdgePointers g={g} />}
@@ -156,17 +156,30 @@ export function App({ g }: GameProps) {
   );
 }
 
-/** How a number of the countdown looks, and where its middle comes to rest. */
-const LAUNCHED_NUMBER = 'absolute top-[max(40%,min(285px,83%))] left-1/2 -translate-1/2 bg-linear-to-b from-white from-20% via-[color-mix(in_srgb,var(--pc),white_45%)] via-55% to-(--pc) to-85% bg-clip-text text-[min(230px,18vw,30vh)]/none font-black whitespace-nowrap text-transparent phone:top-[40%]';
+/** How a number of the countdown looks. */
+const LAUNCHED_NUMBER = 'absolute -translate-1/2 bg-linear-to-b from-white from-20% via-[color-mix(in_srgb,var(--pc),white_45%)] via-55% to-(--pc) to-85% bg-clip-text font-black whitespace-nowrap text-transparent phone:top-[40%]';
+
+/** Where its middle comes to rest, and its size: in the middle of the screen, or for two at one keyboard one on each side, below their cards even if both are on the left. */
+const LAUNCHED_ALONE = 'top-[max(40%,min(285px,83%))] left-1/2 text-[min(230px,18vw,30vh)]/none';
+const LAUNCHED_PAIR = ['left-[35%]', 'left-[65%]'].map((left) => `top-[max(40%,min(330px,83%))] ${left} text-[min(180px,13vw,30vh)]/none`);
 
 /**
- * 3, 2, 1, Go! over the arena as a fight begins: each shoots out of the ship of the player here, along a beam and with a
- * trail, and fades out where it stops. With Go! a wave spreads from the ship. With reduced motion, or until the ship has been drawn, they are only
- * there. (Out of the way of fingers, and not for the Announcer. Below the HUD's cards in a small window.)
+ * 3, 2, 1, Go! over the arena as a fight begins, for each player here, in their colour. (Out of the way of fingers, and not
+ * for the Announcer. Below the HUD's cards in a small window.)
  */
 function StartCountdown({ g }: GameProps) {
+  const own = g.playersHere(), [one, two] = own.map((p) => g.launchSpot(p));
+  if (one && two && one.x - two.x > Math.min(window.innerWidth, window.innerHeight) / 8) own.reverse(); // (each on the side of their ship; one above the other, player 1 is on the left)
+  return <div id="countdown" aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">{own.map((p, k) => <Launch key={p} g={g} p={p} at={own.length > 1 ? LAUNCHED_PAIR[k] : LAUNCHED_ALONE} />)}</div>;
+}
+
+/**
+ * One player's numbers: each shoots out of their ship, along a beam and with a trail, and fades out where it stops (`at`). With Go! a wave
+ * spreads from the ship. With reduced motion, or until the ship has been drawn, they are only there.
+ */
+function Launch({ g, p, at }: GameProps & { p: number; at: string }) {
   const { countdown: text } = g, box = useRef<HTMLDivElement>(null), number = useRef<HTMLSpanElement>(null);
-  const spot = g.launchSpot, launched = !!spot;
+  const spot = g.launchSpot(p), launched = !!spot;
   useLayoutEffect(() => {
     if (!spot || !box.current || !number.current) return;
     const { offsetLeft, offsetTop } = number.current; // (where its middle comes to rest, wherever its animation has it)
@@ -176,15 +189,15 @@ function StartCountdown({ g }: GameProps) {
   }, [text, launched]); // (from where the ship is as the number appears)
   const go = text === 'Go!';
   return (
-    <div id="countdown" ref={box} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" style={playerColor(g.colors[0])}>
+    <div data-launch={p} ref={box} className="absolute inset-0" style={playerColor(g.colors[p])}>
       <div key={`${text}${launched}`} className="contents">
         {launched && <>
           <div className={cx('absolute top-(--y) left-(--x) -translate-1/2 rounded-full border-[color-mix(in_srgb,var(--pc),white_40%)] opacity-0 shadow-[0_0_18px_var(--pc),inset_0_0_18px_var(--pc)]',
                              go ? 'size-[200vmax] border-6 motion-safe:animate-launch-wave' : 'size-65 border-4 motion-safe:animate-launch-ring')} />
           <div className="absolute top-(--y) left-(--x) h-[min(190px,18vw)] w-(--far) origin-left -translate-y-1/2 bg-linear-to-r from-[color-mix(in_srgb,var(--pc),white_40%)] to-transparent opacity-0 [clip-path:polygon(0_50%,100%_0,100%_100%)] motion-safe:animate-launch-beam" />
-          {[1, 2, 3, 4, 5, 6].map((n) => <div key={n} data-text={text} className={cx(LAUNCHED_NUMBER, 'opacity-0 before:content-[attr(data-text)] motion-safe:animate-launch-ghost')} style={{ animationDelay: `${n * 18}ms` }} />)}
+          {[1, 2, 3, 4, 5, 6].map((n) => <div key={n} data-text={text} className={cx(LAUNCHED_NUMBER, at, 'opacity-0 before:content-[attr(data-text)] motion-safe:animate-launch-ghost')} style={{ animationDelay: `${n * 18}ms` }} />)}
         </>}
-        <span ref={number} className={cx(LAUNCHED_NUMBER, 'drop-shadow-[0_0_14px_var(--pc)]', launched && 'launched', launched && (go ? 'motion-safe:animate-launch-go' : 'motion-safe:animate-launch'))}>{text}</span>
+        <span ref={number} className={cx(LAUNCHED_NUMBER, at, 'drop-shadow-[0_0_14px_var(--pc)]', launched && 'launched', launched && (go ? 'motion-safe:animate-launch-go' : 'motion-safe:animate-launch'))}>{text}</span>
       </div>
     </div>);
 }
@@ -1333,8 +1346,8 @@ function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; l
     </div>);
 }
 
-/** At the edge of the screen: the name of a power-up that is out of view, or of the player whose ship is, and an arrow the way it is. Game.updateEdgePointers moves them, clear of whatever is marked `data-keep-clear`: mark anything new that stays on screen in a fight. They are over a phone's controls, which have the edges there, and let touches through. */
-const EdgePointers = ({ g }: GameProps) => <><EdgePointer id="power-up-pointer" />{g.world?.ships.map((_, i) => <EdgePointer key={i} id={`ship-pointer-${i}`} brief />)}</>;
+/** At the edge of the screen: the name of a power-up or a transport that is out of view, or of the player whose ship is, and an arrow the way it is. Game.updateEdgePointers moves them, clear of whatever is marked `data-keep-clear`: mark anything new that stays on screen in a fight. They are over a phone's controls, which have the edges there, and let touches through. */
+const EdgePointers = ({ g }: GameProps) => <><EdgePointer id="power-up-pointer" /><EdgePointer id="transport-pointer" />{g.world?.ships.map((_, i) => <EdgePointer key={i} id={`ship-pointer-${i}`} brief />)}</>;
 
 /** A `brief` one is only the arrow on a phone, where a name would cover much of the fight. */
 const EdgePointer = ({ id, brief }: { id: string; brief?: boolean }) => (

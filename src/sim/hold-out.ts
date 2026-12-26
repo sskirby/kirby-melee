@@ -7,9 +7,10 @@ import type { World } from '../sim.ts';
 /** Which side has to last, and for how many seconds: also with no enemy left, if it goes on `toTheEnd`. */
 export interface HoldOut { side: number; seconds: number; toTheEnd?: boolean }
 
-/** Is the fight decided: only one side is left, or it has lasted? */
+/** Is the fight decided: only one side is left, or it has lasted? With a convoy, once nobody is left to stop that, or it is through. */
 export function isDecided(world: World): boolean {
   const left = world.sidesLeft(), { holdOut, held } = world;
+  if (world.convoys.length) return held || !left.includes(world.tasked!);
   return held || (left.length <= 1 && !(holdOut?.toTheEnd && left[0] === holdOut.side));
 }
 
@@ -21,9 +22,14 @@ export const secondsToHold = ({ holdOut, held, time, endTimer }: Pick<World, 'ho
 export function updateHoldOut(world: World): void {
   const { holdOut } = world;
   if (!holdOut || secondsToHold(world) !== 0 || !world.sidesLeft().includes(holdOut.side)) return;
+  flyOff(world, holdOut.side);
+}
+
+/** This side has done what it came for, and the ships of the others leave. */
+export function flyOff(world: World, side: number): void {
   world.held = true;
   for (const s of world.ships) {
-    if (!s.alive || s.side === holdOut.side) continue;
+    if (!s.alive || s.side === side) continue;
     s.alive = false;
     s.left = true;
     world.add(world.gates, { id: world.nextId++, kind: 'gate', player: s.player, x: s.x, y: s.y, r: s.r * SIZE, t: 0 });

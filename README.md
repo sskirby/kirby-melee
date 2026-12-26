@@ -24,7 +24,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
   solar flare swells on its surface, then erupts and disables every ship its front catches
   (a shield keeps it out). A black hole's ion jets point both ways along a slowly turning axis,
   and push ships, asteroids and kinetic shots away along them. Both burn up the drones they touch, and
-  every shot that can be shot down (homing missiles, mines, nova bombs), whoever's they are, so a pilot
+  every homing missile, mine and nova bomb, whoever's they are, so a pilot
   in trouble can lose them there.
 - **Power-ups** drift in close to the planet, about as far from one ship as from the other: the first about
   10 seconds into a fight, and each one after that 30 seconds after the last is taken or gone. They circle
@@ -39,7 +39,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
   new sky. It all comes from the match seed, so a replay or an online match shows the
   same arena to both players.
 - The camera follows the fight, zooming out as the ships separate.
-- Two humans can share one keyboard; either side can be the computer.
+- Two humans can share one keyboard; either side can be the computer. With two at the keyboard, also side by side or among computers, every fight counts down 3, 2, 1, Go! first, out of both their ships (`countdown` in `config/campaign.json`).
 
 ## Running it
 

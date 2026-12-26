@@ -5,7 +5,7 @@
 import type { Radians } from './angles.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
-  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -15,7 +15,7 @@ export interface Moving extends Point { vx: number; vy: number }
 /** A round body that collides. */
 export interface Body extends Moving {
   id: number;
-  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform';
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport';
   r: number;
   mass: number;
   alive: boolean;
@@ -56,6 +56,36 @@ export interface Platform extends Body {
   aim: number;
   /** Seconds until it may aim again. */
   rest: number;
+}
+
+/** An unarmed ship of a convoy, which nobody flies (src/sim/convoy.ts). Its `mass` is 0: nothing moves it off its way. */
+export interface Transport extends Body {
+  kind: 'transport';
+  side: number;
+  spec: ConvoyConfig;
+  angle: Radians;
+  hp: number;
+  maxHp: number;
+  /** How far it has come from the first gate. */
+  gone: number;
+}
+
+/** A convoy that crosses the arena, from one gate to another. Its place is that of the gate it is headed for. */
+export interface Convoy extends Point {
+  id: number;
+  kind: 'convoy';
+  side: number;
+  spec: ConvoyConfig;
+  /** From the first gate to the last: which way, and how far. */
+  angle: Radians;
+  length: number;
+  /** How many transports it has, and how many of them have come in, were stopped, and got away. */
+  count: number;
+  sent: number;
+  caught: number;
+  away: number;
+  /** Seconds until the next one comes in. */
+  t: number;
 }
 
 /** Damage over time (corrosion) eating a ship's hull. */
@@ -169,8 +199,6 @@ export interface Drone extends Body {
   offY?: number;
   color: Color;
   returning: boolean;
-  /** Hanging on to a claw (src/sim/claw.ts). */
-  held?: Hold;
 }
 
 /** The settings a shot is made from: an ability, or a few fields for a burst shard or a drone's bolt. */
@@ -192,6 +220,7 @@ export interface Projectile extends Body {
   homing: ProjectileAbility['homing'] | null;
   drift: ProjectileAbility['drift'] | null;
   shootable: boolean;
+  stoppedByShots: boolean;
   destroysProjectiles: boolean;
   triggerRadius: number;
   burst: BurstConfig | null;
@@ -222,11 +251,9 @@ export interface Projectile extends Body {
   hitId?: number;
   color: Color;
   look: string;
-  /** Hanging on to a claw (src/sim/claw.ts). */
-  held?: Hold;
   /** The ship that this claw holds on to. */
   grip?: Ship | null;
-  /** A claw whirling its cargo round its ship: how far it has gone, in radians, which way it is from the ship, and how much chain is out. */
+  /** A claw whirling its rocks round its ship: how far it has gone, in radians, which way it is from the ship, and how much chain is out. */
   whirl?: { turned: number; at: Radians; radius: number } | null;
   /** This claw is back at its ship, and catches nothing more. */
   spun?: boolean;
@@ -245,7 +272,7 @@ export interface Turns {
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
   /** What has been shot down, broken or blown up in these turns: a chain reaction (explode.chain) sets it off too, whichever came first. */
-  wrecks: Set<Asteroid | Projectile | Drone | Ship | Platform>;
+  wrecks: Set<Asteroid | Projectile | Drone | Ship | Platform | Transport>;
   /** The bombs with `chain` that have gone off in these turns. */
   chains: ChainReaction[];
 }
@@ -321,7 +348,7 @@ export interface Hazard extends Point {
   alive: boolean;
 }
 
-/** What hangs on a claw (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. `firm`: the jaws shut on it, so it stays just there. */
+/** A rock on a claw (src/sim/claw.ts): the claw's id and side, and how far it hangs ahead of the claw, along the chain, and aside. `firm`: the jaws shut on it, so it stays just there. */
 export interface Hold { by: number; side: number; x: number; y: number; firm?: boolean }
 
 /** Something for the ships to fight over: whichever touches it first has it (src/sim/power-ups.ts). */
@@ -337,8 +364,6 @@ export interface PowerUp extends Moving {
   t: number;
   duration: number;
   alive: boolean;
-  /** Hanging on to a claw (src/sim/claw.ts). */
-  held?: Hold;
   /** Somebody sent it (src/ark-help.ts): it is none of those that come by themselves, and doesn't keep them away. */
   sent?: boolean;
 }
@@ -370,7 +395,7 @@ export interface Gate {
 }
 
 /** What an enemy weapon can hurt. */
-export type Target = Ship | Drone | Platform;
+export type Target = Ship | Drone | Platform | Transport;
 export type Entity = Ship | Drone | Projectile | Asteroid;
 
 // ---------------------------------------------------------------- events

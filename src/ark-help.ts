@@ -7,7 +7,7 @@ import { orbitVelocity } from './sim/power-ups.ts';
 import { shipAfter } from './sim/gates.ts';
 import { cos, sin } from './trig.ts';
 import type { World } from './sim.ts';
-import type { Point, Ship } from './entities.ts';
+import type { Point, Ship, Transport } from './entities.ts';
 import type { CampaignHelp, ShipConfig } from './types.ts';
 
 /** What the ark can do, in the order of its keys. */
@@ -29,10 +29,11 @@ const helped = (world: World): Ship | undefined => world.ships.find((s) => s.sid
 /** The seat that a ship called early takes, while nobody has it. */
 const spareSeat = (world: World): Ship | undefined => world.ships.find((s) => s.onCall === 'free');
 
-/** The enemy that a volley is for: the nearest that can be seen. */
-function target(world: World): Ship | undefined {
+/** The enemy that a volley is for: the nearest that can be seen, a transport of a convoy too. */
+function target(world: World): Ship | Transport | undefined {
   const s = helped(world), foe = s && world.enemyOf(s);
-  return foe && foe.cloak <= 0 ? foe : undefined;
+  if (!s) return undefined;
+  return [...(foe && foe.cloak <= 0 ? [foe] : []), ...world.transports.filter((t) => t.side !== ARKS)].sort((a, b) => world.arena.distance(s, a) - world.arena.distance(s, b))[0];
 }
 
 /** The ship that would come in early, if there is one left in reserve. */

@@ -153,6 +153,7 @@ test('the fight: every whole team at once, flown by the people with their own ke
   game.setSkill(3, 'easy');
   const teams = game.crowd.map((s) => s.team);
   game.startMatch({ seed: 3 });
+  game.startsIn = 0; // (past the countdown)
   const w = game.world!;
   assert.deepEqual(w.fleets.map((f) => f.map((s) => s.id)), teams);
   assert.deepEqual(game.controllers.map((c) => ('human' in c ? c.human : 'ai' in c ? c.ai.skill : '')), [0, 1, 'normal', 'easy']);

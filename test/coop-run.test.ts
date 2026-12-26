@@ -133,6 +133,7 @@ test('a run for two: both fly and choose with their own keys, one is lost and co
   p.press('Enter');
   const run = game.coopRun!;
   assert.deepEqual([game.state, game.gauntlet, game.playersHere()], ['playing', null, [0, 1]]);
+  game.startsIn = 0; // (past the countdown)
   const { world } = game;
   assert.deepEqual([world!.sides, world!.ships.slice(0, 2).map((s) => s.cfg.id)], [[0, 0, 1, 1], [CONCORD, TALON]]);
   assert.match(p.text('hud'), /P1 Concord Explorer.*P2 Talon Interceptor.*Computer 1 \(Easy\).*Computer 2 \(Easy\).*Fight 1 of 8 · 0 points/);
@@ -178,6 +179,9 @@ test('a run for two: both fly and choose with their own keys, one is lost and co
   p.press('KeyF');
   assert.match(offers(p, 1)[0], /^Repair/);
   p.down('Semicolon');
+  p.tick();
+  assert.equal(p.text('countdown'), '33', 'one each, in every fight of the run');
+  game.startsIn = 0;
   p.tick(20);
   assert.equal(game.state, 'playing');
   const fired = () => game.world!.projectiles.filter((s) => s.owner === game.world!.ships[1]).length; // (the enemy may have by now)

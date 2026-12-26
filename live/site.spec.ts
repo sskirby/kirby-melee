@@ -6,6 +6,7 @@
 // environment "live-check", and GoatCounter counts it as a bot.
 import { test, expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { playAsAPlayer } from './as-a-player.ts';
 import { REPOSITORY } from './repository.ts';
 
 /** Open the game with its clock stopped (as openGame does in e2e/fixtures.ts, but at any address). */
@@ -85,6 +86,10 @@ test('a match can be started and played', async ({ page, baseURL }) => {
   await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.setManual(false); });
   await expect.poll(() => page.evaluate(() => window.kirbyMelee.world!.time), 'the game runs by itself').toBeGreaterThan(played.time + 0.5);
   expect(problems).toEqual([]);
+});
+
+test('the game starts by itself, with sound, and a fight can be flown', async ({ page }) => {
+  await playAsAPlayer(page, `?quality=low&fresh=${Date.now()}`);
 });
 
 test('GoatCounter takes the page view', async ({ page }) => {

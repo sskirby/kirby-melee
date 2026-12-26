@@ -89,6 +89,18 @@ test('a spectator of a melee sees everyone\'s box, two on each side, and that th
   assert.equal(p.all('data-slot="').length, 0);
 });
 
+test('a melee\'s start rings close in on everyone\'s ship but the computer\'s, whoever looks', async () => {
+  for (const at of [0, 1] as const) {
+    const { p: { game }, r, everyone } = await melee(2, at);
+    everyone[0].online!.melee!.addComputer();
+    r.settle();
+    ready(r, everyone);
+    game.setRendering(true);
+    r.run(20);
+    assert.deepEqual(game.world!.ships.map((s) => !!game.renderer.shipView(s.id)!.highlight), [true, true, false], `seat ${at}`);
+  }
+});
+
 test('everyone sees for whom the computer flies, until they are back', async () => {
   const { p, r, everyone } = await melee(3, 2);
   ready(r, everyone);

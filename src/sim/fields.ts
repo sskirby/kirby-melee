@@ -3,6 +3,7 @@
 import { shootDown } from './projectiles.ts';
 import { damage, damageShip, damageAsteroid, FIRE, FLAK } from './damage.ts';
 import { isLoose } from './common.ts';
+import { structures } from './platforms.ts';
 import type { World } from '../sim.ts';
 import type { Point, Wall, Zone } from '../entities.ts';
 
@@ -90,13 +91,13 @@ export function collideWalls(world: World): void {
     }
     if (!w.alive) continue;
     for (const d of world.drones) {
-      if (!d.alive || d.held || d.owner.side === w.owner.side || wallDist(world, w, d) > d.r) continue;
+      if (!d.alive || d.owner.side === w.owner.side || wallDist(world, w, d) > d.r) continue;
       w.alive = false;
       damage(world, d, w.damage, d.x, d.y, w.owner);
       break;
     }
     if (!w.alive) continue;
-    for (const d of world.platforms) {
+    for (const d of structures(world)) {
       if (!d.alive || d.side === w.owner.side || wallDist(world, w, d) > d.r) continue;
       w.alive = false;
       damage(world, d, w.damage, d.x, d.y, w.owner);

@@ -486,7 +486,8 @@ export class Game extends MatchFlow {
   private dressArena(world: World): void {
     this.renderer.setTheme(world.theme);
     const own = this.renderer.ownSeats = new Set(this.playersHere());
-    this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a ring on each, none stands out)
+    this.renderer.people = new Set(this.people().filter((i) => i !== this.online?.wingman)); // (for good: a replay may come once the session with a wingman is over)
+    this.renderer.pointedOut = this.campaign && own.size ? own : null; // (a battle has up to six ships: with a bright ring on each, none stands out)
     this.renderer.updateCamera(world, 0, true);
   }
 
@@ -617,8 +618,8 @@ export class Game extends MatchFlow {
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
   playersShips(): ReadonlySet<number> {
-    // (In a gauntlet played online the computers' ships take their keys as people's do, from the host.)
-    return new Set(this.world?.ships.filter((_, i) => 'human' in (this.controllers[i] ?? {}) && !(this.coopRun && COOP_SIDES[i])).map((s) => s.id));
+    const people = this.people();
+    return new Set(this.world?.ships.filter((_, i) => people.includes(i)).map((s) => s.id));
   }
 
   /** The page is out of sight: another tab or app is in front, or the phone sleeps. */
@@ -644,9 +645,9 @@ export class Game extends MatchFlow {
     this.sound.joined();
   }
 
-  /** Where the ship of the player here is on the screen: the countdown's numbers come out of it. Null until it has been drawn. */
-  get launchSpot(): Spot | null {
-    const ship = this.world?.ships[0];
+  /** Where this player's ship is on the screen: the countdown's numbers come out of it. Null until it has been drawn. */
+  launchSpot(player: number): Spot | null {
+    const ship = this.world?.ships[player];
     return ship && this.rendering ? this.renderer.spotOf(ship) : null;
   }
 
@@ -932,11 +933,11 @@ export class Game extends MatchFlow {
     }
   }
 
-  /** Show which way a power-up is that is out of view, and each ship (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
+  /** Show which way a power-up or a transport is that is out of view, and each ship (EdgePointers in ui.tsx), clear of what is marked `data-keep-clear`. */
   updateEdgePointers() {
     const world = this.shown, out = world ? this.renderer.outOfView(world) : [], pointers: { el: HTMLElement; way: Point }[] = [];
-    const fill = (id: string, player: number | undefined, color = '', name = '') => {
-      const el = document.getElementById(id), way = out.find((p) => p.player === player)?.way;
+    const fill = (id: string, at: (typeof out)[number] | undefined, color = '', name = '') => {
+      const el = document.getElementById(id), way = at?.way;
       if (!el) return;
       el.hidden = !way;
       if (!way) return;
@@ -946,9 +947,10 @@ export class Game extends MatchFlow {
       el.querySelector<HTMLElement>('.arrow')!.style.transform = `rotate(${angleOf(way.x, way.y)}rad)`;
       pointers.push({ el, way });
     };
-    const what = out.find((p) => p.what)?.what;
-    fill('power-up-pointer', undefined, what?.color, what?.name);
-    world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, i, this.colors[i], this.pointerName(i)));
+    const sent = out.find((p) => p.what), transport = out.find((p) => p.transport);
+    fill('power-up-pointer', sent, sent?.what!.color, sent?.what!.name);
+    fill('transport-pointer', transport, transport?.transport, 'Transport');
+    world?.ships.forEach((_, i) => fill(`ship-pointer-${i}`, out.find((p) => p.player === i), this.colors[i], this.pointerName(i)));
     if (!pointers.length) return;
     // Measure everything first and move the pointers after, so that the page is laid out once.
     const taken = [...document.querySelectorAll('[data-keep-clear]')].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0);
@@ -986,7 +988,9 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- loop
 
-  frame(now: number): void {
+  /** `at`: when the browser says this frame began. That can be before the last thing here to look at the clock, and time never runs backwards. */
+  frame(at: number): void {
+    const now = Math.max(at, this.last);
     if (this.played && now - this.last < UP_WITHIN_MS) this.isUp();
     if (this.matchStats && this.fighting && this.startsIn <= 0) this.matchStats.frame(now - this.last);
     const passed = (now - this.last) / 1000, dt = Math.min(0.1, passed);
@@ -1236,6 +1240,7 @@ export class Game extends MatchFlow {
     const passed = (!running && !this.choosing /* the last explosion still fades */) || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
+    this.renderer.wingman = this.online?.wingman ?? null;
     this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownSeats : NOBODY;
     this.renderer.waited = this.overlay === 'replay' || this.state === 'menu' ? 0 : this.waited; // (neither a replay nor the demo has a countdown)
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)

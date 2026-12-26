@@ -302,6 +302,18 @@ test('lightning arcs on from a missile that it shoots down', () => {
   assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'primary', 'beam').damage);
 });
 
+test("lightning does not arc on to a Teardrop's needle", () => {
+  const { w, s, t } = duel('psion_arbiter', 'teardrop_probe', { rules: weightless });
+  w.useAbility(t, 'primary');
+  const [needle] = w.projectiles;
+  w.step([{}, {}]); // (a beam passes shots fired in the same step)
+  Object.assign(needle, { x: t.x, y: t.y + 60, vx: 0, vy: 0 });
+  const struck = () => { needle.alive = true; w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle); return !needle.alive; };
+  assert.equal(struck(), false);
+  needle.shootable = true;
+  assert.equal(struck(), true, 'as it does to a missile there');
+});
+
 test('lightning arcs on from where it strikes the central body, but not through it', () => {
   const struck = (x: number, y: number) => {
     const { w, s, t } = duel('psion_arbiter', 'talon_interceptor');
