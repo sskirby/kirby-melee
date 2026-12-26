@@ -1326,6 +1326,14 @@ test('a part of the flagship that is shot off is gone from its hull, with its gu
   (k.portraits as any).get = get;
   assert.notEqual(asked[0], asked[1], 'its picture is not that of the ship it is made from');
   assert.equal(flames(), 0);
+  const girders = () => k.renderer.shipView(boss.id)!.hull.getObjectByName('girders')!.visible;
+  assert.ok(!girders());
+  damage(w, w.parts.find((o) => o.name === 'hangar')!, 1000, boss.x, boss.y);
+  play(k, 0.1);
+  assert.ok(girders(), 'the nose does not float ahead of the rest');
+  damage(w, nose, 1000, boss.x, boss.y);
+  play(k, 0.1);
+  assert.ok(!girders());
 });
 
 test('a platform shows its aiming line only while it aims, up to the planet at most, and goes when it is shot down', async () => {

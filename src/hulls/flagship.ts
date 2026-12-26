@@ -126,6 +126,7 @@ export const flagship: HullBuilder = (m, k) => {
 
   // What still holds the nose when the hangar behind it is gone: bare girders.
   const keel = k.moving(new THREE.Group());
+  keel.name = 'girders';
   g.add(keel);
   for (const y of [-0.09, 0, 0.09]) k.mesh(new THREE.BoxGeometry(0.4, 0.028, 0.035), y ? metal : burnt, [0.42, y, 0], keel);
   for (let i = 0; i < 6; i++) k.mesh(new THREE.BoxGeometry(0.014, 0.21, 0.02), burnt, [0.28 + i * 0.056, 0, 0], keel).rotation.z = i % 2 ? 0.5 : -0.5;
