@@ -596,6 +596,14 @@ test('migration 26: tweaked places of the campaign get the other worlds that wea
   assert.deepEqual(migrateTweaks(files, 25).files, files, 'and those that have them keep their own');
 });
 
+test('migration 27: tweaked places of the campaign get the rival captain', async () => {
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, rival = places.filter((p) => p.id === 'rival');
+  const old = places.filter((p) => p.id !== 'rival') as unknown as Json[], { files } = migrateTweaks({ [file]: { places: old } }, 26), problems: string[] = [];
+  const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
+  assert.deepEqual([campaign.places, problems], [[...old, ...rival], []]);
+  assert.deepEqual(migrateTweaks(files, 26).files, files, 'and those that have it keep their own');
+});
+
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {
   const file = 'config/ships/concord_explorer.json';
   const load = async (primary: Record<string, Json>) => {

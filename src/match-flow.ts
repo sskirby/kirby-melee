@@ -10,6 +10,7 @@ import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadCoopRuns, loadDayRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveCoopRun, saveDayRun, saveHazardLevel, saveLocalChoices, saveName, type DayRuns, type LocalChoices, type PlayerChoice, type RoomToReopen, type SeatChoice } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
 import { Campaign, crewLeft as crewLeftIn, flewIn, rebelsLeft, type DominionNews, type Outcome } from './campaign.ts';
+import { captainOf } from './rival.ts';
 import { CoopRun, coopRecord, COOP_SIDES, type CoopRecord } from './coop.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
 import { crewCallsFor, type HelpKind } from './ark-help.ts';
@@ -1355,8 +1356,8 @@ export abstract class MatchFlow {
     this.campaignNews = null;
     this.trackMatch();
     this.newWorld(ships, humans, seed, start);
-    const { foeName } = this.campaign!, foe = foeName === true ? 'Dominion' : foeName, alone = foeName !== true && sides.filter(Boolean).length === 1;
-    this.foes = `The ${foe}`;
+    const { foeName, here } = this.campaign!, foe = foeName === true ? 'Dominion' : foeName, alone = foeName !== true && sides.filter(Boolean).length === 1;
+    this.foes = here && captainOf(this.campaign!, here)?.name === foeName ? foe : `The ${foe}`; // (a captain goes by a name of their own)
     this.fightNames = sides.map((side, i) => (side ? (alone ? foe : `${foe} ${places[i] + 1}`) : start.joins?.[i] ? `Rebel ${start.joins[i]}` : humans[i] ? '' : `Wing ${places[i] + 1}`));
     this.fightCrowd = sides.map((side, i) => ({ ...this.firstChoice(1), side, human: humans[i], skill: skills[i], team: teamFleets[side].map((s) => s.id), filter: '' }));
     this.beginPlaying();
