@@ -523,7 +523,6 @@ test('while the shield world is held its shield doesn\'t come back in the last p
 
 test('while the rebel world is held three rebel ships are on the player\'s side, with half their crew, and those that are lost stay lost', () => {
   const c = lastBattle(['rebel-world']), rebels = c.rebels;
-  assert.equal(new Set(rebels).size, 3, 'three different ones');
   assert.ok(rebels.every((id) => byId(id).score >= 14 && byId(id).score <= 22));
   assert.ok(!rebels.some((id) => campaign.dominion.includes(id)));
   assert.deepEqual(told(c).facts!.find(([name]) => name === 'On your side'), ['On your side', '3 rebel ships']);
@@ -549,6 +548,13 @@ test('while the rebel world is held three rebel ships are on the player\'s side,
   assert.deepEqual(again.battle!.joins!.filter(Boolean), [2, 3], 'with fewer of them they come later');
   for (const p of again.state.places) p.held = false;
   assert.deepEqual(again.rebels, [], 'none while the Dominion has their world');
+});
+
+test('the three rebels are different ships, unless there are too few to draw from', () => {
+  const c = lastBattle(['rebel-world']), others = ships.map((s) => s.id).filter((id) => !campaign.dominion.includes(id));
+  for (c.state.seed = 0; c.state.seed < 100; c.state.seed++) assert.equal(new Set(c.rebels).size, 3, `seed ${c.state.seed}`);
+  const few = new Campaign({ ...c.rules, dominion: [...campaign.dominion, ...others.slice(2)] }, ships, c.state, upgrades);
+  assert.deepEqual([few.rebels.length, new Set(few.rebels)], [3, new Set(few.rebels[0] === others[0] ? [others[0], others[1]] : [others[1], others[0]])]);
 });
 
 test('a rebel ship comes in beside the player\'s with each phase, and the ark can still send one early', () => {

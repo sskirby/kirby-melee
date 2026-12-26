@@ -772,9 +772,10 @@ export class Campaign {
   get rebels(): string[] {
     const { rebels } = this.changes.find((c) => c.rebels) ?? {}, free = this.ships.filter((s) => !this.rules.dominion.includes(s.id));
     if (!rebels) return [];
-    // (Three different ones: of those that fit, or else the nearest to that.)
+    // (Three different ones, if there are as many: of those that fit, or else the nearest to that.)
     const [min, max] = rebels.score, off = (s: ShipConfig) => Math.max(0, min - s.score, s.score - max);
-    return this.state.rebels ?? shuffled(free.length ? free : this.ships, makeRng(this.state.seed + REBEL_SEED)).sort((a, b) => off(a) - off(b)).slice(0, PHASES).map((s) => s.id);
+    const drawn = shuffled(free.length ? free : this.ships, makeRng(this.state.seed + REBEL_SEED)).sort((a, b) => off(a) - off(b));
+    return this.state.rebels ?? Array.from({ length: PHASES }, (_, i) => drawn[i % drawn.length].id);
   }
 
   /** The flagship as it is now, weaker for every place held that keeps it strong. */

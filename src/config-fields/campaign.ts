@@ -346,7 +346,7 @@ export const CAMPAIGN_DOCS: FileDocs = {
     'places[].lastBattle.fewerEscorts': 'So many of its escorts stay away.',
     'places[].lastBattle.noShield': 'Its shield doesn\'t come back when it is badly damaged.',
     'places[].lastBattle.rebels': 'Three rebel ships fight on your side, one from each phase of the battle on. Those that are destroyed are gone for good.',
-    'places[].lastBattle.rebels.score': '[min, max] balance score of each. They are three different ships of others than the Dominion, if there are any.',
+    'places[].lastBattle.rebels.score': '[min, max] balance score of each. They are three different ships of others than the Dominion, if there are as many.',
     'places[].lastBattle.rebels.crew': 'The share of its full crew that each comes with (up to 1).',
     'places[].lastBattle.rebels.skill': 'How well computers fly them: "easy", "normal" or "hard".',
   },
