@@ -195,6 +195,8 @@ export interface Ship extends Body {
   tether: Tether | null;
   /** Status effects put on this ship by enemy weapons, in seconds left. */
   status: Record<StatusKind, number>;
+  /** What boarders leave of its thrust and turn rate: 1 is all. */
+  helm: number;
   dots: Dot[];
   /** The limpets on its hull. Only on a ship that has caught one. */
   limpets?: Limpet[];
@@ -292,6 +294,11 @@ export interface Projectile extends Body {
   corrode: ProjectileAbility['corrode'] | null;
   status: ProjectileAbility['status'] | null;
   pierces: boolean;
+  piercesRocks: boolean;
+  /** How many more hits it takes to shoot it down. */
+  hitPoints: number;
+  /** The shots that it has met and that both lived through: they hit each other only once. */
+  struckBy?: Set<number>;
   hits: Set<number> | null;
   orbit: ProjectileAbility['orbit'] | null;
   launched: boolean;

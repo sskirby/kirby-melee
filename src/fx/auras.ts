@@ -587,7 +587,8 @@ export class AbilityFx {
     }
 
     // Controls reversed: swap arrows above and below the ship while the status lasts.
-    const inverted = this.lit(aura, 'invert', alive && (e.status?.invert ?? 0) > 0, dt, 14, () => {
+    const swapped = Math.max(e.status?.invert ?? 0, e.status?.scramble ?? 0);
+    const inverted = this.lit(aura, 'invert', alive && swapped > 0, dt, 14, () => {
       const m = plane(INVERT, INVERT_COLOR);
       m.position.z = 1.1;
       m.scale.setScalar(2.6); // arrows clear of the player-colour ring
@@ -598,7 +599,7 @@ export class AbilityFx {
       const mat = inverted.mats[0];
       mat.uniforms.uTime.value = t;
       // Flicker for the last half second, so the pilot sees it ending.
-      const left = e.status?.invert ?? 0;
+      const left = swapped;
       mat.uniforms.uAlpha.value = inverted.level * (left > 0 && left < 0.5 && wave(t, 40) < 0 ? 0.35 : 1);
       inverted.obj.rotation.z = -e.angle; // arrows stay level on screen however the ship turns
     }

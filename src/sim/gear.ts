@@ -71,7 +71,7 @@ export const canBank = (ab: Ability): boolean => ab.type === 'beam' || (ab.type 
  * only the central body turns those back. A knife on its circle isn't flying anywhere yet.
  */
 export const banks = (p: Projectile, body: Body | CentralBody): boolean =>
-  !!p.banks && !(p.orbit && !p.launched) && (body.kind === 'centralBody' || !(p.pierces || p.explode?.chain));
+  !!p.banks && !(p.orbit && !p.launched) && (body.kind === 'centralBody' || !(p.pierces || p.piercesRocks || p.explode?.chain));
 
 /** The way from `at`, on the surface of `body`, to the enemy (or a decoy). Null if that is cloaked or behind the body. */
 export function bankCourse(world: World, owner: Ship, at: Point, body: Asteroid | CentralBody): Radians | null {

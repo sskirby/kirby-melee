@@ -89,4 +89,4 @@ export type SolidMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMater
 export const hot = (c: THREE.ColorRepresentation, k = 2.5) => new THREE.Color(c).multiplyScalar(k);
 
 /** The colour of each status effect's sparks, wherever they are drawn. */
-export const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };
+export const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8', scramble: '#ff7ad8' };
