@@ -6,7 +6,7 @@ import { escortsLeft } from './sim/flagship.ts';
 import { secondsToHold } from './sim/hold-out.ts';
 import type { World } from './sim.ts';
 import { hexDistance, sameHex, type Hex } from './hex.ts';
-import { choose, cardOf, handsFull, hasFoes, lend, mayFight, mayLend, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
+import { choose, cardOf, handsFull, hasFoes, hasSpot, lend, mayFight, mayLend, oddityOf, questsHere, questsOf, questText, stepOf, toLend, withNames, type QuestState } from './quests.ts';
 import { isOfUse, marketOf, onTheTable, type Lot } from './market.ts';
 import { captainOf, duelOf, placesToTell, type RivalNews, shipTrade } from './rival.ts';
 import { trialOf } from './vault.ts';
@@ -159,8 +159,21 @@ function terrainInfo(c: Campaign, at: Hex): HexInfo {
 const workFacts = (c: Campaign, place: Place): [string, string][] =>
   [...headedFacts(c, place), ...captainFacts(c, place), ...c.kindOf(place).options.flatMap((o, i): [string, string][] => (o.quest || o.market ? [] : [[o.name, optionText(c, place, o, i)]]))];
 
-/** What the player knows of a hex. */
+/** What the odd rule of a battle stands under. */
+export const ODD = 'Odd rule';
+/** The odd rule of the battle that is on. */
+function oddFacts(c: Campaign): [string, string][] {
+  const odd = oddityOf(c);
+  return odd ? [[ODD, `${odd.name}. ${odd.text}`]] : [];
+}
+
+/** What the player knows of a hex. If a battle is on there, its odd rule comes first. */
 export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
+  const info = knownOf(c, at, shipById);
+  return c.state.battle && sameHex(at, c.state.ark) ? { ...info, facts: [...oddFacts(c), ...info.facts] } : info;
+}
+
+function knownOf(c: Campaign, at: Hex, shipById: (id: string) => ShipConfig | undefined): HexInfo {
   const { state } = c, place = c.placeAt(at), seen = c.isSeen(at), lies = terrainFacts(c, at), named = (ids: string[]) => ids.flatMap((id) => shipById(id) ?? []);
   if (c.caughtBy && sameHex(at, state.ark)) return { title: 'Caught!', text: 'These ships have caught the ark. Beat them, and the turn is yours.', facts: lies, ships: named(c.battle!.teamFleets[1].map((s) => s.id)) };
   if (sameHex(at, state.flagship)) {
@@ -171,7 +184,7 @@ export function hexInfo(c: Campaign, at: Hex, shipById: (id: string) => ShipConf
       ships: [flagship, ...named(escorts)] as ShipConfig[],
     };
   }
-  const quest = questsOf(c).find((q) => !q.lent && sameHex(q.at, at));
+  const quest = questsOf(c).find((q) => hasSpot(q) && sameHex(q.at, at));
   // (Ships that are on its hex come first from afar, and once the ark is there what there is to do.)
   if (quest && (!(place && seen) || sameHex(at, state.ark))) {
     const { fight, choose: endings } = stepOf(c, quest), there = place && seen ? place : null;
@@ -358,6 +371,12 @@ export function battleResult(c: Campaign, went: 'won' | 'lost' | 'drawn', held =
   if (went === 'won') return { title: held ? 'You held out' : 'Battle won', sub: `${shipsText(fleet.length)} left.` };
   if (went === 'drawn' && fleet.length && !convoy && !questLost) return { title: 'Neither came home', sub: `${shipsText(fleet.length)} left.` }; // (a duel for a place: nobody guards it any more)
   return { title: went === 'drawn' ? 'Nobody is left' : 'Battle lost', sub: fleet.length ? 'The ark falls back.' : 'The ark falls back, without a ship left. Build more.' };
+}
+
+/** The odd rule of the next battle, in words, for a quest that has them. */
+export function oddText(c: Campaign): string {
+  const odd = oddityOf(c);
+  return odd ? `Next battle: ${odd.name}. ${odd.text}` : '';
 }
 
 /** What stands over a battle that is about more than beating the others: how long to last, or how a convoy fares. '' in any other, or once it is decided. */

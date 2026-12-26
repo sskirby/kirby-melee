@@ -403,6 +403,10 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'rival') ? places : [...places, RIVAL])),
   },
   {
+    note: 'the campaign has a quest that gives battles odd rules',
+    run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'improbable-cargo') ? list : [...list, IMPROBABLE_CARGO])),
+  },
+  {
     note: 'some maps of the campaign have a vault with a trial',
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'vault') ? places : [...places, VAULT])),
   },
@@ -640,6 +644,14 @@ const KRAKEN: Json = {
   fromAfar: 'A Hive Kraken. It smells the egg, wherever the ark hides.', description: 'A Hive Kraken. It smells the egg, wherever the ark hides.',
   options: [{ name: 'Fight it off', guards: { from: ['hive_kraken'], ships: [1, 1], score: [0, 99], skill: 'normal', hazards: 'low' } }],
   alarm: 0, moves: 2,
+};
+
+const IMPROBABLE_CARGO: Json = {
+  id: 'improbable-cargo', name: 'Improbable cargo', ship: 'golden_improbability', turns: 3, hunted: true, odd: true,
+  text: '"It\'s the heart of a {ship}, and it\'s leaking. Keep it aboard until it settles down. Odd things may happen. The Dominion will come for it, too."',
+  steps: [{ text: 'Keep the cargo aboard for 3 turns. Every battle has an odd rule until then, and every patrol is after the ark.', hold: 3 }],
+  gives: { blueprint: true },
+  failed: 'The cargo has turned into a bowl of flowers.',
 };
 
 /** The keys both players had until they could pick them. */
