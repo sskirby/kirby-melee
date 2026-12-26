@@ -9,9 +9,11 @@ import { fromDegrees, normAngle, radians, toDegrees } from '../src/angles.ts';
 import { courseOf } from '../src/motion.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { World, type Drone } from '../src/sim.ts';
+import { collide } from '../src/sim/collisions.ts';
 import { scorch } from '../src/sim/fields.ts';
 import { layMine } from '../src/sim/gear.ts';
 import { ricochet, spawnProjectile } from '../src/sim/projectiles.ts';
+import type { Asteroid, Projectile, SimEvent } from '../src/entities.ts';
 import type { Ability, FittedShip, Gear, ShipConfig } from '../src/types.ts';
 
 const { gauntlet } = await loadConfig(readJson);
@@ -500,6 +502,54 @@ test('mine layer: with no room for a mine at the central body, none is laid, and
   s.x += 100;
   layMine(w, s);
   assert.equal(w.projectiles.length, 1);
+});
+
+test('mine layer: a rock that hits a mine sets it off, which hurts the rock but not the ship that laid it', () => {
+  const { w, s, t } = pair('tomb_scythe', ['mines'], 'kharr_raptor'), { damage } = gearOf('mines').mineLayer!;
+  w.step([{ secondary: true }]);
+  const [mine] = w.projectiles, { crew } = s, blasts: SimEvent[] = [];
+  w.onEvent = (e) => { if (e.type === 'explosion' && e.what === 'mine') blasts.push(e); };
+  const rock = w.spawnAsteroid({ r: 40, x: mine.x, y: mine.y + 40 + mine.r + 5, vx: 0, vy: 0 }), hp = rock.hp = 50;
+  hold(w, 1, [{}], s, t, rock);
+  assert.ok(mine.alive, 'only near it');
+  w.arena.place(rock, mine.x, mine.y + 40 + mine.r - 2);
+  mine.age = 0;
+  w.step([{}]);
+  assert.ok(mine.alive, 'not before it is armed');
+  mine.age = 1;
+  w.step([{}]);
+  assert.deepEqual([mine.alive, blasts.length, rock.hp, s.crew], [false, 1, hp - damage, crew]);
+});
+
+test('mine layer: a rock in its own ship\'s claw does not set a mine off, one in an enemy\'s does', () => {
+  for (const side of [0, 1]) {
+    const { w, s, t } = pair('tomb_scythe', ['mines'], 'kharr_raptor');
+    w.step([{ secondary: true }]);
+    const [mine] = w.projectiles, rock = w.spawnAsteroid({ r: 20, x: mine.x, y: mine.y, vx: 0, vy: 0 });
+    w.ships.forEach((ship, i) => w.arena.place(ship, i ? 2300 : -2300, 1250));
+    mine.age = 1;
+    rock.held = { by: -1, side: [s, t][side].side } as typeof rock.held;
+    collide(w);
+    assert.equal(mine.alive, side === 0);
+  }
+});
+
+test('mines: which rocks set off one that a ship laid, and when', () => {
+  const setOff = (change: (w: World, mine: Projectile, rock: Asteroid) => void) => {
+    const { w } = pair('tomb_scythe', ['mines'], 'kharr_raptor');
+    w.step([{ secondary: true }]);
+    const [mine] = w.projectiles, rock = w.spawnAsteroid({ r: 20, x: mine.x, y: mine.y, vx: 0, vy: 0 });
+    w.ships.forEach((ship, i) => w.arena.place(ship, i ? 2300 : -2300, 1250));
+    mine.age = 1;
+    change(w, mine, rock);
+    collide(w);
+    return !mine.alive;
+  };
+  assert.equal(setOff(() => {}), true);
+  assert.equal(setOff((_, __, rock) => { rock.presence = 0.5; }), false, 'a rock that is still growing in');
+  assert.equal(setOff((w) => { w.endTimer = 1; }), false, 'once the fight is decided');
+  assert.equal(setOff((_, mine) => { mine.piercesRocks = true; }), false, 'a mine that flies through rocks');
+  assert.equal(setOff((_, mine) => { mine.orbit = { radius: 90, degPerSecond: 90, strikeRange: 0, strikeTime: 1 } as unknown as Projectile['orbit']; mine.launched = false; }), false, 'a mine that still circles its ship');
 });
 
 test('mine layer: a mine can be shot down', () => {

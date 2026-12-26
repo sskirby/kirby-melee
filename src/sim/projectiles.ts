@@ -78,19 +78,27 @@ export function updateProjectile(world: World, p: Projectile): void {
   if (p.vx || p.vy) p.angle = courseOf(p);
 
   // Proximity mines.
-  if (p.triggerRadius && p.age > world.game.combat.projectileArmTime * 2) {
+  if (isArmedMine(world, p)) {
     for (const t of world.hostileTargets(p.owner)) {
       if (t.kind !== 'mine' && world.arena.distance(p, t) < p.triggerRadius + t.r) {
-        p.alive = false;
-        world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.triggerRadius, color: p.color, debris: true, what: 'mine' });
-        const caught = world.hostileTargets(p.owner).filter((u) => world.arena.distance(p, u) < p.triggerRadius! + u.r);
-        for (const u of oncePerHull(world, p, caught)) damage(world, u, p.damage, p.x, p.y, p.owner, undefined, true);
+        setOffMine(world, p);
         break;
       }
     }
   }
 
   if (p.alive && proximityTripped(world, p)) goOff(world, p);
+}
+
+/** Whether this shot is a mine that something can set off by now. */
+export const isArmedMine = (world: World, p: Projectile): boolean => p.triggerRadius > 0 && p.age > world.game.combat.projectileArmTime * 2;
+
+/** A mine that a ship laid goes off, and hurts every enemy within its trigger distance. */
+export function setOffMine(world: World, p: Projectile): void {
+  p.alive = false;
+  world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.triggerRadius, color: p.color, debris: true, what: 'mine' });
+  const caught = world.hostileTargets(p.owner).filter((u) => world.arena.distance(p, u) < p.triggerRadius + u.r);
+  for (const u of oncePerHull(world, p, caught)) damage(world, u, p.damage, p.x, p.y, p.owner, undefined, true);
 }
 
 /** Is an enemy near enough to set off this bomb's proximity trigger? */
