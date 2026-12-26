@@ -850,6 +850,14 @@ export interface CampaignImprovement {
   room: number;
 }
 
+/** The improvement that only the blueprint of one ship can get: something new that the ship can do. */
+export interface CampaignSignature {
+  ship: string;
+  name: string;
+  description: string;
+  change: { primary?: Record<string, Json>; secondary?: Record<string, Json> };
+}
+
 /** Something that makes the ark better, for good. */
 export interface CampaignRefit {
   /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
@@ -914,10 +922,12 @@ export interface CampaignConfig {
     room: Count;
     /** @asType integer @minimum 1 @maximum 6 */
     choices: number;
+    signatures: Count;
     /** @uniqueItems true */
     upgrades: string[];
   };
   improvements: CampaignImprovement[];
+  signatures: CampaignSignature[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
   convoys: ConvoyConfig;

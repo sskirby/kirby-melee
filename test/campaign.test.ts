@@ -786,7 +786,7 @@ test('a research station has a choice of improvements, each good for a blueprint
 });
 
 test('without anything that a blueprint can take there is no choice', () => {
-  const c = Campaign.start(rules({ improvements: [], places: [place({ options: [{ name: 'Learn', gives: { improvements: 1 } }] })] }), ships, 1), { row, col } = c.state.places[0];
+  const c = Campaign.start(rules({ improvements: [], signatures: [], places: [place({ options: [{ name: 'Learn', gives: { improvements: 1 } }] })] }), ships, 1), { row, col } = c.state.places[0];
   c.state.ark = { row, col };
   assert.deepEqual(c.act(0), { metal: 0, crew: 0, blueprints: [], lost: [] });
   assert.deepEqual(c.choices, []);
@@ -860,7 +860,7 @@ test('after a tweak a kept campaign has the blueprints its scans are enough for,
 test('an improvement with the id of an upgrade is offered once', () => {
   const [own] = shipped.improvements, { improvements } = Campaign.start(rules({ improvements: [{ ...own, id: 'engine' }] }), ships, 1, upgrades);
   assert.deepEqual(improvements.filter((i) => i.id === 'engine').map((i) => i.name), ['Bigger engine']);
-  const missing = Campaign.start(rules({ blueprints: { ...shipped.blueprints, upgrades: [own.id] }, improvements: [own, { ...own, name: 'Twin' }] }), ships, 1, upgrades);
+  const missing = Campaign.start(rules({ blueprints: { ...shipped.blueprints, upgrades: [own.id] }, improvements: [own, { ...own, name: 'Twin' }], signatures: [] }), ships, 1, upgrades);
   assert.deepEqual(missing.improvements.map((i) => i.name), [own.name], 'one that no upgrade has is the campaign\'s own');
 });
 
@@ -909,4 +909,56 @@ test('computers can play the shipped campaign to its end', () => {
   }
   assert.ok(c.state.over, 'it ends');
   assert.ok(c.state.battles >= 4, `${c.state.battles} battles`);
+});
+
+// ---------------------------------------------------------------- signatures
+
+const signatureOf = (c: Campaign, ship: string) => c.improvements.find((i) => i.signature?.ship === ship)!;
+
+test('every ship has a signature of its own, which changes its abilities to others that the game can play', () => {
+  const c = Campaign.start(rules(), ships, 1, upgrades);
+  assert.equal(shipped.signatures.length, ships.length);
+  assert.equal(new Set(shipped.signatures.map((s) => s.name)).size, ships.length);
+  for (const ship of ships) {
+    const own = signatureOf(c, ship.id), built = improved(ship, [own]);
+    assert.notDeepEqual([built.primary, built.secondary], [ship.primary, ship.secondary], ship.id);
+    assert.deepEqual([built.primary?.type, built.secondary?.type], [ship.primary?.type, ship.secondary?.type], ship.id);
+    assert.deepEqual({ ...built, primary: 0, secondary: 0 }, { ...ship, primary: 0, secondary: 0 }, `nothing else of ${ship.id} changes`);
+  }
+});
+
+test('one of the improvements to choose from is a signature, always of a ship that the ark can build', () => {
+  const learn = (over: Partial<CampaignConfig['blueprints']>, turn: number, state: Partial<CampaignState> = {}) => {
+    const c = Campaign.start(rules({ blueprints: { ...shipped.blueprints, ...over }, places: [place({ options: [{ name: 'Learn', gives: { improvements: 1 } }] })] }), ships, 1, upgrades), { row, col } = c.state.places[0];
+    Object.assign(c.state, { ark: { row, col }, turn }, state);
+    c.act(0);
+    return { c, own: c.choices.filter((i) => i.signature).map((i) => i.signature!.ship) };
+  };
+  const seen = new Set<string>();
+  for (let turn = 1; turn < 30; turn++) {
+    const { c, own } = learn({}, turn);
+    assert.deepEqual([c.choices.length, own.length], [3, 1]);
+    seen.add(own[0]);
+  }
+  assert.deepEqual([...seen].sort(), ['chrome_raider', 'iron_swarm'], 'now one, now the other');
+  assert.equal(learn({ signatures: 0 }, 1).own.length, 0);
+  assert.equal(learn({ signatures: 3 }, 1).own.length, 2, 'as many as there are');
+  assert.equal(learn({ signatures: 3, choices: 1 }, 1).c.choices.length, 1);
+  const { own, c } = learn({}, 1, { improved: { iron_swarm: ['signature:iron_swarm'], chrome_raider: ['signature:chrome_raider'] } });
+  assert.deepEqual([own.length, c.choices.length], [0, 3], 'none that a blueprint has already');
+});
+
+test('a signature is for its own ship only, once, and what else the blueprint has makes it better, whichever came first', () => {
+  const golden = shipById(ships, 'golden_improbability'), c = offered('signature:golden_improbability', 'focus');
+  c.state.blueprints.push(golden.id);
+  assert.deepEqual(['iron_swarm', golden.id].map((id) => c.canImprove(id, 'signature:golden_improbability')), [false, true]);
+  c.improve(golden.id, 'focus');
+  c.state.offers = [['signature:golden_improbability']];
+  assert.ok(c.improve(golden.id, 'signature:golden_improbability'));
+  assert.equal(c.builtOf(golden.id).secondary!.energyCost, 5 * 0.85);
+  c.state.offers = [['signature:golden_improbability']];
+  assert.ok(!c.canImprove(golden.id, 'signature:golden_improbability'));
+  const kept = parseCampaign(JSON.stringify(c.state), rules(), ships, upgrades)!;
+  assert.equal(kept.builtOf(golden.id).secondary!.energyCost, 5 * 0.85, 'after a reload too');
+  assert.equal(golden.secondary!.energyCost, 10, 'the ship of others is as it was');
 });

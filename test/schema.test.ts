@@ -287,6 +287,19 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said({ ark: { ship: 'raft' } }, 'ark.ship is "raft", which is not a ship in the ship list');
 });
 
+test('a signature that does not go with its ship is left out and pointed out, and the game can be played', async () => {
+  const file = 'config/campaign.json', { campaign: { signatures: all } } = await load({}), one = all.find((s) => s.ship === 'talon_interceptor')!;
+  const left = async (tweaks: TweakFiles, message: RegExp) => { assert.match(await harmless(tweaks), message); return (await load(tweaks)).campaign.signatures.length; };
+  assert.equal(all.length, 36);
+  // The player gave the Talon a cloak in place of its torpedoes.
+  const cloak = { type: 'cloak', name: 'Cloak', energyCost: 6, color: '#88ffcc' }, talon = (await fsRead(TALON)).secondary;
+  assert.equal(await left({ [TALON]: { secondary: { ...Object.fromEntries(Object.keys(talon).map((k) => [k, null])), ...cloak } } }, /signatures\[\d+\] doesn't go with the ship's abilities, so there is none for it: .*count/), 35);
+  assert.equal(await left({ [file]: { signatures: [one, one] } }, /signatures\[1\]\.ship is the same as signatures\[0\]\.ship/), 1);
+  assert.equal(await left({ [file]: { signatures: [{ ...one, ship: 'raft' }] } }, /signatures\[0\]\.ship is "raft", which is not a ship/), 0);
+  assert.equal(await left({ [file]: { signatures: [{ ...one, change: { secondary: { count: -1 } } }] } }, /signatures\[0\] doesn't go with.*count/), 0);
+  assert.equal(await left({ [file]: { signatures: [{ ...one, change: { secondary: { count: 500, salvo: { count: 20, interval: 0.1 } } } }] } }, /signatures\[0\] doesn't go with.*shots/), 0);
+});
+
 test('a broken file is an error, even one the game can do without', async () => {
   for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json', 'config/gauntlet.json', 'config/campaign.json']) {
     const without = (message: string) => loadConfig(async (path) => { if (path === file) throw new Error(message); return fsRead(path); });

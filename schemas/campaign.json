@@ -217,6 +217,9 @@
      "minimum": 1,
      "maximum": 6
     },
+    "signatures": {
+     "$ref": "#/definitions/Count"
+    },
     "upgrades": {
      "type": "array",
      "items": {
@@ -229,6 +232,7 @@
     "scans",
     "room",
     "choices",
+    "signatures",
     "upgrades"
    ],
    "additionalProperties": false,
@@ -240,6 +244,12 @@
    "type": "array",
    "items": {
     "$ref": "#/definitions/CampaignImprovement"
+   }
+  },
+  "signatures": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/CampaignSignature"
    }
   },
   "refits": {
@@ -367,6 +377,7 @@
   "terrain",
   "blueprints",
   "improvements",
+  "signatures",
   "refits",
   "platforms",
   "convoys",
@@ -578,6 +589,61 @@
    "patternProperties": {
     "^_": {}
    }
+  },
+  "CampaignSignature": {
+   "type": "object",
+   "properties": {
+    "ship": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    },
+    "change": {
+     "type": "object",
+     "properties": {
+      "primary": {
+       "type": "object",
+       "additionalProperties": {
+        "$ref": "#/definitions/Json"
+       },
+       "patternProperties": {
+        "^_": {}
+       }
+      },
+      "secondary": {
+       "type": "object",
+       "additionalProperties": {
+        "$ref": "#/definitions/Json"
+       },
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "ship",
+    "name",
+    "description",
+    "change"
+   ],
+   "additionalProperties": false,
+   "description": "The improvement that only the blueprint of one ship can get: something new that the ship can do.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Json": {
+   "description": "Any parsed JSON value. Code that edits config generically (tweaks, migrations) works on these."
   },
   "CampaignRefit": {
    "type": "object",

@@ -10,6 +10,7 @@ import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES, SLOTS } from './abilities/index.ts';
 import { shotsPerUse } from './abilities/projectile.ts';
 import { isSolid } from './terrain.ts';
+import { withChange } from './improvements.ts';
 import type { Ability, Config, Json, PowerUpKind, ReadJson, ShipConfig, ShipList } from './types.ts';
 
 /** A ship's JSON with every missing field filled in from the defaults. */
@@ -82,6 +83,7 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
   const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams, gauntlet, campaign };
   problems.push(...tooManyShots(index.ships, config.ships));
   refuse();
+  config.campaign = { ...campaign, signatures: campaign.signatures.filter((s, i) => { const wrong = wrongSignature(campaign, i, config.ships); problems.push(...wrong); return !wrong.length; }) };
   problems.push(...uselessKeys(controls), ...unknownHulls(index.ships, config.ships), ...contradictions(config));
   if (problems.length) onHarmless?.(problems);
   return config;
@@ -146,6 +148,17 @@ function tooManyShots(files: string[], ships: ShipConfig[]): Problem[] {
     const shots = shotsPerUse(ab);
     return shots > MOST_SHOTS ? [{ where: `config/ships/${files[i]}.json: ${slot}`, message: `makes ${shots} shots each time it is used (shards counted too), and must make at most ${MOST_SHOTS}` }] : [];
   }));
+}
+
+/** What keeps a ship from having its signature: it may be made for an ability that a tweak or a mod has changed. The game does without it then. */
+function wrongSignature({ signatures }: Config['campaign'], i: number, ships: ShipConfig[]): Problem[] {
+  const { ship: id, change } = signatures[i], file = 'config/campaign.json', at = `signatures[${i}]`, first = signatures.findIndex((s) => s.ship === id), ship = ships.find((s) => s.id === id);
+  const say = (where: string, message: string): Problem[] => [{ where: `${file}: ${where}`, message, harmless: true }];
+  if (!ship) return say(`${at}.ship`, `is "${id}", which is not a ship in the ship list`);
+  if (first < i) return say(`${at}.ship`, `is the same as signatures[${first}].ship, and a ship has only one`);
+  const changed = withChange(ship, change), fine = (s: ShipConfig) => new Set([...checkFile('ship', s, id), ...tooManyShots([id], [s])].map(problemText)), before = fine(ship);
+  const [wrong] = [...fine(changed)].filter((text) => !before.has(text));
+  return wrong ? say(at, `doesn't go with the ship's abilities, so there is none for it: ${wrong}`) : [];
 }
 
 function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {

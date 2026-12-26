@@ -74,7 +74,7 @@ export function campaignNews(g: Game): string {
   if (g.list === 'ace' && c.newAce) return [g.improvedNow, news(g), aceText(c.newAce.ship.name!), ...c.newAce.perks.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
   if (g.list === 'ships') return `Build ships. ${buildText(c)}`;
   if (g.list === 'ark') return [g.improvedNow, news(g), arkText(c), ...c.knownRefits.filter((one) => !c.refits.includes(one)).map((one) => `${one.name}, ${one.metal} metal: ${one.description}.`)].filter(Boolean).join(' ');
-  if (g.improving !== null) return [g.improvedNow, news(g), 'Improve a blueprint.', ...c.choices.map((one) => `${one.name}: ${one.description}.`)].filter(Boolean).join(' ');
+  if (g.improving !== null) return [g.improvedNow, news(g), 'Improve a blueprint.', ...c.choices.map((one) => `${one.name}${one.signature ? `, only for the ${g.shipById(one.signature.ship)!.name}` : ''}: ${one.description}.`)].filter(Boolean).join(' ');
   if (g.probing) return ['Send a probe.', PROBE_TEXT, probeWayText(c, g.cursor)].filter(Boolean).join(' ');
   const { title, text, facts, ships, quest } = hexInfo(c, g.cursor, (id) => g.shipById(id));
   return [g.improvedNow, `Turn ${c.state.turn}.`, news(g), `${title}${sameHex(g.cursor, c.state.ark) ? ', where the ark is' : ''}. ${text}`, ...facts.filter(([what]) => quest || what === HEADED).map(([what, that]) => `${what}${what === HEADED ? '' : ':'} ${that.replace(/\.$/, '')}.`), ships.length > 0 && `Ships: ${ships.map((s) => s.name).join(', ')}.`, whyNot(c, g.cursor)].filter(Boolean).join(' ');
@@ -421,20 +421,20 @@ const whyNotImproved = (one: Improvement, has: readonly Improvement[], room: num
 /** The improvements there are to choose from, and the blueprints that can get the one that is picked. */
 function ImproveList({ g, c }: MapProps) {
   const { choices } = c, { room } = c.rules.blueprints, picked = choices.find((one) => one.id === g.improving);
-  const ships = c.state.blueprints.flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
+  const ships = c.state.blueprints.filter((id) => !picked?.signature || picked.signature.ship === id).flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
   return (
     <>
       <div className="flex items-center justify-between gap-2"><h2 className="m-0 text-xl phone:text-md">Improve a blueprint</h2><Button id="map-improve-later" onClick={() => g.showImprovements(null)}>Later</Button></div>
       <p className="m-0 text-sm opacity-75 phone:text-2xs">Pick one of these, then the blueprint that gets it. Every ship of that kind has it from then on, those in your fleet too.</p>
       <CardList className="m-0 flex-none list-none overflow-visible p-0">
-        {choices.map((one) => (
+        {choices.map((one) => { const own = one.signature && g.shipById(one.signature.ship)!; return (
           <li key={one.id}>
             <Button type="button" id={`improve-${one.id}`} aria-pressed={one === picked} onClick={() => g.showImprovements(one.id)}
                     className={cx('flex w-full items-center gap-2.5 rounded-md border bg-field px-2.5 py-2 text-left phone:py-1', one === picked ? 'border-gold' : 'border-line hover:border-card-hover')}>
-              <Icon d={one.icon} className="size-6 text-gold phone:size-5" />
-              <span className="min-w-0"><b className="block">{one.name}</b><Detail>{one.description}</Detail></span>
+              {own ? <ShipPicture g={g} s={own} className="-mx-1 size-8 phone:size-7" /> : <Icon d={one.icon} className="size-6 text-gold phone:size-5" />}
+              <span className="min-w-0"><b className="block">{one.name}{own && <span className="font-normal text-gold"> for the {own.name}</span>}</b><Detail>{one.description}</Detail></span>
             </Button>
-          </li>))}
+          </li>); })}
       </CardList>
       {picked && (
         <div id="improve-ships"><CardList className="m-0 flex-none list-none overflow-visible p-0">

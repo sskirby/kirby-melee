@@ -948,11 +948,12 @@ export class Campaign {
   /** The same for the whole fleet, in its order: where there are too few people, those that fly first come first. */
   fillAll(): number { return this.state.fleet.reduce((sent, ship) => sent + this.fill(ship), 0); }
 
-  /** Lists of improvements to choose from, of those that any of the blueprints can take. */
+  /** Lists of improvements to choose from, of those that any of the blueprints can take. This many of each list are signatures, as far as there are any. */
   private offer(count: number): void {
-    const { state, rules: { blueprints: { choices } } } = this, rng = this.rngFor(IMPROVEMENT_SEED);
+    const { state, rules: { blueprints: { choices, signatures: own } } } = this, rng = this.rngFor(IMPROVEMENT_SEED);
     for (let i = 0; i < count; i++) {
-      const drawn = shuffled(this.improvements.filter((one) => this.anyTakes(one)), rng).slice(0, choices);
+      const all = shuffled(this.improvements.filter((one) => this.anyTakes(one)), rng), signatures = all.filter((one) => one.signature).slice(0, own);
+      const drawn = [...signatures, ...all.filter((one) => !one.signature)].slice(0, choices);
       if (drawn.length) (state.offers ??= []).push(drawn.map((one) => one.id));
     }
   }
