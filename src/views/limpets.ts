@@ -17,6 +17,10 @@ const FEET = 0.6;
 const SUNK = 0.15;
 /** The biggest one is drawn, as a share of the ship's size: at its own, a few would hide a small fighter. */
 const BIGGEST = 0.24;
+/** About how many corners of the hull it chooses from: a detailed one has ten times as many, and they are close together. */
+const CORNERS = 20000;
+/** Added to the distance (squared) of a place that is taken: more than any on a hull. */
+const TAKEN = 1e6;
 
 interface Clamped { obj: THREE.Object3D; moving: THREE.Object3D[]; x: number; y: number; player: number; /** Where it sits, on the body as it was then. */ seat: THREE.Vector3 }
 
@@ -26,12 +30,12 @@ export class HullLimpets {
   private readonly host: ViewHost;
   private readonly model: ShipModel;
   /** The solid parts of the hull: what a limpet can sit on. (Not its lights, which blink.) */
-  private readonly hull: THREE.Mesh[] = [];
+  private readonly hull: { mesh: THREE.Mesh; /** Does the hull move it, or what it is part of? */ moves: boolean }[] = [];
 
   constructor(host: ViewHost, model: ShipModel) {
     this.host = host;
     this.model = model;
-    model.body.traverse((o) => { if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) this.hull.push(o); });
+    model.body.traverse((o) => { if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) this.hull.push({ mesh: o, moves: this.moves(o) }); });
   }
 
   /** Draw the limpets on `e`, a ship of the size this hull is for. */
@@ -63,6 +67,11 @@ export class HullLimpets {
     return { obj, moving: anim.filter((o) => o.name !== EXHAUST), x: l.x, y: l.y, player: l.player, seat };
   }
 
+  private moves(o: THREE.Object3D | null): boolean {
+    for (; o && o !== this.model.body; o = o.parent) if (o.userData.moving && !o.userData.steady) return true;
+    return false;
+  }
+
   /** Whether this part of the hull is there to be seen (whatever hides the whole ship). */
   private shows(o: THREE.Object3D | null): boolean {
     for (; o && o !== this.model.body; o = o.parent) if (!o.visible) return false;
@@ -71,29 +80,36 @@ export class HullLimpets {
 
   /**
    * The point of the hull nearest to this place with no other limpet too near it (or the nearest at all, on a full hull),
-   * as high as the hull is there, and the part it is on. It looks at the corners of the hull's shapes, once: much quicker than casting rays at them.
+   * as high as the hull is there, and the part it is on. It looks at the corners of the hull's shapes: much quicker than casting rays at them.
    */
   private seatFor(x: number, y: number, r: number): { on: THREE.Object3D; seat: THREE.Vector3 } {
     const { body } = this.model, others = [...this.drawn.values()].map((c) => c.seat);
     body.updateWorldMatrix(true, true);
-    const toBody = body.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
-    const meshes = this.hull.filter((mesh) => this.shows(mesh));
-    const eachPoint = (look: (mesh: THREE.Mesh) => void) => {
-      for (const mesh of meshes) {
-        const at = mesh.geometry.attributes.position;
-        m.multiplyMatrices(toBody, mesh.matrixWorld);
-        for (let i = 0; i < at.count; i++) { v.fromBufferAttribute(at, i).applyMatrix4(m); look(mesh); }
-      }
-    };
+    const toBody = body.matrixWorld.clone().invert();
+    const shown = this.hull.filter(({ mesh }) => this.shows(mesh)), still = shown.filter((p) => !p.moves);
     const seat = new THREE.Vector3(x, y, 0);
-    let on: THREE.Object3D = body, nearest = Infinity;
-    eachPoint(() => {
-      // (Any free place comes before all that are taken.)
-      const d = Math.hypot(v.x - x, v.y - y) + (others.every((o) => Math.hypot(o.x - v.x, o.y - v.y) >= r * ELBOW_ROOM) ? 0 : 1000);
-      if (d < nearest) { nearest = d; seat.copy(v); }
-    });
-    let top = -Infinity;
-    eachPoint((mesh) => { if (v.z > top && Math.hypot(v.x - seat.x, v.y - seat.y) <= r * FEET) { top = v.z; on = mesh; } });
+    let on: THREE.Object3D = body, top = -Infinity, nearest = Infinity;
+    // (A limpet on a spinning ring would circle the ship: it takes a part that moves only on a hull with no other.)
+    const parts = (still.length ? still : shown).map(({ mesh }) => ({ mesh, at: mesh.geometry.attributes.position, m: new THREE.Matrix4().multiplyMatrices(toBody, mesh.matrixWorld).elements }));
+    const skip = Math.ceil(parts.reduce((n, { at }) => n + at.count, 0) / CORNERS);
+    for (const { at, m } of parts) {
+      for (let i = 0; i < at.count; i += skip) {
+        const px = at.getX(i), py = at.getY(i), pz = at.getZ(i);
+        const vx = m[0] * px + m[4] * py + m[8] * pz + m[12], vy = m[1] * px + m[5] * py + m[9] * pz + m[13];
+        let d = (vx - x) ** 2 + (vy - y) ** 2;
+        if (d >= nearest) continue;
+        if (others.some((o) => (o.x - vx) ** 2 + (o.y - vy) ** 2 < (r * ELBOW_ROOM) ** 2)) d += TAKEN; // any free place comes before these
+        if (d < nearest) { nearest = d; seat.set(vx, vy, 0); }
+      }
+    }
+    for (const { mesh, at, m } of parts) {
+      for (let i = 0; i < at.count; i++) {
+        const px = at.getX(i), py = at.getY(i), pz = at.getZ(i), z = m[2] * px + m[6] * py + m[10] * pz + m[14];
+        if (z <= top) continue;
+        const vx = m[0] * px + m[4] * py + m[8] * pz + m[12], vy = m[1] * px + m[5] * py + m[9] * pz + m[13];
+        if ((vx - seat.x) ** 2 + (vy - seat.y) ** 2 <= (r * FEET) ** 2) { top = z; on = mesh; }
+      }
+    }
     return { on, seat: seat.setZ(on === body ? 0 : top) };
   }
 }

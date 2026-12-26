@@ -676,12 +676,15 @@ test('a limpet goes with the part of the hull it sits on, to another when that i
   assert.ok(where().getWorldPosition(new Vector3()).distanceTo(seat) > t.r / 2);
 });
 
-test('a decoy carries the limpets of the ship it copies', async () => {
-  const { w, r } = await fighting(['mire_leech', 'red_marlin'], 5), { LIMPET } = await import('../src/props.ts'), [, t] = w.ships;
-  t.limpets = [limpetOn(1, t.r, 0), limpetOn(2, 0, t.r)];
-  use(w, t, 'secondary');
-  r.render(w, 0);
-  assert.equal(r.scene.getObjectsByProperty('name', LIMPET).length, 4);
+test('a limpet stays put on a ship whose crystals or rings circle it', async () => {
+  const { LIMPET } = await import('../src/props.ts');
+  for (const id of ['shard_lattice', 'paradox_box', 'golden_improbability']) {
+    const { w, r } = await fighting(['mire_leech', id], 5), [, t] = w.ships;
+    t.limpets = [0, 1, 2, 3].map((n) => limpetOn(n, t.r * Math.cos(n * 1.6), t.r * Math.sin(n * 1.6)));
+    const places = () => { r.render(w, 0); return r.shipView(t.id)!.model.body.getObjectsByProperty('name', LIMPET).map((o) => o.getWorldPosition(new Vector3())); }, before = places();
+    w.time += 3;
+    places().forEach((p, i) => assert.ok(p.distanceTo(before[i]) < t.r / 8, `${id}: ${p.distanceTo(before[i])}`));
+  }
 });
 
 test('a quick shot keeps its weapon\'s colour whoever fires it, and shows no owner', async () => {

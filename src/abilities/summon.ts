@@ -42,7 +42,7 @@ export const summon = defineAbility<SummonAbility>({
     count: { doc: 'Drones per launch.', label: 'Per launch' },
     maxActive: { doc: 'Most drones out at once. A launch sends only as many as there is room for, at full price, and none when all are out. 0 for no limit. Drones it stole from an enemy don\'t count, and stolen ones it turns back can take it past the limit.', label: 'Max out' },
     droneCrew: { doc: 'Crew on each drone: the damage it takes to destroy. (A beam destroys it at a touch, whatever its crew.)', label: 'Drone crew' },
-    damage: { doc: 'A fighter\'s shot damage, or a swarmer\'s ramming damage.', card: (n, ab) => (ab.drone === 'fighter' || ab.drone === 'swarmer' ? [['Damage', n]] : []) },
+    damage: { doc: 'A fighter\'s shot damage, or a swarmer\'s ramming damage.', card: (n, ab) => (n > 0 && (ab.drone === 'fighter' || ab.drone === 'swarmer') ? [['Damage', n]] : []) },
     droneLifetime: { doc: 'Seconds a drone lasts.', label: 'Lifetime', unit: 's' },
     crewFromShip: { doc: 'The drones\' crew comes off the ship, and comes back if a drone docks again. The ship won\'t launch its last hands.', label: 'Crewed from ship' },
     crewPerSecond: {
