@@ -407,6 +407,10 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'improbable-cargo') ? list : [...list, IMPROBABLE_CARGO])),
   },
   {
+    note: 'some maps of the campaign have a vault with a trial',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'vault') ? places : [...places, VAULT])),
+  },
+  {
     note: 'the campaign has a tournament',
     run: (m) => m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'tournament') ? list : [...list, TOURNAMENT])),
   },
@@ -548,6 +552,14 @@ const SHOWER_SEASON: Json = {
   failed: 'Nobody answers from the shower any more.',
 };
 
+/** The vault, as it first came. */
+const VAULT: Json = {
+  id: 'vault', look: 'vault', names: ['Quiet Vault', 'Sealed Vault', 'Patient Vault'], count: 1, where: [0.3, 0.9], alarm: 0, rare: true,
+  fromAfar: 'A door in a rock as old as the stars, and light behind it. In front of it hangs a ship that nobody has built for a thousand years.',
+  description: '"Show us that you can fly, and not only what you fly." Whoever built this is long gone. The door opens for one trial, and then never again.',
+  options: [{ name: 'Take the trial', guards: { ships: [1, 1], score: [0, 100], from: ['concord_explorer', 'golden_improbability', 'psion_arbiter', 'singularity_frigate', 'polite_disagreement', 'umbral_weaver', 'hex_bloom', 'dawnstar_battleship'], skill: 'normal', hazards: 'low', duel: true, lends: true }, gives: { rareImprovements: 1 } }],
+};
+
 /** The rival captain, as they first came. */
 const RIVAL: Json = {
   id: 'rival', look: 'rival', names: ['Magpie', 'Two Suns', 'Old Vinegar'], count: 1, where: [0.2, 0.8], alarm: 0, rare: true,
@@ -646,7 +658,7 @@ const IMPROBABLE_CARGO: Json = {
   failed: 'The cargo has turned into a bowl of flowers.',
 };
 
-/** The quest of migration 29. */
+/** The quest of migration 30. */
 const TOURNAMENT: Json = {
   id: 'tournament', name: 'The tournament', turns: 5,
   text: '"One ship, three duels, and nobody touches a wrench in between. Pay at the door. The prize? Nobody builds those any more."',

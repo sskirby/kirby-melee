@@ -458,7 +458,7 @@ test('the panel tells what is known of a hex, and no more', async () => {
 test('what a place gives is not told until the ark has been there, on the map or in the panel', async () => {
   const { p, c } = await campaign(), told = /\d+ (metal|crew|blueprint)|fifth|Then every turn/;
   c.state.seen.push(...hexesOf(c.rules.map).keys());
-  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length && x.kind !== 'rival' /* who is no danger */), 'a click over the others is one on the hex behind');
+  assert.deepEqual(placesWithFact(c), c.state.places.filter((x) => guardsOf(c, x).length && !['rival', 'vault'].includes(x.kind) /* which are no danger */), 'a click over the others is one on the hex behind');
   for (const place of c.state.places) {
     p.game.pointAt(place);
     assert.ok(p.text('hex-info').startsWith(place.name));

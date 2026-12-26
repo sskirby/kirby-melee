@@ -983,7 +983,7 @@ test('after a tweak a kept campaign has the blueprints its scans are enough for,
 test('an improvement with the id of an upgrade is offered once', () => {
   const [own] = shipped.improvements, { improvements } = Campaign.start(rules({ improvements: [{ ...own, id: 'engine' }] }), ships, 1, upgrades);
   assert.deepEqual(improvements.filter((i) => i.id === 'engine').map((i) => i.name), ['Bigger engine']);
-  const missing = Campaign.start(rules({ blueprints: { ...shipped.blueprints, upgrades: [own.id] }, improvements: [own, { ...own, name: 'Twin' }] }), ships, 1, upgrades);
+  const missing = Campaign.start(rules({ blueprints: { ...shipped.blueprints, upgrades: [own.id], rare: [] }, improvements: [own, { ...own, name: 'Twin' }] }), ships, 1, upgrades);
   assert.deepEqual(missing.improvements.map((i) => i.name), [own.name], 'one that no upgrade has is the campaign\'s own');
 });
 

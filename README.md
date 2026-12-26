@@ -416,6 +416,8 @@ campaign has a new map. It is saved in the browser after every step, and goes on
   for one on the table. The shop sells one each of a few goods for metal, such as blueprints and rare parts, and has new ones every five turns.
 - **A rival captain** is in some galaxies: an ace with a ship of their own, who isn't the Dominion's. Do one of three things, once. Talk, and they mark three places on your map. Trade a ship of yours for theirs, captain and all.
   Or fight a duel, your first ship against theirs, without the ark's help: the loser joins the winner.
+- **A vault** is in some galaxies, older than the Dominion. It lends you a ship for one duel with another just like it, so none of yours is at stake. Pass, and you pick a rare improvement
+  for a blueprint, one that changes how a ship plays. Fail, and it shuts for good.
 - **Aces** are ships that have been in three battles you won. They get a name of their own, and you pick one of three perks for them. It is lost with the ship.
 - **Quests** come from calls for help on the map. Go there to hear what it is about, and take it on if you like: a hex to reach, a duel, a ship to lend, a choice at the end.
   You can have two at a time, and each has to be done within a few turns. Its hex is marked **!** on the map.
