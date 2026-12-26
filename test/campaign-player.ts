@@ -44,9 +44,9 @@ function wayFrom(c: Campaign, goal: Hex): (h: Hex) => number {
   return ({ row, col }) => far.get(hexes[row * c.rules.map.width + col]) ?? Infinity;
 }
 
-/** Play one turn. `bold`: how many ships it wants before it goes for the flagship by itself. */
+/** Play one turn. `bold`: how many ships it wants before it goes for the flagship by itself. Once that hunts it, all docks full will do. */
 export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
-  const { state } = c;
+  const { state } = c, isReady = () => state.fleet.length >= (c.hunted ? Math.min(bold, c.ark.docks) : bold);
   const refit = () => {
     // The first improvement that is any good to a ship: one it has in the fleet if there is one.
     while (c.choices.length) {
@@ -65,9 +65,9 @@ export function playTurn(c: Campaign, fly: Fly, bold = Infinity): void {
   };
   const fight = () => { if (c.battle) c.settle(...fly(c.battle)); };
   refit();
-  if (c.canAttackFlagship && (c.hunted || state.fleet.length >= bold)) { c.attackFlagship(); fight(); return; }
+  if (c.canAttackFlagship && isReady()) { c.attackFlagship(); fight(); return; }
   const crew = state.fleet.reduce((sum, s) => sum + s.crew, 0);
-  const goals: Hex[] = state.fleet.length >= bold ? [state.flagship] : state.places.filter((p) => !p.held && !c.kindOf(p).gate /* which bring nothing */ && c.isNoticed(p) && (crew > 25 || !p.guards[0].length));
+  const goals: Hex[] = isReady() ? [state.flagship] : state.places.filter((p) => !p.held && !c.kindOf(p).gate /* which bring nothing */ && c.isNoticed(p) && (crew > 25 || !p.guards[0].length));
   goals.push(...questsOf(c).filter((q) => hasSpot(q) && (stepOf(c, q).go || crew > 25)).map((q) => q.at));
   goals.push(...questsOf(c).filter((q) => q.signal).map((q) => lookAt(c, q)));
   const goal = goals.sort((a, b) => hexDistance(state.ark, a) - hexDistance(state.ark, b))[0] ?? { row: state.ark.row, col: Math.min(c.rules.map.width - 1, state.ark.col + 2) };

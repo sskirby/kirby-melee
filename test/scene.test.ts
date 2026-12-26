@@ -335,7 +335,7 @@ test('in a battle of a campaign only the ship that the player flies has a start 
   /** Which ships of the flagship's battle have a start ring to be seen. */
   const pointedOut = (crewFlies: boolean) => {
     k.newCampaign(7);
-    k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+    k.campaign!.state.ark = { ...k.campaign!.state.flagship };
     k.onMap((c) => c.attackFlagship(), crewFlies);
     k.setRendering(true);
     play(k, 6);
@@ -356,7 +356,7 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   const p = await openGame({ countdown: true }), { game: k } = p;
   k.setMode('campaign');
   k.newCampaign(7);
-  k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+  k.campaign!.state.ark = { ...k.campaign!.state.flagship };
   k.campaign!.state.escorts.length = 2; // (all in the fight from the start)
   k.onMap((c) => c.attackFlagship(), false);
   k.setRendering(true);
@@ -476,7 +476,7 @@ test('in a battle of a campaign the player\'s ship keeps a bright ring, clear of
   const battle = (crewFlies = false) => {
     k.setMode('campaign');
     k.newCampaign(7);
-    k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+    k.campaign!.state.ark = { ...k.campaign!.state.flagship };
     k.onMap((c) => c.attackFlagship(), crewFlies);
     k.startsIn = 0; // (past the countdown)
     k.setRendering(true);
@@ -723,7 +723,7 @@ test('a limpet sits on top of the flagship\'s wide decks, not under them', async
   const { game: k } = await openGame(), { LIMPET } = await import('../src/props.ts');
   k.setMode('campaign');
   k.newCampaign(7);
-  k.campaign!.state.alarm = k.campaign!.rules.alarm.max;
+  k.campaign!.state.ark = { ...k.campaign!.state.flagship };
   k.onMap((c) => c.attackFlagship(), true);
   k.startsIn = 0;
   k.setRendering(true);
@@ -1602,7 +1602,7 @@ test('a part of the flagship that is shot off is gone from its hull, with its gu
   const p = await openGame(), { game: k } = p;
   k.setMode('campaign');
   k.newCampaign(7);
-  k.campaign!.state.alarm = k.campaign!.rules.alarm.max;
+  k.campaign!.state.ark = { ...k.campaign!.state.flagship };
   k.onMap((c) => c.attackFlagship(), true);
   k.startsIn = 0;
   k.setRendering(true);

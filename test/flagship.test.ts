@@ -311,7 +311,7 @@ test('pilots go for the escorts first, as nothing hurts the flagship, and then f
 
 test('a campaign ends with that battle: the flagship first, then its escorts, and it is won once it is gone', () => {
   const c = Campaign.start(campaign, ships, 3, upgrades);
-  c.state.alarm = campaign.alarm.max;
+  c.state.ark = { ...c.state.flagship };
   assert.ok(c.attackFlagship());
   const battle = c.battle!, w = worldOf(game, battle);
   w.step([{}]);
@@ -327,7 +327,7 @@ test('a campaign ends with that battle: the flagship first, then its escorts, an
 
 test('a battle with one ship of each side at a time can be won: there is no seat for its escorts while it flies', () => {
   const c = Campaign.start({ ...campaign, wing: 1 }, ships, 3, upgrades);
-  c.state.alarm = campaign.alarm.max;
+  c.state.ark = { ...c.state.flagship };
   c.attackFlagship();
   const w = worldOf(game, c.battle!), b = w.ships.find((s) => s.flagship)!;
   run(w, 5);
@@ -505,7 +505,7 @@ function lastBattle(held: string[], fleet = 3) {
   const c = Campaign.start({ ...campaign, map: { ...campaign.map, worlds: 9 } }, ships, 3, upgrades);
   for (const p of c.state.places) p.held = held.includes(p.kind);
   c.state.fleet = Array.from({ length: fleet }, () => ({ id: 'concord_explorer', crew: byId('concord_explorer').crew }));
-  c.state.alarm = campaign.alarm.max;
+  c.state.ark = { ...c.state.flagship };
   return c;
 }
 const told = (c: Campaign) => hexInfo(c, c.state.flagship, (id) => ships.find((s) => s.id === id));
@@ -574,6 +574,7 @@ test('while the rebel world is held three rebel ships are on the player\'s side,
   assert.deepEqual(again.rebels, rebels.slice(1));
   assert.equal(told(again).facts!.find(([name]) => name === 'On your side')![1], '2 rebel ships');
   again.state.fleet = [{ id: 'concord_explorer', crew: 5 }];
+  Object.assign(again.state, { ark: { ...again.state.flagship }, acted: false });
   again.attackFlagship();
   assert.deepEqual(again.battle!.joins!.filter(Boolean), [2, 3], 'with fewer of them they come later');
   for (const p of again.state.places) p.held = false;

@@ -12,7 +12,7 @@ import { cardOf, couldBe, hasSpot, questsOf, type QuestState } from './quests.ts
 import { EMPTY_SPACE, NEBULA_KINDS, SKY_H, SKY_W, type SkySpec } from './skygen.ts';
 import { runBands } from './texture-jobs.ts';
 import { skyPalettes } from './views/sky.ts';
-import type { Campaign, Place } from './campaign.ts';
+import type { Campaign, Mover, Place } from './campaign.ts';
 import type { Portraits } from './portraits.ts';
 import type { Terrain } from './terrain.ts';
 import type { CampaignTerrain, Color, GameConfig, ShipConfig } from './types.ts';
@@ -122,7 +122,7 @@ export class MapPainter {
   private frame = 0;
   private last = 0;
   /** Where the ships that go about are on their way, by what `state` has of them. */
-  private readonly patrols = new Map<Place, { x: number; y: number }>();
+  private readonly patrols = new Map<Hex, { x: number; y: number }>();
   private readonly still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(canvas: HTMLCanvasElement) { this.canvas = canvas; }
@@ -186,12 +186,11 @@ export class MapPainter {
 
   /** Move the ships that go about closer to their hexes on screen. Returns whether any still has some way to go. */
   private followPatrols(dt: number): boolean {
-    const { campaign: c } = this.view!, { places } = c.state;
+    const { campaign: c } = this.view!, movers: Hex[] = [...c.state.places.filter((p) => c.kindOf(p).moves), c.state.flagship];
     let going = false;
-    for (const p of this.patrols.keys()) if (!places.includes(p)) this.patrols.delete(p);
-    for (const p of places) {
-      if (!c.kindOf(p).moves) continue;
-      const to = hexCentre(p), was = this.patrols.get(p) ?? to, far = Math.hypot(to.x - was.x, to.y - was.y) > (c.kindOf(p).moves! + 1) * Math.sqrt(3);
+    for (const p of this.patrols.keys()) if (!movers.includes(p)) this.patrols.delete(p);
+    for (const p of movers) {
+      const to = hexCentre(p), was = this.patrols.get(p) ?? to, far = Math.hypot(to.x - was.x, to.y - was.y) > (c.speedOf(p) + 1) * Math.sqrt(3);
       const at = far ? to : was /* (they came through a gate) */, next = { x: follow(at.x, to.x, dt), y: follow(at.y, to.y, dt) };
       this.patrols.set(p, next);
       going ||= next.x !== to.x || next.y !== to.y;
@@ -249,7 +248,7 @@ export class MapPainter {
     g.strokeStyle = GOODS;
     g.lineWidth = 2.5;
     g.stroke();
-    for (const p of c.patrols) if (c.isSeen(p)) this.paintHeading(g, p, sameHex(p, cursor) || (!!p.goal && sameHex(p.goal, cursor)));
+    for (const p of [...c.patrols.filter((one) => c.isSeen(one)), ...(c.hunter ? [c.hunter] : [])]) this.paintHeading(g, p, sameHex(p, cursor) || (!!p.goal && sameHex(p.goal, cursor)));
     for (const place of [...state.places].sort((a, b) => a.row - b.row)) { // (what is nearer goes over what is behind it)
       const spot = spotOf(this.patrols.get(place) ?? hexCentre(place), size), { x, y, hex: s } = spot;
       if (c.isSeen(place)) this.paintPlace(g, place, spot);
@@ -263,7 +262,7 @@ export class MapPainter {
       if (!place || !c.isNoticed(place)) write(g, '!', x, y + s * 0.26, s * 0.85, GOODS, true); // (or it has a '?')
       write(g, cardOf(c, q.id).name, x, y + s * 0.84, s * 0.3, GOODS, false, s * 1.75);
     }
-    const home = at(state.flagship);
+    const home = spotOf(this.patrols.get(state.flagship) ?? hexCentre(state.flagship), size);
     shadow(g, home, 0.6);
     picture(g, view.portraits.ship(c.flagship), home.x, home.y - home.hex * HOVER, home.hex * 1.6, -QUARTER_TURN);
     write(g, 'Flagship', home.x, home.y + home.hex * 0.82, home.hex * 0.32, DANGER, true);
@@ -405,10 +404,10 @@ export class MapPainter {
   }
 
   /** The way that ships of the Dominion are headed: dots from hex to hex, and a mark where it ends. `chosen`: the player looks at it. */
-  private paintHeading(g: CanvasRenderingContext2D, patrol: Place, chosen: boolean): void {
+  private paintHeading(g: CanvasRenderingContext2D, patrol: Mover, chosen: boolean): void {
     const { campaign: c } = this.view!, way = c.wayShown(patrol), whole = way.length === c.wayOf(patrol).length;
     if (!way.length) return;
-    const spots = [this.patrols.get(patrol) ?? hexCentre(patrol), ...way.map(hexCentre)], end = spotOf(spots.at(-1)!, this.size), { hex: s } = end;
+    const spots = [this.patrols.get('kind' in patrol ? patrol : c.state.flagship) ?? hexCentre(patrol), ...way.map(hexCentre)], end = spotOf(spots.at(-1)!, this.size), { hex: s } = end;
     g.save();
     g.globalAlpha = chosen ? 1 : 0.55;
     g.fillStyle = DANGER;

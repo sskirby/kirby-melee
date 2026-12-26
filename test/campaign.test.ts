@@ -352,24 +352,10 @@ test('each place that weakens the flagship does so while it is held', () => {
   assert.equal(c.flagship.crew, Math.round(strong.crew / 2));
 });
 
-test('when the alarm is full the flagship comes: only building is left, and losing is the end', () => {
-  const c = Campaign.start(rules({ alarm: { max: 1, eachTurn: 0.5 } }), ships, 1);
-  c.endTurn();
-  assert.ok(!c.hunted && !c.canAttackFlagship);
-  c.endTurn();
-  assert.ok(c.hunted && c.canAttackFlagship);
-  assert.deepEqual([c.endTurn(), c.movesLeft, c.canBuild('iron_swarm')], [false, 0, true]);
-  assert.ok(c.attackFlagship());
-  assert.equal(c.battle!.teamFleets[1][0].crew, c.flagship.crew);
-  c.settle([[0, 0], [50, 0, 0]]);
-  assert.equal(c.state.over, 'lost');
-  assert.equal(c.battle, null);
-});
-
 test('the flagship beaten wins the campaign, even if an escort outlives the whole fleet', () => {
   const c = there();
   c.state.escorts = ['iron_swarm'];
-  c.state.alarm = c.rules.alarm.max;
+  c.state.ark = { ...c.state.flagship };
   assert.ok(c.attackFlagship());
   c.settle([c.state.fleet.map(() => 0), [0, 5]]);
   assert.equal(c.state.over, 'won');
@@ -392,16 +378,6 @@ test('a ship tweaked to have half a crew member can be built, and the campaign g
 test('a ship that has room for fewer people since the campaign was kept is full, no more', () => {
   const c = there(), smaller = ships.map((s) => (s.id === swarm.id ? { ...s, crew: 5 } : s));
   assert.deepEqual(parseCampaign(JSON.stringify(c.state), c.rules, smaller)!.state.fleet.map((s) => s.crew), [5, raider.crew]);
-});
-
-test('without a ship left the campaign is lost once the flagship comes', () => {
-  const c = Campaign.start(rules(), ships, 1);
-  c.state.fleet = [];
-  assert.equal(c.attackFlagship(), false);
-  assert.equal(c.state.over, null, 'it has not come yet');
-  c.state.alarm = shipped.alarm.max;
-  assert.equal(c.attackFlagship(), false);
-  assert.equal(c.state.over, 'lost');
 });
 
 test('an early attack that fails is not the end, and its escorts stay beaten; beating them all wins', () => {
@@ -524,7 +500,7 @@ test('a kept campaign that makes no sense is refused', () => {
   for (const wrong of [
     { version: 2 }, { metal: -1 }, { crew: -0.5 }, { crew: '5' }, { alarm: 'x' }, { ark: { row: 99, col: 0 } }, { fleet: [{ id: 'nobody', crew: 1 }] }, { fleet: [{ id: 'iron_swarm', crew: 0 }] },
     { blueprints: ['nobody'] }, { seen: [9999] }, { noticed: [1] }, { places: [{ ...state.places[0], kind: 'gone' }] }, { places: [{ ...state.places[0], guards: [] }] }, { places: [{ ...state.places[0], visited: 'yes' }] },
-    { over: 'maybe' }, { battle: { option: 4 } }, { battle: 'flagship', fleet: [] }, { battle: { caughtBy: { row: 0, col: 0 } } }, { trail: { row: 99, col: 0 } },
+    { over: 'maybe' }, { battle: { option: 4 } }, { battle: 'flagship', fleet: [] }, { battle: { caughtBy: { row: 0, col: 0 } } }, { trail: { row: 99, col: 0 } }, { spotted: { row: 99, col: 0 } }, { home: { row: 99, col: 0 } }, { hunt: { goal: { row: 99, col: 0 } } }, { hunt: {} },
     { places: [{ ...state.places[0], goal: { row: 0, col: 99 } }] }, { places: [{ ...state.places[0], raid: true }] },
   ]) assert.equal(parse(wrong), null, JSON.stringify(wrong));
 });
@@ -766,10 +742,123 @@ test('ships that are where the ark is catch it once it has a fleet again', () =>
   assert.equal((c.endTurn() as DominionNews).caught, true);
 });
 
-test('the Dominion\'s ships stay where they are once the flagship comes', () => {
-  const c = galaxy([{ row: 0, col: 5, goal: { row: 0, col: 9 } }], { alarm: shipped.alarm.max - 0.1 });
+const FULL = shipped.alarm.max;
+
+test('once the alarm is full the flagship and every patrol go where the ark was last seen, however long ago, and the ark can go on', () => {
+  const seen = { row: 4, col: 2 }, c = galaxy([{ row: 0, col: 8, goal: { row: 0, col: 12 } }], { ark: { row: 8, col: 0 }, alarm: FULL - 0.6, spotted: seen });
+  assert.ok(!(c.endTurn() as DominionNews).hunt && !c.hunted && !c.hunter);
+  assert.deepEqual([(c.endTurn() as DominionNews).hunt, spot(c.state.flagship)], [true, [4, 11]], 'the player sees where it is headed before it goes');
+  assert.deepEqual([c.hunter!.goal, c.patrols[0].goal], [seen, seen]);
+  assert.deepEqual([c.movesLeft, c.canProbe, c.canAttackFlagship, c.canDoQuests], [2, true, false, true]);
+  assert.equal((c.endTurn() as DominionNews).hunt, undefined, 'it is news once');
+  assert.deepEqual([spot(c.state.flagship), c.turnsOf(c.hunter!)], [[4, 10], 8]);
+  // Kept and gone on with later, it is still on its way.
+  const later = parseCampaign(JSON.stringify(c.state), c.rules, ships)!;
+  later.endTurn();
+  assert.deepEqual(spot(later.state.flagship), [4, 9]);
+});
+
+test('the flagship sees the ark near it, looks elsewhere if it finds nobody, and does not go home as the alarm falls', () => {
+  const hunting = { alarm: FULL, hunt: { goal: { row: 4, col: 8 } } };
+  const near = galaxy([], { ...hunting, ark: { row: 4, col: 7 } });
+  near.endTurn();
+  assert.deepEqual(near.hunter!.goal, { row: 4, col: 7 });
+  const far = galaxy([], { ...hunting, trail: { row: 4, col: 8 }, alarm: 2 }), been = new Set<string>();
+  for (let i = 0; i < 12; i++) { far.endTurn(); been.add(String(spot(far.hunter!.goal))); }
+  assert.ok(far.hunted && been.size > 1, [...been].join(' '));
+});
+
+test('the flagship catches the ark: the last battle, which the fleet can lose, get away from or win', () => {
+  const caught = (fleet = 2) => {
+    const c = galaxy([], { alarm: FULL, flagship: { row: 4, col: 3 }, hunt: { goal: { row: 4, col: 2 } } });
+    c.state.fleet.length = fleet;
+    return { c, news: c.endTurn() as DominionNews };
+  };
+  const { c, news } = caught(), { ark } = c.state;
+  assert.deepEqual([news.caught, c.state.battle], ['flagship', 'flagship']);
+  assert.ok(parseCampaign(JSON.stringify(c.state), c.rules, ships)!.battle);
+  c.settle([[3, 0], [50, 0, 0]]);
+  assert.deepEqual([c.state.over, c.state.battle, c.movesLeft], [null, null, 2]);
+  assert.ok(!sameHex(c.state.ark, ark) && hexDistance(c.state.ark, c.state.flagship) === 2, 'away from it');
+  const lost = caught().c, won = caught().c, bare = caught(0).c;
+  lost.settle([[0, 0], [50, 0, 0]]);
+  won.settle([[0, 0], [0, 5, 5]]);
+  assert.deepEqual([lost, won, bare].map((x) => [x.state.over, x.state.battle]), [['lost', null], ['won', null], ['lost', null]]);
+});
+
+test('the flagship passes an ark that is hidden, and waits while another battle is on', () => {
+  const nebula = shipped.terrain.find((t) => t.look === 'nebula')!, at = { row: 4, col: 2 }, near = () => ({ alarm: FULL, flagship: { row: 4, col: 3 }, hunt: { goal: at } });
+  const hidden = galaxy([], { ...near(), trail: at, terrain: [{ kind: nebula.id, hexes: [at] }] }, { terrain: [nebula] });
+  assert.equal((hidden.endTurn() as DominionNews).caught, false);
+  assert.deepEqual(spot(hidden.state.flagship), [4, 2]);
+  assert.ok(hidden.canAttackFlagship, 'though the ark can attack it there');
+  const c = galaxy([{ row: 4, col: 1, goal: at }], near());
   c.endTurn();
-  assert.deepEqual([c.hunted, spot(c.state.places[0])], [true, [0, 5]]);
+  assert.deepEqual([c.caughtBy, spot(c.state.flagship)], [c.state.places[0], [4, 3]]);
+});
+
+test('the flagship goes around places, and through storms', () => {
+  const storm = shipped.terrain.find((t) => t.keepsOut)!, state = { alarm: FULL, hunt: { goal: { row: 4, col: 5 } } };
+  const c = galaxy([{ kind: 'mine', row: 4, col: 9 }], state), way = c.wayOf(c.hunter!);
+  assert.ok(way.length > 5 && !way.some((h) => sameHex(h, { row: 4, col: 9 })));
+  const wall = Array.from({ length: shipped.map.height }, (_, row) => ({ row, col: 8 }));
+  assert.equal(galaxy([], { ...state, terrain: [{ kind: storm.id, hexes: wall }] }, { terrain: [storm] }).wayOf({ row: 4, col: 11, goal: { row: 4, col: 5 } }).length, 6);
+});
+
+test('an ark that was last seen where only it can get to does not end the hunt', () => {
+  // (A corner, shut in by two places.)
+  const corner = { row: 0, col: 0 }, state = { ark: { row: 8, col: 11 }, alarm: FULL, trail: corner, flagship: { row: 0, col: 6 }, hunt: { goal: corner } };
+  const shut = hexesOf(shipped.map).filter((h) => hexDistance(h, corner) === 1).map((h) => ({ ...h, kind: 'mine', name: 'Mine' })), c = galaxy([...shut, { row: 2, col: 6, goal: corner }], state), [p] = c.patrols;
+  assert.deepEqual(c.wayOf(c.hunter!), []);
+  const been = new Set<string>(), patrolled = new Set<string>();
+  for (let i = 0; i < 6; i++) { c.endTurn(); been.add(String(spot(c.state.flagship))); patrolled.add(String(spot(p))); }
+  assert.ok(been.size > 3 && patrolled.size > 3, `${[...been].join(' ')}, ${[...patrolled].join(' ')}`);
+});
+
+test('the flagship looks elsewhere once it stands beside the place where the ark was', () => {
+  const mine = { row: 4, col: 6 }, c = galaxy([{ kind: 'mine', ...mine }], { ark: { row: 8, col: 0 }, alarm: FULL, flagship: { row: 4, col: 7 }, trail: mine, hunt: { goal: mine } });
+  c.endTurn();
+  assert.ok(!sameHex(c.hunter!.goal, mine));
+});
+
+test('a patrol waits at the edge of a storm that lies over where it last saw the ark', () => {
+  const storm = { ...shipped.terrain.find((t) => t.keepsOut)!, drifts: 0 }, trail = { row: 4, col: 5 }, hexes = hexesOf(shipped.map).filter((h) => hexDistance(h, trail) <= 1);
+  const c = galaxy([{ row: 4, col: 8, goal: trail }], { ark: { row: 8, col: 0 }, alarm: 13, trail, terrain: [{ kind: storm.id, hexes }] }, { terrain: [storm] }), [p] = c.patrols;
+  for (let i = 0; i < 4; i++) { c.endTurn(); assert.deepEqual([spot(p), p.goal], [[4, 7], trail]); }
+});
+
+test('patrols still hunt after the alarm has fallen, once the flagship is out', () => {
+  const trail = { row: 4, col: 2 }, c = galaxy([{ row: 0, col: 9, goal: { row: 0, col: 12 } }], { ark: { row: 8, col: 0 }, alarm: 2, trail, hunt: { goal: trail } });
+  c.endTurn();
+  assert.deepEqual(c.patrols[0].goal, trail);
+});
+
+test('the flagship goes to where a place last gave the ark away, though patrols have looked there since', () => {
+  const c = galaxy([{ kind: 'mine', row: 4, col: 2, guards: [[]] }], { alarm: FULL - 3 });
+  c.act(0);
+  Object.assign(c.state, { ark: { row: 8, col: 0 }, trail: null, alarm: FULL });
+  c.endTurn();
+  assert.deepEqual(c.hunter!.goal, { row: 4, col: 2 });
+  // The same of somebody who flies on and tells.
+  const d = galaxy([{ kind: 'mine', row: 4, col: 2, guards: [[]] }]);
+  d.leave(d.state.places[0]);
+  assert.deepEqual(d.state.spotted, { row: 4, col: 2 });
+});
+
+test('the flagship finds an ark that it shares a hex with once that is hidden no more', () => {
+  const at = { row: 4, col: 2 }, c = galaxy([], { alarm: FULL, flagship: { ...at }, hunt: { goal: { row: 4, col: 6 } } });
+  assert.equal((c.endTurn() as DominionNews).caught, 'flagship');
+});
+
+test('a fleet that comes home from an attack on the flagship has a turn to get away', () => {
+  for (const flagship of [{ row: 4, col: 3 }, { row: 3, col: 2 }]) {
+    const c = galaxy([], { alarm: FULL, flagship, hunt: { goal: { row: 4, col: 2 } } });
+    assert.ok(c.move(flagship));
+    c.settle([[3, 0], [50, 0, 0]]);
+    assert.ok(hexDistance(c.state.ark, c.state.flagship) >= 2);
+    assert.equal((c.endTurn() as DominionNews).caught, false);
+    assert.equal(c.movesLeft, 2);
+  }
 });
 
 test('ships that go two hexes a turn get there in half the turns', () => {
@@ -852,7 +941,7 @@ test('two of a kind beaten in one battle are two scans, also in a battle that is
 
 test('the flagship\'s escorts give scans, and the flagship itself doesn\'t', () => {
   const c = there();
-  c.state.alarm = c.rules.alarm.max;
+  c.state.ark = { ...c.state.flagship };
   c.state.escorts = [LEECH, 'tomb_scythe'];
   c.attackFlagship();
   assert.deepEqual(c.settle([[5, 0], [9, 0, 9]]).scanned?.map((s) => s.id), [LEECH]);
@@ -873,7 +962,7 @@ test('a derelict\'s blueprint is another than the one its guard\'s second scan m
 test('nothing is said of scans once the campaign is over', () => {
   for (const flagship of [0, 9]) {
     const c = there();
-    Object.assign(c.state, { alarm: c.rules.alarm.max, escorts: [LEECH, LEECH] });
+    Object.assign(c.state, { alarm: c.rules.alarm.max, ark: { ...c.state.flagship }, escorts: [LEECH, LEECH] });
     c.attackFlagship();
     assert.deepEqual(c.settle([[0, 0], [flagship, 0, 0]]), { metal: 0, crew: 0, blueprints: [], lost: ['iron_swarm', 'chrome_raider'] });
     assert.ok(c.state.over);
@@ -931,7 +1020,7 @@ test('an improvement is for all ships of a kind: those in the fleet, those built
   assert.deepEqual([all(c), c.state.crew], [[2 + more, raider.crew], before], 'people come aboard with the bunks');
   assert.deepEqual(c.costOf('iron_swarm'), { metal: swarm.score, crew: crew + more });
   assert.equal(c.wing[0].crew, crew + more);
-  c.state.alarm = c.rules.alarm.max;
+  c.state.ark = { ...c.state.flagship };
   c.attackFlagship();
   assert.equal(c.battle!.teamFleets[0][0].crew, crew + more);
   assert.deepEqual([c.choices, c.canImprove('iron_swarm', 'armor')], [[], false]);
@@ -951,7 +1040,7 @@ test('an improved ship keeps its extra crew after a battle, is refilled to it, a
   const again = () => parseCampaign(JSON.stringify(c.state), rules(), ships, upgrades)!.state.fleet[0].crew;
   assert.ok(full() > swarm.crew);
   assert.equal(again(), full());
-  c.state.alarm = c.rules.alarm.max;
+  c.state.ark = { ...c.state.flagship };
   c.attackFlagship();
   c.state.offers = [['gyros']];
   assert.ok(!c.canImprove('iron_swarm', 'gyros'), 'not in the middle of a battle');

@@ -153,7 +153,7 @@ test('in a battle of the campaign the ark\'s buttons are at the top edge, beside
     g.newCampaign(7);
     const c = g.campaign!, id = g.config.ships.map((s) => s.id).sort((a, b) => g.config.ships.find((s) => s.id === b)!.name.length - g.config.ships.find((s) => s.id === a)!.name.length)[0];
     c.state.fleet = Array.from({ length: 4 }, () => ({ ...c.state.fleet[0], id }));
-    c.state.alarm = c.rules.alarm.max;
+    c.state.ark = { ...c.state.flagship };
     c.state.escorts.length = 2;
     g.onMap((x) => x.attackFlagship());
     if (duel) {

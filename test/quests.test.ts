@@ -6,6 +6,7 @@ import { hexDistance, hexesOf, sameHex } from '../src/hex.ts';
 import { loadConfig } from '../src/config.ts';
 import { arrive, both, canHear, choose, couldBe, giveFor, hasSpot, lend, lookAt, nothing, oddityOf, questsHere, stepOf, takeReading, walkAway, type Call, type QuestState, sendChasers, takeOn } from '../src/quests.ts';
 import { readJson, shipById } from './helpers.ts';
+import { outcomeText } from '../src/campaign-words.ts';
 import type { CampaignQuest } from '../src/types.ts';
 
 const { ships, campaign: shipped, gauntlet: { upgrades } } = await loadConfig(readJson);
@@ -246,12 +247,12 @@ test('a quest is over after its last turn', () => {
   assert.deepEqual(c.state.quests, []);
 });
 
-test('once the flagship comes the quests are over, and a ship that is lent is back', () => {
-  const { c, q } = on('trojan-freighter'), n = c.state.fleet.length;
-  lend(c, q, 'chrome_raider');
-  c.state.alarm = c.rules.alarm.max - 0.1;
-  assert.deepEqual((c.endTurn() as { came?: Outcome }).came!.quests, [{ id: 'trojan-freighter', how: 'off', back: 'chrome_raider' }]);
-  assert.deepEqual([c.state.quests, c.state.fleet.length], [[], n]);
+test('quests go on while the flagship hunts the ark, and new ones can be taken on', () => {
+  const { c, q } = on('trojan-freighter');
+  c.state.alarm = c.rules.alarm.max;
+  c.endTurn();
+  assert.ok(c.hunted);
+  assert.deepEqual([c.state.quests, lend(c, q, 'chrome_raider')], [[q], true]);
 });
 
 test('a quest that ends with going somewhere gives what it has on arrival', () => {
@@ -277,14 +278,13 @@ test('a quest that ends with going somewhere gives what it has on arrival', () =
 
 const EGG = shipped.quests.list.find((q) => q.id === 'egg')!, HOLES = [{ kind: 'black-hole', hexes: [{ row: 4, col: 8 }, { row: 8, col: 12 }] }];
 /** A campaign with the egg aboard, with a pair of black holes 6 hexes ahead and in a far corner. `over`: what is different about the quest, and about places. */
-function withEgg(terrain = HOLES, over: { egg?: Partial<CampaignQuest>; call?: object; kraken?: object } = {}) {
-  const kinds = [...places('call'), ...shipped.places.filter((p) => p.id === 'kraken')].map((p) => ({ ...p, ...over[p.id as 'call' | 'kraken'] }));
+function withEgg(terrain = HOLES, over: { egg?: Partial<CampaignQuest>; kraken?: object } = {}) {
+  const kinds = [...places('call'), ...shipped.places.filter((p) => p.id === 'kraken')].map((p) => ({ ...p, ...over[p.id as 'kraken'] }));
   const egg = { ...EGG, ...over.egg }, rules = { ...shipped, places: kinds, quests: { ...shipped.quests, list: [egg, { ...egg, id: 'other' }, ...shipped.quests.list.filter((q) => q !== EGG)] } };
   const c = Campaign.start(rules, ships, 1, upgrades), call = callOf(c);
   Object.assign(c.state, { ark: { row: 4, col: 2 }, from: { row: 4, col: 2 }, flagship: { row: 0, col: 11 }, terrain, seen: [] });
   Object.assign(call, { row: 4, col: 2 });
   call.quest = { id: 'egg', ship: 'hive_kraken' };
-  if (over.call) c.state.alarm = rules.alarm.max - 1;
   const came = c.act(0) as Outcome;
   return { c, came, q: c.state.quests?.[0] as QuestState, krakens: () => c.state.places.filter((p) => p.after === 'egg') };
 }
@@ -425,18 +425,6 @@ test('Krakens come every second turn from when the quest was taken on, also if a
   assert.deepEqual(came, [2, 4]);
 });
 
-test('a Kraken that is gone as the flagship comes takes no other place with it, and isn\'t in the news', () => {
-  const { c, krakens } = withEgg(HOLES, { kraken: { alarm: 1 } });
-  c.state.places.push({ row: 0, col: 0, kind: 'call', name: 'Call', guards: [[]], held: false });
-  Object.assign(krakens()[0], { row: 4, col: 3 });
-  c.endTurn();
-  c.state.alarm = c.rules.alarm.max - 1;
-  const came = c.settle([crews(c), [0]]);
-  assert.deepEqual([came.quests, c.state.places.map((p) => p.name)], [[{ id: 'egg', how: 'off', ship: 'hive_kraken' }], ['Call']]);
-  const call = withEgg(HOLES, { call: { alarm: 1 } });
-  assert.deepEqual([call.came.quests!.map((q) => q.how), call.came.chasers, call.krakens()], [['taken', 'off'], undefined, []]);
-});
-
 test('every quest that ends in a turn is told, however it ends', () => {
   const { c, q, krakens } = withEgg(), [k] = krakens();
   Object.assign(k, { row: 4, col: 3 });
@@ -569,19 +557,17 @@ test('leaving a duel through the gate ends the tournament, but the ship is saved
   assert.equal(c.state.fleet.find((s) => s.id === 'iron_swarm')!.crew, 4);
 });
 
-test('the last ship can enter, and is back when the time is up or the flagship comes', () => {
-  for (const how of ['failed', 'off'] as const) {
-    const at = entered(), { c, q, parse } = at;
-    c.state.fleet = [c.state.fleet[0]];
-    round(at, 5);
-    assert.deepEqual(c.state.fleet, []);
-    assert.ok(parse());
-    round(at, 4);
-    c.state.places = c.state.places.filter((p) => !c.kindOf(p).moves);
-    if (how === 'failed') c.state.turn = q.until; else c.state.alarm = c.rules.alarm.max - 0.1;
-    assert.deepEqual((c.endTurn() as { came?: Outcome }).came!.quests, [{ id: 'tournament', how, back: 'iron_swarm' }]);
-    assert.deepEqual([c.state.quests, crews(c)], [[], [4]]);
-  }
+test('the last ship can enter, and is back when the time is up', () => {
+  const at = entered(), { c, q, parse } = at;
+  c.state.fleet = [c.state.fleet[0]];
+  round(at, 5);
+  assert.deepEqual(c.state.fleet, []);
+  assert.ok(parse());
+  round(at, 4);
+  c.state.places = c.state.places.filter((p) => !c.kindOf(p).moves);
+  c.state.turn = q.until;
+  assert.deepEqual((c.endTurn() as { came?: Outcome }).came!.quests, [{ id: 'tournament', how: 'failed', back: 'iron_swarm' }]);
+  assert.deepEqual([c.state.quests, crews(c)], [[], [4]]);
 });
 
 test('a ship that is back because the time is up doesn\'t take the lead', () => {
@@ -744,6 +730,39 @@ test('what is looked at for a signal is the nearest hex it could come from, whic
     if (!sameHex(seen, q.signal!)) elsewhere++;
   }
   assert.ok(elsewhere > 0);
+});
+
+test('a signal still can\'t come from the flagship\'s home once that has left it', () => {
+  const { c, q } = tracking(), [one, two] = couldBe(c, q).filter((h) => !sameHex(h, q.signal!));
+  Object.assign(c.state, { flagship: { ...one }, terrain: [], alarm: c.rules.alarm.max });
+  const before = couldBe(c, q);
+  assert.ok(!has(before, one));
+  c.endTurn();
+  assert.deepEqual(couldBe(c, q), before);
+  c.state.flagship = { ...two };
+  assert.deepEqual(couldBe(c, q), before, 'where it is now tells nothing');
+});
+
+test('the last ship is back from a quest when the flagship catches the ark, and it is lost only with every ship', () => {
+  const near = (c: Campaign) => { const { row, col } = c.state.ark; Object.assign(c.state, { places: [], noticed: [], terrain: [], alarm: c.rules.alarm.max, flagship: { row, col: col + 1 }, hunt: { goal: { row, col } } }); };
+  const at = entered(), { c } = at;
+  c.state.fleet = [c.state.fleet[0]];
+  round(at, 5);
+  assert.deepEqual(c.state.fleet, []);
+  near(c);
+  const news = c.endTurn() as { caught: unknown; came?: Outcome };
+  assert.deepEqual([news.caught, news.came!.quests, crews(c)], ['flagship', [{ id: 'tournament', how: 'off', back: 'iron_swarm' }], [5]]);
+  assert.match(outcomeText(news.came!, (id) => ships.find((s) => s.id === id), shipped.quests.list), /: called off, as the flagship is here\. The Iron Swarm is back\.$/);
+  assert.ok(at.parse());
+  const { c: d, q } = on('trojan-freighter');
+  lend(d, q, 'chrome_raider');
+  near(d);
+  const catches = () => { d.endTurn(); return d.settle([d.state.fleet.map(() => 0), d.battle!.teamFleets[1].map(() => 9)]); };
+  catches();
+  assert.deepEqual([d.state.over, d.state.fleet], [null, []], 'one is still away');
+  near(d);
+  catches();
+  assert.equal(d.state.over, 'lost');
 });
 
 test('a signal can\'t come from the flagship, or a place that is uncovered, but from a nebula', () => {
@@ -955,20 +974,6 @@ function onCard(over: Partial<CampaignQuest>, about: Omit<Call, 'id'> = {}, kind
 }
 const step = { text: 'Now this' }, guards = { ships: [1, 1] as [number, number], score: [0, 99] as [number, number], skill: 'easy' as const, hazards: 'low' as const };
 const ended = (c: Campaign) => (c.endTurn() as { came?: Outcome }).came;
-
-test('an ending that brings the flagship tells which other quests are off', () => {
-  const at = on('smugglers-run'), { c, q } = at;
-  c.state.quests!.push({ id: 'trojan-freighter', step: 0, at: c.state.ark, until: 9 });
-  assert.ok(lend(c, c.state.quests![1], 'chrome_raider'));
-  go(at);
-  c.state.alarm = c.rules.alarm.max - 1;
-  assert.deepEqual(choose(c, q, 1)!.quests, [{ id: 'smugglers-run', how: 'done' }, { id: 'trojan-freighter', how: 'off', back: 'chrome_raider' }]);
-  // Also if the time of the other was up in that turn.
-  const { c: d, q: own } = onCard({ steps: [{ ...step, lend: 1 }], gives: { alarm: 99 } });
-  d.state.quests!.push({ id: 'lifeboat', step: 0, at: { row: 0, col: 0 }, until: 1 });
-  assert.ok(lend(d, own, 'chrome_raider'));
-  assert.deepEqual(ended(d)!.quests, [{ id: 'own', how: 'done', back: 'chrome_raider' }, { id: 'lifeboat', how: 'off' }]);
-});
 
 test('guards are short of crew for one battle only', () => {
   const c = start(), mine = c.state.places.find((p) => p.kind === 'mine')!;
