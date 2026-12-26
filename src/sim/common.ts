@@ -34,8 +34,8 @@ export type BeamSpec = Pick<BeamAbility, 'range' | 'damage' | 'color'> & Partial
 export type JumpSpec = Pick<TeleportAbility, 'destination' | 'color'> & Partial<Omit<TeleportAbility, 'type'>>;
 
 /**
- * Anything a beam can stop on or hurt: enemy ships and drones (both hurt by
- * `damage`), asteroids, shots it can shoot down, and the central body, which only blocks it.
+ * Anything a beam can stop on or hurt: enemy ships and platforms (both hurt by
+ * `damage`), asteroids, shots and drones, which it destroys, and the central body, which only blocks it.
  */
 export type BeamTarget = CentralBody | Ship | Drone | Asteroid | Projectile | Platform;
 

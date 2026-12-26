@@ -1199,10 +1199,10 @@ export class AIPilot {
       || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(s, d) < range);
   }
 
-  /** Does this enemy have a drone, or a shot that can be shot down, near enough for lightning to arc on to from it? */
+  /** Does this enemy have a drone or a shot near enough for lightning to arc on to from it? */
   arcsOnFrom(enemy: Ship, range: number): boolean {
     const w = this.world, s = this.ship;
-    return [...w.drones, ...w.projectiles.filter((p) => isLoose(p) && p.shootable)].some((e) => e.owner.side !== s.side && arcGap(w, enemy, e) < range);
+    return [...w.drones, ...w.projectiles.filter(isLoose)].some((e) => e.owner.side !== s.side && arcGap(w, enemy, e) < range);
   }
 
   /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
@@ -1258,8 +1258,7 @@ export class AIPilot {
   lightningFinds(enemy: Ship, beam: BeamAbility): boolean {
     const w = this.world;
     if (beam.autoAim && !beam.sweepArc && beam.chargeTime <= 0) {
-      const targets = w.autoTargets(enemy, beam);
-      return targets.some((target, i) => arcsOnTo(w, enemy, beam, w.arena.bearing(enemy, target), beam.width, this.ship, (p) => !targets.slice(0, i).includes(p))); // (it passes the shots that those before it hit)
+      return w.autoTargets(enemy, beam).some((target) => arcsOnTo(w, enemy, beam, w.arena.bearing(enemy, target), beam.width, this.ship));
     }
     return arcsOnTo(w, enemy, beam, enemy.angle, beam.width, this.ship);
   }

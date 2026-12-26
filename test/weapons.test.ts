@@ -1191,7 +1191,7 @@ test('fast shots that fly at each other never skip past one another between two 
   }
 });
 
-test("the Teardrop's needles and ordinary shots take each other out, but a beam goes through needles unless it aims at them", () => {
+test("the Teardrop's needles and ordinary shots take each other out, and a beam destroys needles and goes on", () => {
   /** Player 1's shot where player 2's needle is: which are left. */
   const meet = (id: string, slot: Slot = 'primary', { first = true, aCfg = byId(id) } = {}) => {
     const { w, s, t } = duel(id, 'teardrop_probe', { aCfg, rules: weightless });
@@ -1215,10 +1215,8 @@ test("the Teardrop's needles and ordinary shots take each other out, but a beam 
   Object.assign(needle, { x: 125, y: 400, vx: 0, vy: 0 });
   w.step([{}, {}]); // (a beam passes shots fired in the same step)
   w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
-  assert.ok(needle.alive);
+  assert.equal(needle.alive, false);
   assert.ok(t.crew < t.cfg.crew, 'the beam hits the ship behind the needle');
-  w.useAbility(s, 'primary');
-  assert.equal(needle.alive, false, 'point defense aims at it');
 });
 
 test('a shot that carries something leaves it where it shoots a missile down', () => {

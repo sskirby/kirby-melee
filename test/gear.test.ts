@@ -118,12 +118,11 @@ test('bank shot: a ship that dodges a laser that bounced is passed by the others
   assert.deepEqual(bolts.map((b) => b.alive), [true, false]);
 });
 
-test('bank shot: lightning that aims itself and bounces is stopped by a shot that it arced to', () => {
+test('bank shot: lightning that aims itself and bounces goes on through a shot that it arced to', () => {
   const { w, t, bolts } = novaAtBody({ x: 40, y: 300 }, [{ x: 160, y: 0 }, { x: 89, y: 150 }], { everyShot: false, chain: { jumps: 1, range: 300 } });
-  bolts[1].shootable = true; // so the arc goes to it, and not to the other
   w.step(FIRE); // (its arc and its bounce land together, once both are worked out)
   assert.equal(bolts[1].alive, false);
-  assert.equal(t.crew, t.cfg.crew);
+  assert.equal(t.crew, t.cfg.crew - 1);
 });
 
 test('swinging gun: the main gun costs less, and the special neither costs less nor swings', () => {
@@ -395,7 +394,7 @@ test('bank shot: any other shot has all its time again', () => {
 
 test('bank shot: shots and beams turn on a decoy that looks nearer than the ship', () => {
   for (const ship of ['talon_interceptor', 'ragnarok_ark']) {
-    const { w, s, t } = pair(ship, ['bank'], 'red_marlin');
+    const { w, s, t } = pair(ship, ['bank'], 'red_marlin'), beam = s.cfg.primary!.type === 'beam';
     const rock = w.spawnAsteroid(at(200, 400, 30));
     rock.hp = rock.maxHp = 1e6;
     t.x = 100; t.y = 800;
@@ -403,8 +402,8 @@ test('bank shot: shots and beams turn on a decoy that looks nearer than the ship
     const [decoy] = w.drones;
     decoy.x = 100; decoy.y = 250; decoy.crew = 99;
     const { crew } = t;
-    hold(w, 0.6, FIRE, s, t, rock, decoy);
-    assert.ok(decoy.crew < 99, `${ship}: the decoy is hit`);
+    hold(w, beam ? w.dt : 0.6, FIRE, s, t, rock, decoy); // (one beam destroys it, and the next would be for the ship)
+    assert.ok(beam ? !decoy.alive : decoy.crew < 99, `${ship}: the decoy is hit`);
     assert.equal(t.crew, crew);
   }
 });

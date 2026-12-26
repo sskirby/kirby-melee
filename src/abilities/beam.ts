@@ -28,7 +28,7 @@ export interface BeamAbility extends AbilityBase {
 
 export const beam = defineAbility<BeamAbility>({
   type: 'beam',
-  doc: 'An instant beam along the ship\'s nose that hits the first thing in its way (or everything, if it pierces).',
+  doc: 'An instant beam along the ship\'s nose that hits the first ship or rock in its way (or all of them, if it pierces). Every beam destroys the enemy shots and drones along its line and goes on through them.',
   defaults: { energyCost: 2, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, firesOnRelease: false, glowRadius: 0, sweepArc: degrees(0), sweepTime: 0.5, pierces: false, crewStolen: 0, energyDrain: 0, scalesWithEnergy: false },
   fields: {
     damage: { doc: 'Crew it kills on a hit.', label: 'Damage' },
@@ -37,11 +37,11 @@ export const beam = defineAbility<BeamAbility>({
     firesOnRelease: { doc: 'Charges (for chargeTime) only while the key is held. Letting go fires it, or, before chargeTime is up, fires nothing. The energy goes evenly over the charge, so a short one costs little and holding a charged one nothing; with too little left the charge is lost. The other ability can be used meanwhile.', label: 'Hold to charge' },
     glowRadius: { doc: 'With chargeTime: the glow at the nose destroys every enemy shot and drone that touches it. It grows to this radius as the beam charges. 0 = only a light.', card: (r) => (r ? [['Glow destroys shots and drones', true]] : []) },
     sweepArc: { doc: 'Degrees the beam sweeps across over sweepTime, hitting each target once. 0 = a straight shot.', label: 'Sweep', unit: '°' },
-    pierces: { doc: 'Goes through everything in its path instead of stopping at the first hit.', label: 'Pierces' },
+    pierces: { doc: 'Goes through ships and rocks too, hitting everything in its path, instead of stopping at the first.', label: 'Pierces' },
     crewStolen: { doc: 'Crew the ship gains for each hit on an enemy ship (up to its maximum), unless a shield or invulnerability stops it.', label: 'Crew stolen' },
     energyDrain: { doc: 'Energy the target ship loses on a hit, unless a shield or invulnerability stops it.', label: 'Drains energy' },
     autoAim: { doc: 'Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces.', label: 'Aims itself' },
-    everyShot: { doc: 'With autoAim: fires a beam at every enemy shot in range at once, each for that shot alone, all for one energyCost. With no shots in range it fires one beam, at a drone or ship.', label: 'A beam for every shot' },
+    everyShot: { doc: 'With autoAim: fires a beam at every enemy shot in range at once, all for one energyCost, and together they hurt a ship in the way only once. With no shots in range it fires one beam, at a drone or ship.', label: 'A beam for every shot' },
     status: STATUS_FIELD,
     chain: { doc: 'Arcs on from the first thing it hits, whatever that is, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far).', card: (c) => [['Arcs on', `${c.jumps} times`]] },
     duration: { doc: 'Seconds the beam stays on screen (it hits only once).' },

@@ -102,8 +102,8 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `alternateMuzzles` |  | Fire from one muzzle at a time, in turn. |
 | `spawnOffset` |  | With spawnAt "enemy": how far outside the enemy's hull the shot appears. |
 | `range` |  | With spawnAt "enemy": how close the enemy must be. |
-| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. |
-| `stoppedByShots` |  | Enemy shots can shoot it down, as with `shootable`, but beams go through it unless they aim at shots themselves (`autoAim`), and solar flares and ion jets don't burn it up. |
+| `shootable` |  | Enemy shots can shoot it down, not only beams (which destroy every shot), and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. Solar flares and ion jets burn it up, whoever's it is. |
+| `stoppedByShots` |  | Enemy shots can shoot it down, as with `shootable`, but solar flares and ion jets don't burn it up. |
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
 | `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
 | `maxActive` |  | Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |
@@ -112,7 +112,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 
 ### `beam`
 
-An instant beam along the ship's nose that hits the first thing in its way (or everything, if it pierces).
+An instant beam along the ship's nose that hits the first ship or rock in its way (or all of them, if it pierces). Every beam destroys the enemy shots and drones along its line and goes on through them.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -126,11 +126,11 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 | `firesOnRelease` | `false` | Charges (for chargeTime) only while the key is held. Letting go fires it, or, before chargeTime is up, fires nothing. The energy goes evenly over the charge, so a short one costs little and holding a charged one nothing; with too little left the charge is lost. The other ability can be used meanwhile. |
 | `glowRadius` | `0` | With chargeTime: the glow at the nose destroys every enemy shot and drone that touches it. It grows to this radius as the beam charges. 0 = only a light. |
 | `sweepArc` | `0` | Degrees the beam sweeps across over sweepTime, hitting each target once. 0 = a straight shot. |
-| `pierces` | `false` | Goes through everything in its path instead of stopping at the first hit. |
+| `pierces` | `false` | Goes through ships and rocks too, hitting everything in its path, instead of stopping at the first. |
 | `crewStolen` | `0` | Crew the ship gains for each hit on an enemy ship (up to its maximum), unless a shield or invulnerability stops it. |
 | `energyDrain` | `0` | Energy the target ship loses on a hit, unless a shield or invulnerability stops it. |
 | `autoAim` |  | Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces. |
-| `everyShot` |  | With autoAim: fires a beam at every enemy shot in range at once, each for that shot alone, all for one energyCost. With no shots in range it fires one beam, at a drone or ship. |
+| `everyShot` |  | With autoAim: fires a beam at every enemy shot in range at once, all for one energyCost, and together they hurt a ship in the way only once. With no shots in range it fires one beam, at a drone or ship. |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `chain` |  | Arcs on from the first thing it hits, whatever that is, to the nearest other target, and on from there: { jumps, range, rangeFactor }. range is how far the first arc leaps, from hull to hull; each one after it leaps rangeFactor times as far as the one before (0.5 halves it; unset, all leap as far). |
 | `duration` | `0.1` | Seconds the beam stays on screen (it hits only once). |
@@ -152,7 +152,7 @@ Works while the key is held, draining energy every second, and cuts out when the
 | `drainPerSecond` | `5` | Energy it uses per second while held. |
 | `range` | `350` | How far it reaches. |
 | `damagePerSecond` | `0` | Makes it a held beam that burns whatever is in front of the ship, this much per second. |
-| `trackArc` | `0` | With damagePerSecond: the beam swings to stay on the nearest enemy ship or decoy (or else drone) in range within this many degrees at the front of the ship, half to each side of the nose. Something in between still stops it. 0 = always straight ahead. |
+| `trackArc` | `0` | With damagePerSecond: the beam swings to stay on the nearest enemy ship or decoy (or else drone) in range within this many degrees at the front of the ship, half to each side of the nose. A rock or another ship in between still stops it. 0 = always straight ahead. |
 | `pullForce` | `8000` | How hard it pulls the locked-on enemy toward the ship. |
 | `drag` | `0` | How much of the locked-on enemy's speed it bleeds off. |
 | `trail` |  | Lays a light wall behind the ship instead: { duration (s), damage, spacing }. |

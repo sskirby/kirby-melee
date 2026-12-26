@@ -25,7 +25,7 @@ export const channel = defineAbility<ChannelAbility>({
     drainPerSecond: { doc: 'Energy it uses per second while held.', label: 'Drain', unit: '/s' },
     range: { doc: 'How far it reaches.', label: 'Range' },
     damagePerSecond: { doc: 'Makes it a held beam that burns whatever is in front of the ship, this much per second.', label: 'Damage', unit: '/s' },
-    trackArc: { doc: 'With damagePerSecond: the beam swings to stay on the nearest enemy ship or decoy (or else drone) in range within this many degrees at the front of the ship, half to each side of the nose. Something in between still stops it. 0 = always straight ahead.', label: 'Tracks', unit: '°' },
+    trackArc: { doc: 'With damagePerSecond: the beam swings to stay on the nearest enemy ship or decoy (or else drone) in range within this many degrees at the front of the ship, half to each side of the nose. A rock or another ship in between still stops it. 0 = always straight ahead.', label: 'Tracks', unit: '°' },
     pullForce: { doc: 'How hard it pulls the locked-on enemy toward the ship.', label: 'Pull' },
     drag: { doc: 'How much of the locked-on enemy\'s speed it bleeds off.', label: 'Drag' },
     trail: { doc: 'Lays a light wall behind the ship instead: { duration (s), damage, spacing }.', card: (t) => [['Wall', `${t.damage} dmg, lasts ${t.duration}s`]] },
