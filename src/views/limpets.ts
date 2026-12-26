@@ -19,6 +19,8 @@ const SUNK = 0.15;
 const BIGGEST = 0.24;
 /** About how many corners of the hull it chooses from: a detailed one has ten times as many, and they are close together. */
 const CORNERS = 20000;
+/** Higher than any hull, in its own size. */
+const ABOVE = 10;
 /** Added to the distance (squared) of a place that is taken: more than any on a hull. */
 const TAKEN = 1e6;
 
@@ -80,7 +82,7 @@ export class HullLimpets {
 
   /**
    * The point of the hull nearest to this place with no other limpet too near it (or the nearest at all, on a full hull),
-   * as high as the hull is there, and the part it is on. It looks at the corners of the hull's shapes: much quicker than casting rays at them.
+   * as high as the hull is there, and the part it is on. It looks at the corners of the hull's shapes: much quicker than casting many rays at them.
    */
   private seatFor(x: number, y: number, r: number): { on: THREE.Object3D; seat: THREE.Vector3 } {
     const { body } = this.model, others = [...this.drawn.values()].map((c) => c.seat);
@@ -110,6 +112,11 @@ export class HullLimpets {
         if ((vx - seat.x) ** 2 + (vy - seat.y) ** 2 <= (r * FEET) ** 2) { top = z; on = mesh; }
       }
     }
-    return { on, seat: seat.setZ(on === body ? 0 : top) };
+    if (on === body) return { on, seat };
+    // The middle of a wide flat deck has no corners near it: one ray from above finds that.
+    const from = body.localToWorld(seat.clone().setZ(ABOVE)), down = new THREE.Vector3(0, 0, -1).transformDirection(body.matrixWorld);
+    const [deck] = new THREE.Raycaster(from, down).intersectObjects(parts.map((p) => p.mesh), false);
+    const z = deck ? body.worldToLocal(deck.point.clone()).z : -Infinity;
+    return z > top ? { on: deck.object, seat: seat.setZ(z) } : { on, seat: seat.setZ(top) };
   }
 }

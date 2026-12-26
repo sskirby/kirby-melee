@@ -676,6 +676,27 @@ test('a limpet goes with the part of the hull it sits on, to another when that i
   assert.ok(where().getWorldPosition(new Vector3()).distanceTo(seat) > t.r / 2);
 });
 
+test('a limpet sits on top of the flagship\'s wide decks, not under them', async () => {
+  const { game: k } = await openGame(), { LIMPET } = await import('../src/props.ts');
+  k.setMode('campaign');
+  k.newCampaign(7);
+  k.campaign!.state.alarm = k.campaign!.rules.alarm.max;
+  k.onMap((c) => c.attackFlagship(), true);
+  k.startsIn = 0;
+  k.setRendering(true);
+  play(k, 2);
+  const boss = k.world!.ships.find((s) => s.flagship)!;
+  boss.limpets = [limpetOn(1, -boss.r, 0)]; // from right behind it
+  k.renderer.render(k.world!, 0);
+  const { body, shield } = k.renderer.shipView(boss.id)!.model, [on] = body.getObjectsByProperty('name', LIMPET);
+  body.updateWorldMatrix(true, true);
+  const at = on.getWorldPosition(new Vector3()), hits = new Raycaster(new Vector3(at.x + 3, at.y, at.z + 1000), new Vector3(0, 0, -1)).intersectObject(body);
+  const first = hits.find(({ object }) => object !== shield && !['MeshBasicMaterial', 'ShaderMaterial'].includes((object as SolidMesh).material.type))!;
+  let up: Object3D | null = first.object;
+  while (up && up !== on) up = up.parent;
+  assert.ok(up === on, `seen from above, not under something at ${first.point.z}, it is at ${at.z}`);
+});
+
 test('a limpet stays put on a ship whose crystals or rings circle it', async () => {
   const { LIMPET } = await import('../src/props.ts');
   for (const id of ['shard_lattice', 'paradox_box', 'golden_improbability']) {
