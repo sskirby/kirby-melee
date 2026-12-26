@@ -641,12 +641,20 @@ export interface CampaignGuards {
   ships: CountRange;
   /** The balance scores they may have. */
   score: NonNegativeRange;
+  /**
+   * The ships they are drawn from, in place of the Dominion's.
+   * @minItems 1
+   */
+  from?: ShipId[];
   skill: Skill;
   hazards: HazardLevel;
   /** @maximum 6 */
   platforms?: Count;
+  /** @maximum 60 */
+  mines?: Count;
   holdOut?: { seconds: Positive; first: NonNegative; every: NonNegative; toTheEnd?: boolean };
-  setting?: { shower?: boolean; asteroids?: Positive };
+  ambush?: boolean;
+  setting?: { shower?: boolean; asteroids?: Positive; powerUps?: Positive };
 }
 
 /** What something at a place brings. */
@@ -667,8 +675,6 @@ export interface ConvoyGuard {
 
 /** Who guards a place of the campaign's map. */
 export type PlaceGuards = CampaignGuards & {
-  /** The ships they are drawn from, if not the Dominion's. */
-  from?: ShipId[];
   multiply?: UpgradeStats;
   convoy?: ConvoyGuard;
   duel?: boolean;
@@ -739,6 +745,27 @@ export interface ConvoyConfig {
   every: Positive;
   aside: NonNegative;
   color: Color;
+}
+
+/** The mines of a minefield (src/sim/mines.ts). */
+export interface MineConfig {
+  radius: Positive;
+  hp: Positive;
+  height: NonNegative;
+  width: NonNegative;
+  orbitSpeed: Degrees;
+  trigger: Positive;
+  fuseSeconds: Positive;
+  blast: Positive;
+  damage: NonNegative;
+  color: Color;
+}
+
+/** How ships that lie in wait come in (src/sim/ambush.ts). */
+export interface AmbushConfig {
+  after: Positive;
+  warning: Positive;
+  away: Positive;
 }
 
 /** What the ark can do for its ships in a battle, once (src/ark-help.ts). */
@@ -827,6 +854,7 @@ export interface CampaignTerrain {
     asteroids?: Positive;
     regen?: Positive;
     hazards?: HazardLevel;
+    ambush?: boolean;
   };
 }
 
@@ -843,7 +871,7 @@ export type CampaignGift = PlaceGift & {
 /** One step of a quest: exactly one of `go`, `fight`, `lend` and `choose` (src/quests.ts). */
 export interface CampaignStep {
   text: string;
-  go?: { distance: CountRange };
+  go?: { distance: CountRange; terrain?: string };
   fight?: { name: string; guards: CampaignGuards; ship?: boolean; fly?: 'first' | 'ship' };
   /** @asType integer @minimum 1 */
   lend?: number;
@@ -869,6 +897,12 @@ export interface CampaignQuest {
   /** @asType integer @minimum 1 */
   turns: number;
   hunted?: boolean;
+  /** Which kind of place (id) comes after the ark, and after how many turns another one does. */
+  chased?: {
+    by: string;
+    /** @asType integer @minimum 1 */
+    every: number;
+  };
   /**
    * @minItems 1
    * @maxItems 3
@@ -962,7 +996,9 @@ export interface CampaignConfig {
   improvements: CampaignImprovement[];
   refits: CampaignRefit[];
   platforms: PlatformConfig;
+  mines: MineConfig;
   convoys: ConvoyConfig;
+  ambushes: AmbushConfig;
   help: CampaignHelp;
   aces: {
     /** @asType integer @minimum 1 */

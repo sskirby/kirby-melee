@@ -251,11 +251,18 @@ test('a campaign has only whole amounts of metal and crew, and no more guards th
 test('campaign settings that can not go together are pointed out, but can be played with', async () => {
   const { campaign } = await load({}), [a, b] = campaign.places, raiders = campaign.places.find((p) => p.id === 'raiders')!, [option] = a.options, file = 'config/campaign.json';
   const odd = [{ ...a, where: [1, 0], options: [{ ...option, guards: { ...option.guards, score: [20, 10] } }] }, { ...b, id: a.id }, raiders];
-  const said = async (tweak: object, ...lines: string[]) => assert.equal(await harmless({ [file]: tweak }), lines.map((line) => `${file}: ${line}`).join('\n'));
+  // (Without the quests that speak of places and terrain, unless the tweak has quests.)
+  const list = campaign.quests.list.filter((q) => !q.chased);
+  const said = async (tweak: object, ...lines: string[]) => assert.equal(await harmless({ [file]: { quests: { list }, ...tweak } }), lines.map((line) => `${file}: ${line}`).join('\n'));
   await said({ places: odd },
     'places[0].where[0] (1) must not be more than places[0].where[1] (0)',
     'places[0].options[0].guards.score[0] (20) must not be more than places[0].options[0].guards.score[1] (10)',
     'places[1].id is the same as places[0].id, which is then used for both');
+  const twist = (id: string) => { const p = campaign.places.find((x) => x.id === id)!, [o] = p.options; return { ...p, options: [{ ...o, guards: { ...o.guards, ambush: true } }] }; };
+  await said({ places: [twist('station'), twist('convoy'), raiders] },
+    'places[0].options[0].guards.ambush does nothing with holdOut: a battle has one twist at a time',
+    'places[1].options[0].guards.ambush does nothing with a convoy: a battle has one twist at a time');
+  await said({ ambushes: { warning: 9 } }, `ambushes.warning (9) must not be more than ambushes.after (${campaign.ambushes.after})`);
   await said({ flagship: { escorts: { score: [9, 8] } } }, 'flagship.escorts.score[0] (9) must not be more than flagship.escorts.score[1] (8)');
   await said({ dominion: ['nobody'], start: { ships: ['somebody'] }, flagship: { ship: 'ghost' } },
     'start.ships[0] is "somebody", which is not a ship in the ship list',
@@ -287,6 +294,16 @@ test('campaign settings that can not go together are pointed out, but can be pla
   await said(quests({ ...duel, steps: [{ ...go, lend: 2 }, end, go] }),
     'quests.list[0].steps[0] needs one of go, fight, lend and choose, so the quest never comes up',
     'quests.list[0].steps[1].choose ends the quest, so the steps after it are never played');
+  const egg = campaign.quests.list.find((q) => q.id === 'egg')!, to = (terrain: string) => quests({ ...egg, steps: [{ ...egg.steps[0], go: { distance: [2, 8], terrain } }] });
+  await said(quests({ ...egg, chased: { by: 'mine', every: 2 } }), 'quests.list[0].chased.by is "mine", which is not a place with moves and guards, so nobody comes');
+  await said(quests({ ...egg, chased: { by: 'convoy', every: 2 } }), 'quests.list[0].chased.by is "convoy", which is peaceful, so it never attacks the ark');
+  const from = (id: string) => ({ ...option, guards: { ...option.guards, from: ['hive_kraken', id] } });
+  await said({ places: [{ ...a, options: [from('krakn')] }, ...campaign.places.slice(1)] }, 'places[0].options[0].guards.from[1] is "krakn", which is not a ship in the ship list');
+  await said(quests({ ...duel, steps: [{ text: '', fight: { name: '', guards: from('krakn').guards } }] }), 'quests.list[0].steps[0].fight.guards.from[1] is "krakn", which is not a ship in the ship list');
+  await said(to('swamp'), 'quests.list[0].steps[0].go.terrain is "swamp", which is not in terrain, so the quest never comes up');
+  await said(to('star'), 'quests.list[0].steps[0].go.terrain is "star", which the ark can\'t enter');
+  await said(to('storm'), 'quests.list[0].steps[0].go.terrain is "storm", which drifts away from where the map marks it');
+  await said({ flagship: { escorts: { ...campaign.flagship.escorts, from: ['krakn'] } } }, 'flagship.escorts.from[0] is "krakn", which is not a ship in the ship list');
   await said({ ark: { ship: 'raft' } }, 'ark.ship is "raft", which is not a ship in the ship list');
 });
 

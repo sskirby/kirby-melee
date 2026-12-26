@@ -384,6 +384,13 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...RARE_PLACES.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
   },
   {
+    note: 'the campaign has a quest to hatch an egg, with Krakens after it',
+    run: (m) => {
+      m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'kraken') ? places : [...places, KRAKEN]));
+      m.transform('config/campaign.json', 'quests.list', (list) => (!Array.isArray(list) || list.some((q) => isObj(q) && q.id === 'egg') ? list : [...list, EGG]));
+    },
+  },
+  {
     note: 'some maps of the campaign have a smugglers\' market',
     run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'market') ? places : [...places, MARKET])),
   },
@@ -580,6 +587,21 @@ const RARE_PLACES: Json[] = [
     ],
   },
 ];
+
+/** The quest with the egg as it first came, and those who are after it. */
+const EGG: Json = {
+  id: 'egg', name: 'The egg', ship: 'hive_kraken', turns: 5, chased: { by: 'kraken', every: 2 },
+  text: '"We found this egg in our hold. It hums. They say it only hatches in a black hole, and that every Kraken around can smell it. Please, take it."',
+  steps: [{ text: 'Take the egg into a black hole. Every Kraken on the way wants it back.', go: { terrain: 'black-hole', distance: [3, 8] } }],
+  gives: { ship: true },
+  failed: 'The egg is lost.',
+};
+const KRAKEN: Json = {
+  id: 'kraken', look: 'patrol', names: ['Old Kraken', 'Hungry Kraken', 'Angry Kraken'], count: 0, where: [0, 1],
+  fromAfar: 'A Hive Kraken. It smells the egg, wherever the ark hides.', description: 'A Hive Kraken. It smells the egg, wherever the ark hides.',
+  options: [{ name: 'Fight it off', guards: { from: ['hive_kraken'], ships: [1, 1], score: [0, 99], skill: 'normal', hazards: 'low' } }],
+  alarm: 0, moves: 2,
+};
 
 /** The keys both players had until they could pick them. */
 const KEYS_BEFORE: readonly PlayerKeys[] = [
