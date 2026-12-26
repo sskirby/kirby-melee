@@ -21,7 +21,7 @@ export type WorldState = Record<string, Json>;
 /** The World as the encoder sees it: its state fields by name. */
 type Fields = Record<string, Json>;
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'platforms', 'convoys', 'transports', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer', 'held'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'gates', 'platforms', 'convoys', 'transports', 'parts', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer', 'held'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
 const HAZARD_PHASES = ['calm', 'warning', 'firing'];
@@ -85,7 +85,7 @@ export function saveWorld(world: World): WorldState {
 }
 
 /** Lists of other things that take time every step. */
-const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'powerUps', 'gates', 'platforms', 'convoys', 'transports', 'asteroidRespawnTimers'];
+const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'powerUps', 'gates', 'platforms', 'convoys', 'transports', 'parts', 'asteroidRespawnTimers'];
 /** The longest list inside anything in a saved world, and the longest trail of a ship that can rewind (20 places a second). */
 const MAX_LIST = 5000, MAX_TRAIL = 50_000;
 
@@ -174,6 +174,8 @@ export function hashWorld(world: World): number {
   for (const p of world.platforms) { mix(p.id); mix(p.x); mix(p.y); mix(p.angle); mix(p.hp); mix(p.aim); mix(p.rest); }
   for (const c of world.convoys) { mix(c.sent); mix(c.caught); mix(c.away); mix(c.t); }
   for (const t of world.transports) { mix(t.id); mix(t.x); mix(t.y); mix(t.hp); }
+  for (const p of world.parts) { mix(p.id); mix(p.x); mix(p.y); mix(p.angle); mix(p.hp); mix(p.aim); mix(p.rest); }
+  for (const s of world.ships) if (s.flagship) { mix(s.flagship.phase); mix(s.flagship.launch); mix(s.flagship.ram); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);
     for (const e of world[k] as Fields[]) {

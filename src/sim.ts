@@ -19,6 +19,7 @@ import { damage, damageShip, damageAsteroid, together } from './sim/damage.ts';
 import { followSight, framed, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
+import { endParts, isBehindEscorts, moveParts, updateFlagships } from './sim/flagship.ts';
 import { placePlatforms, structures, updatePlatforms, type PlatformGuard } from './sim/platforms.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
@@ -32,7 +33,7 @@ import { takeTurns, updateTether } from './sim/ships.ts';
 import { moveClaws } from './sim/claw.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Gate, Hazard, Moving, CentralBody, Convoy, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Gate, Hazard, Moving, CentralBody, Convoy, Part, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -85,9 +86,9 @@ export class WorldFullError extends Error {}
 const WALLS_PER_BODY = 10;
 
 /** How many things there are in a world, or a saved one. */
-export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'transports' | 'convoys' | 'asteroidRespawnTimers', unknown[]>): number {
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'powerUps' | 'gates' | 'platforms' | 'transports' | 'convoys' | 'parts' | 'asteroidRespawnTimers', unknown[]>): number {
   return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
-    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length + w.transports.length + w.convoys.length;
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.powerUps.length + w.gates.length + w.asteroidRespawnTimers.length + w.platforms.length + w.transports.length + w.convoys.length + w.parts.length;
 }
 
 export class World {
@@ -149,6 +150,8 @@ export class World {
   /** The convoy that crosses the arena, if there is one, and its ships that are on their way. */
   convoys: Convoy[] = [];
   transports: Transport[] = [];
+  /** The parts of the Dominion's flagship that haven't been shot off. */
+  parts: Part[] = [];
   asteroidRespawnTimers: number[] = [];
   /** Where the players' cameras are looking, followed here so shower rocks leave only out of sight (src/framing.ts). */
   sight: Sight;
@@ -232,6 +235,7 @@ export class World {
     this.powerUpTimer = powerUpWait(this, true);
     if (opts.platforms) placePlatforms(this, opts.platforms);
     if (opts.convoy) placeConvoy(this, opts.convoy);
+    updateFlagships(this);
   }
 
   /** A ship pays for an ability. One that has just come through a gate can be hurt from then on. */
@@ -396,14 +400,14 @@ export class World {
 
   /**
    * The nearest living enemy ship of `ship`'s side, measured from `from` (the ship itself unless something it launched is asking).
-   * A cloaked one only if all of them are, or it would hide the others from whoever looks for an enemy.
+   * A cloaked one only if all of them are, or it would hide the others from whoever looks for an enemy. The same goes for a flagship that nothing hurts while it has escorts.
    */
   enemyOf(ship: { side: number } & Point, from: Point = ship): Ship | null {
     let best: Ship | null = null, bestD = Infinity;
     const isEnemy = (s: Ship) => s !== ship && s.alive && s.side !== ship.side;
-    const seen = this.ships.some((s) => isEnemy(s) && s.cloak <= 0);
+    const seen = this.ships.some((s) => isEnemy(s) && s.cloak <= 0), open = this.ships.some((s) => isEnemy(s) && !isBehindEscorts(s));
     for (const s of this.ships) {
-      if (!isEnemy(s) || (seen && s.cloak > 0)) continue;
+      if (!isEnemy(s) || (seen && s.cloak > 0) || (open && isBehindEscorts(s))) continue;
       const d = this.arena.distance(from, s);
       if (d < bestD) { bestD = d; best = s; }
     }
@@ -436,6 +440,7 @@ export class World {
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
     takeTurns(this, inputs);
+    if (this.ships.some((s) => s.cfg.flagship)) together(this, () => updateFlagships(this));
     together(this, () => { for (const p of this.projectiles) if (p.alive) updateProjectile(this, p); });
     together(this, () => { for (const d of this.drones) if (d.alive) updateDrone(this, d); });
     together(this, () => updatePlatforms(this));
@@ -447,11 +452,14 @@ export class World {
     moveClaws(this);
 
     collide(this);
+    moveParts(this);
+    endParts(this);
 
     this.projectiles = this.projectiles.filter((p) => p.alive);
     this.drones = this.drones.filter((d) => d.alive);
     this.platforms = this.platforms.filter((p) => p.alive);
     this.transports = this.transports.filter((t) => t.alive);
+    this.parts = this.parts.filter((p) => p.alive);
     this.asteroids = this.asteroids.filter((a) => a.alive);
     this.walls = this.walls.filter((w) => w.alive);
     updateAsteroidSupply(this);

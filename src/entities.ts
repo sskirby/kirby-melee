@@ -3,6 +3,7 @@
 // (src/netstate.ts), and the renderer keeps its meshes keyed by `id`.
 
 import type { Radians } from './angles.ts';
+import type { PartName } from './sim/flagship.ts';
 import type {
   Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, FittedShip, ProjectileAbility, Slot,
   ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PowerUpKind, PulseLook, PlatformConfig, ConvoyConfig,
@@ -15,7 +16,7 @@ export interface Moving extends Point { vx: number; vy: number }
 /** A round body that collides. */
 export interface Body extends Moving {
   id: number;
-  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport';
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid' | 'platform' | 'transport' | 'part';
   r: number;
   mass: number;
   alive: boolean;
@@ -88,6 +89,28 @@ export interface Convoy extends Point {
   t: number;
 }
 
+/** What a part of the flagship does. */
+export type PartKind = 'nose' | 'battery' | 'hangar' | 'engines';
+
+/** A part of the flagship that can be shot off (src/sim/flagship.ts). It goes where its flagship does, so its `mass` is 0. */
+export interface Part extends Body {
+  kind: 'part';
+  name: PartName;
+  side: number;
+  owner: Ship;
+  /** Which way its gun points, if it has one. */
+  angle: Radians;
+  hp: number;
+  maxHp: number;
+  /** Seconds until the nose gun fires, while it aims. 0 while it doesn't. */
+  aim: number;
+  /** Seconds until its gun may fire (or aim) again. */
+  rest: number;
+}
+
+/** How far a flagship's fight has got (src/sim/flagship.ts): its phase, the parts it has lost, and the seconds until its hangar launches again and until running into it hurts again. */
+export interface FlagshipState { phase: 1 | 2 | 3; lost: PartName[]; launch: number; ram: number }
+
 /** Damage over time (corrosion) eating a ship's hull. */
 export interface Dot { damage: number; left: number; interval: number; next: number; color: Color }
 
@@ -102,6 +125,8 @@ export interface Ship extends Body {
   cfg: FittedShip;
   /** For a ship with gear (src/sim/gear.ts): seconds until it can lay its next mine and its next bit of fire, and how many volleys its swinging gun has fired. */
   gear?: { mine: number; fire: number; shots: number };
+  /** For the Dominion's flagship. */
+  flagship?: FlagshipState;
   angle: Radians;
   crew: number;
   crewMax: number;
@@ -272,7 +297,7 @@ export interface Turns {
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
   /** What has been shot down, broken or blown up in these turns: a chain reaction (explode.chain) sets it off too, whichever came first. */
-  wrecks: Set<Asteroid | Projectile | Drone | Ship | Platform | Transport>;
+  wrecks: Set<Asteroid | Projectile | Drone | Ship | Platform | Transport | Part>;
   /** The bombs with `chain` that have gone off in these turns. */
   chains: ChainReaction[];
 }
@@ -395,7 +420,7 @@ export interface Gate {
 }
 
 /** What an enemy weapon can hurt. */
-export type Target = Ship | Drone | Platform | Transport;
+export type Target = Ship | Drone | Platform | Transport | Part;
 export type Entity = Ship | Drone | Projectile | Asteroid;
 
 // ---------------------------------------------------------------- events

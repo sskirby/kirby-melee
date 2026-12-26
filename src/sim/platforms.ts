@@ -9,7 +9,7 @@ import { cos, sin } from '../trig.ts';
 import { shootAlong } from './beams.ts';
 import { isCloaked } from './common.ts';
 import type { World } from '../sim.ts';
-import type { Platform, Transport } from '../entities.ts';
+import type { Part, Platform, Transport } from '../entities.ts';
 import type { PlatformConfig } from '../types.ts';
 
 /** Platforms for one side of a fight. */
@@ -64,8 +64,8 @@ export function updatePlatforms(world: World): void {
   }
 }
 
-/** All that has armour and a way of its own, which nothing moves it off: platforms, and the transports of a convoy (src/sim/convoy.ts). */
-export const structures = (world: World): (Platform | Transport)[] => (world.transports.length ? [...world.platforms, ...world.transports] : world.platforms);
+/** All that has armour and a way of its own, which nothing moves it off: platforms, the transports of a convoy (src/sim/convoy.ts) and the parts of a flagship (src/sim/flagship.ts). */
+export const structures = (world: World): (Platform | Transport | Part)[] => (world.transports.length || world.parts.length ? [...world.platforms, ...world.transports, ...world.parts] : world.platforms);
 
 export function damagePlatform(world: World, p: Platform, amount: number): void {
   if (!p.alive) return;
