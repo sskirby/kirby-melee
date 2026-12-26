@@ -387,9 +387,10 @@ const HAVE_IT = 'You have it';
 
 /** The smugglers' market: today's deal, swaps, and the shop. What is sold stays in its place, so that nothing moves under the finger. */
 function MarketPanel({ g, c }: MapProps) {
-  const { place, rules: { swaps }, stalls: { deal, shop, next, table } } = marketOf(c)!, open = onTheTable(c), swapped = useRef(-Infinity), said = news(g), mine = c.state.blueprints.flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
-  // (The list below moves up as the picked card closes: the second click of a double one is not for what comes up under it.)
-  const trade = (can: boolean, what: (x: Campaign) => unknown) => { if (can && performance.now() - swapped.current > TOO_SOON) g.onMap(what); };
+  const { place, rules: { swaps }, stalls: { deal, shop, next, table } } = marketOf(c)!, open = onTheTable(c), moved = useRef(0), said = news(g), mine = c.state.blueprints.flatMap((id) => g.shipById(id) ?? []).sort((a, b) => a.score - b.score);
+  // (The list moves as a card opens or closes: the second click of a double one is not for what comes up under it.)
+  useLayoutEffect(() => { moved.current = performance.now(); }, [g.wanted]);
+  const trade = (can: boolean, what: (x: Campaign) => unknown) => { if (can && performance.now() - moved.current > TOO_SOON) g.onMap(what); };
   const row = (lot: Lot, id: string) => {
     const { name, detail } = lotText(c, lot), { blueprint, refit } = lot.gives, ship = blueprint && g.shipById(blueprint), part = c.rules.refits.find((r) => r.id === refit), deals = id === 'deal', price = goodsText(lot.takes) || 'Free', gone = lot.sold ? 'Sold' : isOfUse(c, lot) ? '' : HAVE_IT;
     return (
@@ -428,7 +429,7 @@ function MarketPanel({ g, c }: MapProps) {
                 {picked && (
                   <div data-no-tip className="mt-1.5 flex flex-col gap-1.5">
                     <Detail>Which one do you give? You can't build it any more, but the ships you have stay.</Detail>
-                    <div className="flex flex-wrap gap-1.5">{mine.map((m) => <Button key={m.id} id={`market-give-${m.id}`} className={SMALL} onClick={() => { trade(true, (x) => swapPlans(x, id, m.id)); swapped.current = performance.now(); document.getElementById(`market-plans-${id}`)?.focus(); /* (its own button goes) */ }}>{m.name} <Improvements c={c} id={m.id} /></Button>)}</div>
+                    <div className="flex flex-wrap gap-1.5">{mine.map((m) => <Button key={m.id} id={`market-give-${m.id}`} className={SMALL} onClick={() => { trade(true, (x) => { document.getElementById(`market-plans-${id}`)?.focus(); /* (its own button goes) */ return swapPlans(x, id, m.id); }); }}>{m.name} <Improvements c={c} id={m.id} /></Button>)}</div>
                   </div>)}
               </Card>);
           })}

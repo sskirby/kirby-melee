@@ -254,7 +254,10 @@ test('the smugglers\' market by mouse: a deal, a swap, a blueprint for another, 
     g.render();
   });
   const has = () => page.evaluate(() => { const { metal, crew } = window.kirbyMelee.campaign!.state; return [metal, crew]; }), said = page.locator('#market-said');
+  // (A click counts again once the list has stood still for a moment.)
+  const still = () => page.waitForTimeout(450);
   await page.locator('#map-trade').click();
+  await still();
   await page.locator('#market-deal').dblclick();
   expect(await has()).toEqual([35, 67]);
   await expect(said, 'the second click takes nothing back').toHaveText('You got 7 crew.');
@@ -264,18 +267,27 @@ test('the smugglers\' market by mouse: a deal, a swap, a blueprint for another, 
   // A blueprint by keyboard, which keeps its place.
   const first = page.locator('[id^="market-plans-"]').first();
   await first.press('Enter');
+  await still();
   await page.locator('[id^="market-give-"]').first().press('Enter');
   await expect(first).toHaveText('Swapped');
   await expect(first).toBeFocused();
-  await page.waitForTimeout(450); // (until a click counts again)
-  // One by mouse: nothing is bought by the second click, wherever that lands.
-  const plans = page.locator('[id^="market-plans-"]').last();
-  await plans.click();
-  await page.locator('[id^="market-give-"]').last().dblclick();
-  expect(await has()).toEqual([45, 52]);
+  await still();
+  // One by mouse. The list moves as the picked card opens and closes: a second click right after gives and buys nothing, whatever has come up under it.
+  const plans = page.locator('[id^="market-plans-"]').last(), blueprints = () => page.evaluate(() => window.kirbyMelee.campaign!.state.blueprints.join()), had = await blueprints();
+  const twice = (first: string, second: string) => page.evaluate(async ([first, second]) => {
+    const last = (what: string) => [...document.querySelectorAll<HTMLElement>(what)].at(-1);
+    last(first)!.click();
+    while (!last(second)) await new Promise(requestAnimationFrame);
+    last(second)!.click();
+  }, [first, second]);
+  await twice('[id^="market-plans-"]', '[id^="market-give-"]');
+  await still();
+  expect(await blueprints()).toBe(had);
+  await twice('[id^="market-give-"]', '#market-buy-0');
   await expect(plans).toHaveText('Swapped');
-  expect(await page.evaluate(() => window.kirbyMelee.campaign!.state.blueprints.length)).toBe(8);
-  await page.waitForTimeout(450);
+  await still();
+  expect(await blueprints()).not.toBe(had);
+  expect(await has()).toEqual([45, 52]);
   await page.locator('#market-buy-0').click();
   expect(await has()).toEqual([39, 55]);
   await page.locator('#map-market-done').click();
