@@ -175,7 +175,7 @@
         "id": "tournament", "name": "The tournament", "turns": 5,
         "text": "\"One ship, three duels, and nobody touches a wrench in between. Pay at the door. The prize? Nobody builds those any more.\"",
         "steps": [
-          { "text": "Pay to enter. The first ship of your fleet will fly.", "give": { "name": "Enter the tournament", "metal": 15 } },
+          { "text": "Pay to enter. The first ship of your fleet will fly.", "give": { "name": "Enter the tournament", "metal": 15, "crew": 0 } },
           { "text": "Three duels with one ship, without repairs in between. After each you can walk away with it.", "fight": {
             "name": "Fly the duel", "foe": "Challenger", "fly": "first", "guards": {
               "ships": [1, 1], "score": [18, 18], "skill": "easy", "hazards": "low",

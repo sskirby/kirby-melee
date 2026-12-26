@@ -341,8 +341,12 @@ export class Campaign {
   get hasPartsToFind(): boolean { return this.parts.some((r) => r.rare && !this.refits.includes(r)); }
   /** What the player can see in the list: all but rare ones that nobody has found. */
   get knownRefits(): CampaignRefit[] { return this.parts.filter((r) => !r.rare || this.refits.includes(r) || this.state.plans?.includes(r.id)); }
+  /** Is this quest (id) under way, or could somebody still call for it? */
+  private mayCome(id: string): boolean {
+    return questsOf(this).some((q) => q.id === id) || (!this.state.called?.includes(id) && this.state.places.some((p) => (p.quest ? p.quest.id === id : this.kindOf(p).options.some((o) => o.quest))));
+  }
   /** Is there a place on the map, or a quest that isn't over, that has rare parts? */
-  get hasRareParts(): boolean { return this.parts.some((r) => !this.knownRefits.includes(r)) && [...this.state.places.filter((p) => !p.held).flatMap((p) => this.kindOf(p).options), ...this.rules.quests.list.filter(({ id }) => !this.state.called?.includes(id) || questsOf(this).some((q) => q.id === id)).flatMap((q) => [q, ...q.steps.flatMap((s) => s.choose ?? [])])]
+  get hasRareParts(): boolean { return this.parts.some((r) => !this.knownRefits.includes(r)) && [...this.state.places.filter((p) => !p.held).flatMap((p) => this.kindOf(p).options), ...this.rules.quests.list.filter(({ id }) => this.mayCome(id)).flatMap((q) => [q, ...q.steps.flatMap((s) => s.choose ?? [])])]
       .some((from) => [from.gives, 'guards' in from ? from.guards?.convoy?.all : undefined].some((g) => g?.refits || g?.plans) || ('market' in from && [...from.market!.shop.goods, ...from.market!.deals].some((lot) => lot.gives.refit)));
   }
   canRefit(id: string): boolean {
@@ -515,7 +519,7 @@ export class Campaign {
   /** Who the battle that is on is with, if they aren't the Dominion's: the name. True if they are. */
   get foeName(): string | true {
     const { battle } = this.state, at = battle && this.foughtAt(battle), quest = battle && this.questOf(battle);
-    return quest ? stepOf(this, quest).fight!.foe ?? true : at && (at.place.after || this.captainFought(at)) ? at.place.name : true;
+    return quest ? stepOf(this, quest).fight!.foe || true : at && (at.place.after || this.captainFought(at)) ? at.place.name : true;
   }
 
   /** The ark comes to a hex. Returns what came of that. */
@@ -983,7 +987,7 @@ export class Campaign {
 
   /** The first ace that has a perk to choose, and what there is. */
   get newAce(): { ship: FleetShip; perks: GauntletUpgrade[] } | null {
-    const ship = this.free ? this.state.fleet.find((s) => s.perks) : undefined;
+    const ship = this.free ? [...this.state.fleet, ...questsOf(this).flatMap((q) => q.entered ?? [])].find((s) => s.perks) : undefined; // (one that is lent can wait)
     return ship ? { ship, perks: ship.perks!.flatMap((id) => this.perks.find((p) => p.id === id) ?? []) } : null;
   }
 
@@ -994,12 +998,12 @@ export class Campaign {
     this.rebuild([ship], () => { ship.perk = id; delete ship.perks; });
     return true;
   }
-  /** Change what these ships are like. Crew for new bunks come with it, and those that have no bunk any more go to the ark. */
+  /** Change what these ships are like. Crew for new bunks come with it, but for a ship between two rounds of a quest's, which nobody mends, and those that have no bunk any more go to the ark. */
   private rebuild(ships: readonly FleetShip[], change: () => void): void {
     const had = ships.map((s) => this.builtAs(s).crew);
     change();
     for (const [i, ship] of ships.entries()) {
-      const full = this.builtAs(ship).crew, crew = clamp(ship.crew + Math.max(0, full - had[i]), 1, full);
+      const full = this.builtAs(ship).crew, entered = questsOf(this).some((q) => q.entered === ship), crew = clamp(ship.crew + (entered ? 0 : Math.max(0, full - had[i])), 1, full);
       this.state.crew += Math.max(0, ship.crew - crew);
       ship.crew = crew;
     }

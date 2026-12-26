@@ -112,14 +112,16 @@ const hasTerrain = (c: Campaign, { steps }: CampaignQuest): boolean => steps.eve
   return !!nearest && (i > 0 || (n >= go.distance[0] && n <= go.distance[1]));
 });
 
+/** Is there still a rare part to win, if that is what a quest gives? */
+const hasPrize = (c: Campaign, card: CampaignQuest): boolean => !gifts(card).some((g) => g.refits) || c.hasPartsToFind;
+
 /** Could this quest be taken on now, as far as what it is about goes? */
 function makesSense(c: Campaign, card: CampaignQuest): boolean {
   const { ship, steps } = card;
   if (ship === undefined && speaksOfShip(card)) return false;
   if (steps.some((s) => [s.go, s.give, s.fight, s.lend, s.hold, s.choose].filter(Boolean).length !== 1 || (s.fight?.rounds && s.fight.fly !== 'first')) || !hasTerrain(c, card)) return false;
   const about = ship === undefined || (ship === 'lost' ? !!c.state.wrecked?.length : ship === 'new' ? c.newShips(card.score).length > 0 : c.newShips().some((s) => s.id === ship));
-  // (Rare parts are only for a player who doesn't have them all.)
-  return about && (!gifts(card).some((g) => g.weakens) || !!targetOf(c)) && (!gifts(card).some((g) => g.refits) || c.hasPartsToFind);
+  return about && (!gifts(card).some((g) => g.weakens) || !!targetOf(c)) && hasPrize(c, card);
 }
 
 /** The quest that a call the ark has just come to is about: one that nobody has called for yet. Undefined if there is none left. */
@@ -135,7 +137,7 @@ export function drawQuest(c: Campaign): Call | undefined {
 /** Is what somebody calls for still to be had, or has the player done without it meanwhile? */
 export function stillCalled(c: Campaign, { id, ship, target }: Call): boolean {
   const place = target && c.placeAt(target), { blueprints, wrecked = [] } = c.state;
-  return (!target || (!!place && canWeaken(c, place))) && (ship === undefined || (cardOf(c, id).ship === 'lost' ? wrecked.includes(ship) : !blueprints.includes(ship)));
+  return (!target || (!!place && canWeaken(c, place))) && hasPrize(c, cardOf(c, id)) && (ship === undefined || (cardOf(c, id).ship === 'lost' ? wrecked.includes(ship) : !blueprints.includes(ship)));
 }
 
 /** Take on the quest that is called for at a hex. */
@@ -217,11 +219,15 @@ export function fail(c: Campaign, q: QuestState, how: 'failed' | 'left' | 'off' 
 }
 
 function comeBack(c: Campaign, q: QuestState): { back?: string } {
-  const away = q.lent ?? q.entered;
-  if (!away) return {};
-  const { back: _, ...ship } = { back: 0, ...away };
+  const { entered } = q;
+  if (entered) {
+    delete q.entered;
+    c.state.fleet.unshift(entered); // (it was the first)
+    return { back: entered.id };
+  }
+  if (!q.lent) return {};
+  const { back: _, ...ship } = q.lent;
   delete q.lent;
-  delete q.entered;
   c.state.fleet.push(ship);
   return { back: ship.id };
 }
@@ -300,15 +306,21 @@ export function choose(c: Campaign, q: QuestState, ending: number): Outcome | nu
   return advance(c, q, endings[ending].gives);
 }
 
+/** Is a ship of the fleet missing for the battle of a quest that is next, or that comes once the player has given something? */
+export function lacksShip(c: Campaign, q: QuestState): boolean {
+  const { fight = stepOf(c, q).give && cardOf(c, q.id).steps[q.step + 1]?.fight } = stepOf(c, q);
+  return !!fight && fight.fly !== 'ship' && !q.entered && !c.state.fleet.length;
+}
+
 /** Can the player give what a step asks for? */
-export const mayGive = (c: Campaign, q: QuestState): boolean => { const { metal = 0, crew = 0 } = stepOf(c, q).give!; return c.state.metal >= metal && c.state.crew >= crew; };
+export const mayGive = (c: Campaign, q: QuestState): boolean => { const { metal, crew } = stepOf(c, q).give!; return c.state.metal >= metal && c.state.crew >= crew && !lacksShip(c, q); };
 
 /** Give what a step asks for. Returns what came of it, if that was all of the quest. */
 export function giveFor(c: Campaign, q: QuestState): Outcome | null {
   const { give } = stepOf(c, q), { state } = c;
   if (!give || !c.canDoQuests || !questsHere(c).includes(q) || !mayGive(c, q)) return null;
-  state.metal -= give.metal ?? 0;
-  state.crew -= give.crew ?? 0;
+  state.metal -= give.metal;
+  state.crew -= give.crew;
   state.busy = true;
   return advance(c, q);
 }
@@ -319,7 +331,7 @@ export const hasFoes = (c: Campaign, q: QuestState): boolean => !!stepOf(c, q).f
 /** Can the battle of a quest begin now? The later rounds of a fight are no more work for the ark than the first. */
 export function mayFight(c: Campaign, q: QuestState): boolean {
   const { fight } = stepOf(c, q);
-  return c.canDoQuests && (!c.state.acted || !!q.won) && questsHere(c).includes(q) && !!fight && (fight.fly === 'ship' || !!q.entered || c.state.fleet.length > 0);
+  return c.canDoQuests && (!c.state.acted || !!q.won) && questsHere(c).includes(q) && !!fight && !lacksShip(c, q);
 }
 
 export const nothing = (): Outcome => ({ metal: 0, crew: 0, blueprints: [], lost: [] });

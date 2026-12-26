@@ -502,14 +502,15 @@ test('the tournament takes its metal once, and only from those who have it', () 
   giveFor(c, q);
   assert.equal(q.step, 0, 'not from afar');
   c.state.ark = from;
+  delete c.state.busy; // (which taking it on was)
   giveFor(c, q);
-  assert.deepEqual([c.state.metal, c.state.crew, q.step, c.state.acted], [5, 7, 1, false]);
+  assert.deepEqual([c.state.metal, c.state.crew, q.step, c.state.acted, c.state.busy], [5, 7, 1, false, true]);
   assert.equal(giveFor(c, q), null);
   assert.equal(c.state.metal, 5, 'only once');
 });
 
 test('a step can take crew too, and be the last', () => {
-  const { c, q } = onCard({ steps: [{ ...step, give: { name: 'Send them', crew: 5 } }], gives: { metal: 9 } });
+  const { c, q } = onCard({ steps: [{ ...step, give: { name: 'Send them', metal: 0, crew: 5 } }], gives: { metal: 9 } });
   c.state.crew = 4;
   assert.equal(giveFor(c, q), null);
   Object.assign(c.state, { crew: 6, metal: 0 });
@@ -541,12 +542,13 @@ test('between two duels the player can walk away with the ship, but not from the
   const at = entered(), { c, q } = at, n = c.state.fleet.length;
   assert.equal(walkAway(c, q), null, 'nobody has flown yet');
   round(at, 2);
+  delete c.state.busy;
   const { ark } = c.state;
   c.state.ark = { row: ark.row, col: ark.col - 1 };
   assert.equal(walkAway(c, q), null);
   c.state.ark = ark;
   assert.deepEqual(walkAway(c, q)!.quests, [{ id: 'tournament', how: 'left', back: 'iron_swarm' }]);
-  assert.deepEqual([c.state.quests, c.state.fleet.length, c.state.fleet.at(-1)!.crew, c.state.refits ?? []], [[], n, 2, []]);
+  assert.deepEqual([c.state.quests, c.state.fleet.length, c.state.fleet[0].crew, c.state.refits ?? [], c.state.busy], [[], n, 2, [], true], 'the first of the fleet again');
 });
 
 test('a duel that is lost, or that neither ship survives, is the end of the tournament', () => {
@@ -572,6 +574,55 @@ test('the last ship can enter, and is back when the time is up or the flagship c
     assert.deepEqual((c.endTurn() as { came?: Outcome }).came!.quests, [{ id: 'tournament', how, back: 'iron_swarm' }]);
     assert.deepEqual([c.state.quests, crews(c)], [[], [4]]);
   }
+});
+
+test('nobody mends the ship between two duels, but an ace can choose its perk', () => {
+  const at = entered(), { c, q } = at, state = c.state;
+  Object.assign(state.fleet[0], { wins: c.winsForAce - 1 });
+  round(at, 3);
+  const [bunks] = c.newAce!.perks, full = c.builtAs(q.entered!).crew;
+  assert.equal(c.newAce!.ship, q.entered);
+  assert.ok(c.choosePerk(bunks.id));
+  assert.equal(q.entered!.perk, bunks.id);
+  state.offers = [['bunks', 'armor']];
+  c.improve('iron_swarm', 'bunks');
+  assert.deepEqual([state.improved, q.entered!.crew], [{ iron_swarm: ['bunks'] }, 3]);
+  assert.ok(c.builtAs(q.entered!).crew > full);
+});
+
+test('nobody pays to enter without a ship, and a call whose prize is gone is for something else', () => {
+  const { c, q } = on('tournament'), [ship] = c.state.fleet;
+  c.state.fleet = [];
+  assert.equal(giveFor(c, q), null);
+  c.state.fleet = [ship];
+  giveFor(c, q);
+  assert.equal(q.step, 1);
+  const other = start(), call = callOf(other);
+  call.quest = { id: 'tournament' };
+  Object.assign(other.state, { refits: shipped.refits.filter((r) => r.rare).map((r) => r.id), ark: { row: call.row, col: call.col - 1 }, moved: 0 });
+  other.move(call);
+  assert.ok(call.quest!.id !== 'tournament');
+});
+
+test('each round has a skill of its own and draws anew, a step can follow the last, and rounds are only for the first ship', () => {
+  const fight = { name: 'Fly', fly: 'first' as const, guards: { ...guards, skill: 'easy' as const, score: [0, 99] as [number, number], from: ships.map((s) => s.id) }, rounds: [{ score: [0, 99] as [number, number], skill: 'hard' as const }] };
+  const at = onCard({ steps: [{ ...step, fight }, { ...step, hold: 2 }], gives: { metal: 1 } }), { c, q, parse } = at, [before] = q.guards!;
+  assert.equal(c.fightFor(q), true);
+  assert.deepEqual([c.battle!.skills[1], c.foeName], ['easy', true], 'the Dominion, unless the card says who');
+  c.settle([[5], q.guards!.map(() => 0)], 1);
+  assert.notEqual(q.guards![0], before);
+  assert.equal(c.fightFor(q), true);
+  assert.equal(c.battle!.skills[1], 'hard');
+  c.settle([[5], q.guards!.map(() => 0)], 1);
+  assert.deepEqual([q.step, q.won], [1, undefined]);
+  assert.ok(parse());
+  const comes = (fly: 'first' | undefined) => {
+    const other = start([{ ...shipped.quests.list[0], id: 'own', ship: undefined, gives: {}, steps: [{ ...step, fight: { ...fight, fly } }] }]), call = callOf(other);
+    Object.assign(other.state, { ark: { row: call.row, col: call.col - 1 }, moved: 0 });
+    other.move(call);
+    return call.quest?.id;
+  };
+  assert.deepEqual([comes('first'), comes(undefined)], ['own', undefined]);
 });
 
 test('a round with nobody to beat is won at once, and the ship is home after the last', () => {

@@ -941,7 +941,7 @@ export interface CampaignOddity {
 export interface CampaignStep {
   text: string;
   go?: { distance: CountRange; terrain?: string };
-  give?: { name: string; metal?: Positive; crew?: Positive };
+  give?: { name: string; metal: NonNegative; crew: NonNegative };
   fight?: {
     name: string;
     foe?: string;

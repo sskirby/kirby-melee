@@ -1152,14 +1152,16 @@
        "type": "string"
       },
       "metal": {
-       "$ref": "#/definitions/Positive"
+       "$ref": "#/definitions/NonNegative"
       },
       "crew": {
-       "$ref": "#/definitions/Positive"
+       "$ref": "#/definitions/NonNegative"
       }
      },
      "required": [
-      "name"
+      "name",
+      "metal",
+      "crew"
      ],
      "additionalProperties": false,
      "patternProperties": {

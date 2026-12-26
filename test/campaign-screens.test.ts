@@ -12,6 +12,8 @@ import { nothing, oddityOf, walkAway } from '../src/quests.ts';
 import type { NetLink } from '../src/net.ts';
 import type { Campaign, Outcome, Place } from '../src/campaign.ts';
 
+const { keptCampaignNews } = await import('../src/campaign-ui.tsx'); // (which only bare-game.ts makes Node able to read)
+
 const KEPT = 'kirbyMelee.campaign';
 
 /** A campaign on the map, always the same one. */
@@ -729,7 +731,11 @@ test('the tournament on the panel: what it costs, who is next, how the ship is, 
   assert.doesNotMatch(p.text('hex-info'), /rare|part|ark/i, 'the prize is not told');
   p.press('Space');
   const [q] = c.state.quests!;
-  c.state.metal = 3;
+  const { fleet } = c.state;
+  c.state.fleet = [];
+  p.game.render();
+  assert.match(p.text('map-panel'), /You have no ships to fight with/, 'before anybody pays');
+  Object.assign(c.state, { fleet, metal: 3 });
   p.game.render();
   assert.match(p.text('map-panel'), /You need 15 metal for this\./);
   c.state.metal = 20;
@@ -746,6 +752,21 @@ test('the tournament on the panel: what it costs, who is next, how the ship is, 
   assert.match(p.text('map-leave-tournament'), /Walk away with your ship/);
   assert.match(outcomeText({ ...nothing(), quests: [{ id: q.id, how: 'next', rounds: { won: 1, of: 3 } }] }, () => undefined, c.rules.quests.list), /The tournament: round 1 of 3 is won\./);
   assert.equal(battleResult(c, 'won').sub, '3 ships left.');
+  const [raider, brawler] = c.state.fleet, patrol = { ...c.state.places.find((x) => c.kindOf(x).id === 'patrol')!, row: q.at.row, col: q.at.col }, all = c.state.places;
+  Object.assign(c.state, { fleet: [], places: [...all, patrol], acted: false });
+  p.game.render();
+  assert.doesNotMatch(p.text('map-panel'), /no ships/i);
+  assert.match(p.text('fleet'), /No others\. Build some\./);
+  assert.match(battleResult(c, 'lost').sub, /^The ark falls back\.$/);
+  assert.match(keptCampaignNews({ keptCampaign: c } as Parameters<typeof keptCampaignNews>[0]), /^Turn 1\. 1 ship,/);
+  c.state.fleet = [raider, brawler];
+  c.state.places = all;
+  Object.assign(q.entered!, { name: 'Plan B' });
+  c.fightFor(q);
+  p.game.render();
+  assert.match(p.text('hex-info'), /Your ship ?Plan B, the Iron Swarm, 3 of 8 crew/, 'also during the battle');
+  p.game.campaignNews = c.settle([[2], [0]], 1);
+  delete q.entered!.name;
   p.game.onMap((x) => walkAway(x, x.state.quests![0]));
   assert.match(p.text('map-news'), /The tournament: you walked away\. The Iron Swarm is back\./);
 });
@@ -765,6 +786,7 @@ test('lending a ship, and what the panel says of a quest that can\'t go on', asy
   p.game.render();
   assert.equal(p.text('map-lend-iron_swarm'), 'Lend the Iron Swarm');
   p.press('Space');
+  assert.equal(battleResult(c, 'won').sub, '1 ship left.', 'not the one that is away');
   assert.match(p.text('quests'), /Back in 3 turns ?The Chrome Raider is away\./);
   assert.match(p.text('hex-info'), /^Empty space/, 'nothing to do for it there meanwhile');
   for (let i = 0; i < 3; i++) { c.state.places = c.state.places.filter((x) => !c.kindOf(x).moves); p.game.onMap((x) => x.endTurn()); }
