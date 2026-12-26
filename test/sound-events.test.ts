@@ -8,9 +8,11 @@ import { readJson } from './helpers.ts';
 import { byId, duel, ships } from './arena.ts';
 import { loadConfig } from '../src/config.ts';
 import { Synth } from '../src/audio.ts';
+import { degrees, toRadians } from '../src/angles.ts';
+import { spawnProjectile, updateProjectile } from '../src/sim/projectiles.ts';
 import type { SimEvent } from '../src/sim.ts';
 import type { Hazard } from '../src/entities.ts';
-import type { BeamAbility, TeleportAbility } from '../src/types.ts';
+import type { BeamAbility, ProjectileAbility, TeleportAbility } from '../src/types.ts';
 
 const { sound: shipped } = await loadConfig(readJson);
 
@@ -86,7 +88,7 @@ test('each kind of event plays its sound', () => {
     flak: [[{ type: 'flak', radius: 50, ...at }, ['flakBurst']]],
     pulse: [[{ type: 'pulse', radius: 50, look: 'plain', ...at }, ['pulse']]],
     explosion: [[explosion('ship'), ['shipExplosion']], [explosion('asteroid'), ['rockBreak']], [explosion('drone'), ['explosion']]],
-    fizzle: [[{ type: 'fizzle', ...at }, ['fizzle']]],
+    fizzle: [[{ type: 'fizzle', ...at }, ['fizzle']], [{ type: 'fizzle', spent: true, ...at }, []]],
     beam: [[{ type: 'beam', ...at, angle, length: 100, color, width: 2, duration: 0.1, owner: s.id }, ['laser']]],
     decloak: [[{ type: 'decloak', ...ship }, ['decloak']]],
     tether: [[{ type: 'tether', ...ship }, ['klawHit']]],
@@ -106,6 +108,26 @@ test('each kind of event plays its sound', () => {
       assert.deepEqual(hear(event), want, JSON.stringify(event));
     }
   }
+});
+
+test('a shot whose time runs out is silent, unless something comes of it', () => {
+  const { w, s, sound, names } = listening();
+  /** The kinds of events, and the sounds, as a shot of this ship reaches the end of its time. */
+  const end = (id: string, slot: 'primary' | 'secondary') => {
+    w.events.length = 0;
+    const ab = byId(id)[slot] as ProjectileAbility;
+    // (Going away from both ships, high above the planet.)
+    const p = spawnProjectile(w, s, { x: 0, y: 1000, angle: toRadians(degrees(90)), ab, ability: ab });
+    p.age = p.lifetime - w.dt / 2;
+    updateProjectile(w, p);
+    assert.equal(p.alive, false);
+    for (const e of w.events) sound.onEvent(e, w);
+    return [w.events.map((e) => e.type), names.splice(0)];
+  };
+  assert.deepEqual(end('iron_swarm', 'primary'), [['fizzle'], []], 'a bolt');
+  assert.deepEqual(end('talon_interceptor', 'secondary'), [['fizzle'], []], 'a missile');
+  assert.deepEqual(end('shard_lattice', 'primary'), [['impact'], ['impactKinetic']], 'a crystal that bursts');
+  assert.deepEqual(end('ragnarok_ark', 'secondary'), [['explosion'], ['explosion']], 'a bomb');
 });
 
 test('each kind of weapon and ability plays its sound', () => {
