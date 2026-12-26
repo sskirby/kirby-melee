@@ -364,9 +364,9 @@ test('lightning arcs on from a missile that it shoots down', () => {
 test('arcsOnTo passes over what the beams before it hit', () => {
   const { w, s, t } = duel('psion_arbiter', 'talon_interceptor', { rules: weightless });
   const ab = { ...ability(s.cfg, 'primary', 'beam'), chain: { jumps: 1, range: 100 } };
-  const [near] = [100, 300].map((x) => spawnProjectile(w, t, { x, y: 400, angle: radians(0), speed: 0, ab: ability(t.cfg, 'primary', 'projectile') }));
+  const [near] = [240, 300].map((x) => spawnProjectile(w, t, { x, y: 400, angle: radians(0), speed: 0, ab: ability(t.cfg, 'primary', 'projectile') }));
   Object.assign(t, { x: 300, y: 480 });
-  assert.equal(arcsOnTo(w, s, ab, s.angle, ab.width, t), false, 'it arcs from the nearer bolt');
+  assert.equal(arcsOnTo(w, s, ab, s.angle, ab.width, t), false, 'it arcs from the nearer bolt to the further one');
   assert.equal(arcsOnTo(w, s, ab, s.angle, ab.width, t, new Set([near.id])), true, 'gone by then, so from the further one');
   w.fireBeam(s, ab, s.angle, { hitSet: new Set([near.id]) });
   assert.ok(t.crew < t.cfg.crew);
