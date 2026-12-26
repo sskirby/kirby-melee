@@ -6,7 +6,8 @@ import { isLoose } from './common.ts';
 import { structures } from './platforms.ts';
 import type { World } from '../sim.ts';
 import { hullId, oncePerHull } from './flagship.ts';
-import type { Point, Target, Wall, Zone } from '../entities.ts';
+import type { TearConfig } from '../abilities/maneuver.ts';
+import type { Drone, Moving, Point, Projectile, Ship, Target, Wall, Zone } from '../entities.ts';
 
 export function updateZones(world: World): void {
   for (const z of world.zones) {
@@ -68,6 +69,30 @@ export function scorch(world: World, z: Zone): void {
   }
 }
 
+/** Seconds a tear takes to close, also when a newer one takes its place. */
+export const TEAR_CLOSES = 0.35;
+
+/** Tear spacetime open where the ship is. The oldest of its tears closes if there would be too many. */
+export function tearOpen(world: World, s: Ship, tear: TearConfig): void {
+  const open = world.zones.filter((z) => z.pace !== undefined && z.owner === s && z.t > TEAR_CLOSES);
+  for (const z of open.slice(0, Math.max(0, open.length + 1 - tear.most))) z.t = TEAR_CLOSES;
+  world.add(world.zones, {
+    id: world.nextId++, kind: 'zone', owner: s, x: s.x, y: s.y, vx: 0, vy: 0,
+    look: 'tear', radius: tear.radius, dps: 0, damage: 0, shredsShots: false, pace: tear.pace,
+    t: tear.duration, duration: tear.duration, acc: {}, hit: {}, color: tear.color, alive: true,
+  });
+}
+
+/** What share of its speed a body moves at: less than 1 for a ship, shot or drone in an enemy's tear. Two tears in one place slow it no more than the slower. */
+export function paceOf(world: World, e: Moving & { kind?: string }): number {
+  let pace = 1;
+  if (e.kind !== 'ship' && e.kind !== 'projectile' && e.kind !== 'drone') return pace;
+  const side = e.kind === 'ship' ? (e as Ship).side : (e as Projectile | Drone).owner?.side;
+  if (side === undefined) return pace; // a forecast's stand-in
+  for (const z of world.zones) if (z.pace !== undefined && z.pace < pace && z.owner.side !== side && world.arena.distance(z, e) <= z.radius) pace = z.pace;
+  return pace;
+}
+
 /** Distance from a body to a wall segment, across the wrap. */
 export function wallDist(world: World, w: Wall, e: Point): number {
   return world.arena.distanceToSegment(e, w, w.dx, w.dy);
@@ -84,7 +109,8 @@ export function collideWalls(world: World): void {
       w.alive = false;
       if (s.wallHitCooldown > 0) break;
       s.wallHitCooldown = WALL_HIT_EVERY;
-      damageShip(world, s, w.damage, w.x, w.y);
+      const at = world.arena.nearestOnSegment(s, w, w.dx, w.dy);
+      damageShip(world, s, w.damage, at.x, at.y);
       world.emit({ type: 'impact', x: s.x, y: s.y, color: w.color });
       break;
     }

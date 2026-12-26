@@ -679,6 +679,25 @@ test('migration 30: tweaks to the Mire Leech\'s mines are dropped, and what they
   assert.equal((await load({ ...gone, type: 'shield' })).energyCost, 8);
 });
 
+test('migration 34: a lifetime that a player gave the Kestrel\'s gunpod still counts in both modes', async () => {
+  const file = 'config/ships/variable_kestrel.json';
+  const load = async (patch: Record<string, Json>, said: RegExp[] = []) => {
+    const { files, warnings } = migrateTweaks({ [file]: patch }, 33), problems: string[] = [];
+    const { ships } = await loadConfig(tweakedReadJson(fsRead, files), (found) => problems.push(...found.map((p) => `${p.where} ${p.message}`)));
+    assert.deepEqual([warnings, problems.length], [[], said.length], problems.join());
+    said.forEach((what, i) => assert.match(problems[i], what));
+    const { primary, secondary } = ships.find((s) => s.id === 'variable_kestrel')! as unknown as Record<string, Record<string, Json>>;
+    return [primary.lifetime, secondary.lifetimeMultiplier, secondary.energyCost];
+  };
+  assert.deepEqual(await load({ primary: { lifetime: 0.8 } }), [0.8, 1, 3]);
+  assert.deepEqual(await load({ primary: { lifetime: 0.8 }, secondary: { energyCost: 5 } }), [0.8, 1, 5]);
+  assert.deepEqual(await load({ primary: { damage: 3 } }), [1.1, 0.5, 3], 'and one who left it alone gets the longer range');
+  const gone = Object.fromEntries(['modes', 'thrustMultiplier', 'maxSpeedMultiplier', 'turnMultiplier', 'damageMultiplier'].map((field) => [field, null]));
+  assert.deepEqual(await load({ primary: { lifetime: 0.8 }, secondary: { ...gone, type: 'shield', duration: 1 } }, [/signatures\[\d+\].*transform/]), [0.8, undefined, 3], 'a special of another type stays as it was, and the campaign goes without the signature for the one it had');
+  const none = { [file]: { primary: { lifetime: 0.8 }, secondary: null } };
+  assert.deepEqual(migrateTweaks(none, 33).files, none, 'and one that was removed stays gone');
+});
+
 test('a migration that throws removes the tweaks with a warning', () => {
   const r = migrateTweaks({ x: 1 }, 1, [{ note: 'broken', run: () => { throw new Error('boom'); } }]);
   assert.deepEqual(r.files, {});

@@ -22,7 +22,7 @@ import { lureOf, quarryOf, updateDrone } from './sim/drones.ts';
 import { endParts, isBehindEscorts, moveParts, updateFlagships } from './sim/flagship.ts';
 import { placeMines, updateMines, type Minefield } from './sim/mines.ts';
 import { placePlatforms, structures, updatePlatforms, type PlatformGuard } from './sim/platforms.ts';
-import { updateZones } from './sim/fields.ts';
+import { paceOf, updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { shipsToCome, updateGates } from './sim/gates.ts';
 import type { AmbushPlan } from './sim/ambush.ts';
@@ -436,8 +436,9 @@ export class World {
     kick(e, ax, ay, dt);
   }
 
-  /** Move a body on by one step (of `dt` seconds), under gravity or not. */
+  /** Move a body on by one step (of `dt` seconds), under gravity or not. Less time goes by for it in an enemy's tear. */
   integrate(e: Moving, gravity: boolean, dt = this.dt): void {
+    dt *= paceOf(this, e);
     if (gravity) this.applyGravity(e, dt);
     const top = this.game.physics.absoluteMaxSpeed;
     limitSpeed(e, 'speed' in e && typeof e.speed === 'number' ? Math.max(top, e.speed) : top); // (a shot made to fly faster than that does)

@@ -2,7 +2,7 @@
 
 import type { Asteroid, Convoy, Drone, Gate, Hazard, Hulk, Mine, Part, Platform, PowerUp, Projectile, Ship, Transport, Wall, Well, World, Zone } from '../sim.ts';
 import { AsteroidView } from './asteroid.ts';
-import { FireView, FlakView, StormView, WallView, WellView } from './fields.ts';
+import { FireView, FlakView, StormView, TearView, WallView, WellView } from './fields.ts';
 import { GateView } from './gate.ts';
 import { HazardView } from './hazard.ts';
 import { HulkView } from './hulk.ts';
@@ -66,7 +66,7 @@ function build(host: ViewHost, e: Drawable) {
     case 'ship': return new ShipView(host, e);
     case 'asteroid': return new AsteroidView(host, e);
     case 'well': return new WellView(host, e);
-    case 'zone': return new ({ flak: FlakView, fire: FireView, storm: StormView }[e.look] ?? StormView)(host, e);
+    case 'zone': return new ({ flak: FlakView, fire: FireView, storm: StormView, tear: TearView }[e.look] ?? StormView)(host, e);
     case 'wall': return new WallView(host, e);
     case 'hazard': return new HazardView(host, e);
     case 'powerUp': return new PowerUpView(host, e);

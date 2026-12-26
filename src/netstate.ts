@@ -180,6 +180,7 @@ export function hashWorld(world: World): number {
   for (const h of world.hulks) { mix(h.x); mix(h.y); mix(h.vx); mix(h.vy); mix(h.angle); mix(h.by ?? -1); mix(h.length); }
   for (const p of world.parts) { mix(p.id); mix(p.x); mix(p.y); mix(p.angle); mix(p.hp); mix(p.aim); mix(p.rest); }
   for (const s of world.ships) for (const l of s.limpets ?? []) { mix(l.id); mix(l.x); mix(l.y); }
+  for (const s of world.ships) { if (s.sideShield) mix(s.sideShield); if (s.recalled) mix(1); }
   for (const s of world.ships) if (s.flagship) { mix(s.flagship.phase); mix(s.flagship.launch); mix(s.flagship.ram); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);
