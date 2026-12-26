@@ -1147,9 +1147,12 @@ test('a boarding drone tows a pod for each captive, also in the colours of whoev
   d.captives = 3; d.owner = w.ships[1];
   k.tick(1 / 60);
   assert.equal(pods(), 3);
+  d.captives = 1; // as a snapshot may have it
+  k.tick(1 / 60);
+  assert.equal(pods(), 1);
 });
 
-test('a shield on one side is drawn on that side of the hull, flares when it is hit, gets fainter and goes when it is used up', async () => {
+test('a shield on both sides is drawn on both, flares when it is hit, gets fainter and goes when it is used up', async () => {
   const { game: k } = await openGame(), { signatures } = k.config.campaign;
   const kestrel = withChange(k.config.ships.find((s) => s.id === 'variable_kestrel')!, signatures.find((s) => s.ship === 'variable_kestrel')!.change);
   k.newWorld([kestrel, k.config.ships[0]], [true, true], 2);
@@ -1162,12 +1165,15 @@ test('a shield on one side is drawn on that side of the hull, flares when it is 
   play(k, 30);
   const { obj, mats: [{ uniforms }] } = layer()!, whole = uniforms.uAlpha.value;
   assert.ok(obj.visible && whole > 1);
-  // The middle of its shape, seen from the ship: to the front and the left.
-  const mesh = obj.children[0] as Mesh, at = new Vector3(), middle = new Vector3(), { position } = mesh.geometry.attributes, ship = k.renderer.shipView(s.id)!.model.root;
-  mesh.updateWorldMatrix(true, false);
-  for (let i = 0; i < position.count; i++) middle.add(at.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld));
-  ship.worldToLocal(middle.divideScalar(position.count));
-  assert.ok(Math.abs(Math.atan2(middle.y, middle.x) - Math.PI / 3) < 0.05, `${middle.x}, ${middle.y}`);
+  // The middle of each half's shape, seen from the ship: straight to its left and right.
+  const ship = k.renderer.shipView(s.id)!.model.root, sides = obj.children.map((turn) => {
+    const mesh = turn.children[0] as Mesh, at = new Vector3(), middle = new Vector3(), { position } = mesh.geometry.attributes;
+    mesh.updateWorldMatrix(true, false);
+    for (let i = 0; i < position.count; i++) middle.add(at.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld));
+    ship.worldToLocal(middle.divideScalar(position.count));
+    return Math.atan2(middle.y, middle.x) / Math.PI;
+  });
+  assert.ok(Math.abs(sides[0] - 0.5) < 0.02 && Math.abs(sides[1] + 0.5) < 0.02, sides.join());
   w.damageShip(s, 2, s.x + 5, s.y + 10);
   k.tick(1 / 60);
   assert.ok(uniforms.uHit.value > 0.5 && uniforms.uAlpha.value < whole);

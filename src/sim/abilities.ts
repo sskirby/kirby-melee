@@ -205,6 +205,8 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
       if (pressed && s.cd[slot] <= 0) spoolBack(world, s, slot, ab, back);
       return pressed;
     }
+    // One that can go back takes a new press each time: a key still down as it lands neither folds on nor undoes the way back.
+    if (ab.wayBack > 0 && !pressed) return false;
   }
   if (ab.type === 'summon' && canRecall(world, s, ab)) {
     if (pressed) recall(world, s, ab);
@@ -599,6 +601,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | 
 /** Spool the drive up to jump back to where the last jump set off from. The way stays open until then. */
 function spoolBack(world: World, s: Ship, slot: Slot, ab: TeleportAbility, way: Zone): void {
   endBursts(s);
+  if (slot === 'secondary') layMine(world, s);
   s.cd[slot] = world.repeatInterval[slot];
   way.t = Math.max(way.t, ab.spoolTime + 2 * world.dt);
   s.spool = { ab, t: ab.spoolTime, back: { x: way.x, y: way.y } };

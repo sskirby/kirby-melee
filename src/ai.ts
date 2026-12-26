@@ -487,12 +487,12 @@ export class AIPilot {
 
   /**
    * May it press this button now? While it holds its fire, only to get away from something it is about to hit, or to see
-   * through what it has begun: a shot or beam it holds (letting go would fire it), a ram (want() steers it) or rocks on its claw (letting them fly is free).
+   * through what it has begun: a shot or beam it holds (letting go would fire it), a ram (want() steers it) rocks on its claw or a way back (letting them fly and taking it are free).
    */
   mayUse(slot: Slot, sit: Situation): boolean {
     const s = this.ship, ab = s.cfg[slot];
     return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (s.charging?.slot === slot && s.charging.ab.firesOnRelease) || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab)
-      || (ab?.type === 'projectile' && !!ab.tether && whirledRocks(this.world, s, ab).length > 0);
+      || (ab?.type === 'projectile' && !!ab.tether && whirledRocks(this.world, s, ab).length > 0) || (ab?.type === 'teleport' && !!wayBackOf(this.world, s, ab));
   }
 
   think(): Input {
@@ -532,7 +532,8 @@ export class AIPilot {
     if (sit.ramming && enemy && !wayOut && !sit.fromBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body or a singularity
 
     // A fold keeps our facing and drift: from the moment we press it, turn the way the enemy will face, and catch up with them that way.
-    const fold = s.spool?.back ? null : s.spool?.ab ?? SLOTS.map((slot) => (out[slot] ? s.cfg[slot] : null)).find((ab) => ab?.type === 'teleport');
+    const goesBack = !!s.spool?.back || SLOTS.some((slot) => { const ab = s.cfg[slot]; return out[slot] && ab?.type === 'teleport' && !!wayBackOf(w, s, ab); });
+    const fold = goesBack ? null : s.spool?.ab ?? SLOTS.map((slot) => (out[slot] ? s.cfg[slot] : null)).find((ab) => ab?.type === 'teleport');
     if (fold?.destination === 'behindEnemy' && enemy && !sit.danger) {
       const facing = steer.heading = this.facingAfter(enemy, s.spool?.t ?? fold.spoolTime);
       const speedThatWay = (e: Moving) => speedToward(e.vx, e.vy, cos(facing), sin(facing), 1);
@@ -755,14 +756,14 @@ export class AIPilot {
       const toAsteroid = angleOf(dx, dy), ahead = within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE);
       if (a.kind === 'mine') {
         // Shoot it from outside its blast if there is time. Otherwise go round it, on the side that we would pass it on already.
-        const shoot = isWeapon(s.cfg.primary) && s.energy >= s.cfg.primary.energyCost && hypot(dx, dy) > a.spec.blast + s.r && t > MINE_SHOOT_TIME;
+        const shoot = shootsAhead(s.cfg.primary) && s.energy >= s.cfg.primary.energyCost && hypot(dx, dy) > a.spec.blast + s.r && t > MINE_SHOOT_TIME;
         steer.heading = shoot ? toAsteroid : turned(toAsteroid, dx * rvy - dy * rvx > 0 ? times(QUARTER_TURN, -1) : QUARTER_TURN);
         steer.thrust = !shoot;
         return shoot && ahead;
       }
       steer.heading = turned(toAsteroid, QUARTER_TURN);
       steer.thrust = true;
-      return !(a.kind !== 'asteroid' && a.side === s.side) && ahead && isWeapon(s.cfg.primary);
+      return !(a.kind !== 'asteroid' && a.side === s.side) && ahead && shootsAhead(s.cfg.primary);
     }
     return false;
   }
@@ -944,6 +945,7 @@ export class AIPilot {
     if (ab.type === 'teleport' && wayBackOf(this.world, s, ab)) return !s.prev[slot] && this.wantWayBack(sit, other);
     // (Calling fighters back or sending them out again costs nothing, and takes a new press.)
     if (ab.type === 'summon' && canRecall(this.world, s, ab)) return !s.prev[slot] && !!s.recalled !== this.wantGuard();
+    if (ab.type === 'projectile' && ab.flakAtHome && !inRange(this.world, s, this.world.enemyOf(s), ab.range ?? 0)) return affordable && !s.prev[slot] && this.wantFlak(s.r + ab.flakAtHome * FLAK_SHARE);
     if (affordable && this.burnsAtOnce(ab)) return false;
     if (this.wastedOnShield(slot, ab, sit)) return false;
     if (enemy && this.isTransport(enemy)) {
@@ -967,7 +969,7 @@ export class AIPilot {
       case 'blink':
         return affordable && this.wantBlink(ab, sit, other);
       case 'teleport':
-        return affordable && this.wantTeleport(ab, sit, other);
+        return affordable && !(ab.wayBack > 0 && s.prev[slot]) && this.wantTeleport(ab, sit, other); // (one with a way back takes a new press)
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
         if (ab.drone === 'limpet' && !!enemy && !this.roomForLimpet(ab, enemy)) return false;
@@ -1169,9 +1171,15 @@ export class AIPilot {
     return enemy.crew <= ab.kamikaze || !w.ships.some((o) => o.side === s.side && ((o !== s && o.alive) || shipsToCome(w, o) > 0));
   }
 
-  /** Jump back to where we came from? Once there is no energy left to shoot with here, or to get away from a shot, a fall or a rock. */
+  /** Is there a shot or drone this near to clear away? (Not a claw: that is on its ship's chain.) */
+  wantFlak(within: number): boolean {
+    const w = this.world, s = this.ship, near = (e: Point) => w.arena.distance(s, e) < within;
+    return w.projectiles.some((p) => isLoose(p) && !p.tether && p.owner.side !== s.side && near(p)) || w.drones.some((d) => d.alive && d.owner.side !== s.side && near(d));
+  }
+
+  /** Jump back to where we came from? Once there is no energy left to shoot with here, or if we fall. (The drive takes too long to get away from a shot.) */
   wantWayBack(sit: Situation, other: Ability | undefined): boolean {
-    return this.incoming(JUMP_WARNING) || sit.danger || (isWeapon(other) && this.ship.energy < shotCost(other));
+    return sit.fromBody() || (isWeapon(other) && this.ship.energy < shotCost(other));
   }
 
   /** Are enough knives circling us, and the enemy near enough for them to get to but not for them to go by themselves, to throw them all at once? */
@@ -1260,7 +1268,6 @@ export class AIPilot {
       if (s.heldShot[slot]) return false;
       return affordable && !!enemy && distance < range * CHARGE_START_RANGES && sit.aimedWithin(CHARGE_START_AIM);
     }
-    if (ab.spawnAt === 'enemy' && affordable && ab.flakAtHome && !inRange(w, s, w.enemyOf(s), ab.range ?? 0)) return !s.prev[slot] && this.threatsWithin(s.r + ab.flakAtHome * FLAK_SHARE, true) >= 1;
     if (ab.spawnAt === 'enemy') return affordable && !!enemy && distance < (ab.range ?? 0);
     if (ab.orbit) return affordable && !!enemy && distance < ORBIT_SHOT_DISTANCE;
     if (ab.explode?.hurtsOwner && enemy && distance < ab.explode.radius + s.r + OWN_BLAST_ROOM) return false; // too close to throw a nova
@@ -1284,7 +1291,7 @@ export class AIPilot {
     const size = ab.zone ? enemy.r + ab.zone.radius * STORM_OPEN_SHARE : enemy.r, off = ab.zone && sit.stormOff !== undefined ? sit.stormOff : sit.aimOff;
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, size) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
     if (this.hitsHarderSoon(distance) && s.energy < s.cfg.energy.max) return false; // the energy is worth more there, unless the battery is full
-    return distance < range && (within(off, tolerance) || !!ab.aimsItself || this.willTrip(ab, enemy)) && !this.bombsUs(ab, enemy);
+    return distance < range && (within(off, tolerance) || (!!ab.aimsItself && enemy.cloak <= 0) || this.willTrip(ab, enemy)) && !this.bombsUs(ab, enemy);
   }
 
   /** Are we on our way in, to change there to a mode that hits harder? */
@@ -1649,6 +1656,9 @@ function isHeldReady({ ab, t }: NonNullable<Ship['charging']>): boolean { return
 function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility | ChannelAbility {
   return !!ab && (ab.type === 'beam' || burns(ab) || (ab.type === 'projectile' && !ab.triggerRadius));
 }
+
+/** Is this a weapon that hits what is in front of the ship? Not one whose shots leave for the enemy, whatever is ahead. */
+const shootsAhead = (ab: Ability | undefined): ab is ProjectileAbility | BeamAbility | ChannelAbility => isWeapon(ab) && !(ab.type === 'projectile' && ab.aimsItself);
 
 /** This ship's storm, if it throws one. */
 function stormOf(s: Ship): ProjectileAbility | undefined {

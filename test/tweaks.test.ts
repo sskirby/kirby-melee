@@ -706,7 +706,21 @@ test('migration 35: the setting for a boarded ship\'s helm goes, and a list of s
   assert.match(warnings[0], /helmMultiplier/);
   const { signatures: [taken, kept] } = files['config/campaign.json'] as { signatures: Json[] };
   assert.deepEqual([taken.name, taken.change, kept], ['Kidnappers', { secondary: { type: 'summon', captives: true } }, other]);
-  assert.deepEqual(migrateTweaks({ 'config/campaign.json': { signatures: [signature({ crewPerSecond: 2 })] } }, 34).files, { 'config/campaign.json': { signatures: [signature({ crewPerSecond: 2 })] } });
+  const moved = (list: Json[]) => (migrateTweaks({ 'config/campaign.json': { signatures: list } }, 34).files['config/campaign.json'] as { signatures: Json[] }).signatures;
+  assert.deepEqual(moved([signature({ crewPerSecond: 2 })]), [signature({ crewPerSecond: 2 })]);
+  const mine = { ...signature({ helmMultiplier: 0.2, crewPerSecond: 2 }), name: 'My own' };
+  assert.deepEqual(moved([mine]), [{ ...mine, change: { secondary: { type: 'summon', crewPerSecond: 2, captives: true } } }], 'what a player made of it stays');
+  assert.deepEqual(moved([{ ...other, change: { primary: { type: 'summon', helmMultiplier: 0.2, count: 3 } } }]), [{ ...other, change: { primary: { type: 'summon', count: 3 } } }], 'and another ship keeps its own');
+});
+
+test('migration 35: a shield on one side becomes one on each', () => {
+  const kestrel = (sideShield: Json, name = 'Guardian shield') => ({ ship: 'variable_kestrel', name, description: 'x', change: { secondary: { type: 'transform', sideShield } } });
+  const moved = (list: Json[]) => (migrateTweaks({ 'config/campaign.json': { signatures: list } }, 34).files['config/campaign.json'] as { signatures: Json[] }).signatures;
+  const [shipped, own] = moved([kestrel({ soaks: 3, middle: 60, arc: 180 }), kestrel({ soaks: 5, middle: 0, arc: 100 }, 'Prow')]);
+  assert.deepEqual([shipped.change.secondary.sideShield, own.change.secondary.sideShield, own.description], [{ soaks: 3, arc: 120 }, { soaks: 5, arc: 50 }, 'x']);
+  assert.match(shipped.description, /left and right/);
+  const file = 'config/ships/variable_kestrel.json';
+  assert.deepEqual(migrateTweaks({ [file]: { secondary: { sideShield: { soaks: 2, middle: 90, arc: 90 } } } }, 34).files[file], { secondary: { sideShield: { soaks: 2, arc: 45 } } });
 });
 
 test('a migration that throws removes the tweaks with a warning', () => {

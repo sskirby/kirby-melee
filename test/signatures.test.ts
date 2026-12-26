@@ -4,15 +4,16 @@ import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.ts';
 import { withChange } from '../src/improvements.ts';
 import { AIPilot } from '../src/ai.ts';
-import { spawnProjectile } from '../src/sim/projectiles.ts';
+import { runOut, spawnProjectile } from '../src/sim/projectiles.ts';
 import { ability, readJson, shipById } from './helpers.ts';
 import { byId, duel, run, weightless, withAbility } from './arena.ts';
 import { World } from '../src/sim.ts';
 import { isPowered, useAbility } from '../src/sim/abilities.ts';
 import { fireBeam } from '../src/sim/beams.ts';
-import { damageShip } from '../src/sim/damage.ts';
+import { damageShip, settle } from '../src/sim/damage.ts';
 import { updateDrone } from '../src/sim/drones.ts';
-import { collideWalls, paceOf, TEAR_CLOSES } from '../src/sim/fields.ts';
+import { collideWalls, openWayBack, paceOf, TEAR_CLOSES } from '../src/sim/fields.ts';
+import { afterTurns } from '../src/sim/common.ts';
 import { flyOn } from '../src/sim/ships.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import type { Drone, Projectile, Ship } from '../src/entities.ts';
@@ -258,10 +259,10 @@ const bolts = (aCfg: ReturnType<typeof signed>, from: number, damage: number[], 
   });
 };
 
-test('Guardian shield: it soaks up 3 damage from the front and the left, lets the rest through, and covers no other side', () => {
+test('Guardian shield: it soaks up 3 damage from the left and the right, lets the rest through, and leaves the nose and the tail open', () => {
   const [plain, shielded] = both('variable_kestrel', (cfg) => [60, -20, 140, -40, 160].map((from) => bolts(cfg, from, [2, 2, 2])));
   assert.deepEqual(plain, Array(5).fill([2, 2, 2]));
-  assert.deepEqual(shielded, [[0, 1, 2], [0, 1, 2], [0, 1, 2], [2, 2, 2], [2, 2, 2]]);
+  assert.deepEqual(shielded, [[0, 1, 2], [2, 2, 2], [0, 1, 2], [0, 1, 2], [2, 2, 2]]);
 });
 
 test('Guardian shield: it is whole again after a change to Fighter and back, and gone in Fighter mode', () => {
@@ -317,7 +318,7 @@ test('Guardian shield: a light wall is soaked up on the side where it touches th
     collideWalls(w);
     return s.cfg.crew - s.crew;
   };
-  assert.deepEqual([[-25, 1], [-25, -1], [-35, 1], [-35, -1]].map(([at, way]) => taken(at, way as 1 | -1)), [0, 0, 3, 3]);
+  assert.deepEqual([[35, 1], [35, -1], [25, 1], [25, -1]].map(([at, way]) => taken(at, way as 1 | -1)), [0, 0, 3, 3]);
 });
 
 test('Guardian shield: a mine and a last ramming get past it, as blasts do', () => {
@@ -336,7 +337,7 @@ test('Guardian shield: a hit that it soaks up whole does nothing else either, an
   const acid = (left: number) => {
     const { w, s, t } = guardian('hex_bloom');
     s.sideShield = left;
-    shot(w, t, 'primary', { x: s.x + 40, y: s.y + 3, vx: -400, vy: 0, damage: 2, corrode: { damage: 1, ticks: 3, interval: 1 } });
+    shot(w, t, 'primary', { x: s.x + 3, y: s.y + 40, vx: 0, vy: -400, damage: 2, corrode: { damage: 1, ticks: 3, interval: 1 } });
     run(w, 0.15);
     return s.dots.length;
   };
@@ -344,7 +345,7 @@ test('Guardian shield: a hit that it soaks up whole does nothing else either, an
   const frozen = (left: number) => {
     const { w, s, t } = guardian('formic_breaker');
     s.sideShield = left;
-    Object.assign(t, { x: s.x + 100, y: s.y, angle: Math.PI });
+    Object.assign(t, { x: s.x, y: s.y - 100, angle: Math.PI / 2 });
     fireBeam(w, t, { ...ability(t.cfg, 'primary', 'beam'), damage: 2, status: { kind: 'freeze', duration: 2 } }, t.angle);
     return s.status.freeze;
   };
@@ -824,10 +825,10 @@ test('Round trip: with a singularity on the way back by now, it comes out beside
   assert.ok(shut.w.arena.distance(shut.s, shut.from) > 500);
 });
 
-test('the computer folds back once it has no energy left to shoot, or has a shot coming at it, and never by holding the key', () => {
+test('the computer folds back once it has no energy left to shoot, and never by holding the key', () => {
   const back = (set: (at: ReturnType<typeof folded>) => void) => { const at = folded(); at.s.energy = 30; set(at); return !!new AIPilot(at.w, at.s).update().secondary; };
   assert.deepEqual([back(() => {}), back(({ s }) => { s.energy = 1; }), back(({ s }) => { s.energy = 1; s.prev = { secondary: true }; })], [false, true, false]);
-  assert.equal(back(({ w, s, t }) => { shot(w, t, 'primary', { x: s.x + 60, y: s.y, vx: s.vx - 400, vy: s.vy }); }), true);
+  assert.equal(back(({ w, s, t }) => { shot(w, t, 'primary', { x: s.x + 60, y: s.y, vx: s.vx - 400, vy: s.vy }); }), false, 'the drive is too slow for that');
 });
 
 /** A Polite Disagreement with this many knives round it. */
@@ -958,4 +959,139 @@ test('captives and the way back come along in a snapshot and count in its finger
 
 test('every ship has a signature, one that fits it as the game ships it', () => {
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !signatures.some((one) => one.ship === id)), []);
+});
+
+test('Round trip: a key held through the landing neither pays for another fold nor for a trip back to the enemy', () => {
+  const { w, s, t: them } = duel('fold_navigator', 'dominion_wedge', { aCfg: signed('fold_navigator'), rules: weightless });
+  them.x = 900;
+  run(w, 2, [{ secondary: true }]);
+  assert.deepEqual([w.zones.length, s.spool, s.energy > 18], [1, null, true]);
+  run(w, 0.02);
+  run(w, 2, [{ secondary: true }]);
+  assert.deepEqual([w.zones.length, s.spool, Math.round(s.x), s.energy > 20], [0, null, 0, true], 'home, and still there');
+});
+
+test('Round trip: a press in the very step that it lands is no fold of its own, and there is one way back at most', () => {
+  const { w, s, t: them } = duel('fold_navigator', 'dominion_wedge', { aCfg: signed('fold_navigator'), rules: weightless });
+  them.x = 900;
+  run(w, 0.02, [{ secondary: true }]);
+  while (s.spool!.t > w.dt) w.step([{}]);
+  w.step([{ secondary: true }]);
+  assert.deepEqual([w.zones.length, s.spool], [1, null]);
+  openWayBack(w, s, { x: 5, y: 5 }, ability(s.cfg, 'secondary', 'teleport'));
+  assert.deepEqual(w.zones.filter((z) => z.alive).map((z) => z.x), [5]);
+});
+
+test('Round trip: the way back goes with the ship, ends its burst, is marked until it lands, and leaves a mine with the Mine layer', () => {
+  const dead = folded();
+  damageShip(dead.w, dead.s, 99);
+  run(dead.w, 0.02);
+  assert.equal(dead.w.zones.length, 0);
+  const cfg = signed('fold_navigator'), gear = { mineLayer: { damage: 3, triggerRadius: 60, lifetime: 9, every: 0.1 } };
+  const { w, s } = folded({ ...cfg, gear } as typeof cfg);
+  const mines = () => w.projectiles.filter((p) => p.look === 'mine').length, laid = mines();
+  s.salvo.primary = { ab: ability(byId('talon_interceptor'), 'primary', 'projectile'), left: 3, t: 9, mult: 1, size: 1, lifetime: 1 };
+  w.zones[0].t = 0.05;
+  run(w, 0.03, [{ secondary: true }]);
+  assert.deepEqual([s.salvo.primary, mines() - laid], [null, 1]);
+  run(w, 0.5);
+  assert.equal(w.zones.length, 1);
+});
+
+test('Flak charge: it leaves a claw alone, takes what bursts in the same step, and leaves a mine with the Mine layer', () => {
+  const cfg = signed('ragnarok_ark'), { w, s, t, near } = besieged({ ...cfg, gear: { mineLayer: { damage: 3, triggerRadius: 60, lifetime: 9, every: 0.1 } } } as typeof cfg);
+  Object.assign(near, { tether: { range: 1 } });
+  const crystal = Object.assign(shot(w, t, 'primary', { x: s.x + 100, y: s.y, vx: 0, vy: 0 }), { lifetime: 99, burst: { count: 4, speed: 1, damage: 1, radius: 3, lifetime: 5 } });
+  w.turns = { after: [], strikes: null, dying: new Set(), firstNew: w.nextId, wrecks: new Set(), chains: [] };
+  useAbility(w, s, 'secondary');
+  afterTurns(w, () => runOut(w, crystal)); // (its key is let go in the same step)
+  settle(w, w.turns);
+  w.turns = null;
+  assert.ok(near.alive);
+  assert.equal(w.projectiles.filter((p) => p.alive && p.owner === t && w.arena.distance(p, s) < 150 && p !== near).length, 0, 'no shard is left');
+  assert.equal(w.projectiles.filter((p) => p.alive && p.owner === s && p.look === 'mine').length, 1);
+});
+
+test('Last word: only the ship\'s own knives go', () => {
+  const { w, s, t, out } = knives(signed('polite_disagreement'), 2), theirs = Object.assign(spawnProjectile(w, t, { x: t.x, y: t.y, angle: t.angle, ab: ability(s.cfg, 'primary', 'projectile') }), { lifetime: 99 });
+  useAbility(w, s, 'secondary');
+  assert.deepEqual([out.every((p) => p.launched), theirs.launched], [true, false]);
+});
+
+test('a decoy launched in the same step draws no missile or knife, whoever is player 1', () => {
+  for (const [id, slot] of [['hex_bloom', 'primary'], ['polite_disagreement', 'secondary']] as const) {
+    const ways = [0, 2].map((seat) => {
+      const cfgs = [byId('red_marlin'), byId('dominion_wedge')], w = new World(weightless, seat ? [...cfgs, signed(id)] : [signed(id), ...cfgs], { seed: 2, sides: [0, 1, 2] });
+      const s = w.ships[seat], marlin = w.ships.find((x) => x.cfg.id === 'red_marlin')!, wedge = w.ships.find((x) => x.cfg.id === 'dominion_wedge')!;
+      Object.assign(s, { x: 0, y: 400, vx: 0, vy: 0, angle: 0 }); Object.assign(marlin, { x: 700, y: 400, vx: 0, vy: 0 }); Object.assign(wedge, { x: -550, y: 400, vx: 0, vy: 0 });
+      if (slot === 'secondary') { useAbility(w, s, 'primary'); s.energy = 32; }
+      w.step(w.ships.map((x) => (x === s ? { [slot]: true } : x === marlin ? { secondary: true } : {})));
+      assert.ok(w.drones.length, 'there is a decoy');
+      return w.projectiles.filter((p) => p.owner === s).map((p) => p.vx < -100);
+    });
+    assert.deepEqual(ways, [[true], [true]], id);
+  }
+});
+
+test('Rock eater: two that bite one rock in the same step both do', () => {
+  const w = new World(weightless, [signed('hive_kraken'), signed('hive_kraken')], { seed: 2 }), [a, b] = w.ships, rock = w.spawnAsteroid({ x: 0, y: 400, r: 34, vx: 0, vy: 0 });
+  Object.assign(a, { x: -80, y: 400, vx: 100, vy: 0, angle: 0, crew: 10 }); Object.assign(b, { x: 80, y: 400, vx: -100, vy: 0, angle: Math.PI, crew: 10 });
+  run(w, 0.2);
+  assert.deepEqual([rock.alive, a.crew, b.crew], [false, 13, 13]);
+});
+
+test('the computer fires no Seeker pods at a cloaked ship, or for a rock ahead of it', () => {
+  const fires = (set: (at: ReturnType<typeof duel>) => void) => {
+    const at = duel('hex_bloom', 'dominion_wedge', { aCfg: signed('hex_bloom'), rules: weightless });
+    Object.assign(at.t, { x: at.s.x, y: at.s.y + 180 });
+    set(at);
+    return !!new AIPilot(at.w, at.s).update().primary;
+  };
+  assert.deepEqual([fires(() => {}), fires(({ t }) => { t.cloak = 5; })], [true, false]);
+  const rock = ({ w, s, t }: ReturnType<typeof duel>) => { t.y = s.y + 1500; t.cloak = 5; s.vx = 200; w.spawnAsteroid({ x: s.x + 105, y: s.y, r: 30, vx: 0, vy: 0 }); };
+  assert.equal(fires(rock), false);
+});
+
+test('the computer on Easy takes the way back too while it saves its energy, and does not turn to fold in as it does', () => {
+  const at = folded(), pilot = new AIPilot(at.w, at.s, 'easy');
+  Object.assign(at.s, { energy: 1, angle: 0 });
+  pilot.holdingFire = true; pilot.spent = 99;
+  assert.equal(pilot.update().secondary, true);
+  const turns = (spool: boolean) => {
+    const { w, s, t } = folded();
+    Object.assign(s, { energy: 1, x: 0, y: 900, angle: 0, vx: 0, vy: 0 });
+    Object.assign(t, { x: 0, y: 1150, angle: -Math.PI / 2 });
+    if (spool) s.spool = { ab: ability(s.cfg, 'secondary', 'teleport'), t: 0.3, back: { x: 0, y: 0 } };
+    const { left, right } = new AIPilot(w, s).update();
+    return [left, right];
+  };
+  assert.deepEqual([turns(false), turns(true)], [[true, false], [true, false]], 'its nose goes to the enemy');
+});
+
+test('the computer sets off a Flak charge whatever the enemy far away has up, also with a convoy to stop, and not for a claw', () => {
+  const sets = (set: (at: ReturnType<typeof besieged>) => void) => {
+    const at = besieged(signed('ragnarok_ark'));
+    at.w.drones.length = 0; at.far.alive = false; at.near.x = at.s.x - 100;
+    set(at);
+    return !!new AIPilot(at.w, at.s).update().secondary;
+  };
+  assert.equal(sets(({ t }) => { t.shield = 9; }), true);
+  assert.equal(sets(({ near }) => { Object.assign(near, { tether: { range: 1 } }); }), false);
+  assert.equal(sets(({ w, t, s }) => { w.transports.push({ id: w.nextId++, kind: 'transport', side: t.side, x: s.x + 400, y: s.y, vx: 0, vy: 0, r: 40, mass: 90, angle: 0, hp: 20, maxHp: 20, alive: true, spec: { speed: 60 } } as unknown as (typeof w.transports)[number]); }), true);
+});
+
+test('the computer in a Rock eater goes for no rock close to the planet, or a long way off in a fight', () => {
+  const goes = (rock: { x: number; y: number }, foeAt: number) => {
+    const { w, s, t } = duel('hive_kraken', 'dominion_wedge', { aCfg: signed('hive_kraken'), rules: weightless });
+    Object.assign(s, { crew: 12, x: 0, y: 900, angle: 0 });
+    t.x = foeAt; t.y = 900;
+    w.spawnAsteroid({ ...rock, r: 30, vx: 0, vy: 0 });
+    return new AIPilot(w, s).rockToEat() !== null;
+  };
+  const near = duel('hive_kraken', 'dominion_wedge').w.centralBody.r + 80;
+  assert.deepEqual([goes({ x: 0, y: 1300 }, 1300), goes({ x: 0, y: 1300 }, 350), goes({ x: 0, y: 1150 }, 350)], [true, false, true]);
+  const { w, s, t } = duel('hive_kraken', 'dominion_wedge', { aCfg: signed('hive_kraken'), rules: weightless });
+  Object.assign(s, { crew: 12, x: 0, y: near + 200 }); t.x = 1300;
+  w.spawnAsteroid({ x: 0, y: near, r: 30, vx: 0, vy: 0 });
+  assert.equal(new AIPilot(w, s).rockToEat(), null);
 });

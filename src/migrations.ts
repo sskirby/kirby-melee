@@ -450,10 +450,13 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
-    note: 'the Ravager Hulk\'s signature is that its boarders take captives, and boarders no longer have a setting for the helm of the ship they are on (helmMultiplier)',
+    note: 'the Ravager Hulk\'s boarders take captives in place of jamming the helm (helmMultiplier is gone), and the Variable Kestrel has a shield on both sides (sideShield.middle is gone)',
     run: (m) => {
-      for (const slot of ['primary', 'secondary']) m.drop('config/ships/*.json', `${slot}.helmMultiplier`, 'boarders no longer slow a ship down');
-      m.transform('config/campaign.json', 'signatures', (list) => (!Array.isArray(list) ? list : list.map((s) => (getAt(s, ['change', 'secondary', 'helmMultiplier']) === undefined ? s : KIDNAPPERS))));
+      for (const slot of SLOTS) {
+        m.drop('config/ships/*.json', `${slot}.helmMultiplier`, 'boarders no longer slow a ship down');
+        m.transform('config/ships/*.json', `${slot}.sideShield`, bothSides);
+      }
+      m.transform('config/campaign.json', 'signatures', (list) => (!Array.isArray(list) ? list : list.map(newSignature)));
     },
   },
 ];
@@ -742,11 +745,27 @@ const MIRE_MINES: Json = {
   drift: { acceleration: 200, maxSpeed: 150 }, look: 'mine', shootable: true, triggerRadius: 80, maxActive: 5,
 };
 
-/** The signature of migration 35. */
-const KIDNAPPERS: Json = {
-  ship: 'ravager_hulk', name: 'Kidnappers', description: 'Boarders carry off the crew they take, who join yours when the drones dock. Those on a drone that is shot down are lost',
-  change: { secondary: { type: 'summon', captives: true } },
+const SLOTS = ['primary', 'secondary'] as const;
+/** What migration 35 makes of a shield on one side: one on each, that together go as far round. */
+const bothSides = (shield: Json): Json => (isObj(shield) && 'middle' in shield ? { soaks: shield.soaks, arc: typeof shield.arc === 'number' && !(shield.middle === 60 && shield.arc === 180) /* (as the game had it) */ ? Math.min(180, Math.max(1, shield.arc / 2)) : 120 } : shield);
+/** What two signatures were called until migration 35, and what they are now. */
+const RENAMED: Record<string, { from: string; name: string; description: string }> = {
+  ravager_hulk: { from: 'Jammed helm', name: 'Kidnappers', description: 'Boarders carry off the crew they take, who join yours when the drones dock. Those on a drone that is shot down are lost' },
+  variable_kestrel: { from: 'Guardian shield', name: 'Guardian shield', description: 'Shields on its left and right in Guardian mode soak up 3 damage, and are whole again after each change' },
 };
+/** A signature as migration 35 leaves it: a player's own settings stay. */
+function newSignature(one: Json): Json {
+  if (!isObj(one) || !isObj(one.change)) return one;
+  const change = { ...one.change }, jammed = SLOTS.filter((slot) => isObj(change[slot]) && 'helmMultiplier' in change[slot]), sided = SLOTS.filter((slot) => isObj(getAt(change, [slot, 'sideShield'])) && 'middle' in change[slot].sideShield);
+  if (!jammed.length && !sided.length) return one;
+  for (const slot of jammed) {
+    const { helmMultiplier: _, ...rest } = change[slot];
+    change[slot] = one.ship === 'ravager_hulk' ? { ...rest, captives: true } : rest;
+  }
+  for (const slot of sided) change[slot] = { ...change[slot], sideShield: bothSides(change[slot].sideShield) };
+  const words = RENAMED[one.ship];
+  return { ...one, ...(words && words.from === one.name ? { name: words.name, description: words.description } : {}), change };
+}
 
 /** The quest of migration 32. */
 const GHOST_SIGNAL: Json = {

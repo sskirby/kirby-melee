@@ -128,6 +128,7 @@ export class PropView implements EntityView<Drone | Projectile> {
 
   /** Hang a pod behind the drone for each of its captives. */
   tow(captives: number): void {
+    while (this.pods > captives) { this.obj.remove(this.obj.children.at(-1)!); this.pods--; } // (their shape and material are the renderer's)
     for (; this.pods < captives; this.pods++) {
       const pod = new THREE.Mesh(this.host.geo.bolt, this.host.material(CAPTIVE_COLOR, 'glow'));
       pod.position.x = -1.9 - this.pods * 0.95;

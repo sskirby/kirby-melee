@@ -103,11 +103,13 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
 
 /** The second part: what changes the ship itself, or where it is. */
 function switchOn(world: World, s: Ship, keys: Keys): void {
+  let landed = false;
   if (s.spool) {
     s.spool.t -= world.dt;
     if (s.spool.t <= 0) {
       const { ab, back } = s.spool;
       s.spool = null;
+      landed = true;
       if (back) jumpBack(world, s, ab, back);
       else jump(world, s, ab, ab);
     }
@@ -118,6 +120,7 @@ function switchOn(world: World, s: Ship, keys: Keys): void {
     const ab = s.cfg[slot];
     // (What the first does counts only once both ships are done, so what it rules out is judged here.)
     if (!ab || !input[slot] || !isSwitchedOn(ab) || waitsForShot(s, slot, input) || (used && (used === 'teleport' || used === ab.type))) continue;
+    if (landed && ab.type === 'teleport' && ab.wayBack > 0) continue; // (its way back only opens, or closes, at the end of this step)
     if (useAbility(world, s, slot, justPressed(s, slot))) used = ab.type;
   }
 }

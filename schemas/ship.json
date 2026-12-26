@@ -1590,20 +1590,18 @@
      "$ref": "#/definitions/Count",
      "minimum": 1
     },
-    "middle": {
-     "$ref": "#/definitions/Degrees"
-    },
     "arc": {
-     "$ref": "#/definitions/Degrees"
+     "$ref": "#/definitions/Degrees",
+     "minimum": 1,
+     "maximum": 180
     }
    },
    "required": [
     "soaks",
-    "middle",
     "arc"
    ],
    "additionalProperties": false,
-   "description": "A shield on one side of the hull in the second mode: `middle` is where its middle is, counterclockwise from the nose, and `arc` how far it goes round.",
+   "description": "A shield on the left and the right side of the hull in the second mode. `arc` is how far each goes round, half of it to the front of straight sideways.",
    "patternProperties": {
     "^_": {}
    }

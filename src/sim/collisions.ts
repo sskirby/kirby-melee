@@ -8,7 +8,7 @@ import { clampOn, killDrone, latchTo } from './drones.ts';
 import { glowsBurn } from './beams.ts';
 import { collideWalls, paceOf } from './fields.ts';
 import { evades, damage, isSoaked, damageShip, damageAsteroid, destroyAsteroid, shotBy, together, BLAST } from './damage.ts';
-import { banks, builtInRam, eat } from './gear.ts';
+import { banks, builtInRam, eatRocks } from './gear.ts';
 import { flagshipRam, hullId, isInHull, partsOffBody, pushOut, spendFlagshipRam, touchesHull } from './flagship.ts';
 import { solidStructures, structures } from './platforms.ts';
 import { abilitiesOfType } from '../abilities/index.ts';
@@ -145,10 +145,11 @@ function shipsBump(world: World, ships: Ship[]): void {
 
 /** Ships against asteroids (a ramming prow smashes rocks unharmed), and asteroids against each other. */
 function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
+  eatRocks(world, ships, rocks);
   for (const s of ships) {
     if (!s.alive) continue;
     for (const a of rocks) {
-      if (!a.alive || eat(world, s, a)) continue;
+      if (!a.alive) continue;
       const sp = bounce(world, s, a, world.game.collisions.restitution);
       if (sp > 0) world.emit({ type: 'bump', x: s.x, y: s.y, speed: sp });
       if (s.flagship) { damageAsteroid(world, a, collisionDamage(world, sp)); continue; } // (too big to feel it)

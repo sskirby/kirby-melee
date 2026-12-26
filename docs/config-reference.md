@@ -330,7 +330,7 @@ Flips between two modes on each press. The second mode multiplies thrust, top sp
 | `damageMultiplier` | `1` | Multiplies the damage of the ship's abilities. |
 | `lifetimeMultiplier` | `1` | Multiplies the `lifetime` of the shots the ship fires in the second mode, and so how far they fly. |
 | `modes` | `["Fighter","Guardian"]` | The names of the two modes: [first, second]. |
-| `sideShield` |  | A shield on one side of the ship in the second mode: { soaks, middle, arc }. It soaks up that much damage from what hits it there, with whatever else a hit it soaks up whole would do, and is whole again each time the ship changes to that mode. `middle` and `arc` are in degrees: where its middle is, counterclockwise from the nose, and how far round the ship it goes. Blasts, lightning that leaps on to the ship, fire and crashes get round it. Leave out for none. |
+| `sideShield` |  | A shield on the left and right sides of the ship in the second mode: { soaks, arc }. The two together soak up that much damage from what hits them, with whatever else a hit it soaks up whole would do, and are whole again each time the ship changes to that mode. `arc` is how far round the ship each goes, in degrees: 120 leaves 60 open at the nose and 60 at the tail. Blasts, lightning that leaps on to the ship, fire and crashes get round them. Leave out for none. |
 
 ### `improbability`
 
