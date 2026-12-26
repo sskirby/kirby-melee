@@ -20,13 +20,17 @@
     },
     "rare": {
      "$ref": "#/definitions/Count"
+    },
+    "worlds": {
+     "$ref": "#/definitions/Count"
     }
    },
    "required": [
     "width",
     "height",
     "spacing",
-    "rare"
+    "rare",
+    "worlds"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -1650,6 +1654,46 @@
     },
     "weakens": {
      "$ref": "#/definitions/UpgradeStats"
+    },
+    "lastBattle": {
+     "type": "object",
+     "properties": {
+      "fewerEscorts": {
+       "$ref": "#/definitions/Count"
+      },
+      "noShield": {
+       "type": "boolean"
+      },
+      "rebels": {
+       "type": "object",
+       "properties": {
+        "score": {
+         "$ref": "#/definitions/NonNegativeRange"
+        },
+        "skill": {
+         "$ref": "#/definitions/Skill"
+        },
+        "crew": {
+         "type": "number",
+         "minimum": 0.01,
+         "maximum": 1
+        }
+       },
+       "required": [
+        "score",
+        "skill",
+        "crew"
+       ],
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
     },
     "moves": {
      "$ref": "#/definitions/Count",

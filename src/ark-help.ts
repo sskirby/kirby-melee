@@ -4,7 +4,7 @@
 import { HALF_TURN, normAngle, QUARTER_TURN, turned } from './angles.ts';
 import { spawnProjectile } from './sim/projectiles.ts';
 import { orbitVelocity } from './sim/power-ups.ts';
-import { shipAfter } from './sim/gates.ts';
+import { partnersOf, shipAfter } from './sim/gates.ts';
 import { cos, sin } from './trig.ts';
 import type { World } from './sim.ts';
 import type { Point, Ship, Transport } from './entities.ts';
@@ -57,7 +57,7 @@ export function sendHelp(world: World, kind: HelpKind, help: CampaignHelp): bool
   else {
     const seat = spareSeat(world)!, { waitSeconds, openSeconds } = world.game.match.gate;
     // (Its gate opens at once, unless partners whose ships were lost are still waiting for theirs, which come before it.)
-    seat.lostFor = Math.min(Math.max(0, waitSeconds - openSeconds), ...world.ships.filter((s) => s.side === ARKS && !s.alive && !s.onCall).map((s) => s.lostFor));
+    seat.lostFor = Math.min(Math.max(0, waitSeconds - openSeconds), ...partnersOf(world, seat).filter((s) => !s.alive && !s.onCall).map((s) => s.lostFor));
     seat.onCall = 'called';
   }
   return true;

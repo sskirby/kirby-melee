@@ -1327,7 +1327,7 @@ function CrowdHud({ g, hidden, low, labelled }: GameProps & { hidden: boolean; l
   const { teamed } = g.world!, box = (i: number, onRight: boolean, first: boolean) => {
     const ship = ships[i], small = !own.includes(i);
     return (
-      <HudPanel key={i} i={i} color={g.colors[i]} right={onRight} small={small}>
+      <HudPanel key={i} i={i} color={g.colors[i]} right={onRight} small={small} spare={!!g.world!.joins?.[i]}>
         <div className="flex items-baseline gap-x-1.5 phone:text-2xs">
           <span className={cx('min-w-0 flex-1 truncate', onRight && 'order-2')}><span className="font-bold text-(--pc)">{othersName(g, i) || `P${i + 1}`}{small && playerTag(g, i)}</span> <span className={cx('ship', small && 'text-2xs phone:[display:none]')}>{ship.cfg.name}</span>{!small && <span className="phone:[display:none]">{playerTag(g, i)}</span>}</span>
           {(!teamed || first) && <ShipsLeft g={g} i={i} />}
@@ -1355,11 +1355,11 @@ const EdgePointer = ({ id, brief }: { id: string; brief?: boolean }) => (
     <span className={cx('name max-w-40 truncate', brief && 'phone:[display:none]')}></span><span className="arrow leading-none">➤</span>
   </div>);
 
-/** One player's HUD box, mirrored for Player 2. On a phone it is small (and clear of the pause button), just the name and two thin bars, so that it covers less of the fight. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
-function HudPanel({ i, color, right = i > 0, small, children }: { i: number; color: Color; right?: boolean; small?: boolean; children: ReactNode }) {
+/** One player's HUD box, mirrored for Player 2. On a phone it is small (and clear of the pause button), just the name and two thin bars, so that it covers less of the fight. A `spare` one has no room on a low screen. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
+function HudPanel({ i, color, right = i > 0, small, spare, children }: { i: number; color: Color; right?: boolean; small?: boolean; spare?: boolean; children: ReactNode }) {
   const edge = right ? 'border-r-3 border-r-(--pc) text-right' : 'border-l-3 border-l-(--pc)';
   return (
-    <div data-keep-clear className={cx(`p${i} rounded-md border border-line bg-space/60 px-2 ${small ? 'w-[230px] py-1 phone:w-[130px]' : 'w-[260px] py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px]'} phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
+    <div data-keep-clear className={cx(`p${i} rounded-md border border-line bg-space/60 px-2 ${small ? 'w-[230px] py-1 phone:w-[130px]' : 'w-[260px] py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px]'} phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge, spare && '[@media(max-height:600px)]:[display:none]')}
          style={playerColor(color)}>
       {children}
     </div>);

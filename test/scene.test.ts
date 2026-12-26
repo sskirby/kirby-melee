@@ -347,6 +347,7 @@ test('the start ring closes in while a battle of a campaign counts down, again a
   k.setMode('campaign');
   k.newCampaign(7);
   k.campaign!.state.alarm = k.campaign!.rules.alarm.max; // the flagship is there
+  k.campaign!.state.escorts.length = 2; // (all in the fight from the start)
   k.onMap((c) => c.attackFlagship(), false);
   k.setRendering(true);
   const ring = () => { const { mesh } = k.renderer.shipView(k.world!.ships[0].id)!.highlight!; return { shown: mesh.visible, through: mesh.material.uniforms.uK.value as number }; };
