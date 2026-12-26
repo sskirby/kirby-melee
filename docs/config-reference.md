@@ -79,14 +79,14 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `sides` |  | Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards. |
 | `burst` |  | Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }. |
 | `well` |  | Opens a gravity well where it stops (or on release, with burstOnRelease): { strength, radius, duration (s), softening }. |
-| `tether` |  | A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out). |
+| `tether` |  | A claw on a chain, which goes out for `lifetime`, or until it catches something, and comes back: { duration (s), reelSpeed, minLength, returnSpeed, spin: { turns, radius, degPerSecond }, crushEnergy }. An enemy ship it catches on either way it holds for `duration`, reeled in at reelSpeed to minLength. Rocks come home with it, are whirled round the ship by `spin`, and then crushed at the hull for crushEnergy each. Pressing the key again during the spins lets them fly. A power-up it brings to the ship. Enemy shots and drones it touches it destroys. It comes back at returnSpeed (as fast as it went out, if left out). |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot's `radius` (1 if left out); what it hits doesn't change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
 | `corrode` |  | Keeps eating the hull after a hit: { damage, ticks, interval (s) }. |
 | `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, proximity, chain: { radiusPerSize } }. With proximity, also when an enemy ship, drone or platform comes this close, but with hurtsOwner not while its owner is in the blast. With chain, every rock, drone, ship and solid shot (with mass and gravity, `shootable`, `returns` or an ordinary bomb) that the blast destroys blows up in turn with the same blast, a rock's being its size times radiusPerSize if that is bigger. One shot hurts each ship once, however many of them reach it. |
 | `spawnAt` |  | "enemy" beams the shot in right beside the enemy (if it is within `range`), drifting with it. |
 | `zone` |  | Leaves a damaging field where it stops (or on release, with burstOnRelease): { radius, damagePerSecond, duration (s) }. |
-| `orbit` |  | Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is. |
+| `orbit` |  | Circles the ship until an enemy (or its decoy, while it has one out) comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is. |
 | `returns` |  | Flies back after `after` seconds (or a hit) and refunds energy when caught: { after, refund, turnRate }. |
 | `holdCharge` |  | Charges while the key is held and fires on release, damage and size scaled by charge: { maxTime (s), drainPerSecond, maxMultiplier }. |
 | `inheritVelocity` | `true` | Shots start with the ship's velocity added to their own. |
@@ -215,7 +215,7 @@ Puts the ship back where it was a few seconds ago: place, speed and heading.
 
 ### `summon`
 
-Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship and lures enemy seekers. Drones can be shot down, die on the central body and bounce off asteroids.
+Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship, and homing shots, mines that chase and drones go for it instead of that ship while it lasts. Drones can be shot down, die on the central body and bounce off asteroids.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -711,6 +711,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `map.width` | How many hexes wide it is. |
 | `map.height` | How many hexes high it is. |
 | `map.spacing` | The least number of hexes from one place to the next, where there is room. |
+| `map.rare` | How many kinds of rare places (places[].rare) it has. |
 | `ark` | What the ark can do. |
 | `ark.ship` | The ship whose hull it has, on the map. |
 | `ark.moves` | How many hexes it can go in a turn. |
@@ -893,12 +894,13 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `flagship.escorts.hazards` | How many hazards the last battle has: "low", "normal" or "high". |
 | `places` | The kinds of places on the map. |
 | `places[].id` | A name for the game to tell it by: every kind needs its own. |
-| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol", "convoy", "gate" or "shipyard". |
+| `places[].look` | How it looks on the map: "planet", "mine", "derelict", "wrecks", "station", "call", "patrol", "convoy", "gate", "shipyard", "listeningPost", "refugees" or "nest". |
 | `places[].planet` | Which kind of planet it is, if it looks like one: a `type` of game.json variety.centralBodyTypes. Any, if left out. |
 | `places[].names` | Names for these places. Each is used once, until all have been. |
 | `places[].fromAfar` | What the player reads about it until the ark has been there. What it gives is not told before that either. A general line, if left out. |
 | `places[].description` | What the player reads about it once the ark has been there. |
 | `places[].count` | How many of them a map has. |
+| `places[].rare` | Only some maps have it: a few of the rare kinds are drawn for each (map.rare). |
 | `places[].where` | [nearest, furthest] they can be, as a share of the way from where the ark starts (0) to the flagship (1). |
 | `places[].options` | What the ark can do there. Doing one of them uses up the place, or holds it. |
 | `places[].options[].name` | What the player reads on its button. |
@@ -906,7 +908,11 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].guards.chance` | How likely it is that they are there (0 to 1), which the player is not told until they come. Always, if left out. |
 | `places[].options[].guards.ships` | [how many there are near where the ark starts, how many near the flagship]. |
 | `places[].options[].guards.score` | [min, max] balance score of each. |
-| `places[].options[].guards.from` | Ships (`id`) that they are drawn from, in place of `dominion`. Of these too, those with a fitting `score` come first. |
+| `places[].options[].guards.from` | The ids of the ships they are drawn from. Those of `dominion`, if left out. |
+| `places[].options[].guards.multiply` | What their stats are multiplied by. As they are, if left out. |
+| `places[].options[].guards.multiply.*` | Multiplies this stat of theirs. |
+| `places[].options[].guards.duel` | The first ship of your fleet fights alone, without help from the ark, if there is one of them. If more have come there since, such as raiders, the whole fleet does. |
+| `places[].options[].guards.same` | They are the very ships that guard the option before this one: beating them for one is beating them for both. Their number, `score`, `from` and `chance` are that option's. |
 | `places[].options[].guards.skill` | How well computers fly them: "easy", "normal" or "hard". |
 | `places[].options[].guards.hazards` | How many hazards and rocks the battle has: "low", "normal" or "high". |
 | `places[].options[].guards.platforms` | How many armed platforms circle the planet and fight on their side (`platforms`). None, if left out. |
@@ -929,6 +935,10 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].gives.refits` | Rare improvements of the ark (refits[].rare), fitted at once and for nothing. |
 | `places[].options[].gives.plans` | Plans of rare improvements of the ark, which it can then buy. |
 | `places[].options[].gives.improvements` | Improvements for a blueprint. For each the player picks one of a few, and the blueprint that gets it. |
+| `places[].options[].uncovers` | Everything within this many hexes of the place is uncovered. |
+| `places[].options[].slows` | The ark is slow for some turns after it. |
+| `places[].options[].slows.moves` | The most hexes it can go in each of them, besides what a star gives it. |
+| `places[].options[].slows.turns` | How many turns, after the one in which it is done. |
 | `places[].options[].holds` | The place is yours from then on, and brings `eachTurn`. Otherwise it is gone. |
 | `places[].options[].quest` | Take on one of the `quests`, a different one each time. It has no guards then, and takes none of the ark's time. |
 | `places[].eachTurn` | What the place brings every turn while you hold it. |
@@ -938,6 +948,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].moves` | How many hexes it goes each turn, for ships that go about. It stays where it is if left out. The ark can't go past them: moving onto them starts the battle of the first of their options that has guards. |
 | `places[].peaceful` | They look for nobody: they neither tell where the ark is nor attack it, and wait if it is in their way. The ark can still attack them. |
 | `places[].gate` | It is one end of a gate. The Dominion's ships go in at one end and come out at the other, until you hold one of them: then only the ark does, from the end that you hold. There should be two of these. |
+| `places[].hears` | While you hold it, the map shows a signal for each of the Dominion's ships that go about, however far away they are. |
 | `places[].weakens` | What the flagship's stats are multiplied by while you hold the place. Below 1 makes it weaker. |
 | `places[].weakens.*` | Multiplies this stat of the flagship. |
 

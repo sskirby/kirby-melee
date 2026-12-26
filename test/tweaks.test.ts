@@ -532,7 +532,7 @@ test('migration 20: tweaked places of the campaign get stations to hold, and twe
   const from = (s: object, had = list.filter((q) => q.id !== 'shower-season')) => ({ [file]: { places: [s], quests: { list: had } } }) as unknown as Parameters<typeof migrateTweaks>[0];
   const run = (tweaks: ReturnType<typeof from>) => {
     const now = migrateTweaks(tweaks, 19).files[file] as unknown as { places: typeof places; quests: { list: typeof list } };
-    return { ...now, places: now.places.filter((p) => !['convoy', 'kraken'].includes(p.id)), quests: { list: now.quests.list.filter((q) => q.id !== 'egg') } }; // (those are migration 21's and 23's)
+    return { ...now, places: now.places.filter((p) => !['convoy', 'kraken'].includes(p.id) && !p.rare), quests: { list: now.quests.list.filter((q) => q.id !== 'egg') } }; // (those are of later migrations)
   };
   const now = run(from(old));
   assert.deepEqual(now, { places: [{ ...station, count: 2 }], quests: { list: [...list.filter((q) => q.id !== 'shower-season'), list.find((q) => q.id === 'shower-season')] } });
@@ -555,13 +555,21 @@ test('migration 22: a speed for every ship out of a gate is dropped with a warni
   assert.match(r.warnings.join(), /match\.gate\.speed in config\/game\.json: .*topSpeedFraction/);
 });
 
-test('migration 23: tweaked quests of the campaign get the egg, and tweaked places the Krakens after it', async () => {
+test('migration 23: tweaked places of the campaign get the rare ones', async () => {
+  const file = 'config/campaign.json', { places } = (await loadConfig(fsRead)).campaign, rare = places.filter((p) => ['listening-post', 'refugees', 'nest'].includes(p.id));
+  const old = places.filter((p) => !p.rare) as unknown as Json[], { files } = migrateTweaks({ [file]: { places: old } }, 22), problems: string[] = [];
+  const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
+  assert.deepEqual([campaign.places, problems], [[...old, ...rare], []]);
+  assert.deepEqual(migrateTweaks(files, 22).files, files, 'and those that have them keep their own');
+});
+
+test('migration 24: tweaked quests of the campaign get the egg, and tweaked places the Krakens after it', async () => {
   const file = 'config/campaign.json', { places, quests: { list } } = (await loadConfig(fsRead)).campaign, kraken = places.find((p) => p.id === 'kraken')!, egg = list.find((q) => q.id === 'egg')!;
   const old = { [file]: { places: places.filter((p) => p !== kraken), quests: { list: list.filter((q) => q !== egg) } } } as unknown as Parameters<typeof migrateTweaks>[0];
-  const { files } = migrateTweaks(old, 22), problems: string[] = [];
+  const { files } = migrateTweaks(old, 23), problems: string[] = [];
   const { campaign } = await loadConfig(tweakedReadJson(fsRead, files), (ps) => problems.push(...ps.map((p) => p.message)));
   assert.deepEqual([campaign.places.at(-1), campaign.quests.list.at(-1), problems], [kraken, egg, []]);
-  assert.deepEqual(migrateTweaks(files, 22).files, files, 'and those that have them keep their own');
+  assert.deepEqual(migrateTweaks(files, 23).files, files, 'and those that have them keep their own');
 });
 
 test('migration 12: a gun of another type that a player gave the Concord Explorer stays as it was', async () => {

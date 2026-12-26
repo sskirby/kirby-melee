@@ -380,6 +380,10 @@ export const MIGRATIONS: Migration[] = [
     run: (m) => m.drop('config/game.json', 'match.gate.speed', 'ships now come out of a gate at a share of their own top speed: set match.gate.topSpeedFraction instead'),
   },
   {
+    note: 'some maps of the campaign have a listening post, a refugee fleet or a beast\'s nest',
+    run: (m) => m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) ? places : [...places, ...RARE_PLACES.filter((one) => !places.some((p) => isObj(p) && isObj(one) && p.id === one.id))])),
+  },
+  {
     note: 'the campaign has a quest to hatch an egg, with Krakens after it',
     run: (m) => {
       m.transform('config/campaign.json', 'places', (places) => (!Array.isArray(places) || places.some((p) => isObj(p) && p.id === 'kraken') ? places : [...places, KRAKEN]));
@@ -524,7 +528,31 @@ const SHOWER_SEASON: Json = {
   failed: 'Nobody answers from the shower any more.',
 };
 
-/** The same, and those who are after it. */
+/** The campaign's first rare places, as they first came. */
+const RARE_PLACES: Json[] = [
+  {
+    id: 'listening-post', look: 'listeningPost', names: ['The Big Ear', 'Whisper Rock'], count: 1, where: [0.25, 0.75], fromAfar: 'A dish on a rock, and one ship of the Dominion that watches over it. What do they listen to?', description: 'From here the Dominion hears half the galaxy. Beat whoever is on duty, and you do.', alarm: 1, rare: true, hears: true,
+    options: [
+      { name: 'Take the post', guards: { ships: [1, 1], score: [14, 20], skill: 'normal', hazards: 'low', duel: true }, uncovers: 3, holds: true },
+    ],
+  },
+  {
+    id: 'refugees', look: 'refugees', names: ['The Long Column', 'Lantern Fleet'], count: 1, where: [0.2, 0.8], fromAfar: 'Ships of every kind, close together, with all their lights on. Who are they?', description: 'Whole families, in whatever would fly. Many would crew your ships, but their old engines can\'t keep up with the ark. Or ask them for the way they came, and wish them luck.', alarm: 0, rare: true,
+    options: [
+      { name: 'Take them in', gives: { crew: 40 }, slows: { moves: 1, turns: 3 } },
+      { name: 'Wish them luck', uncovers: 3 },
+    ],
+  },
+  {
+    id: 'nest', look: 'nest', names: ['The Brood', 'Mother of Spores'], count: 1, where: [0.35, 0.95], fromAfar: 'Something huge is asleep there, among things that glow. Or it isn\'t asleep.', description: 'A beast as old as the stars around it guards its eggs here, and it is twice as hard to kill as others of its kind. Between them lie the wrecks of all who came before you.', alarm: 0, rare: true,
+    options: [
+      { name: 'Fight it for the wrecks', guards: { ships: [1, 1], score: [0, 100], from: ['hive_kraken'], multiply: { crew: 2 }, skill: 'normal', hazards: 'low' }, gives: { metal: 50 } },
+      { name: 'Fight it for an egg', guards: { ships: [1, 1], score: [0, 100], from: ['hive_kraken'], multiply: { crew: 2 }, skill: 'normal', hazards: 'low', same: true }, gives: { blueprints: 1 } },
+    ],
+  },
+];
+
+/** The quest with the egg as it first came, and those who are after it. */
 const EGG: Json = {
   id: 'egg', name: 'The egg', ship: 'hive_kraken', turns: 5, chased: { by: 'kraken', every: 2 },
   text: '"We found this egg in our hold. It hums. They say it only hatches in a black hole, and that every Kraken around can smell it. Please, take it."',
