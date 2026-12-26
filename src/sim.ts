@@ -34,7 +34,7 @@ import { updateProjectile } from './sim/projectiles.ts';
 import { takeTurns, updateTether } from './sim/ships.ts';
 import { moveClaws } from './sim/claw.ts';
 import { hypot } from './trig.ts';
-import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot } from './types.ts';
+import type { BeamAbility, CameraConfig, FittedShip, GameConfig, Input, ShipConfig, Slot, WayOutConfig } from './types.ts';
 import type { Asteroid, Drone, Gate, Hazard, Mine, Moving, CentralBody, Convoy, Part, Platform, Point, PowerUp, Projectile, Ship, SimEvent, Target, Transport, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
@@ -78,6 +78,8 @@ export interface WorldOptions {
   convoy?: ConvoyPlan;
   /** The gates of this side's first ships open on both sides of the others. `arrivals` says when (default: nobody lies in wait). */
   ambush?: AmbushPlan;
+  /** A side may leave the fight, through a gate like this (default: nobody can). */
+  wayOut?: WayOutConfig;
   /** Nobody runs out of ships: the last of each player's comes again and again, so the fight never ends (default: no). Such a world can't be saved (src/netstate.ts). */
   endless?: boolean;
   /** The most things there may be in it: creating more throws (default: no limit). */
@@ -134,6 +136,9 @@ export class World {
   readonly ambush?: AmbushPlan;
   /** The side that had something else to do than beat the others (`tasked`) has done so. */
   held = false;
+  /** The side that has called for a way out of the fight, and is on its way there (src/sim/way-out.ts). */
+  leaving: number | null = null;
+  readonly wayOut?: WayOutConfig;
   /** Whether each side is a team that shares its ships (WorldOptions.teamFleets), rather than each player bringing their own. */
   readonly teamed: boolean;
   /** Which side each player fights for. */
@@ -227,6 +232,7 @@ export class World {
     this.joins = opts.joins;
     this.holdOut = opts.holdOut;
     this.ambush = opts.ambush;
+    this.wayOut = opts.wayOut;
     this.sides = sides;
     this.placesInTeam = placesInTeam(sides);
     this.fleets = ships.map((cfg, i) => (opts.joins?.[i] ? undefined : teamFleets?.[sides[i]]) ?? [cfg, ...(opts.reserves?.[i] ?? [])]);
@@ -413,7 +419,8 @@ export class World {
   /** Move a body on by one step (of `dt` seconds), under gravity or not. */
   integrate(e: Moving, gravity: boolean, dt = this.dt): void {
     if (gravity) this.applyGravity(e, dt);
-    limitSpeed(e, this.game.physics.absoluteMaxSpeed);
+    const top = this.game.physics.absoluteMaxSpeed;
+    limitSpeed(e, 'speed' in e && typeof e.speed === 'number' ? Math.max(top, e.speed) : top); // (a shot made to fly faster than that does)
     this.arena.shift(e, e.vx * dt, e.vy * dt);
   }
 
@@ -507,7 +514,7 @@ export class World {
       this.endTimer -= this.dt;
       if (this.endTimer <= 0) {
         this.over = true;
-        this.winner = this.held ? this.doneBy() : this.sidesLeft()[0] ?? -1;
+        this.winner = this.held ? this.doneBy() : this.sidesLeft()[0] ?? this.gotAway();
         this.emit({ type: 'over', winner: this.winner });
       }
     }
@@ -515,6 +522,9 @@ export class World {
 
   /** The side that has won by what it had to do. A convoy that has got away whole has won. */
   private doneBy(): number { const [c] = this.convoys; return c && !c.caught ? c.side : this.tasked!; }
+
+  /** With nobody left in the fight, those who flew out of it have outlived the others: they win, but for what they had to do. */
+  private gotAway(): number { return this.leaving !== null && !this.convoys.length && !this.holdOut?.toTheEnd && this.ships.some((s) => s.left) ? this.leaving : -1; }
 
   // ---------------------------------------------------------------- systems
   // What happens in a step lives in src/sim/*.ts, as functions of the world:

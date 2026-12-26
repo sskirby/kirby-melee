@@ -6,6 +6,7 @@ import { Sound } from '../src/audio.ts';
 import { fakeSound, soundConfig } from './fakes/synth.ts';
 import { byId, calm, config, duel, oneBody, run, weightless, withAbility } from './arena.ts';
 import { World } from '../src/sim.ts';
+import { callWayOut } from '../src/sim/way-out.ts';
 import type { BeamAbility, Input, TeleportAbility } from '../src/types.ts';
 
 test('a weapon hit plays the most specific sound the events list has', () => {
@@ -82,6 +83,21 @@ function gates(openSeconds = config.match.gate.openSeconds) {
   const lose = (seat: number) => w.damageShip(w.ships[seat], 1000);
   return { w, sound, synth, play, lose, untilOpen: waitSeconds - openSeconds };
 }
+
+test('a gate that goes back to closed as its side is leaving falls silent, while the way out is heard opening', () => {
+  const sides = [0, 0, 1, 1], [A, B] = [byId('talon_interceptor'), byId('chrome_raider')], teamFleets = [[A, B, B], [B, A]];
+  const w = new World(weightless, [A, B, B, A], { seed: 3, sides, teamFleets, wayOut: { away: 900, openSeconds: 1.5, radius: 60 } }), { waitSeconds, openSeconds } = config.match.gate;
+  const { sound, synth, clock } = fakeSound({ events: { 'gate.opening': 'whirl' }, sounds: { whirl: {} } });
+  const play = (seconds: number) => { for (let i = 0; i < Math.round(seconds / w.dt); i++) { w.step([]); clock.currentTime += w.dt; sound.update(w); } };
+  for (const s of w.ships) s.invuln = s === w.ships[1] ? 0 : 99;
+  w.damageShip(w.ships[1], 1000);
+  play(waitSeconds - openSeconds / 2);
+  assert.equal(synth.sounding().length, 1);
+  assert.ok(callWayOut(w, 0));
+  play(0.2);
+  assert.equal(w.gates.length, 2);
+  assert.deepEqual(synth.played.map((p) => p.fadedAt !== null), [true, false]);
+});
 
 test('each gate is heard opening for as long as it takes, whatever other gates do', () => {
   const { w, synth, play, lose, untilOpen } = gates();

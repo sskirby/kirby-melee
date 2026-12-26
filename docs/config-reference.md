@@ -343,7 +343,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `physics.timestep` | Seconds of game time per simulation step (0.008333 is 120 steps a second). Smaller is more precise and costs more. |
 | `physics.gravitationalConstant` | Gravity's strength: the central body's pull is this times its mass, over the distance squared. |
 | `physics.gravitySoftening` | Softens gravity close to the centre: the pull is worked out as if the distance were √(distance² + this²), so nothing gets an endless kick passing through the middle. |
-| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain. |
+| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do, but for a claw on its chain and a shot whose own `speed` is higher, which goes no faster than that. |
 | `arena` | The arena's size. It wraps around: fly off one edge and you come back on the opposite one. |
 | `arena.width` | Arena width. |
 | `arena.height` | Arena height. |
@@ -570,6 +570,7 @@ The keyboard keys a player has until they pick others on the Settings page's Key
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `replay` | On the result screen: watch the end of the fight again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `ark` | In a battle of the campaign: call the ark for help, and then 1, 2 or 3 for which. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `retreat` | In a battle of the campaign: held for a second, a gate opens some way off for your ships to leave it through (campaign.json `retreat`). Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `settings` | On every screen but a fight: open the Settings page, and close it again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
 ## `config/sound.json`
@@ -728,6 +729,10 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `start.crew` | People aboard the ark, who crew new ships and take the place of those lost. |
 | `start.ships` | The ships of the fleet. Their blueprints are known too, so more of them can be built. |
 | `wing` | The most ships of each side that fight at the same time. The others wait in reserve. |
+| `retreat` | Leaving a battle, once in each: a gate opens some way off, and the ships that reach it get away. The reserve stays at home, and the ark falls back. Not in a duel with a captain (`joins`) or a trial (`lends`). |
+| `retreat.away` | How far from the ark's first ship the gate is. |
+| `retreat.openSeconds` | How long it takes to open. Then it stands open until the battle is over. |
+| `retreat.radius` | How big it is. |
 | `countdown` | How many seconds are counted down before a battle that you fly begins, to get your fingers to its keys (0: it begins at once). There is none if your crew flies. In the other modes, every fight of two people at one keyboard has it too. |
 | `alarm` | How alarmed the Dominion is. When the alarm is full, the flagship comes for the ark. |
 | `alarm.max` | When it is full. |
@@ -769,8 +774,9 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `blueprints.scans` | How many ships of a kind have to be beaten before the ark can build it: each gives one scan. |
 | `blueprints.room` | How many improvements a blueprint has room for. |
 | `blueprints.choices` | How many improvements there are to choose from each time. |
+| `blueprints.signatures` | How many of those are a signature (`signatures`) of a ship that the ark can build, if there are any left to get. The others never are, except where the improvement is a rare one (`gives.rareImprovements`). |
 | `blueprints.upgrades` | The gauntlet's upgrades that a blueprint can get: the `id` of each (gauntlet.json upgrades[]). One that isn't there is never offered. |
-| `blueprints.rare` | Those that a rare improvement is one of: the `id` of each, as in `upgrades`. One that isn't in there either is never offered. |
+| `blueprints.rare` | What a rare improvement is one of when there are too few signatures (`signatures`) to choose from: the `id` of each, as in `upgrades`. One that isn't in there either is never offered. |
 | `improvements` | More improvements, which only the campaign has. |
 | `improvements[].id` | A name for the game to tell it by: every improvement needs its own. |
 | `improvements[].name` | What it is called. |
@@ -780,6 +786,12 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `improvements[].build.metal` | The metal. |
 | `improvements[].build.crew` | The crew. The ship still flies with all of its own, or with as large a part as the ark has people for. |
 | `improvements[].room` | How much of a blueprint's room it takes: other improvements take 1. |
+| `signatures` | Improvements that only one ship's blueprint can get, at most one for each ship: something new that it can do. They take the room of 1. One for a ship that is not in the ship list is left out. |
+| `signatures[].ship` | The id of the ship. |
+| `signatures[].name` | What it is called. |
+| `signatures[].description` | What the player reads about it. |
+| `signatures[].change` | What is different about the ship's abilities. |
+| `signatures[].change.*` | The settings of its first ability (`primary`) or its special (`secondary`) that change, as in the ship's own file. The others stay as they are. `type` says which kind of ability they are for. If the ship's ability is of another type, or a setting doesn't go with it, the ship has no signature. |
 | `refits` | What makes the ark itself better. The player buys them with metal, each once. Rare ones have to be found. |
 | `refits[].id` | A name for the game to tell it by: every one needs its own. |
 | `refits[].name` | What it is called. |
@@ -1032,7 +1044,7 @@ The campaign: an ark ship explores a map of hexes turn by turn, takes places fro
 | `places[].options[].gives.refits` | Rare improvements of the ark (refits[].rare), fitted at once and for nothing. |
 | `places[].options[].gives.plans` | Plans of rare improvements of the ark, which it can then buy. |
 | `places[].options[].gives.improvements` | Improvements for a blueprint. For each the player picks one of a few, and the blueprint that gets it. |
-| `places[].options[].gives.rareImprovements` | The same, of the rare ones (blueprints.rare). |
+| `places[].options[].gives.rareImprovements` | The same, but signatures of ships that the ark can build, as far as there are any left to get, and then rare ones (blueprints.rare). |
 | `places[].options[].uncovers` | Everything within this many hexes of the place is uncovered. |
 | `places[].options[].tells` | So many of the nearest places that the player hasn't seen are uncovered. |
 | `places[].options[].trades` | Give a ship of the fleet, whichever the player picks, for that of the captain there (`guards.joins` of another option). |

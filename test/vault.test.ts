@@ -39,7 +39,8 @@ test('the player is lent the same ship as the enemy flies, whatever the ark has'
   c.state.fleet[0].id = id;
   c.state.fleet[0].crew = 1;
   c.act(0);
-  const { teamFleets: [ours, theirs], sides, help } = c.battle!;
+  const { teamFleets: [ours, theirs], sides, help, wayOut } = c.battle!;
+  assert.equal(wayOut, undefined, 'nobody leaves it');
   assert.deepEqual([ours, sides, help], [theirs, [0, 1], undefined]);
   assert.deepEqual(ours, [shipById(id)]);
   assert.equal(c.foeName, vault(c).name, 'they are not the Dominion\'s');
@@ -48,12 +49,25 @@ test('the player is lent the same ship as the enemy flies, whatever the ark has'
 
 test('whoever passes picks one of three rare improvements, and the ark\'s ships are as they were', () => {
   const { c, before, id, came } = tried(3, 0);
-  assert.deepEqual([c.choices.length, c.choices.every((one) => rare.includes(one.id))], [3, true]);
+  assert.deepEqual([c.choices.length, c.choices.every((one) => one.signature || rare.includes(one.id))], [3, true]);
   assert.deepEqual([c.state.fleet, c.state.crew, c.state.wrecked, vault(c), c.state.ark], [before.fleet, before.crew, undefined, undefined, before.ark]);
   assert.match(text(c, came), /^You passed the trial\. .*There is an improvement to choose/);
   assert.equal(c.state.scans?.[id], 1, 'and a scan of the ship that was beaten');
   const [one] = c.choices, ship = c.state.blueprints.find((s) => c.canImprove(s, one.id))!;
   assert.ok(c.improve(ship, one.id) && parseCampaign(JSON.stringify(c.state), c.rules, ships, upgrades));
+});
+
+test('they are signatures of ships that the ark can build, as many as there are, and then rare ones', () => {
+  const kinds = (blueprints: string[]) => {
+    const c = campaign(true);
+    c.state.blueprints = blueprints;
+    c.act(0);
+    c.settle([[1], [1]], 1);
+    c.give({ rareImprovements: 1 }, []);
+    return c.choices.map((one) => one.signature?.ship ?? (rare.includes(one.id) ? 'rare' : one.id)).sort();
+  };
+  assert.deepEqual(kinds(['chrome_raider', 'umbral_weaver', 'red_marlin']), ['chrome_raider', 'red_marlin', 'umbral_weaver']);
+  assert.deepEqual(kinds(['chrome_raider', 'talon_interceptor']), ['chrome_raider', 'rare', 'rare']);
 });
 
 test('whoever fails, or comes down with the other, has lost nothing but the vault', () => {
@@ -76,7 +90,7 @@ test('without a ship of its own the ark can take the trial', () => {
 });
 
 test('once no blueprint can take a rare one, another improvement is offered', () => {
-  const c = campaign(true, (r) => { r.blueprints.rare = ['ram']; });
+  const c = campaign(true, (r) => { r.blueprints.rare = ['ram']; r.signatures = []; });
   for (const id of c.state.blueprints) (c.state.improved ??= {})[id] = ['ram'];
   c.act(0);
   c.settle([[3], [0]], 1);
@@ -84,7 +98,7 @@ test('once no blueprint can take a rare one, another improvement is offered', ()
 });
 
 test('an upgrade that somebody took out of the campaign does not come back at a vault', () => {
-  const { c } = tried(3, 0, (r) => { r.blueprints.upgrades = ['reactor', 'battery', 'ram']; });
+  const { c } = tried(3, 0, (r) => { r.blueprints.upgrades = ['reactor', 'battery', 'ram']; r.signatures = []; });
   assert.deepEqual(c.choices.map((one) => one.id), ['ram']);
 });
 

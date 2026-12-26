@@ -92,7 +92,8 @@ test('the duel is the first ship against theirs, which flies with its perk and s
   const c = met(), captain = captainOf(c, rival(c))!;
   (c.state.improved ??= {})[captain.id] = ['reactor'];
   assert.equal(c.act(DUEL), 'battle');
-  const { teamFleets: [ours, [theirs, ...more]], help } = c.battle!;
+  const { teamFleets: [ours, [theirs, ...more]], help, wayOut } = c.battle!;
+  assert.equal(wayOut, undefined, 'and nobody leaves it: the loser goes over to the winner');
   assert.equal(c.foeName, rival(c).name, 'they are not the Dominion\'s');
   assert.deepEqual([ours.length, more.length, help, theirs.name], [1, 0, undefined, shipById(captain.id)!.name]);
   c.state.improved = {};
